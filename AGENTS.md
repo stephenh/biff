@@ -1,6 +1,7 @@
 # Database schema
 
 - Give new tables a synthetic primary key. Keep domain identities in unique constraints and reference the synthetic key from new foreign keys.
+- Name integer timestamp columns with their unit, such as `started_at_ms` for epoch milliseconds. A bare `_at` is ambiguous: older integer columns such as `updated_at` hold milliseconds, while text columns such as `reviewed_at` hold ISO strings.
 
 # Optimistic UX and background saves
 
