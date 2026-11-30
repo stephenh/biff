@@ -441,4 +441,19 @@ describe("reviewIdentity", () => {
     // Then its previous encountered text is retained without submission or pushing
     expect(history).toMatchObject({ observations: [{ diffText: "-before();\n+after();\n" }], missing: 0 });
   });
+
+  test("linking reviews merges active time from both views", async () => {
+    // Given a minute of active time on the local review
+    const snapshot = await local();
+    const now = Date.now();
+    await request(`${endpoint(snapshot)}/active-time`, { segments: [{ id: "local", head: null, startedAt: now - 180_000, endedAt: now - 120_000 }] });
+    // And a minute of active time through the PR URL
+    await request(`${pr}/active-time`, { segments: [{ id: "remote", head: null, startedAt: now - 60_000, endedAt: now }] });
+
+    // When the shared commit links the reviews
+    await request(`${pr}/review`);
+
+    // Then the local review reports both minutes
+    expect((await request<{ totalMs: number }>(`${endpoint(snapshot)}/active-time`)).totalMs).toBe(120_000);
+  });
 });

@@ -270,6 +270,8 @@ function mergeReviews(storage: Storage, from: string, to: string): void {
   // General conversations and unanchored imports also belong to the surviving review.
   db.query("UPDATE review_threads SET review_id=? WHERE review_id=?").run(to, from);
   db.query("INSERT INTO review_repositories (review_id,repository) SELECT ?,repository FROM review_repositories WHERE review_id=? ON CONFLICT DO NOTHING").run(to, from);
+  // Segment IDs are globally unique, so time moves without deduplication.
+  db.query("UPDATE review_active_time SET review_id=? WHERE review_id=?").run(to, from);
   mergeLogicalHunks(db, from, to);
   mergeViewedSync(db, from, to);
   db.query("UPDATE review_aliases SET review_id=? WHERE review_id=?").run(to, from);

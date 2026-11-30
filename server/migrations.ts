@@ -18,6 +18,7 @@ export function migrate(db: Database, migrations: Migration[] = [
   { version: 29, apply: seenHunks },
   { version: 30, apply: symbolIndexes },
   { version: 31, apply: indentationInsensitiveHunks },
+  { version: 32, apply: activeTime },
 ]): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO schema_migrations (version) VALUES (19);`);
@@ -26,6 +27,19 @@ export function migrate(db: Database, migrations: Migration[] = [
     migration.apply(db);
     db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
   })();
+}
+
+/** Active time is personal review effort for a lifetime, recorded as idempotent browser segments. */
+function activeTime(db: Database): void {
+  db.exec(`CREATE TABLE review_active_time (
+    id INTEGER PRIMARY KEY,
+    review_id TEXT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL UNIQUE,
+    head_sha TEXT,
+    started_at_ms INTEGER NOT NULL,
+    ended_at_ms INTEGER NOT NULL CHECK(ended_at_ms >= started_at_ms)
+  );
+  CREATE INDEX review_active_time_review ON review_active_time(review_id,started_at_ms);`);
 }
 
 /**

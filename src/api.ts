@@ -15,8 +15,9 @@ export async function request<T>(url: string, options: RequestInit = {}): Promis
   return body as T;
 }
 
-export async function post<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
-  return request<T>(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+/** `keepalive` lets a small write finish after the page hides or unloads. */
+export async function post<T>(url: string, body: unknown, headers: Record<string, string> = {}, options: Pick<RequestInit, "keepalive"> = {}): Promise<T> {
+  return request<T>(url, { ...options, method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 }
 
 /**
@@ -126,7 +127,7 @@ function resourceLabel(url: string | null): string {
   if (!url) return "Load data";
   const path = url.split("?")[0];
   const action = path.split("/").at(-1)!;
-  const names: Record<string, string> = { review: "Load review", progress: "Load review progress", history: "Load hunk history", historical: "Load historical hunks", "follow-ups": "Load follow-ups", "comment-reads": "Load comment read state", conversation: "Load GitHub comments", discussion: "Load local comments", status: "Refresh PR status", stack: "Load PR stack", identity: "Find linked review", workspaces: "Load working copies", viewed: "Read GitHub Viewed status", metadata: "Load PR overview", mentions: "Find repository users", "failed-checks": "Load failed CI checks" };
+  const names: Record<string, string> = { review: "Load review", progress: "Load review progress", history: "Load hunk history", historical: "Load historical hunks", "follow-ups": "Load follow-ups", "comment-reads": "Load comment read state", conversation: "Load GitHub comments", discussion: "Load local comments", status: "Refresh PR status", stack: "Load PR stack", identity: "Find linked review", workspaces: "Load working copies", viewed: "Read GitHub Viewed status", metadata: "Load PR overview", mentions: "Find repository users", "failed-checks": "Load failed CI checks", "active-time": "Load review time" };
   const pr = path.match(/\/github\/pr\/([^/]+)\/([^/]+)\/(\d+)/);
   return `${names[action] ?? "Load data"}${pr ? ` · ${pr[1]}/${pr[2]} #${pr[3]}` : ""}`;
 }

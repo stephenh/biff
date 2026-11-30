@@ -15,6 +15,7 @@ import type { ChangeIdentity } from "../shared/progress";
 import { discussionApi } from "./discussionApi";
 import { changeMessage } from "./commentEdits";
 import { autoReadComments, commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
+import { activeTimeSummary, parseActiveTimeSegments, recordActiveTime } from "./activeTime";
 import { conversationActivity } from "../shared/commentActivity";
 import type { Inbox } from "./inbox";
 import { queueView, type InboxAction } from "../shared/inbox";
@@ -121,9 +122,11 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && ["progress", "comment-reads", "follow-ups", "history", "historical", "seen"].includes(path[5]) && path.length === 6 && services.storage) {
+      if (path[1] === "workspaces" && path[3] === "changes" && ["progress", "comment-reads", "follow-ups", "history", "historical", "seen", "active-time"].includes(path[5]) && path.length === 6 && services.storage) {
         if (!/^(?:[k-z]{32}|[a-f0-9]{64})$/.test(path[4])) throw new Error("Invalid review progress scope");
         if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
+        // Time totals do not depend on reconciled hunks, so they never wait for reconciliation.
+        if (path[5] === "active-time") return await activeTimeResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
         if (method === "GET") await waitForReviewState(services.storage, `jj/${path[2]}/${path[4]}`);
         if (["history", "historical", "seen"].includes(path[5])) return await historyResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
         return await (path[5] === "follow-ups" ? followUpsResponse : path[5] === "comment-reads" ? commentReadsResponse : progressResponse)(request, services.storage, `jj/${path[2]}/${path[4]}`);
@@ -181,6 +184,7 @@ export function createApi(services: Services, publicOrigin?: string) {
           await services.inbox.acknowledgeChanges(`${repo.toLowerCase()}/${number}`, { head: text(body.head, "head"), version: Number(body.version) });
           return json({ ok: true });
         }
+        if (action === "active-time" && services.storage) return await activeTimeResponse(request, services.storage, scope);
         if (action === "comment-reads" && services.storage) return await commentReadsResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
         if (action === "discussion" && services.storage) return await discussionApi(request, { scope: `${repo.toLowerCase()}/${number}`, repo, number }, services.storage, services.workspaces, services.github);
         if (action === "progress" && services.storage) {
@@ -439,6 +443,14 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   const body: unknown = JSON.parse(raw);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected a JSON object");
   return body as Record<string, unknown>;
+}
+
+/** Share active review time between PR and workspace routes for the same lifetime. */
+async function activeTimeResponse(request: Request, storage: Storage, scope: string): Promise<Response> {
+  if (request.method === "GET") return Response.json(activeTimeSummary(storage, scope));
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  const body = await readBody(request);
+  return Response.json(await recordActiveTime(storage, scope, parseActiveTimeSegments(body.segments)));
 }
 
 /** Use the same durable change matching for PRs and JJ changes. */

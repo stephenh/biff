@@ -17,6 +17,7 @@ import { LinkedLocalReview, ReviewLifetime } from "./ReviewLifetime";
 import { useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
 import { ReviewProgressTarget } from "./ReviewProgress";
+import { ActiveTime } from "./ActiveTime";
 import { backgroundSaves } from "./optimisticSave";
 import { buildDiscussionThreads, buildThreads, saveThreadResolution } from "./githubCommentThreads";
 import { useConversation } from "./useConversation";
@@ -85,6 +86,7 @@ export function WorkspaceReviewView(props: {
       </div>
       <div className="review-progress-slot" ref={setReviewProgressTarget} />
       <div className="review-toolbar-actions">
+        {data?.identity && <ActiveTime endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`} head={data.selected.commit_id} />}
         <span ref={setSearchControlTarget} />
         {props.controls}
         {local.controls}
@@ -145,6 +147,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
       </div>
       <div className="review-progress-slot" ref={setReviewProgressTarget} />
       <div className="review-toolbar-actions">
+        {data && <ActiveTime endpoint={endpoint} head={data.pr.head.sha} />}
         {data && !resource.loading && <LinkedLocalReview key={resource.version} endpoint={endpoint} />}
         <span ref={setSearchControlTarget} />
         <button onClick={() => setPanelOpen("overview")}>PR overview</button>
