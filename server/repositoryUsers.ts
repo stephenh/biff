@@ -29,10 +29,10 @@ export class RepositoryUsers {
 
   /** SQLite snapshots are shared by every repository lookup, even across service instances. */
   private read(repo: string): Snapshot | undefined {
-    const row = this.storage.db.query<{ users_fetched_at: number | null }, [string]>("SELECT users_fetched_at FROM repositories WHERE id=?").get(repo);
-    if (row?.users_fetched_at == null) return undefined;
+    const row = this.storage.db.query<{ users_fetched_at_ms: number | null }, [string]>("SELECT users_fetched_at_ms FROM repositories WHERE id=?").get(repo);
+    if (row?.users_fetched_at_ms == null) return undefined;
     const users = this.storage.db.query<MentionUser, [string]>("SELECT login, name FROM repository_users WHERE repository_id=? ORDER BY login").all(repo);
-    return { updatedAt: row.users_fetched_at, users };
+    return { updatedAt: row.users_fetched_at_ms, users };
   }
 
   /** Deduplicate refreshes and back off failures while keeping the last complete snapshot. */
@@ -64,8 +64,8 @@ export class RepositoryUsers {
     if (!pages.length || pages.some((page) => !page.data.repository)) throw new Error("Repository is unavailable");
     const users = pages.flatMap((page) => page.data.repository!.mentionableUsers.nodes);
     this.storage.db.transaction(() => {
-      this.storage.db.query(`INSERT INTO repositories (id, users_fetched_at) VALUES (?, ?)
-        ON CONFLICT(id) DO UPDATE SET users_fetched_at=excluded.users_fetched_at`).run(repo, this.now());
+      this.storage.db.query(`INSERT INTO repositories (id, users_fetched_at_ms) VALUES (?, ?)
+        ON CONFLICT(id) DO UPDATE SET users_fetched_at_ms=excluded.users_fetched_at_ms`).run(repo, this.now());
       // Upsert retained users so their synthetic IDs survive a refresh.
       const save = this.storage.db.query(`INSERT INTO repository_users (repository_id, login, name) VALUES (?, ?, ?)
         ON CONFLICT(repository_id, login) DO UPDATE SET login=excluded.login, name=excluded.name`);

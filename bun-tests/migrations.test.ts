@@ -27,7 +27,7 @@ describe("migrations", () => {
     const versions = storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all();
 
     // Then historical upgrade bodies are unnecessary
-    expect(versions).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }]);
+    expect(versions).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }]);
   });
 
   test("future migrations run once across restarts", async () => {
@@ -57,7 +57,7 @@ describe("migrations", () => {
     migrate(storage.db, [{ version: 999, apply: (db) => { db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT"); } }]);
 
     // Then only the completed upgrade is recorded
-    expect(storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 999 }]);
+    expect(storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 999 }]);
   });
 
   test("startup does not recreate a table retired by a future migration", async () => {
@@ -123,7 +123,7 @@ describe("migrations", () => {
       // When all outstanding migrations run
       migrate(db);
       // Then Waiting defaults to false without changing the user's choices
-      expect(db.query("SELECT archived,snooze_until,waiting_on_author FROM pr_user_state").get()).toEqual({ archived: 1, snooze_until: 123, waiting_on_author: 0 });
+      expect(db.query("SELECT archived,snooze_until_ms,waiting_on_author FROM pr_user_state").get()).toEqual({ archived: 1, snooze_until_ms: 123, waiting_on_author: 0 });
     } finally { db.close(); }
   });
 
@@ -252,6 +252,33 @@ describe("migrations", () => {
     expect(storage.db.query("SELECT local_reconciled_head,pr_reconciled_head,pr_reconciled_base,viewed_sync_head,viewed_sync_base FROM reviews").get())
       .toEqual({ local_reconciled_head: "local", pr_reconciled_head: "head", pr_reconciled_base: "base", viewed_sync_head: "head", viewed_sync_base: "base" });
     expect(storage.db.query("SELECT * FROM thread_comparisons").all()).toEqual([{ review_id: "review", head: "head", base: "base" }]);
+  });
+
+  test("the timestamp unit upgrade keeps existing values under the new column names", () => {
+    // Given a database from before unit-suffixed timestamps with a refreshed queue
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      db.exec("INSERT INTO inbox_queues (queue_view,updated_at) VALUES ('authored',1796079247198)");
+      // When all outstanding migrations run
+      migrate(db);
+      // Then the refresh time survives as epoch milliseconds
+      expect(db.query("SELECT updated_at_ms FROM inbox_queues").get()).toEqual({ updated_at_ms: 1796079247198 });
+    } finally { db.close(); }
+  });
+
+  test("the timestamp unit upgrade drops the pre-baseline tracked-PR restore window", () => {
+    // Given a database old enough to keep restored_until on tracked PRs
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      db.exec("ALTER TABLE inbox_tracked_prs ADD COLUMN restored_until INTEGER NOT NULL DEFAULT 0");
+      // When all outstanding migrations run
+      migrate(db);
+      // Then the unused column is gone
+      expect(db.query("SELECT name FROM pragma_table_info('inbox_tracked_prs') ORDER BY cid").all().map((column) => (column as { name: string }).name))
+        .toEqual(["id", "view", "state", "closed_at_ms", "archived_at_ms", "checked_at_ms"]);
+    } finally { db.close(); }
   });
 });
 

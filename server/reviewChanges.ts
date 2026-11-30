@@ -93,7 +93,7 @@ export function observeReviewChanges(db: Database, scope: string, viewer: string
 export function recordReviewableChanges(db: Database, scope: string): void {
   // A checked box is not a submitted review. Unreviewed PRs keep their ordinary request status.
   db.query(`UPDATE pr_user_state SET new_changes=1,changes_version=changes_version+1,waiting_on_author=0,
-    snooze_until=CASE WHEN archived=0 THEN 0 ELSE snooze_until END
+    snooze_until_ms=CASE WHEN archived=0 THEN 0 ELSE snooze_until_ms END
     WHERE id=? AND last_review_id IS NOT NULL`).run(scope);
 }
 

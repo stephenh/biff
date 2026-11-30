@@ -34,8 +34,8 @@ describe("inboxPersistence", () => {
     expect(storage.db.query("SELECT * FROM prs").all()).toEqual([{
       id, number: 1, title: summary.title, url: summary.url, repository: "Example/Repo", author: "author", is_draft: 1,
       updated_at: summary.updatedAt, created_at: summary.createdAt, head_sha: "abc", head_author: "author", review_decision: "", review_requested: null, checks: "Passing", discussion_version: 1, activity_updated: summary.updatedAt, activity_error: "offline",
-      metadata_json: null, metadata_refreshed_at: null, status_refreshed_at: null, conversation_refreshed_at: null,
-      status_viewer: null, conversation_viewer: null, refresh_attempted_at: null, refresh_error: null,
+      metadata_json: null, metadata_refreshed_at_ms: null, status_refreshed_at_ms: null, conversation_refreshed_at_ms: null,
+      status_viewer: null, conversation_viewer: null, refresh_attempted_at_ms: null, refresh_error: null,
     }]);
   });
 
@@ -54,7 +54,7 @@ describe("inboxPersistence", () => {
 
   test("a persisted receipt cannot overwrite a newer personal choice", async () => {
     // Given a receipt whose after-state no longer matches personal state
-    storage.db.query("INSERT INTO pr_user_state (id,archived,snooze_until) VALUES (?,1,?)").run(id, now);
+    storage.db.query("INSERT INTO pr_user_state (id,archived,snooze_until_ms) VALUES (?,1,?)").run(id, now);
     storage.db.query("INSERT INTO undo VALUES (?,?,0,0,0,1,0,0,?)").run("receipt", id, now + 60_000);
 
     // When an old tab tries to undo after restart

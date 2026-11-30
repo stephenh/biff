@@ -1212,7 +1212,7 @@ describe("Inbox", () => {
     // Given a completed PR whose metadata was just refreshed
     await inbox.refresh("authored");
     storage.db.query("UPDATE inbox_tracked_prs SET state='MERGED' WHERE id=?").run(id);
-    storage.db.query("UPDATE inbox_tracked_prs SET checked_at=? WHERE id=?").run(now, id);
+    storage.db.query("UPDATE inbox_tracked_prs SET checked_at_ms=? WHERE id=?").run(now, id);
     // And discovery no longer returns it
     const fetched: string[] = [];
     inbox = new Inbox(storage, "me", { dashboard: async () => [], dashboardActivity: async () => activity,

@@ -12,8 +12,8 @@ import { invalidateSinceReview } from "./sinceReview";
 type Resource = "metadata" | "status" | "conversation";
 type Snapshot = PullRequest | PullRequestStatus | Conversation;
 interface Row {
-  metadata_json: string | null; metadata_refreshed_at: number | null; status_refreshed_at: number | null;
-  conversation_refreshed_at: number | null; status_viewer: string | null; conversation_viewer: string | null; refresh_attempted_at: number | null; refresh_error: string | null;
+  metadata_json: string | null; metadata_refreshed_at_ms: number | null; status_refreshed_at_ms: number | null;
+  conversation_refreshed_at_ms: number | null; status_viewer: string | null; conversation_viewer: string | null; refresh_attempted_at_ms: number | null; refresh_error: string | null;
 }
 const interval = 120_000;
 
@@ -32,17 +32,17 @@ export class PullRequestReads {
     const activities = new PrActivity(this.storage.db);
     const failure = this.failures.get(scope);
     const sameViewer = (resource === "status" ? row?.status_viewer : row?.conversation_viewer)?.toLowerCase() === viewer.toLowerCase();
-    const updatedAt = resource === "metadata" ? row?.metadata_refreshed_at : sameViewer ? row?.[`${resource}_refreshed_at`] : undefined;
+    const updatedAt = resource === "metadata" ? row?.metadata_refreshed_at_ms : sameViewer ? row?.[`${resource}_refreshed_at_ms`] : undefined;
     let data: Snapshot | undefined;
     if (resource === "metadata" && row?.metadata_json) data = JSON.parse(row.metadata_json) as PullRequest;
     if (resource === "status" && sameViewer) {
       const status = activities.status(scope);
       if (status) data = { ...status, ...viewerReviewStatus(status, viewer), ...reviewChangesStatus(this.storage.db, scope, viewer) };
     }
-    if (resource === "conversation" && row?.conversation_refreshed_at) data = activities.readConversation(this.storage, scope, viewer, sameViewer);
+    if (resource === "conversation" && row?.conversation_refreshed_at_ms) data = activities.readConversation(this.storage, scope, viewer, sameViewer);
     const due = updatedAt === undefined || updatedAt === null || this.now() - updatedAt >= interval;
     const error = row?.refresh_error ?? failure?.error;
-    const coolingDown = error && this.now() - (row?.refresh_attempted_at ?? failure?.at ?? 0) < interval;
+    const coolingDown = error && this.now() - (row?.refresh_attempted_at_ms ?? failure?.at ?? 0) < interval;
     if (force || due && !coolingDown) this.refresh(repo, number);
     const sync: PullRequestSync = { updatedAt: updatedAt ?? null, refreshing: this.pending.has(scope), ...(error ? { error } : {}) };
     return Response.json({ ...data, sync }, { status: data ? 200 : 202, headers: { "Cache-Control": "no-store" } });
@@ -56,7 +56,7 @@ export class PullRequestReads {
     const task = this.storage.serialize(`github-read:${scope}`, () => this.fetch(repo, number)).catch((cause) => {
       // An invalid URL need not allocate a fake PR merely to show its first-load failure.
       const error = cause instanceof Error ? cause.message : String(cause);
-      this.storage.db.query("UPDATE prs SET refresh_error=?,refresh_attempted_at=? WHERE id=?").run(error, this.now(), scope);
+      this.storage.db.query("UPDATE prs SET refresh_error=?,refresh_attempted_at_ms=? WHERE id=?").run(error, this.now(), scope);
       this.failures.set(scope, { error, at: this.now() });
       if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
     }).finally(() => this.pending.delete(scope));
@@ -88,15 +88,15 @@ export class PullRequestReads {
         activities.metadata(repo, metadata.value, now);
         if (status.status === "fulfilled") {
           activities.save(scope, { ...status.value, head: metadata.value.head.sha, headAuthor: activities.status(scope)?.headAuthor ?? "", events: [], reuseDiscussion: true });
-          this.storage.db.query("UPDATE prs SET status_refreshed_at=?,status_viewer=? WHERE id=?").run(now, viewer, scope);
+          this.storage.db.query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?").run(now, viewer, scope);
         }
       }
       if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(scope)) return;
       if (discussion.status === "fulfilled") {
         activities.conversation(scope, discussion.value);
-        this.storage.db.query("UPDATE prs SET conversation_refreshed_at=?,conversation_viewer=? WHERE id=?").run(now, viewer, scope);
+        this.storage.db.query("UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?").run(now, viewer, scope);
       }
-      this.storage.db.query("UPDATE prs SET refresh_attempted_at=?,refresh_error=NULL WHERE id=?").run(now, scope);
+      this.storage.db.query("UPDATE prs SET refresh_attempted_at_ms=?,refresh_error=NULL WHERE id=?").run(now, scope);
       registerReviewChanges(this.storage.db, scope, viewer);
       observeReviewChanges(this.storage.db, scope, viewer);
       if (metadata.status === "fulfilled" && metadata.value.state === "closed") {

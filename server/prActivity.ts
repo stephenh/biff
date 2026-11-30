@@ -34,7 +34,7 @@ export class PrActivity {
     const saved = this.db.query<{ updated_at: string; created_at: string | null }, [string]>("SELECT updated_at,created_at FROM prs WHERE id=?").get(id);
     this.summary({ number: pr.number, title: pr.title, url: pr.html_url, repository: { nameWithOwner: repo }, author: pr.user,
       isDraft: pr.draft, updatedAt: pr.updated_at ?? saved?.updated_at ?? new Date(at).toISOString(), createdAt: pr.created_at ?? saved?.created_at ?? undefined });
-    this.db.query("UPDATE prs SET metadata_json=?,metadata_refreshed_at=? WHERE id=?").run(JSON.stringify(pr), at, id);
+    this.db.query("UPDATE prs SET metadata_json=?,metadata_refreshed_at_ms=? WHERE id=?").run(JSON.stringify(pr), at, id);
   }
 
   /**
@@ -138,7 +138,7 @@ export class PrActivity {
       for (const review of conversation.reviews) this.review(pr, review);
       this.markMissing(pr, new Set([...conversation.comments.map((comment) => `general:${comment.id}`), ...conversation.inline.map((comment) => `inline:${comment.id}`), ...conversation.reviews.map((review) => `review:${review.id}`)]));
       this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
-      this.db.query("UPDATE prs SET conversation_refreshed_at=? WHERE id=?").run(Date.now(), pr);
+      this.db.query("UPDATE prs SET conversation_refreshed_at_ms=? WHERE id=?").run(Date.now(), pr);
     })();
   }
 

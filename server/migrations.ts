@@ -19,6 +19,7 @@ export function migrate(db: Database, migrations: Migration[] = [
   { version: 30, apply: symbolIndexes },
   { version: 31, apply: indentationInsensitiveHunks },
   { version: 32, apply: activeTime },
+  { version: 33, apply: timestampUnits },
 ]): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO schema_migrations (version) VALUES (19);`);
@@ -27,6 +28,38 @@ export function migrate(db: Database, migrations: Migration[] = [
     migration.apply(db);
     db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
   })();
+}
+
+/**
+ * Name every integer timestamp column with its unit; all of them already hold epoch milliseconds.
+ *
+ * Integer and text timestamps both used a bare `_at`, so readers could not tell epoch numbers from ISO
+ * strings. Renaming keeps every value and lets SQLite rewrite dependent indexes and constraints.
+ */
+function timestampUnits(db: Database): void {
+  const columns: Array<[table: string, from: string, to: string]> = [
+    ["inbox_queues", "updated_at", "updated_at_ms"],
+    ["inbox_tracked_prs", "archived_at", "archived_at_ms"],
+    ["inbox_tracked_prs", "checked_at", "checked_at_ms"],
+    ["inbox_tracked_prs", "closed_at", "closed_at_ms"],
+    ["pr_user_state", "restored_until", "restored_until_ms"],
+    ["pr_user_state", "snooze_until", "snooze_until_ms"],
+    ["prs", "metadata_refreshed_at", "metadata_refreshed_at_ms"],
+    ["prs", "status_refreshed_at", "status_refreshed_at_ms"],
+    ["prs", "conversation_refreshed_at", "conversation_refreshed_at_ms"],
+    ["prs", "refresh_attempted_at", "refresh_attempted_at_ms"],
+    ["repositories", "users_fetched_at", "users_fetched_at_ms"],
+    ["undo", "before_restored_until", "before_restored_until_ms"],
+    ["undo", "before_snooze_until", "before_snooze_until_ms"],
+    ["undo", "after_restored_until", "after_restored_until_ms"],
+    ["undo", "after_snooze_until", "after_snooze_until_ms"],
+    ["undo", "expires", "expires_at_ms"],
+  ];
+  for (const [table, from, to] of columns) db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
+
+  // Databases older than the baseline kept a tracked-PR restore window that pr_user_state replaced; nothing reads it.
+  const tracked = db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('inbox_tracked_prs')").all();
+  if (tracked.some((column) => column.name === "restored_until")) db.exec("ALTER TABLE inbox_tracked_prs DROP COLUMN restored_until");
 }
 
 /** Active time is personal review effort for a lifetime, recorded as idempotent browser segments. */

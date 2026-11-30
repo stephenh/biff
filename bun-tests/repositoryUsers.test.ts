@@ -112,7 +112,7 @@ describe("RepositoryUsers", () => {
 
   test("cached users and empty snapshots retain their fetch timestamps across restart", async () => {
     // Given a cached user list and an empty snapshot
-    storage.db.exec(`INSERT INTO repositories (id,users_fetched_at) VALUES ('example/repo',123),('example/empty',456);
+    storage.db.exec(`INSERT INTO repositories (id,users_fetched_at_ms) VALUES ('example/repo',123),('example/empty',456);
       INSERT INTO repository_users (repository_id,login,name) VALUES ('example/repo','zoe',NULL),('example/repo','Alice','Alice');`);
 
     // When another startup reopens the database
@@ -121,8 +121,8 @@ describe("RepositoryUsers", () => {
 
     // Then both cache timestamps survive, including the empty snapshot
     expect(storage.db.query("SELECT * FROM repositories ORDER BY id").all()).toEqual([
-      { id: "example/empty", users_fetched_at: 456 },
-      { id: "example/repo", users_fetched_at: 123 },
+      { id: "example/empty", users_fetched_at_ms: 456 },
+      { id: "example/repo", users_fetched_at_ms: 123 },
     ]);
     // And cached users are searchable alphabetically without fetching
     const cache = new RepositoryUsers(async () => { throw new Error("Unexpected fetch"); }, storage, () => 500);

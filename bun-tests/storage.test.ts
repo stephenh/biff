@@ -80,14 +80,14 @@ describe("Storage", () => {
 
   test("personal state survives subsequent restarts", async () => {
     // Given saved inbox state
-    storage.db.query("INSERT INTO pr_user_state (id, archived, restored_until, snooze_until) VALUES (?, ?, ?, ?)").run("example/repo/1", 1, 0, 1800000000000);
+    storage.db.query("INSERT INTO pr_user_state (id, archived, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)").run("example/repo/1", 1, 0, 1800000000000);
 
     // When successive startups open the database
     await reopen();
     await reopen();
 
     // Then the original state is preserved
-    expect(storage.db.query("SELECT * FROM pr_user_state").all()).toEqual([{ id: "example/repo/1", archived: 1, restored_until: 0, snooze_until: 1800000000000, new_changes: 0, changes_version: 0, changes_viewer: null, last_review_id: null, waiting_on_author: 0 }]);
+    expect(storage.db.query("SELECT * FROM pr_user_state").all()).toEqual([{ id: "example/repo/1", archived: 1, restored_until_ms: 0, snooze_until_ms: 1800000000000, new_changes: 0, changes_version: 0, changes_viewer: null, last_review_id: null, waiting_on_author: 0 }]);
   });
 
   test("repository preference updates survive a restart", async () => {
