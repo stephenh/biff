@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewThread } from "../shared/localReview";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Line comments", () => {
   let browser: Browser;
@@ -39,6 +40,7 @@ test.describe("Line comments", () => {
         : url.includes("/discussion") ? { identity: { id: "fixture" }, threads, version: discussionVersion } : [];
       return route.fulfill({ json: data });
     });
+    await mockApi(page);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
   });

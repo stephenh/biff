@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Navigation shortcuts", () => {
   let browser: Browser;
@@ -11,6 +12,7 @@ test.describe("Navigation shortcuts", () => {
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page);
     await page.route("**/api/inbox?*", (route) => route.fulfill({ json: inboxQueue([]) }));
   });
 

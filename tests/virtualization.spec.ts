@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Native diff virtualization", () => {
   let browser: Browser;
@@ -66,9 +67,10 @@ test.describe("Native diff virtualization", () => {
       else if (path.endsWith("/conversation")) json = { comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/identity") || path.endsWith("/stack") || path.endsWith("/status")) json = null;
+      else if (path.endsWith("/identity") || path.endsWith("/status")) json = null;
       return route.fulfill({ json });
     });
+    await mockApi(page);
     await page.goto("/pr/example/repo/1/f/large.ts");
     await page.locator("[data-biff-focused]").waitFor();
 

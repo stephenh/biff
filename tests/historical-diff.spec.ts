@@ -5,6 +5,7 @@ import type { SinceReview } from "../shared/sinceReview";
 import { captureHunkTexts } from "../shared/hunkText";
 import { matchesChange } from "../shared/progress";
 import type { HunkObservation } from "../shared/hunkHistory";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Historical diff", () => {
   let browser: Browser;
@@ -48,7 +49,6 @@ test.describe("Historical diff", () => {
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "history", closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/identity")) return route.fulfill({ json: null });
-      if (path.endsWith("/stack")) return route.fulfill({ json: null });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       if (path.endsWith("/progress") && route.request().method() === "POST") {
         const body = route.request().postDataJSON();
@@ -56,6 +56,7 @@ test.describe("Historical diff", () => {
       }
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
     await page.goto("/pr/example/repo/1");
     await expect(page.locator("[data-biff-focused]")).toHaveText("current");
   });

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("File navigation", () => {
   let browser: Browser;
@@ -14,6 +15,7 @@ test.describe("File navigation", () => {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
   });
@@ -115,6 +117,7 @@ test.describe("File navigation", () => {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
 
     // When the file picker opens
     await page.reload();
@@ -139,6 +142,7 @@ test.describe("File navigation", () => {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
 
     // When the diff opens with deleted lines expanded
     await page.reload();
@@ -327,6 +331,7 @@ test.describe("File navigation", () => {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader yanks the line

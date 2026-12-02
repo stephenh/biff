@@ -1,0 +1,66 @@
+import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
+import type { AppRouter } from "../../server/trpc/router";
+
+/** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
+type Procedures = { [Entry in ProcedureEntries<AppRouter["_def"]["record"]> as Entry[0]]: Entry[1] };
+
+/** A fake answer for each procedure, typed by the real router so a changed API fails `tsc` here. */
+export type ApiHandlers = {
+  [Path in keyof Procedures]: (input: inferProcedureInput<Procedures[Path]>) => inferProcedureOutput<Procedures[Path]> | Promise<inferProcedureOutput<Procedures[Path]>>;
+};
+
+/**
+ * Neutral answers for every procedure, so a spec only describes what it is about.
+ *
+ * This object is deliberately not Partial: adding a procedure to the router fails `tsc`
+ * until it has a default here, instead of failing specs at runtime.
+ */
+export const defaultApi: ApiHandlers = {
+  "pr.stack": () => null,
+};
+
+/**
+ * Answer the browser's tRPC calls from typed handlers, falling back to `defaultApi`.
+ *
+ * Register it after a spec's own `**\/api/**` stub: Playwright tries the newest route first,
+ * so tRPC calls land here and other URLs keep the spec's answers. Reassign entries on the
+ * returned object to change an answer during a test.
+ */
+export async function mockApi(target: Page | BrowserContext, overrides: Partial<ApiHandlers> = {}): Promise<ApiHandlers> {
+  const handlers: ApiHandlers = { ...defaultApi, ...overrides };
+  await target.route("**/api/trpc/**", (route) => answer(route, handlers));
+  return handlers;
+}
+
+/**
+ * Speak tRPC's non-batched HTTP protocol, which `httpLink` in src/trpc.ts uses.
+ *
+ * I.e. `GET /api/trpc/pr.stack?input={"repo":"a/b","number":1}` answers `{ "result": { "data": … } }`,
+ * and a thrown error answers `{ "error": { "message": … } }`, which the client raises with that message.
+ */
+async function answer(route: Route, handlers: ApiHandlers): Promise<void> {
+  const request = route.request();
+  const url = new URL(request.url());
+  const path = decodeURIComponent(url.pathname.slice("/api/trpc/".length));
+  const handler = handlers[path as keyof ApiHandlers] as ((input: unknown) => unknown) | undefined;
+  if (!handler) return route.fulfill({ status: 404, json: failure(`No mock for ${path}`, "NOT_FOUND", 404, path) });
+
+  const raw = request.method() === "GET" ? url.searchParams.get("input") : request.postData();
+  try {
+    const data = await handler(raw ? JSON.parse(raw) : undefined);
+    await route.fulfill({ json: { result: { data } } });
+  } catch (cause) {
+    await route.fulfill({ status: 400, json: failure(cause instanceof Error ? cause.message : String(cause), "BAD_REQUEST", 400, path) });
+  }
+}
+
+/** The error envelope tRPC's server sends, so the client raises it as a TRPCClientError with this message. */
+function failure(message: string, code: string, httpStatus: number, path: string) {
+  return { error: { message, code: -32600, data: { code, httpStatus, path } } };
+}
+
+/** Flatten nested router records into `[path, procedure]` pairs, such as `["pr.stack", …]`. */
+type ProcedureEntries<Record, Prefix extends string = ""> = {
+  [Key in keyof Record & string]: Record[Key] extends AnyProcedure ? [`${Prefix}${Key}`, Record[Key]] : ProcedureEntries<Record[Key], `${Prefix}${Key}.`>;
+}[keyof Record & string];

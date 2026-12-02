@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
 import { inboxPR } from "./inbox-fixture";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
@@ -35,10 +36,11 @@ test.describe("Unread comment inbox", () => {
         return route.fulfill({ json: { ...conversation, commentReads: keys } });
       }
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
-      if (path.endsWith("/identity") || path.endsWith("/stack")) return route.fulfill({ json: null });
+      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   test("dashboard badges use the file-comment browser for all kinds of feedback", async () => {

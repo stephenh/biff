@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Typography", () => {
   let browser: Browser;
@@ -18,9 +19,10 @@ test.describe("Typography", () => {
       if (path.endsWith("/conversation")) return route.fulfill({ json: { comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
-      if (path.endsWith("/identity") || path.endsWith("/stack")) return route.fulfill({ json: null });
+      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   test("default code fonts load without Google Fonts access", async () => {

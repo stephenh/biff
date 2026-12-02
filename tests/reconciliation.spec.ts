@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReconciliationStatus } from "../shared/reconciliation";
 import type { ViewedFiles } from "../shared/types";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Review reconciliation", () => {
   const head = "a".repeat(40);
@@ -40,9 +41,10 @@ test.describe("Review reconciliation", () => {
         return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       }
       if (path.endsWith("/viewed")) return route.fulfill({ json: viewed });
-      if (path.endsWith("/stack") || path.endsWith("/identity") || path.endsWith("/status")) return route.fulfill({ json: null });
+      if (path.endsWith("/identity") || path.endsWith("/status")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   for (const route of ["/workspaces/fixture", "/pr/example/repo/1"]) {

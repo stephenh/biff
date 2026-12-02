@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Frozen diff", () => {
   let browser: Browser;
@@ -329,4 +330,5 @@ async function mockReview(page: Page) {
     }
     return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
   });
+  await mockApi(page);
 }

@@ -3,8 +3,20 @@ import { useActivity } from "./activity";
 import type { PullRequestSync } from "../shared/types";
 
 interface ResourceOptions<T> {
+  /** Poll a PR read the server caches in SQLite. Only URL sources support this today. */
   cached?: boolean;
   reconcile?(current: T | undefined, incoming: T): T;
+}
+
+/**
+ * A resource read through a typed tRPC procedure instead of a URL.
+ *
+ * `key` plays the URL's role: it identifies the resource, names it in Activity, and matches
+ * reconciliation retries. Use the old endpoint path so labels and retries keep working.
+ */
+export interface ResourceSource<T> {
+  key: string;
+  load(signal: AbortSignal): Promise<T>;
 }
 
 /** Decode API errors without replacing useful jj/gh diagnostics with a generic failure. */
@@ -26,7 +38,11 @@ export async function post<T>(url: string, body: unknown, headers: Record<string
  * Reads retain same-resource data, reject obsolete requests, and share reconciliation with
  * mutation receipts and stream events. A source change invalidates old callbacks as well as loads.
  */
-export function useResource<T>(url: string | null, options: ResourceOptions<T> = {}) {
+export function useResource<T>(source: string | ResourceSource<T> | null, options: ResourceOptions<T> = {}) {
+  const url = typeof source === "string" || source === null ? source : source.key;
+  // Callers build the loader inline; the key, not the function's identity, decides when to reload.
+  const loader = useRef<ResourceSource<T>["load"]>(undefined);
+  loader.current = typeof source === "string" || source === null ? undefined : source.load;
   const cached = options.cached ?? false;
   const [state, setState] = useState<{ url?: string | null; data?: T; error?: string; loading: boolean; sync?: PullRequestSync }>({ url, loading: Boolean(url) });
   const visible: typeof state = state.url === url ? state : { loading: Boolean(url) };
@@ -80,21 +96,18 @@ export function useResource<T>(url: string | null, options: ResourceOptions<T> =
       if (cached && !refresh && document.visibilityState === "hidden") { timer = setTimeout(() => void load(), 3000); return; }
       const started = updates.current;
       try {
-        const response = await fetch(url!, { signal: controller.signal, method: refresh ? "POST" : "GET" });
-        const data = await response.json() as T & { sync?: PullRequestSync; error?: string };
-        if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+        const { data, status, sync } = await read(refresh, controller.signal);
         if (controller.signal.aborted || active.current !== identity) return;
-        const sync = cached ? data.sync : undefined;
         const error = sync?.error ? `${sync.updatedAt ? `Last refreshed ${new Date(sync.updatedAt).toLocaleTimeString()}. ` : ""}GitHub refresh failed: ${sync.error}` : undefined;
         // An unversioned read started before an acknowledgement is not evidence of newer state.
         setState((current) => {
           if (controller.signal.aborted || active.current !== identity) return current;
           let snapshot = current.data;
-          if (response.status !== 202) {
+          if (status !== 202) {
             if (reconcile.current) snapshot = reconcile.current(current.data, data);
             else if (started === updates.current) snapshot = data;
           }
-          return { url, data: snapshot, loading: response.status === 202 && Boolean(sync?.refreshing), error, sync };
+          return { url, data: snapshot, loading: status === 202 && Boolean(sync?.refreshing), error, sync };
         });
         if (cached) timer = setTimeout(() => void load(), sync?.refreshing ? 1000 : 3000);
       } catch (cause) {
@@ -103,6 +116,15 @@ export function useResource<T>(url: string | null, options: ResourceOptions<T> =
           if (cached) timer = setTimeout(() => void load(), 3000);
         }
       }
+    }
+
+    /** Procedures answer with data or throw; URLs also report 202 refreshes and cached sync state. */
+    async function read(refresh: boolean, signal: AbortSignal): Promise<{ data: T; status: number; sync?: PullRequestSync }> {
+      if (loader.current) return { data: await loader.current(signal), status: 200 };
+      const response = await fetch(url!, { signal, method: refresh ? "POST" : "GET" });
+      const body = await response.json() as T & { sync?: PullRequestSync; error?: string };
+      if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
+      return { data: body, status: response.status, sync: cached ? body.sync : undefined };
     }
     return () => { controller.abort(); clearTimeout(timer); };
   }, [url, version, cached]);

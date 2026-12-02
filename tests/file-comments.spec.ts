@@ -3,6 +3,7 @@ import type { Conversation } from "../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("File comments", () => {
   let browser: Browser;
@@ -50,9 +51,10 @@ test.describe("File comments", () => {
       }
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/identity") || path.endsWith("/stack")) json = null;
+      else if (path.endsWith("/identity")) json = null;
       return route.fulfill({ json });
     });
+    await mockApi(page);
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: /^Comments \(/ }).waitFor();
     await page.locator("[data-biff-focused]").waitFor();
