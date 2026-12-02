@@ -1,5 +1,6 @@
 import { hunkApprovals, updateHunkApproval, updateHunkApprovals } from "../server/logicalHunks";
 import { viewedSync } from "../server/viewedFiles";
+import { recordPullRequest } from "../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../server/storage";
@@ -389,5 +390,46 @@ describe("githubViewedSync", () => {
     await worker.prepare("example/repo", "1", review);
     // Then its already-fetched patch supplies the missing historical body
     expect(storage.db.query("SELECT diff_text FROM logical_hunks").all()).toEqual([{ diff_text: "-old\n+new\n" }]);
+  });
+
+  it("approving hunks while the review records PR hunks does not fail the review", async () => {
+    // Given a PR the reader opened, whose review job opens files for approvals before recording PR hunks
+    await recordPullRequest(storage, scope, [], false, review.pr.head.sha);
+    let shared = false;
+    const reporter = { sharedReady: () => { shared = true; }, running: () => {}, ready: () => {} };
+    const [block] = await identifyChanges(parseInput(review.patch));
+    // And the reader approves a hunk during every attempt to record the PR hunks
+    github.pullRequest = async () => {
+      if (shared) await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+      return review.pr;
+    };
+
+    // When the review job prepares the PR
+    const preparing = worker.prepare("example/repo", "1", review, reporter);
+
+    // Then the job finishes instead of reporting that the review changed
+    await expect(preparing).resolves.toBeUndefined();
+  });
+
+  it("unreviewing a file during the Viewed import keeps it unreviewed", async () => {
+    // Given GitHub considers the file viewed, and the review job's lookup of that flag is in flight
+    await recordPullRequest(storage, scope, [], false, review.pr.head.sha);
+    state = "VIEWED";
+    const started = Promise.withResolvers<void>();
+    const fetched = Promise.withResolvers<void>();
+    github.viewedFiles = async () => { started.resolve(); await fetched.promise; return { files: { "file.txt": state } }; };
+    const reporter = { sharedReady: () => {}, running: () => {}, ready: () => {} };
+    const preparing = worker.prepare("example/repo", "1", review, reporter);
+    await started.promise;
+    // And the reader marks the file unreviewed before the lookup returns
+    const [block] = await identifyChanges(parseInput(review.patch));
+    await updateHunkApproval(storage, scope, block, false, review.pr.head.sha);
+
+    // When the lookup returns and the job finishes
+    fetched.resolve();
+    await preparing;
+
+    // Then GitHub's old Viewed flag does not approve the hunk again
+    expect(await hunkApprovals(storage, scope)).toEqual([]);
   });
 });

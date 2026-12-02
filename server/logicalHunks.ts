@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
 import type { Storage } from "./storage";
 import { ensureReview, findReview } from "./reviewStore";
-import { beginReconciliation, currentReconciliation, invalidateReconciliations, type HunkReconciliation } from "./reconciliation";
+import { beginReconciliation, currentReconciliation, type HunkReconciliation } from "./reconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyChanges, identifyMetadata } from "../shared/changeProgress";
 import { splitSemanticChanges } from "../shared/semanticChanges";
@@ -14,7 +14,7 @@ import { observeHunk } from "./hunkHistory";
 export interface LogicalHunk {
   id: string; path: string; hash: string; old_line: number; new_line: number; duplicate: number;
   follow_up: number; local_head: string | null; pr_head: string | null;
-  kind: "" | "metadata"; reviewed_head: string | null; reviewed_at: string | null;
+  kind: "" | "metadata"; reviewed_head: string | null; reviewed_at: string | null; unreviewed_at_ms: number | null;
   pr_reviewable: number;
   since_review: "existing" | "new" | null;
   diff_text: string | null;
@@ -66,15 +66,22 @@ export function prHunkProgress(db: Database, scope: string, head: string, base: 
  *
  * An explicit approval retains the user's latest duplicate-disambiguation coordinates. Anchors keep
  * their original coordinates separately, so a new approval cannot move an existing comment.
+ *
+ * An unreview records `unreviewed_at_ms`, even on a hunk that has no row yet. Importing GitHub's Viewed
+ * flags skips those hunks, so an import fetched before the unreview cannot approve the hunk again.
  */
 export function reviewHunk(db: Database, review: string, change: ChangeIdentity, head: string, reviewedAt: string | null): void {
   if (change.kind === "file") throw new Error("File completion must be derived from review units");
-  db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL WHERE review_id=? AND path=? AND hash=? AND kind=?
-    AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`)
-    .run(review, change.path, change.hash, change.kind ?? "", Number(change.duplicate), change.oldLine, change.newLine);
-  if (reviewedAt === null) return;
+  const unreviewedAtMs = reviewedAt === null ? Date.now() : null;
+  db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL,unreviewed_at_ms=COALESCE(?,unreviewed_at_ms)
+    WHERE review_id=? AND path=? AND hash=? AND kind=? AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`)
+    .run(unreviewedAtMs, review, change.path, change.hash, change.kind ?? "", Number(change.duplicate), change.oldLine, change.newLine);
   const id = logicalHunk(db, review, change);
-  db.query("UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?,old_line=?,new_line=?,duplicate=? WHERE id=?")
+  if (unreviewedAtMs !== null) {
+    db.query("UPDATE logical_hunks SET unreviewed_at_ms=? WHERE id=?").run(unreviewedAtMs, id);
+    return;
+  }
+  db.query("UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?,unreviewed_at_ms=NULL,old_line=?,new_line=?,duplicate=? WHERE id=?")
     .run(head, reviewedAt, change.oldLine, change.newLine, Number(change.duplicate), id);
 }
 
@@ -98,6 +105,9 @@ export function mergeLogicalHunks(db: Database, from: string, to: string): void 
     db.query("UPDATE logical_hunks SET since_review=COALESCE(since_review,?) WHERE id=?").run(row.since_review, target.id);
     db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(row.diff_text, target.id);
     db.query("UPDATE logical_hunks SET seen_at=CASE WHEN seen_at IS NULL OR ? < seen_at THEN ? ELSE seen_at END WHERE id=?").run(row.seen_at, row.seen_at, target.id);
+    // An approval in either lifetime wins above, so keep an unreview only when the merged hunk stays unreviewed.
+    const unreviewedAtMs = evidence.reviewed_at === null ? Math.max(target.unreviewed_at_ms ?? 0, row.unreviewed_at_ms ?? 0) || null : null;
+    db.query("UPDATE logical_hunks SET unreviewed_at_ms=? WHERE id=?").run(unreviewedAtMs, target.id);
     db.query(`INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
       SELECT ?,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line FROM logical_hunk_observations WHERE logical_hunk_id=?
       ON CONFLICT(logical_hunk_id,comparison_head_sha,comparison_base_sha) DO NOTHING`).run(target.id, row.id);
@@ -116,7 +126,12 @@ export function updateHunkApproval(storage: Storage, scope: string, identity: Ch
   return updateHunkApprovals(storage, scope, (identity.kind === "file" ? blocks : [identity]).map((entry) => ({ identity: entry, reviewed })), head);
 }
 
-/** Commit a batch atomically and invalidate remote imports captured before this user action. */
+/**
+ * Commit a batch of approvals atomically.
+ *
+ * This deliberately leaves in-flight hunk recording alone: recording never writes approvals, and
+ * Viewed imports skip hunks the reader approved or unreviewed (see reviewHunk).
+ */
 export function updateHunkApprovals(storage: Storage, scope: string, changes: { identity: ChangeIdentity; reviewed: boolean }[], head: string): Promise<ReviewedChange[]> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const id = ensureReview(storage.db, scope).id;
@@ -124,7 +139,6 @@ export function updateHunkApprovals(storage: Storage, scope: string, changes: { 
       if (change.identity.kind === "file") throw new Error("Expected a hunk or metadata unit");
       reviewHunk(storage.db, id, change.identity, head, change.reviewed ? new Date().toISOString() : null);
     }
-    invalidateReconciliations(storage, id);
     return reviewedHunks(storage.db, id);
   })());
 }

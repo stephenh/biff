@@ -20,6 +20,7 @@ export function migrate(db: Database, migrations: Migration[] = [
   { version: 31, apply: indentationInsensitiveHunks },
   { version: 32, apply: activeTime },
   { version: 33, apply: timestampUnits },
+  { version: 34, apply: unreviewedHunks },
 ]): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO schema_migrations (version) VALUES (19);`);
@@ -28,6 +29,15 @@ export function migrate(db: Database, migrations: Migration[] = [
     migration.apply(db);
     db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
   })();
+}
+
+/**
+ * Record when the reader unreviewed a hunk, so importing GitHub's Viewed flags cannot re-approve it.
+ *
+ * Existing rows start without a record, so imports treat them exactly as they did before this column existed.
+ */
+function unreviewedHunks(db: Database): void {
+  db.exec("ALTER TABLE logical_hunks ADD COLUMN unreviewed_at_ms INTEGER;");
 }
 
 /**

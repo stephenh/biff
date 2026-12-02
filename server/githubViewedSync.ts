@@ -40,8 +40,8 @@ export class GitHubViewedSync {
       const current = viewedSync(this.storage, scope);
       if (!current?.ready || current.head !== review.pr.head.sha || current.base !== review.pr.base.sha) {
         if (reporter) {
-          // Source classification may take seconds; remote approvals must be imported
-          // before a ready file can accept user edits, not after those edits.
+          // Source classification may take seconds. Import remote approvals before any file
+          // is ready, so hunks do not flip to approved while the reader is looking at them.
           const files = splitSemanticChanges(parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files));
           if (files.length !== review.pr.changed_files) throw new Error("Incomplete GitHub comparison; refresh the PR to retry");
           const token = beginHunkReconciliation(this.storage, scope, "pr");

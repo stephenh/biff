@@ -61,7 +61,7 @@ export function prepareGitHubViewed(storage: Storage, scope: string, head: strin
     if (viewedSync(storage, scope)?.head === head) return true;
     for (const unit of units) {
       const id = logicalHunk(storage.db, review, unit);
-      if (remote.files[unit.path] === "VIEWED") storage.db.query("UPDATE logical_hunks SET reviewed_head=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL").run(head, new Date().toISOString(), id);
+      if (remote.files[unit.path] === "VIEWED") storage.db.query("UPDATE logical_hunks SET reviewed_head=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL AND unreviewed_at_ms IS NULL").run(head, new Date().toISOString(), id);
     }
     storage.db.query("UPDATE reviews SET viewed_sync_head=?,viewed_sync_base=NULL WHERE id=?").run(head, review);
     return true;
@@ -71,8 +71,9 @@ export function prepareGitHubViewed(storage: Storage, scope: string, head: strin
 /**
  * Observe GitHub's flags against an already reconciled comparison.
  *
- * A user action during the fetch invalidates its token. Import only once per head so an old remote
- * Viewed flag cannot overwrite newer local intent during retries or classification upgrades.
+ * The import skips hunks the reader approved or unreviewed, so an action during the fetch wins. Import
+ * only once per head so an old remote Viewed flag cannot overwrite newer local intent during retries
+ * or classification upgrades.
  */
 export function observeGitHubViewed(storage: Storage, scope: string, head: string, base: string, remote: ViewedFiles,
   token: HunkReconciliation, importRemote: boolean): Promise<boolean> {
@@ -91,7 +92,7 @@ export function observeGitHubViewed(storage: Storage, scope: string, head: strin
         ON CONFLICT(review_id,path) DO UPDATE SET github_viewed=excluded.github_viewed,sync_error=NULL`).run(review, path, Number(githubViewed));
       if (importRemote && previous?.head !== head && githubViewed) {
         db.query(`UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?
-          WHERE review_id=? AND path=? AND pr_head=? AND pr_reviewable=1 AND reviewed_at IS NULL`).run(head, new Date().toISOString(), review, path, head);
+          WHERE review_id=? AND path=? AND pr_head=? AND pr_reviewable=1 AND reviewed_at IS NULL AND unreviewed_at_ms IS NULL`).run(head, new Date().toISOString(), review, path, head);
       }
     }
     const paths = new Set(Object.keys(remote.files));
