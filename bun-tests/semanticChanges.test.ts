@@ -1,5 +1,5 @@
 import { followUpHunk, followUps } from "../server/followUps";
-import { reconcileFollowUps } from "../server/logicalHunks";
+import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "../server/logicalHunks";
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer, hydratePartialDiff, parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
@@ -163,7 +163,8 @@ describe("semanticChanges", () => {
       await followUpHunk(storage, "example/project/12", second, "old", true);
 
       // When the server reconciles the same patch at a new head
-      await reconcileFollowUps(storage, "example/project/12", patch, "new", "pr");
+      const token = beginHunkReconciliation(storage, "example/project/12", "pr");
+      await recordLatestHunks(storage, "example/project/12", await parsePatchHunks(patch, "new"), "new", "pr", token);
 
       // Then its independently computed identities preserve the flag
       expect(followUps(storage, "example/project/12")).toMatchObject([{ hash: second.hash }]);

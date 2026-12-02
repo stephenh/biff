@@ -3,7 +3,7 @@ import { Storage } from "../server/storage";
 import { PrActivity } from "../server/prActivity";
 import { beginHunkReconciliation, updateHunkApproval } from "../server/logicalHunks";
 import { recordPullRequest } from "../server/reviewStore";
-import { reconcilePrComparison } from "../server/prComparison";
+import { recordPrHunks } from "../server/prComparison";
 import { captureSinceReview, readSinceReview, recordSinceReview } from "../server/sinceReview";
 import { registerReviewChanges } from "../server/reviewChanges";
 import { createApi } from "../server/api";
@@ -32,7 +32,7 @@ describe("sinceReview", () => {
     current = { pr: { number: 1, title: "Review", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", draft: false, user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: comparisonBase, ref: "main" }, changed_files: 1 }, commit: "all", commits: [],
       patch: `diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-before\n+${contents}\n` };
     await recordPullRequest(storage, scope, [head], false, head);
-    await reconcilePrComparison(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents } }) }, scope, current, beginHunkReconciliation(storage, scope, "pr"));
+    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents } }) }, scope, current, beginHunkReconciliation(storage, scope, "pr"));
   }
 
   /** Publish a real receipt and advance membership using its admitted inventory. */

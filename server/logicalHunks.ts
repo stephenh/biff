@@ -134,25 +134,32 @@ export function beginHunkReconciliation(storage: Storage, scope: string, source:
   return beginReconciliation(storage, findReview(storage.db, scope)?.id ?? "", source);
 }
 
-/** Only complete comparisons can establish source presence and clear disconnected flags. */
-export async function reconcileFollowUps(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, scope, source), base?: string): Promise<void> {
+/** One hunk in the latest diff, with its text and, for classified PR diffs, whether it counts toward progress. */
+export type LatestHunk = ChangeIdentity & { reviewable?: boolean; text?: HunkText };
+
+/**
+ * Parse a patch into hunks without classifying import-only hunks.
+ *
+ * Without `reviewable`, recordLatestHunks leaves pr_reviewable unchanged, so only classifyPrHunks can change PR totals.
+ */
+export async function parsePatchHunks(patch: string, head: string): Promise<LatestHunk[]> {
   const files = patch.trim() ? parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files) : [];
-  if (patch.trim() && !files.length) throw new Error("Could not identify follow-up hunks from this diff");
+  if (patch.trim() && !files.length) throw new Error("Could not identify hunks from this diff");
   const semantic = splitSemanticChanges(files);
   const blocks = await identifyChanges(semantic);
   const metadata = await identifyMetadata(semantic, head);
   const texts = captureHunkTexts(semantic, blocks, metadata);
-  const units = [...blocks, ...metadata].map((unit) => ({ ...unit, text: texts.get(unit) }));
-  await reconcileHunks(storage, scope, units, head, source, token, base);
+  return [...blocks, ...metadata].map((unit) => ({ ...unit, text: texts.get(unit) }));
 }
 
 /**
- * Advance one source without erasing presence in the other source.
+ * Record which hunks the latest diff contains for one source, and mark every other hunk as gone from it.
  *
- * Generations reject stale fetches and same-head flag reversals. Durable comparison heads resume
- * reconciliation after restart, when no in-flight network requests can survive.
+ * Only a complete diff may call this, because absence clears presence and follow-up flags. Presence in
+ * the other source is untouched. Generations reject stale fetches and same-head flag reversals. Durable
+ * reconciled heads resume this work after a restart, when no in-flight network requests can survive.
  */
-export function reconcileHunks(storage: Storage, scope: string, blocks: (ChangeIdentity & { reviewable?: boolean; text?: HunkText })[], head: string,
+export function recordLatestHunks(storage: Storage, scope: string, blocks: LatestHunk[], head: string,
   source: "local" | "pr", token: HunkReconciliation, base?: string): Promise<boolean> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { PrActivity } from "../server/prActivity";
 import { beginHunkReconciliation, mergeLogicalHunks } from "../server/logicalHunks";
-import { reconcilePrComparison } from "../server/prComparison";
+import { recordPrHunks } from "../server/prComparison";
 import { findReview, recordPullRequest } from "../server/reviewStore";
 import { backfillHunkHistory, readHunkHistory, seeHunk } from "../server/hunkHistory";
 import { captureSinceReview, recordSinceReview } from "../server/sinceReview";
@@ -32,7 +32,7 @@ describe("hunkHistory", () => {
   async function reconcile(sha: string, content: string, line = 1, comparisonBase = base, reviewScope = scope, changedFiles = 1) {
     const review: GitHubReview = { pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", draft: false, user: { login: "author" }, head: { sha, ref: "feature" }, base: { sha: comparisonBase, ref: "main" }, changed_files: changedFiles }, commit: "all", commits: [], patch: patch(content, line) };
     await recordPullRequest(storage, reviewScope, [sha], false, sha);
-    return reconcilePrComparison(storage, { pullRequest: async () => review.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before\n" }, newFile: { name: "example.ts", contents: content + "\n" } }) }, reviewScope, review, beginHunkReconciliation(storage, reviewScope, "pr"));
+    return recordPrHunks(storage, { pullRequest: async () => review.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before\n" }, newFile: { name: "example.ts", contents: content + "\n" } }) }, reviewScope, review, beginHunkReconciliation(storage, reviewScope, "pr"));
   }
 
   /** Keep the submitted comparison available to the legacy backfill path. */

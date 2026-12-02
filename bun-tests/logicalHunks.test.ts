@@ -1,7 +1,7 @@
 import { reviewIdentity } from "../server/reviewStore";
 import { updateDiscussion, readDiscussion } from "../server/discussionThreads";
 import { followUpHunk, followUps } from "../server/followUps";
-import { updateHunkApproval, hunkApprovals, reconcileFollowUps } from "../server/logicalHunks";
+import { updateHunkApproval, hunkApprovals, beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../server/storage";
@@ -61,7 +61,7 @@ describe("logicalHunks", () => {
     const comparison = patch + "@@ -20 +20 @@\n-beforeTwo();\n+afterTwo();\n";
 
     // When its current PR snapshot is processed
-    await reconcileFollowUps(storage, scope, comparison, "head", "pr");
+    await recordPatch(storage, scope, comparison, "head", "pr");
 
     // Then both edits are present and neither is implicitly approved
     expect(storage.db.query("SELECT old_line,pr_head,reviewed_at FROM logical_hunks ORDER BY old_line").all()).toEqual([
@@ -74,7 +74,7 @@ describe("logicalHunks", () => {
     const binary = "diff --git a/picture.png b/picture.png\nindex 1234567..abcdef0 100644\nBinary files a/picture.png and b/picture.png differ\n";
 
     // When its current comparison is processed
-    await reconcileFollowUps(storage, scope, binary, "head", "pr");
+    await recordPatch(storage, scope, binary, "head", "pr");
 
     // Then it contributes an unapproved metadata unit
     expect(storage.db.query("SELECT path,kind,pr_head,reviewed_at FROM logical_hunks").all()).toEqual([{ path: "picture.png", kind: "metadata", pr_head: "head", reviewed_at: null }]);
@@ -84,12 +84,12 @@ describe("logicalHunks", () => {
     // Given a file with an executable-bit change and a text edit
     const mode = patch.replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts");
     const [metadata] = await identifyMetadata(parseInput(mode), "head");
-    await reconcileFollowUps(storage, scope, mode, "head", "pr");
+    await recordPatch(storage, scope, mode, "head", "pr");
     await updateHunkApproval(storage, scope, metadata, true, "head");
     const before = await hunkApprovals(storage, scope);
 
     // When the text changes but the mode change is unchanged
-    await reconcileFollowUps(storage, scope, mode.replace("after();", "different();"), "new-head", "pr");
+    await recordPatch(storage, scope, mode.replace("after();", "different();"), "new-head", "pr");
 
     // Then the original metadata receipt remains approved and present
     expect(await hunkApprovals(storage, scope)).toEqual(before);
@@ -101,7 +101,7 @@ describe("logicalHunks", () => {
     await updateHunkApproval(storage, scope, block, true, "old");
 
     // When the new comparison contains the same edit twice
-    await reconcileFollowUps(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "new", "pr");
+    await recordPatch(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "new", "pr");
 
     // Then only the explicitly approved occurrence is approved
     expect(storage.db.query("SELECT old_line,reviewed_at IS NOT NULL AS approved FROM logical_hunks WHERE pr_head='new' ORDER BY old_line").all())
@@ -135,10 +135,10 @@ describe("logicalHunks", () => {
   test("a disappearing duplicate leaves one current unit without borrowing its sibling's approval", async () => {
     // Given an approved first occurrence followed by a second identical occurrence
     await updateHunkApproval(storage, scope, block, true, "old");
-    await reconcileFollowUps(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "duplicated", "pr");
+    await recordPatch(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "duplicated", "pr");
 
     // When the first occurrence disappears and only the second remains
-    await reconcileFollowUps(storage, scope, patch.replace("-1 +1", "-20 +20"), "single-again", "pr");
+    await recordPatch(storage, scope, patch.replace("-1 +1", "-20 +20"), "single-again", "pr");
 
     // Then completion sees exactly the surviving unapproved unit
     expect(storage.db.query("SELECT old_line,reviewed_at FROM logical_hunks WHERE pr_head='single-again'").all()).toEqual([{ old_line: 20, reviewed_at: null }]);
@@ -157,4 +157,9 @@ function thread(change: ChangeIdentity): ReviewThread {
     anchor: { path: change.path, side: "RIGHT", line: change.newLine, endLine: change.newLine, commitId: "head", excerpt: "after();" },
     hunk: { change, offset: 0, text: "after();" },
     messages: [{ id: "message", author: "user", body: "Question", sequence: 1, createdAt: "today" }] };
+}
+
+/** Record a patch's hunks the way the inbox and local reviews do, capturing the token before parsing. */
+async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, scope, source)) {
+  await recordLatestHunks(storage, scope, await parsePatchHunks(patch, head), head, source, token);
 }

@@ -1,5 +1,5 @@
 import { reviewIdentity, commentReadSnapshot } from "./reviewStore";
-import { needsFollowUpDiff, beginHunkReconciliation, reconcileFollowUps } from "./logicalHunks";
+import { needsFollowUpDiff, beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
@@ -319,7 +319,9 @@ export class Inbox {
     if (needsFollowUpDiff(this.storage, id, activity.head) && this.source.followUpSnapshot) {
       const token = beginHunkReconciliation(this.storage, id, "pr");
       const snapshot = await this.source.followUpSnapshot(row.repository.nameWithOwner, String(row.number), activity.head);
-      await reconcileFollowUps(this.storage, id, snapshot.patch, activity.head, "pr", token);
+      // Follow-ups only need presence, so this skips import-only classification.
+      const hunks = await parsePatchHunks(snapshot.patch, activity.head);
+      await recordLatestHunks(this.storage, id, hunks, activity.head, "pr", token);
     }
     await reconcileFollowUpThreads(this.storage, id, activity.events.filter((event) => event.key.startsWith("inline:")).map((event) => Number(event.key.slice(7))));
     if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion) this.db.transaction(() => {

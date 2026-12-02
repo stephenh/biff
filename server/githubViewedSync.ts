@@ -4,7 +4,7 @@ import { recordPullRequest } from "./reviewStore";
 import { beginHunkReconciliation } from "./logicalHunks";
 import type { GitHubReview, ViewedFiles, FileViewedState } from "../shared/types";
 import type { GitHub } from "./github";
-import { reconcilePrComparison } from "./prComparison";
+import { recordPrHunks } from "./prComparison";
 import { needsHunkHistory } from "./hunkHistory";
 import type { ReconciliationReporter } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -54,7 +54,7 @@ export class GitHubViewedSync {
           reporter.sharedReady();
           let reconciled = false;
           for (let attempt = 0; attempt < 3 && !reconciled; attempt++) {
-            reconciled = await reconcilePrComparison(this.storage, this.github, scope, review, beginHunkReconciliation(this.storage, scope, "pr"), reporter);
+            reconciled = await recordPrHunks(this.storage, this.github, scope, review, beginHunkReconciliation(this.storage, scope, "pr"), reporter);
           }
           if (!reconciled) throw new Error("Review changed during reconciliation; retry or refresh the review");
           // A user's edit after a file became ready must never be overwritten here.
@@ -63,7 +63,7 @@ export class GitHubViewedSync {
       } else if (needsHunkHistory(this.storage.db, scope, review.pr.head.sha, review.pr.base.sha)) {
         // A legacy comparison can have complete progress but no retained hunk text.
         // Use the patch already loaded for the viewer without reimporting approvals.
-        if (!await reconcilePrComparison(this.storage, this.github, scope, review, beginHunkReconciliation(this.storage, scope, "pr"), reporter)) {
+        if (!await recordPrHunks(this.storage, this.github, scope, review, beginHunkReconciliation(this.storage, scope, "pr"), reporter)) {
           throw new Error("PR changed while retaining historical hunks; refresh the review");
         }
       }
@@ -98,7 +98,7 @@ export class GitHubViewedSync {
   private async observe(scope: string, repo: string, number: string, review: GitHubReview, importRemote = true): Promise<boolean> {
     await recordPullRequest(this.storage, scope, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
     const token = beginHunkReconciliation(this.storage, scope, "pr");
-    if (!await reconcilePrComparison(this.storage, this.github, scope, review, token)) {
+    if (!await recordPrHunks(this.storage, this.github, scope, review, token)) {
       deferViewedSync(this.storage, scope, review.pr.head.sha);
       return false;
     }

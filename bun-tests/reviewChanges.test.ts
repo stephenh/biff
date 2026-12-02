@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { Inbox } from "../server/inbox";
 import { beginHunkReconciliation, hunkApprovals, updateHunkApprovals } from "../server/logicalHunks";
-import { reconcilePrComparison } from "../server/prComparison";
+import { recordPrHunks } from "../server/prComparison";
 import { recordPullRequest, findReview } from "../server/reviewStore";
 import { acknowledgeReviewChanges, reviewChangesStatus } from "../server/reviewChanges";
 import { inboxMatches } from "../shared/inbox";
@@ -44,7 +44,7 @@ describe("reviewChanges", () => {
   /** Exercise the same classified comparison used by dashboard thread synchronization. */
   async function reconcile() {
     await recordPullRequest(storage, id, [current.pr.head.sha], current.pr.state === "closed", current.pr.head.sha);
-    await reconcilePrComparison(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents: "after" } }) }, id, current, beginHunkReconciliation(storage, id, "pr"));
+    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents: "after" } }) }, id, current, beginHunkReconciliation(storage, id, "pr"));
   }
 
   /** Retain GitHub's receipt so later complete discussion snapshots do not remove the submitted review. */

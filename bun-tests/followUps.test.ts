@@ -1,5 +1,5 @@
 import { followUps, followUpHunk, followUpThread, reconcileFollowUpThreads } from "../server/followUps";
-import { hunkApprovals, reconcileFollowUps, beginHunkReconciliation, needsFollowUpDiff, reconcileHunks } from "../server/logicalHunks";
+import { hunkApprovals, beginHunkReconciliation, needsFollowUpDiff, parsePatchHunks, recordLatestHunks } from "../server/logicalHunks";
 import { reviewIdentity, localReview, recordPullRequest } from "../server/reviewStore";
 import { updateDiscussion } from "../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -52,7 +52,7 @@ describe("followUps", () => {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(storage, "example/project/12", block, "old", true);
       // When unrelated edits shift its coordinates
-      await reconcileFollowUps(storage, "example/project/12", patch.replace("-1 +1", "-20 +20"), "new", "pr");
+      await recordPatch(storage, "example/project/12", patch.replace("-1 +1", "-20 +20"), "new", "pr");
       // Then the flag follows its exact content
       expect(followUps(storage, "example/project/12")).toMatchObject([{ hash: block.hash }]);
     } finally { await storage.close(); }
@@ -65,7 +65,7 @@ describe("followUps", () => {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(storage, "example/project/12", block, "old", true);
       // When the new complete diff replaces the edit
-      await reconcileFollowUps(storage, "example/project/12", patch.replace("after();", "different();"), "new", "pr");
+      await recordPatch(storage, "example/project/12", patch.replace("after();", "different();"), "new", "pr");
       // Then the obsolete flag is gone
       expect(followUps(storage, "example/project/12")).toEqual([]);
     } finally { await storage.close(); }
@@ -80,7 +80,7 @@ describe("followUps", () => {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(storage, "jj/workspace/local", block, "unpublished", true);
       // When the older remote diff is reconciled
-      await reconcileFollowUps(storage, "example/project/12", "", "remote", "pr");
+      await recordPatch(storage, "example/project/12", "", "remote", "pr");
       // Then unpublished work stays flagged
       expect(followUps(storage, "jj/workspace/local")).toMatchObject([{ hash: block.hash, source: "local" }]);
       expect(followUps(storage, "example/project/12")).toEqual([]);
@@ -111,7 +111,7 @@ describe("followUps", () => {
       // And a reader flags a newer version while that fetch is pending
       await followUpHunk(storage, "example/project/12", block, "newer", true);
       // When the older complete diff arrives
-      await reconcileFollowUps(storage, "example/project/12", "", "old", "pr", token);
+      await recordPatch(storage, "example/project/12", "", "old", "pr", token);
       // Then the newer flag is retained
       expect(followUps(storage, "example/project/12")).toMatchObject([{ head: "newer" }]);
     } finally { await storage.close(); }
@@ -140,7 +140,7 @@ describe("relational followUps", () => {
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
 
     // When JJ rewrites the commit and the edit moves to a later line
-    await reconcileFollowUps(storage, local, patch.replace("-1 +1", "-20 +20"), "rewritten-sha", "local");
+    await recordPatch(storage, local, patch.replace("-1 +1", "-20 +20"), "rewritten-sha", "local");
 
     // Then the original identity and flag remain attached to the current local head
     expect(storage.db.query("SELECT id,follow_up,local_head,pr_head FROM logical_hunks").all()).toEqual([
@@ -152,10 +152,10 @@ describe("relational followUps", () => {
   test("PR disappearance hides a flag there while preserving its local presence", async () => {
     // Given one flagged edit observed in both sources
     await followUpHunk(storage, local, block, "local-head", true);
-    await reconcileFollowUps(storage, pr, patch, "pr-head", "pr");
+    await recordPatch(storage, pr, patch, "pr-head", "pr");
 
     // When only the PR loses the edit
-    await reconcileFollowUps(storage, pr, "", "next-pr-head", "pr");
+    await recordPatch(storage, pr, "", "next-pr-head", "pr");
 
     // Then PR counts and lists exclude it while local review can still act on it
     expect(followUps(storage, pr)).toEqual([]);
@@ -165,12 +165,12 @@ describe("relational followUps", () => {
   test("disappearance from both sources clears the flag without deleting the entity", async () => {
     // Given a flagged edit present locally and on the PR
     await followUpHunk(storage, local, block, "local-head", true);
-    await reconcileFollowUps(storage, pr, patch, "pr-head", "pr");
+    await recordPatch(storage, pr, patch, "pr-head", "pr");
     // And the local edit has disappeared
-    await reconcileFollowUps(storage, local, "", "next-local", "local");
+    await recordPatch(storage, local, "", "next-local", "local");
 
     // When the PR also loses it
-    await reconcileFollowUps(storage, pr, "", "next-pr", "pr");
+    await recordPatch(storage, pr, "", "next-pr", "pr");
 
     // Then the hunk survives with neither presence nor a follow-up flag
     expect(storage.db.query("SELECT follow_up,local_head,pr_head FROM logical_hunks").all()).toEqual([{ follow_up: 0, local_head: null, pr_head: null }]);
@@ -180,10 +180,10 @@ describe("relational followUps", () => {
   test("an automatically cleared flag does not return when its hunk reappears", async () => {
     // Given an edit whose last presence disappeared
     await followUpHunk(storage, pr, block, "old", true);
-    await reconcileFollowUps(storage, pr, "", "gone", "pr");
+    await recordPatch(storage, pr, "", "gone", "pr");
 
     // When its exact content returns in another commit
-    await reconcileFollowUps(storage, pr, patch, "returned", "pr");
+    await recordPatch(storage, pr, patch, "returned", "pr");
 
     // Then presence returns but the cleared user flag does not
     expect(storage.db.query("SELECT follow_up,pr_head FROM logical_hunks").all()).toEqual([{ follow_up: 0, pr_head: "returned" }]);
@@ -195,9 +195,9 @@ describe("relational followUps", () => {
     const older = beginHunkReconciliation(storage, pr, "pr");
     const newer = beginHunkReconciliation(storage, pr, "pr");
     const held = Promise.withResolvers<void>();
-    const pending = held.promise.then(() => reconcileFollowUps(storage, pr, "", "older", "pr", older));
+    const pending = held.promise.then(() => recordPatch(storage, pr, "", "older", "pr", older));
     // And the newer comparison finishes first
-    await reconcileFollowUps(storage, pr, patch, "newer", "pr", newer);
+    await recordPatch(storage, pr, patch, "newer", "pr", newer);
 
     // When the old empty response finally arrives
     held.resolve();
@@ -217,7 +217,7 @@ describe("relational followUps", () => {
     await followUpHunk(storage, pr, block, "head", true);
 
     // When the older response arrives
-    await reconcileFollowUps(storage, pr, "", "head", "pr", pending);
+    await recordPatch(storage, pr, "", "head", "pr", pending);
 
     // Then the latest intent survives and a fresh comparison is still required
     expect(followUps(storage, pr)).toMatchObject([{ head: "head" }]);
@@ -232,7 +232,7 @@ describe("relational followUps", () => {
     await followUpHunk(storage, pr, second, "old", true);
 
     // When the current comparison retains only the second duplicate
-    await reconcileHunks(storage, pr, [second], "new", "pr", beginHunkReconciliation(storage, pr, "pr"));
+    await recordLatestHunks(storage, pr, [second], "new", "pr", beginHunkReconciliation(storage, pr, "pr"));
 
     // Then only that exact duplicate remains flagged
     expect(followUps(storage, pr)).toEqual([{ ...second, type: "hunk", source: "pr", head: "new" }]);
@@ -283,4 +283,9 @@ function thread(id: string, block: ChangeIdentity): ReviewThread {
 function snapshot(): LocalReview {
   const revision = { commit_id: "shared", change_id: "change", description: "Review", author: { name: "Author", email: "author@example.com", timestamp: "today" } };
   return { workspace: { id: "workspace", path: "/workspace", name: "Workspace" }, bookmark: "feature", selected: revision, revisions: [revision], bookmarkTip: revision, patch };
+}
+
+/** Record a patch's hunks the way the inbox and local reviews do, capturing the token before parsing. */
+async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, scope, source)) {
+  await recordLatestHunks(storage, scope, await parsePatchHunks(patch, head), head, source, token);
 }

@@ -4,7 +4,7 @@ import { identifyChanges } from "../shared/changeProgress";
 import { captureHunkTexts } from "../shared/hunkText";
 import { Storage } from "../server/storage";
 import { ensureReview } from "../server/reviewStore";
-import { beginHunkReconciliation, hunkApprovals, reconcileHunks, mergeLogicalHunks } from "../server/logicalHunks";
+import { beginHunkReconciliation, hunkApprovals, recordLatestHunks, mergeLogicalHunks } from "../server/logicalHunks";
 import { readHunkHistory, readSeenHunks, seeHunk } from "../server/hunkHistory";
 import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
@@ -207,7 +207,7 @@ describe("seenHunks", () => {
     const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
     const blocks = await identifyChanges(files);
     const texts = captureHunkTexts(files, blocks);
-    await reconcileHunks(storage, reviewScope, blocks.map((block) => ({ ...block, text: texts.get(block) })), version.head, source, beginHunkReconciliation(storage, reviewScope, source), version.base);
+    await recordLatestHunks(storage, reviewScope, blocks.map((block) => ({ ...block, text: texts.get(block) })), version.head, source, beginHunkReconciliation(storage, reviewScope, source), version.base);
     return blocks;
   }
 });

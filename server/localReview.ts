@@ -3,7 +3,7 @@ import type { GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
 import type { LocalReview } from "../shared/types";
 import { localReview, closeReview } from "./reviewStore";
-import { beginHunkReconciliation, reconcileFollowUps } from "./logicalHunks";
+import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { acceptSnapshot } from "./reviewSnapshots";
 import { startReviewReconciliation } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -27,7 +27,11 @@ export async function prepareLocalReview(storage: Storage, snapshot: LocalReview
       snapshot.baseOverride = undefined;
     }
   }
-  if (snapshot.tip && !snapshot.baseOverride) await reconcileFollowUps(storage, identity.id, snapshot.patch, snapshot.selected.commit_id, "local", reconciliation, snapshot.base?.commit_id ?? "");
+  // Local reviews have no server-side progress totals, so they skip import-only classification.
+  if (snapshot.tip && !snapshot.baseOverride) {
+    const hunks = await parsePatchHunks(snapshot.patch, snapshot.selected.commit_id);
+    await recordLatestHunks(storage, identity.id, hunks, snapshot.selected.commit_id, "local", reconciliation, snapshot.base?.commit_id ?? "");
+  }
   // Local snapshots finish their inexpensive reconciliation inline, but expose the
   // same readiness contract as PRs so the viewer has no provider-specific polling.
   startReviewReconciliation(storage, `jj/${snapshot.workspace.id}/${identity.id}`, { head: snapshot.selected.commit_id, base: snapshot.base?.commit_id ?? null },

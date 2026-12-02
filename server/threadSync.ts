@@ -7,7 +7,7 @@ import type { CommentAttachment, DiscussionComment, DraftComment, GitHubReview, 
 import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
 import type { Storage } from "./storage";
-import { reconcilePrComparison } from "./prComparison";
+import { recordPrHunks } from "./prComparison";
 import { reviewReconciliation } from "./reviewReconciliation";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */
@@ -181,7 +181,7 @@ export class ThreadSync {
     const reconciliation = managed ? undefined : beginHunkReconciliation(this.storage, scope, "pr");
     const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
     const current = comparison.hunks;
-    if (reconciliation) await reconcilePrComparison(this.storage, this.github, scope, { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" }, reconciliation);
+    if (reconciliation) await recordPrHunks(this.storage, this.github, scope, { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" }, reconciliation);
     const changes: { id: string; original: string; hunk: ReviewThread["hunk"]; attachment: NonNullable<ReviewThread["attachment"]> }[] = [];
     for (const thread of discussion.threads) {
       if (thread.discarded && !thread.messages[0]?.published) continue;
