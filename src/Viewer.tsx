@@ -123,7 +123,7 @@ export function Viewer(props: ViewerProps) {
     ?? readReviewPosition(positionScope, initialRoute.current?.file === undefined ? undefined : files[position.fileIndex]?.name));
   const index = position.fileIndex;
   const reconciliation = useReconciliation(props.reconciliation ? props.progressEndpoint : undefined, props.progressHead, props.comparisonBase ?? null, files[index]?.name ?? "");
-  const progress = useChangeProgress(files, props.progressEndpoint, props.progressHead, props.reconciliation ? reconciliation.status?.files ?? {} : undefined);
+  const progress = useChangeProgress(files, props.progressEndpoint, props.progressHead);
   const [source, setSource] = useState(props.source ?? "Example changes");
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
@@ -271,7 +271,9 @@ export function Viewer(props: ViewerProps) {
     }
     return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; }` : ""}`;
   }, [progress.blocks, progress.reviewed, index, file, sinceReview.data]);
-  const sourceReady = reconciliation.ready && props.reviewStateReady !== false && (!needsImportSource || sourceContents.current.has(file) || !props.reconciliation && sourceFailures.current.has(file)) && (!props.progressEndpoint || progress.ready || !props.reconciliation && Boolean(progress.error));
+  // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
+  // classification job feeds background totals and GitHub Viewed sync, so the file never waits for it.
+  const sourceReady = !reconciliation.stale && props.reviewStateReady !== false && (!needsImportSource || sourceContents.current.has(file) || !props.reconciliation && sourceFailures.current.has(file)) && (!props.progressEndpoint || progress.ready || !props.reconciliation && Boolean(progress.error));
   const finishRender = useStableCallback(() => {
     scrollToHunk();
     finishImportPreparation();
@@ -1324,7 +1326,7 @@ export function Viewer(props: ViewerProps) {
             <span aria-label={`File ${index + 1} of ${files.length}`}><strong>{index + 1}</strong> / {files.length}</span>
           </div>
           <FileRail entries={entries} index={index} viewedFiles={reviewedFiles} unreadThreads={unreadThreadsByFile} onSelect={jumpToFile} onOpenComments={(fileIndex) => { if (fileIndex !== index) jumpToFile(fileIndex); setFileCommentsOpen(true); }} currentReviewToggle={props.progressEndpoint &&
-              <button type="button" className="file-review-toggle" aria-label="File reviewed" aria-pressed={sourceReady && isFileReviewed(index)} disabled={!progress.ready || !sourceReady || isAutoReviewedFile(file.name)} onClick={() => progress.saveFile(index, !isFileReviewed(index))} title={isAutoReviewedFile(file.name) ? "Auto-reviewed; excluded from hunk totals" : !sourceReady ? "Reconciling…" : isFileReviewed(index) ? "Mark file unreviewed" : "Mark whole file reviewed"}>
+              <button type="button" className="file-review-toggle" aria-label="File reviewed" aria-pressed={sourceReady && isFileReviewed(index)} disabled={!progress.ready || !sourceReady || isAutoReviewedFile(file.name)} onClick={() => progress.saveFile(index, !isFileReviewed(index))} title={isAutoReviewedFile(file.name) ? "Auto-reviewed; excluded from hunk totals" : !sourceReady ? "Loading…" : isFileReviewed(index) ? "Mark file unreviewed" : "Mark whole file reviewed"}>
                 <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle className="progress-track" cx="10" cy="10" r="7" /><circle className="progress-fill" cx="10" cy="10" r="7" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - (fileBlocks.length ? reviewedBlockCount / fileBlocks.length * 100 : sourceReady && isFileReviewed(index) ? 100 : 0)} transform="rotate(-90 10 10)" /></svg>
               </button>
           } currentProgress={props.progressEndpoint &&

@@ -3,10 +3,15 @@ import type { ReconciliationStatus } from "../shared/reconciliation";
 import { post, request } from "./api";
 import { useActivity } from "./activity";
 
-/** Poll one review inventory; navigation changes polling speed, not the API's scope. */
+/**
+ * Poll one review inventory; navigation changes polling speed, not the API's scope.
+ *
+ * Files never wait for this job. Only `stale` blocks the viewer: the server is reconciling a newer comparison than the one displayed.
+ */
 export function useReconciliation(endpoint: string | undefined, head: string | undefined, base: string | null, file: string) {
   const [result, setResult] = useState<{ endpoint: string; status: ReconciliationStatus }>();
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const status = result && result.endpoint === endpoint && result.status.head === head && result.status.base === base ? result.status : undefined;
   useActivity({ scope: endpoint ? `reconciliation:${endpoint}` : undefined, label: status ? `Prepare review files · ${Object.values(status.files).filter((state) => state === "ready").length}/${Object.keys(status.files).length} ready` : "Prepare review files", loading: Boolean(endpoint) && !error && (!status || status.state === "running"), error: error || status?.error, retry: () => void retry() });
@@ -18,6 +23,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
     let busy = false;
     let finished = false;
     setError("");
+    setStale(false);
 
     /** Never overlap requests or poll a hidden tab; terminal states require explicit retry. */
     async function poll() {
@@ -29,6 +35,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
         if (controller.signal.aborted) return;
         if (next.head !== head || next.base !== base) {
           setError("This review comparison changed. Refresh the page to load the latest diff.");
+          setStale(true);
           finished = true;
           return;
         }
@@ -55,5 +62,5 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
-  return { status, ready: !endpoint || status?.files[file] === "ready", complete: !endpoint || status?.state === "ready", error: error || status?.error, retry };
+  return { status, stale, complete: !endpoint || status?.state === "ready", error: error || status?.error, retry };
 }
