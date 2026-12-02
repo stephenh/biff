@@ -232,7 +232,7 @@ describe("discussion", () => {
     expect(published).toMatchObject([{ commit_id: remoteHead, line: 2 }]);
   });
 
-  test("a different PR base file cannot receive the local comment", async () => {
+  test("a different PR base still receives a comment whose lines are unchanged", async () => {
     // Given identical head content but different old-side source on the PR
     const discussion = await comment();
     await request(`${pr}/review`);
@@ -242,8 +242,8 @@ describe("discussion", () => {
     // When publishing the local snapshot's comment
     await request(`${local}/discussion`, { action: "publish", threadId: discussion.threads[0].id });
 
-    // Then the source mismatch prevents publication
-    expect(published).toEqual([]);
+    // Then the comment recovers onto the same unchanged lines, because only the old side moved
+    expect(published).toMatchObject([{ path: "file.ts", side: "RIGHT", start_line: 1, line: 2 }]);
   });
 
   test("an attached agent receives comments saved through the ordinary bookmark endpoint", async () => {

@@ -32,6 +32,8 @@ describe("viewedFiles", () => {
 
   test("GitHub file flags and retry errors survive restart", async () => {
     // Given a stored GitHub Viewed flag with a saved error
+    // And a comparison that finished classifying, so the flag is no longer syncing
+    storage.db.query("UPDATE reviews SET viewed_sync_base='base',pr_reconciled_head='head',pr_reconciled_base='base' WHERE id=?").run(id);
     // When the database reopens
     await reopen();
 

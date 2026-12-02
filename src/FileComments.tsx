@@ -76,8 +76,11 @@ export function FileComments(props: {
     if (inThread) return;
     const button = dialog.current?.querySelector<HTMLButtonElement>(`[data-comment-index="${active}"]`);
     // An empty scope removes the focused thread. Keep focus inside the dialog
-    // so the next h/l keypress still reaches its keyboard handler.
-    const target = button ?? dialog.current?.querySelector<HTMLElement>('.file-comments-scope [aria-pressed="true"], .modal-close');
+    // so the next h/l keypress still reaches its keyboard handler. The header's
+    // Activity popover has its own hidden close button, which cannot take focus.
+    const scope = dialog.current?.querySelector<HTMLElement>('.file-comments-scope [aria-pressed="true"]');
+    const close = [...dialog.current?.querySelectorAll<HTMLElement>(".modal-close") ?? []].find((entry) => !entry.closest("[popover]"));
+    const target = button ?? scope ?? close;
     target?.focus({ preventScroll: true });
     button?.scrollIntoView({ block: "nearest" });
   }, [active, activeId, inThread, reviewWide]);

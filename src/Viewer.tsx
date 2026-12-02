@@ -1329,10 +1329,12 @@ export function Viewer(props: ViewerProps) {
               <button type="button" className="file-review-toggle" aria-label="File reviewed" aria-pressed={sourceReady && isFileReviewed(index)} disabled={!progress.ready || !sourceReady || isAutoReviewedFile(file.name)} onClick={() => progress.saveFile(index, !isFileReviewed(index))} title={isAutoReviewedFile(file.name) ? "Auto-reviewed; excluded from hunk totals" : !sourceReady ? "Loading…" : isFileReviewed(index) ? "Mark file unreviewed" : "Mark whole file reviewed"}>
                 <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle className="progress-track" cx="10" cy="10" r="7" /><circle className="progress-fill" cx="10" cy="10" r="7" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - (fileBlocks.length ? reviewedBlockCount / fileBlocks.length * 100 : sourceReady && isFileReviewed(index) ? 100 : 0)} transform="rotate(-90 10 10)" /></svg>
               </button>
-          } currentProgress={props.progressEndpoint &&
-              <span className="change-progress" role="progressbar" aria-label="Change review progress" aria-valuemin={0} aria-valuemax={Math.max(1, fileBlocks.length)} aria-valuenow={progress.ready ? reviewedBlockCount : undefined} aria-valuetext={progress.ready ? `${reviewedBlockCount} of ${fileBlocks.length} changes reviewed` : "Loading review progress"}>
+          } currentProgress={props.progressEndpoint && (isAutoReviewedFile(file.name)
+              // Generated files have no reviewable hunks; "0/0" would read like an unfinished file.
+              ? <span className="change-progress" title="Excluded from hunk totals">Auto-reviewed</span>
+              : <span className="change-progress" role="progressbar" aria-label="Change review progress" aria-valuemin={0} aria-valuemax={Math.max(1, fileBlocks.length)} aria-valuenow={progress.ready ? reviewedBlockCount : undefined} aria-valuetext={progress.ready ? `${reviewedBlockCount} of ${fileBlocks.length} changes reviewed` : "Loading review progress"}>
                 <span aria-hidden="true">{progress.ready ? `${reviewedBlockCount}/${fileBlocks.length}` : "…"}</span>
-              </span>
+              </span>)
           } />
           {!searchControlTarget && <div className="file-search"><button onClick={openReviewSearch} title="Find files and symbols (Ctrl/Cmd+F)" aria-label="Find in review">⌕ Find</button></div>}
           </div>
@@ -1401,7 +1403,7 @@ export function Viewer(props: ViewerProps) {
       </DiffPanes>
       </div>
 
-      {filePickerOpen && <FilePicker files={files} index={index} viewedFiles={reviewedFiles} hunkProgress={props.progressEndpoint ? fileHunkProgress : undefined} progressReady={progress.ready} onSelect={jumpToFile} onClose={() => setFilePickerOpen(false)} />}
+      {filePickerOpen && <FilePicker files={files} index={index} viewedFiles={reviewedFiles} hunkProgress={props.progressEndpoint ? fileHunkProgress : undefined} progressReady={!props.progressEndpoint || progress.ready} onSelect={jumpToFile} onClose={() => setFilePickerOpen(false)} />}
       {symbolPicker && <SymbolPicker index={symbols.index} candidates={symbolPicker.candidates} activityScope={symbols.scope} onSelect={(symbol) => goToSymbol(symbol, symbolPicker.origin)} onClose={() => setSymbolPicker(undefined)} />}
       {fileCommentsOpen && <FileComments files={files} path={file.name} threads={commentThreads} saveScope={resolutionScope} publicationScope={props.progressEndpoint ? `github-comments:${props.progressEndpoint}` : undefined} returnFocus={viewport.current} threadContent={props.commentContent} activeThreadId={props.activeCommentId} onRead={props.onReadComment} onComplete={props.onResolveComment ? resolutions.complete : undefined} onGoToCode={jumpToCode} onResolve={props.onResolveComment ? resolveComment : undefined} onReply={(selection) => props.onOpenComments?.(selection)} onClose={() => setFileCommentsOpen(false)} />}
       {lineThreadPicker && <LineThreadPicker selection={lineThreadPicker} threads={commentThreads.filter((thread) => lineThreadPicker.threadIds?.includes(thread.id))} onClose={() => setLineThreadPicker(undefined)} onSelect={(thread) => {

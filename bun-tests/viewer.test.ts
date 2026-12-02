@@ -107,6 +107,7 @@ describe("viewer", () => {
     const deletions = page!.locator('[data-content] > [data-line-type="change-deletion"]');
 
     // When the reader disables collapsing
+    await page!.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page!.getByRole("button", { name: "Settings", exact: true }).click();
     await page!.getByLabel("Collapse deleted lines").uncheck();
     await page!.keyboard.press("Escape");

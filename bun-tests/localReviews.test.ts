@@ -285,10 +285,10 @@ describe("localReviews", () => {
     const page = await browser.newPage();
     try {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
-      await browserExpect(page.getByRole("checkbox", { name: "File reviewed" })).toBeEnabled();
+      await browserExpect(page.getByRole("button", { name: "File reviewed" })).toBeEnabled();
 
       // When the whole file is reviewed and the page reloads
-      await page.getByRole("checkbox", { name: "File reviewed" }).click();
+      await page.getByRole("button", { name: "File reviewed" }).click();
       await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
       await page.reload();
 
@@ -304,12 +304,12 @@ describe("localReviews", () => {
     try {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
       await page.locator("[data-biff-focused]").waitFor();
-      await browserExpect(page.getByRole("checkbox", { name: "File reviewed" })).toBeEnabled();
+      await browserExpect(page.getByRole("button", { name: "File reviewed" })).toBeEnabled();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByRole("checkbox", { name: "File reviewed" })).toBeChecked();
+      await browserExpect(page.getByRole("button", { name: "File reviewed" })).toHaveAttribute("aria-pressed", "true");
 
       // When the file is marked unreviewed
-      await page.getByRole("checkbox", { name: "File reviewed" }).click();
+      await page.getByRole("button", { name: "File reviewed" }).click();
 
       // Then its blocks need review again
       await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "0 of 1 changes reviewed");
@@ -395,8 +395,9 @@ describe("localReviews", () => {
       await browserExpect(page.getByRole("dialog")).toBeVisible();
       const overlay = await page.getByRole("dialog").boundingBox();
 
-      // Then the overlay starts immediately below the selected row instead of at a fixed page offset
-      expect(overlay!.y).toBeCloseTo(line!.y + line!.height, 0);
+      // Then the overlay starts just below the selected row instead of at a fixed page offset.
+      // commentOverlayStyle leaves an 8px gap so the dialog never touches the source line.
+      expect(overlay!.y).toBeCloseTo(line!.y + line!.height + 8, 0);
     } finally { await page.close(); }
   });
   test("the same conversation starts a new session for a new review lifetime", async () => {

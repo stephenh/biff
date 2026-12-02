@@ -86,7 +86,10 @@ function HunkProgress(props: { file: FileDiffMetadata; progress?: FileHunkProgre
   const automatic = isAutoReviewedFile(props.file.name);
   const total = props.progress?.total ?? changeStarts(props.file).length;
   const reviewed = props.progress?.reviewed ?? (props.viewed ? total : 0);
-  const label = automatic ? "Auto-reviewed; excluded from hunk totals" : !props.ready ? "Loading hunk progress" : `${reviewed} of ${total} hunks reviewed`;
+  // Raw patches have totals but no reviewed marks, so "0 of N reviewed" would claim state Biff never saved.
+  const unsaved = !props.progress && !props.viewed;
+  const label = automatic ? "Auto-reviewed; excluded from hunk totals" : !props.ready ? "Loading hunk progress"
+    : unsaved ? `${total} ${total === 1 ? "hunk" : "hunks"}` : `${reviewed} of ${total} hunks reviewed`;
   const fraction = automatic ? 1 : !props.ready ? 0 : total ? reviewed / total : props.viewed ? 1 : 0;
   return <ProgressRing label={label} fraction={fraction} />;
 }

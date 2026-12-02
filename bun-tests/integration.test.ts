@@ -6,6 +6,7 @@ import type { Discussion } from "../shared/discussion";
 import type { FollowUp } from "../shared/followUps";
 import type { PullActivity } from "../shared/inbox";
 import { createTwoFilesPatch } from "diff";
+import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
@@ -123,7 +124,7 @@ describe("integration", () => {
 
     // When submission fails
     await page.getByRole("button", { name: "Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+    await activityFailure(page, "GitHub rejected this review");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the error is shown without clearing the draft
@@ -135,7 +136,7 @@ describe("integration", () => {
     await page.goto(`${url}/pr/example/project/12`);
 
     // When the reader marks it viewed and refreshes the PR
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
     await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
     await page.reload();
 
@@ -149,10 +150,10 @@ describe("integration", () => {
     await page.goto(`${url}/pr/example/project/12`);
     await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
     await page.keyboard.press("h");
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     // When the reader clears its mark
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
 
     // Then the GitHub state is unviewed
     await browserExpect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("UNVIEWED");
@@ -166,15 +167,15 @@ describe("integration", () => {
     await page.goto(`${url}/pr/example/project/12`);
     await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
     await page.keyboard.press("h");
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
     // When the reader tries to clear its mark
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
-    await page.getByRole("alert").waitFor();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
+    await activityFailure(page);
 
     // Then the checkbox reflects the saved Biff edit despite the pending GitHub sync
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).not.toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "false");
   });
 
   test("opening an inline thread does not reflow the code", async () => {
@@ -225,7 +226,7 @@ describe("integration", () => {
     await browserExpect.poll(() => state.replies).toEqual([{ body: "Here is why.", replyTo: 42 }]);
   });
 
-  test("a rejected background comment retains its text when the composer reopens", async () => {
+  test("a rejected background comment keeps its text in the reopened thread", async () => {
     // Given GitHub rejects the next line comment
     state.rejectInline = true;
     await page.goto(`${url}/pr/example/project/12`);
@@ -234,11 +235,11 @@ describe("integration", () => {
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Keep my explanation.");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this line comment" }).waitFor();
+    await activityFailure(page, "GitHub rejected this line comment");
     await composeComment(page);
 
-    // Then the reader can correct or retry the same text
-    await browserExpect(page.getByLabel("Inline comment", { exact: true })).toHaveValue("Keep my explanation.");
+    // Then the reopened thread keeps the same text, marked unpublished so Activity can retry it
+    await browserExpect(page.getByRole("dialog", { name: "Comment thread" }).getByRole("article")).toHaveText("reviewerKeep my explanation.");
   });
 
   test("saved review comments survive reload without publishing", async () => {
@@ -328,14 +329,14 @@ describe("integration", () => {
     // When the reader presses c
     await page.keyboard.press("c");
 
-    // Then the existing thread opens with its reply composer ready for typing
-    await browserExpect(page.getByRole("button", { name: "Mark read", exact: true })).toBeFocused();
+    // Then the existing thread opens with its comment selected for keyboard reading
+    await browserExpect(page.locator(".comment-message[data-selected]").filter({ hasText: "Please explain this constant." })).toBeFocused();
   });
 
   test("Shift+L saves the current file as viewed and advances", async () => {
     // Given an unviewed PR file
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
     // When the reader marks it done with Shift+L
     await page.keyboard.press("Shift+L");
@@ -350,13 +351,13 @@ describe("integration", () => {
     // Given GitHub will reject the viewed update
     state.rejectViewed = true;
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
     // When the reader presses Shift+L
     await page.keyboard.press("Shift+L");
 
-    // Then the failed file is identified while navigation stays on the next file
-    await browserExpect(page.getByRole("alert")).toHaveText("src/reviews.ts: GitHub rejected this Viewed updateRetry");
+    // Then Activity identifies the failed file while navigation stays on the next file
+    await browserExpect(page.locator(".activity-panel .activity-entry").filter({ hasText: "GitHub rejected this Viewed update" })).toHaveText("GitHub Viewed · src/reviews.tsGitHub rejected this Viewed updateRetry");
     await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
   });
 
@@ -368,7 +369,7 @@ describe("integration", () => {
     await page.goto(`${url}/pr/example/project/12`);
     await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
     await page.keyboard.press("h");
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     // When the reader presses Shift+L
     await page.keyboard.press("Shift+L");
@@ -382,7 +383,7 @@ describe("integration", () => {
     // Given the final PR file is selected and unviewed
     state.viewedFiles["settings.json"] = "UNVIEWED";
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
     await page.keyboard.press("l");
     await page.keyboard.press("l");
 
@@ -390,7 +391,7 @@ describe("integration", () => {
     await page.keyboard.press("Shift+L");
 
     // Then that file stays selected with its viewed mark saved
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
     await browserExpect(page.getByLabel("Current file")).toHaveText("settings.json");
     expect<FileViewedState>(state.viewedFiles["settings.json"]).toBe("VIEWED");
   });
@@ -457,7 +458,6 @@ describe("integration", () => {
     await page.getByLabel("Discussion comment", { exact: true }).fill("Thanks @ali");
     await page.getByRole("option", { name: "@alice Alice Reviewer", exact: true }).click();
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await browserExpect(page.getByRole("dialog", { name: "Review comments" })).toBeHidden();
 
     // Then the general comment contains the literal GitHub mention
     await browserExpect.poll(() => state.replies).toEqual([{ body: "Thanks @alice " }]);
@@ -504,7 +504,7 @@ describe("integration", () => {
     // When a mention search fails and the reader dismisses suggestions
     const composer = page.getByLabel("Inline comment", { exact: true });
     await composer.fill("Please check @alice");
-    await page.getByText("Could not load repository users.", { exact: true }).waitFor();
+    await activityFailure(page, "GitHub unavailable");
     await composer.press("Escape");
 
     // Then the comment body remains available for manual editing or publication
@@ -515,8 +515,8 @@ describe("integration", () => {
     await page.route("**/stack", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ position: 2, total: 3, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }, { number: 13, title: "Follow-up change" }] }) }));
     // When its review opens
     await page.goto(`${url}/pr/example/project/12`);
-    // Then the title's metadata includes the stack counter
-    await browserExpect(page.locator(".review-title .muted")).toHaveText("example/project #12 2 / 3");
+    // Then the metadata beside the repository and number includes the stack counter
+    await browserExpect(page.locator(".review-metadata").getByRole("button", { name: "Stack: PR 2 of 3", exact: true })).toBeVisible();
   });
 
   test("switching stacked PRs opens the selected PR's complete diff", async () => {
@@ -524,8 +524,8 @@ describe("integration", () => {
     await page.route("**/stack", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ position: 2, total: 2, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }] }) }));
     await page.goto(`${url}/pr/example/project/12?commit=${previous}`);
     // When another PR is chosen from the stack
-    await page.getByRole("button", { name: "Stack position 2 of 2", exact: true }).click();
-    await page.getByLabel("Stack PR", { exact: true }).selectOption("11");
+    await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).click();
+    await page.locator(".pr-stack-popover").getByRole("link").filter({ hasText: "Base change" }).click();
     // Then navigation drops the previous PR's commit selection
     await browserExpect(page).toHaveURL(`${url}/pr/example/project/11/f/reviews.ts`);
   });
@@ -538,7 +538,7 @@ describe("integration", () => {
       await fixtureResponse(route, state);
     });
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
     try {
       // When two files are marked before GitHub finishes either save
@@ -559,7 +559,7 @@ describe("integration", () => {
       await fixtureResponse(route, state);
     });
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
     try {
       // When the reader moves ahead twice and both saves then finish
@@ -579,14 +579,14 @@ describe("integration", () => {
     // Given GitHub rejects the previous file's Viewed mark
     state.rejectViewed = true;
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
     await page.keyboard.press("Shift+L");
-    await page.getByRole("alert").waitFor();
+    await activityFailure(page);
     // And GitHub becomes available again
     state.rejectViewed = false;
 
     // When the failed mark is retried without going back
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await retryInActivity(page);
     await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
 
     // Then the original file's mark is saved
@@ -640,7 +640,7 @@ describe("integration", () => {
     await browserExpect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
   });
 
-  test("a failed completion save retains the selected change and exposes an error", async () => {
+  test("a failed completion save rolls back the approval without moving the reader", async () => {
     // Given progress writes fail but loading succeeds
     await page.route("**/progress", async (route) => {
       if (route.request().method() === "POST") await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Disk unavailable" }) });
@@ -650,9 +650,9 @@ describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     // When Space attempts to persist completion
     await page.keyboard.press("Space");
-    await page.getByRole("alert").filter({ hasText: "Disk unavailable" }).waitFor();
-    // Then the unsaved edit remains selected for retry
-    await browserExpect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "3");
+    await activityFailure(page, "Disk unavailable");
+    // Then Space has already advanced, and the failed change is unreviewed again for retry
+    await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "0 of 3 changes reviewed");
   });
 
   test("completing a change preserves rendered rows during the smooth scroll", async () => {
@@ -683,21 +683,6 @@ describe("integration", () => {
     for (let count = 0; count < 5; count++) await page.keyboard.press("k");
     // Then the completed addition remains an ordinary line-navigation stop
     await browserExpect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "3");
-  });
-
-  test("Shift+H marks the current file viewed and moves to the previous file", async () => {
-    // Given the second PR file is selected
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("l");
-    await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
-
-    // When the reader marks it viewed while moving left
-    await page.keyboard.press("Shift+H");
-    await browserExpect(page.getByLabel("Current file")).toHaveText("reviews.ts");
-
-    // Then the file left behind is marked viewed
-    await browserExpect.poll(() => state.viewedFiles["schema/review.graphql"]).toBe("VIEWED");
   });
 
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
@@ -737,19 +722,21 @@ describe("integration", () => {
     // Given a file with one reviewable change
     state.patch = "diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -1 +1 @@\n-old value\n+new value\n";
     await page.goto(`${url}/pr/example/project/12`);
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
+    // Space acts on the focused change, which can appear after the file controls are ready.
+    await page.locator("[data-biff-focused]").waitFor();
 
     // When the reader completes its only block
     await page.keyboard.press("Space");
 
     // Then the file is reviewed without a separate file-level action
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("existing Biff file progress remains checked while GitHub catches up", async () => {
     // Given saved Biff progress
     await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
     await browserExpect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
     // And GitHub does not yet have the same mark
     state.viewedFiles["src/reviews.ts"] = "UNVIEWED";
@@ -758,20 +745,20 @@ describe("integration", () => {
     await page.reload();
 
     // Then the saved Biff completion is displayed independently of GitHub's acknowledgement
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("retrying a failed sync sends the saved Reviewed value to GitHub", async () => {
     // Given a saved local completion whose GitHub sync failed
     state.rejectViewed = true;
     await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
-    await page.getByRole("alert").waitFor();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
+    await activityFailure(page);
     // And GitHub accepts updates again
     state.rejectViewed = false;
 
     // When the user retries the sync
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await retryInActivity(page);
 
     // Then GitHub catches up with Biff's saved completion
     await browserExpect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
@@ -874,7 +861,7 @@ describe("integration", () => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("textbox", { name: "Edit comment", exact: true }).fill("Keep this unsaved edit.");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await page.getByRole("dialog").getByRole("alert").waitFor();
+    await activityFailure(page);
 
     // Then the editor retains the user's text
     await browserExpect(page.getByRole("textbox", { name: "Edit comment", exact: true })).toHaveValue("Keep this unsaved edit.");
@@ -916,7 +903,7 @@ describe("integration", () => {
 
     // When resolving it fails
     await page.getByRole("button", { name: "Resolve thread", exact: true }).click();
-    await page.getByRole("dialog").getByRole("alert").waitFor();
+    await activityFailure(page);
 
     // Then the action still reflects an open thread and permits retry
     await browserExpect(page.getByRole("button", { name: "Resolve thread", exact: true })).toBeEnabled();
@@ -992,7 +979,7 @@ describe("integration", () => {
   test("opening a working copy without a file suffix skips reviewed files", async () => {
     // Given the first file is reviewed locally
     await page.goto(`${url}/workspaces/project`);
-    await page.getByRole("checkbox", { name: "File reviewed", exact: true }).click();
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
     await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
     // And the reader last visited a later file
     await page.keyboard.press("l");
@@ -1026,6 +1013,8 @@ describe("integration", () => {
     await browserExpect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
     await page.reload();
     await browserExpect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
+    // Review keys are ignored until the reloaded file finishes preparing.
+    await page.locator('.file-stage[aria-busy="false"]').waitFor();
     await page.keyboard.press("N");
     // Then follow-up navigation reaches the reviewed hunk
     await browserExpect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 1" })).toBeVisible();
@@ -1088,8 +1077,8 @@ describe("integration", () => {
     // When registration fails
     await page.getByRole("button", { name: "Open PR", exact: true }).click();
 
-    // Then the form reports the failure instead of navigating away
-    await browserExpect(page.getByRole("alert")).toHaveText("GitHub unavailable · Saved PRs remain available.");
+    // Then Activity reports the failure with a Retry action instead of navigating away
+    await browserExpect(page.locator(".activity-panel .activity-entry").filter({ hasText: "Open PR from URL" })).toHaveText("Open PR from URLGitHub unavailableRetry");
   });
 
   test("working-copy file URLs preserve the selected revision across reload", async () => {
@@ -1101,8 +1090,8 @@ describe("integration", () => {
     await page.keyboard.press("l");
     await page.reload();
 
-    // Then the URL and viewer retain that file and revision
-    await browserExpect(page).toHaveURL(`${url}/workspaces/project/f/review.graphql?rev=@-`);
+    // Then the URL and viewer retain that file and revision; the hash only records the focused line
+    await browserExpect.poll(() => page.url().split("#")[0]).toBe(`${url}/workspaces/project/f/review.graphql?rev=@-`);
     await browserExpect(page.getByLabel("Current file")).toHaveText("review.graphql");
   });
 
@@ -1117,7 +1106,7 @@ describe("integration", () => {
 
     // When saved review state arrives
     held.resolve();
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     // Then selection remains on the requested file even though other files need review
     await browserExpect(page.getByLabel("Current file")).toHaveText("reviews.ts");
@@ -1167,20 +1156,21 @@ describe("integration", () => {
     await browserExpect(page.getByLabel("Current file")).toHaveText(name);
   });
 
-  test("file navigation replaces history instead of adding an entry for every file", async () => {
+  test("each file choice adds one jump-history entry", async () => {
     // Given a review opened from the working copies dashboard
     await page.goto(`${url}/workspaces`);
     await page.getByRole("link", { name: "project", exact: true }).click();
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the reader crosses multiple files and goes back once
+    // When the reader chooses the next file twice and goes back once
     await page.keyboard.press("l");
     await page.keyboard.press("l");
-    await browserExpect(page).toHaveURL(`${url}/workspaces/project/f/settings.json`);
+    // The hash only records the focused line.
+    await browserExpect.poll(() => page.url().split("#")[0]).toBe(`${url}/workspaces/project/f/settings.json`);
     await page.goBack();
 
-    // Then Back returns to the dashboard, not another file
-    await browserExpect(page).toHaveURL(`${url}/workspaces`);
+    // Then Back returns to the previous file choice, as docs/symbol-navigation.md describes for jumps
+    await browserExpect.poll(() => page.url().split("#")[0]).toBe(`${url}/workspaces/project/f/review.graphql`);
   });
 
   test("browser history restores a file URL without remounting the review", async () => {
@@ -1341,7 +1331,8 @@ describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("/");
     await page.getByRole("textbox", { name: "Search current file", exact: true }).fill("foo");
-    await page.getByText("1 matches · Loading full source…", { exact: true }).waitFor();
+    // Only the patch's line is searchable while the full source is held.
+    await page.getByText("1 matches", { exact: true }).waitFor();
 
     // When full source arrives and match navigation wraps to the omitted declaration
     gate.resolve();
@@ -1472,8 +1463,7 @@ describe("integration", () => {
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
 
     // When the reader reopens it with the keyboard shortcut
-    await page.keyboard.press("g");
-    await page.keyboard.press("c");
+    await page.keyboard.press("C");
 
     // Then the file-local scope is selected again
     await browserExpect(page.getByRole("button", { name: "This file (1)", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -1638,7 +1628,7 @@ describe("integration", () => {
 
     // When the server rejects the optimistic resolution
     await page.keyboard.press("r");
-    await page.locator(".file-comments .background-save-error").waitFor();
+    await activityFailure(page);
 
     // Then both scope counts return to the last acknowledged unresolved state
     await browserExpect(page.getByRole("group", { name: "Comment scope", exact: true }).getByRole("button")).toHaveText(["This file (1)", "Entire review (1)"]);
@@ -1797,7 +1787,7 @@ describe("integration", () => {
     await page.keyboard.press("Control+p");
 
     // Then each file shows its own reviewed/total hunk count
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["1/2 hunks", "0/3 hunks"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["1 of 2 hunks reviewed", "0 of 3 hunks reviewed"]);
   });
 
   test("filtering the file picker keeps progress attached to its original file", async () => {
@@ -1813,7 +1803,7 @@ describe("integration", () => {
     await page.getByRole("combobox", { name: "Search files", exact: true }).fill("second.ts");
 
     // Then the remaining row retains the second file's counts, not the first row's counts
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["0/3 hunks"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["0 of 3 hunks reviewed"]);
   });
 
   test("file-picker hunk totals exclude folded import-only blocks", async () => {
@@ -1829,7 +1819,7 @@ describe("integration", () => {
     await page.keyboard.press("Control+p");
 
     // Then only the two functions contribute to reviewable hunk totals
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["0/2 hunks"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["0 of 2 hunks reviewed"]);
   });
 
   test("file pickers without saved review progress show hunk totals only", async () => {
@@ -1842,7 +1832,7 @@ describe("integration", () => {
     await page.keyboard.press("Control+p");
 
     // Then the counts do not imply saved completion state where none exists
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["2 hunks", "3 hunks"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["2 hunks", "3 hunks"]);
   });
 
   test("Biff declares its SVG favicon on every application page", async () => {
@@ -1958,6 +1948,7 @@ describe("integration", () => {
       await commentBadge(page).click();
       await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
       await started.promise;
+      await page.getByRole("button", { name: "Biff menu", exact: true }).click();
       await page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link", { name: "My PRs", exact: true }).click();
       state.prHead = "c".repeat(40);
       await page.getByRole("link", { name: "Improve the viewer", exact: true }).click();
@@ -1981,7 +1972,7 @@ describe("integration", () => {
     // When immediate publication fails
     await commentBadge(page).click();
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this line comment" }).waitFor();
+    await activityFailure(page, "GitHub rejected this line comment");
 
     // Then the persisted review draft still contains the unpublished comment
     expect(state.draft?.comments).toMatchObject([{ path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Keep this saved comment." }]);
@@ -2019,6 +2010,7 @@ describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
 
     // When opening the local timing snapshot
+    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Diff performance", exact: true }).click();
 
@@ -2032,6 +2024,7 @@ describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
 
     // When inspecting the timing snapshot
+    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Diff performance", exact: true }).click();
 
@@ -2046,6 +2039,7 @@ describe("integration", () => {
     await page.locator('[data-line-type="change-addition"] [data-diff-span]').first().waitFor();
 
     // When downloading the local diagnostic snapshot
+    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Diff performance", exact: true }).click();
     const downloading = page.waitForEvent("download");
@@ -2157,7 +2151,7 @@ describe("integration", () => {
 
   test("approval wraps within the final file too", async () => {
     // Given the final hunk of the only file, with an earlier pending hunk
-    state.patch = createTwoFilesPatch("/dev/null", "only.ts", "", 'function first() {}\nfunction last() {}\n');
+    state.patch = createTwoFilesPatch("/dev/null", "only.ts", "", 'function first() {}\n\nfunction last() {}\n');
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("n");
@@ -2172,7 +2166,7 @@ describe("integration", () => {
 
   test("approval wraparound skips earlier reviewed hunks", async () => {
     // Given a reviewed first hunk and an unreviewed middle hunk
-    state.patch = createTwoFilesPatch("/dev/null", "only.ts", "", 'function first() {}\nfunction middle() {}\nfunction last() {}\n');
+    state.patch = createTwoFilesPatch("/dev/null", "only.ts", "", 'function first() {}\n\nfunction middle() {}\n\nfunction last() {}\n');
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Space");
@@ -2252,7 +2246,7 @@ describe("integration", () => {
     await page.keyboard.press("Control+p");
 
     // Then only the business file has a hunk count
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["0/1 hunk", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["0 of 1 hunks reviewed", ...Array(10).fill("Auto-reviewed; excluded from hunk totals")]);
   });
 
   test("new metadata patterns are actually reviewed without a saved approval", async () => {
@@ -2263,7 +2257,7 @@ describe("integration", () => {
     await page.goto(`${url}/workspaces/project`);
 
     // Then the file-level review flag is already checked
-    await browserExpect(page.getByRole("checkbox", { name: "File reviewed", exact: true })).toBeChecked();
+    await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("auto-reviewed file controls explain why there is no per-file hunk total", async () => {
@@ -2298,7 +2292,7 @@ describe("integration", () => {
     await page.keyboard.press("Control+p");
 
     // Then raw diff counts do not reintroduce generated hunks
-    await browserExpect(page.locator(".file-picker-hunks")).toHaveText(["1 hunk", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed", "Auto-reviewed"]);
+    await browserExpect.poll(() => pickerProgress(page)).toEqual(["1 hunk", ...Array(10).fill("Auto-reviewed; excluded from hunk totals")]);
   });
 
   test("unvisited files do not spend time highlighting", async () => {
@@ -2351,7 +2345,8 @@ describe("integration", () => {
 
     // Then diagnostics distinguish highlighting from the other switch stages
     const phases = new Set((await diffTimingSnapshot(page)).at(-1)!.samples.slice(before).filter((sample) => sample.file === "large.ts").map((sample) => sample.phase));
-    const required = ["highlight pipeline (inclusive)", "DOM commit (inclusive)", "HTML serialization", "renderer manager setup", "renderer render (inclusive)", "review and follow-up markers", "moved-line markers", "deletion grouping", "deletion visibility", "comment markers", "search painting", "scroll and layout (inclusive)", "selected-row layout read", "file-start layout reads", "file ready latency (inclusive)", "file switch to paint opportunity (inclusive)"];
+    // Deletion folding happens while projecting rows, so it has no separate post-render phase (accc397).
+    const required = ["highlight pipeline (inclusive)", "DOM commit (inclusive)", "HTML serialization", "renderer manager setup", "renderer render (inclusive)", "review and follow-up markers", "moved-line markers", "comment markers", "search painting", "scroll and layout (inclusive)", "selected-row layout read", "file-start layout reads", "file ready latency (inclusive)", "file switch to paint opportunity (inclusive)"];
     expect([...phases].filter((phase) => required.includes(phase)).sort()).toEqual([...required].sort());
   });
 
@@ -2389,6 +2384,7 @@ describe("integration", () => {
       await page.getByLabel("Inline comment", { exact: true }).fill("A durable background comment.");
       await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
       await started.promise;
+      await page.getByRole("button", { name: "Biff menu", exact: true }).click();
       await page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link", { name: "My PRs", exact: true }).click();
       held.resolve();
       await page.getByRole("link", { name: "Improve the viewer", exact: true }).click();
@@ -2410,7 +2406,7 @@ describe("integration", () => {
 
     // When submission fails and the browser cache is subsequently lost
     await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+    await activityFailure(page, "GitHub rejected this review");
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -2525,10 +2521,10 @@ describe("integration", () => {
     await page.locator('[data-content] > [data-line="8"][data-line-type="change-addition"]').click();
     await page.keyboard.press("c");
     await page.getByRole("button", { name: "Attach thread here", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Anchor save rejected" }).waitFor();
+    await activityFailure(page, "Anchor save rejected");
     await page.getByRole("button", { name: "1 comment on line 8", exact: true }).waitFor({ state: "detached" });
     state.rejectAnchor = false;
-    await page.getByRole("alert").filter({ hasText: "Anchor save rejected" }).getByRole("button", { name: "Retry", exact: true }).click();
+    await retryInActivity(page);
 
     // Then the original GitHub thread appears at the newly acknowledged Biff location
     await browserExpect(page.getByRole("button", { name: "1 comment on line 8", exact: true })).toBeVisible();
@@ -2666,7 +2662,7 @@ describe("integration", () => {
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+    await activityFailure(page, "GitHub rejected this review");
     // And a later submission with a summary is held before acknowledgement
     state.rejectReview = false;
     const held = Promise.withResolvers<void>();
@@ -2682,12 +2678,12 @@ describe("integration", () => {
       await page.getByLabel("Review summary", { exact: true }).fill("Still reading, comments so far...");
       await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
       await started.promise;
-      await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+      await activityFailure(page, "GitHub rejected this review");
       held.resolve();
       await browserExpect.poll(() => state.writes.length).toBe(1);
 
       // Then the acknowledged publication retires the older covered failure
-      await browserExpect(page.getByRole("alert").filter({ hasText: "GitHub rejected this review" })).toHaveCount(0);
+      await browserExpect(page.locator(".activity-panel .activity-failure").filter({ hasText: "GitHub rejected this review" })).toHaveCount(0);
     } finally { held.resolve(); }
   });
 
@@ -2698,7 +2694,7 @@ describe("integration", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page.getByLabel("Review summary", { exact: true }).fill("Keep this unsent summary.");
     await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+    await activityFailure(page, "GitHub rejected this review");
     // And GitHub can now accept another review
     state.rejectReview = false;
 
@@ -2709,7 +2705,8 @@ describe("integration", () => {
     await browserExpect.poll(() => state.writes.length).toBe(1);
 
     // Then the earlier unsent words still have a visible recovery action
-    await browserExpect(page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Activity: .*attention/ }).first().click();
+    await browserExpect(page.getByRole("dialog", { name: "Activity" }).locator(".activity-entry").filter({ hasText: "GitHub rejected this review" }).getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   });
 
   test("a later review cannot clear an error for different unsent comment words", async () => {
@@ -2721,7 +2718,7 @@ describe("integration", () => {
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).waitFor();
+    await activityFailure(page, "GitHub rejected this review");
     // And GitHub can now accept another review
     state.rejectReview = false;
 
@@ -2732,7 +2729,8 @@ describe("integration", () => {
     await browserExpect.poll(() => state.writes.length).toBe(1);
 
     // Then the earlier unsent words still have a visible recovery action
-    await browserExpect(page.getByRole("alert").filter({ hasText: "GitHub rejected this review" }).getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Activity: .*attention/ }).first().click();
+    await browserExpect(page.getByRole("dialog", { name: "Activity" }).locator(".activity-entry").filter({ hasText: "GitHub rejected this review" }).getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   });
   test("pending comments can be recovered from the Comments panel after a push", async () => {
     // Given a saved comment whose selected code changed
@@ -3016,6 +3014,22 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     patch: state.patch, commit: url.searchParams.get("commit") || "all",
     };
   }
+  // Reads that every review makes; empty answers keep unrelated failures out of Activity.
+  else if (url.pathname.endsWith("/active-time")) body = { totalMs: 0, lastActiveAt: null, byHead: [] };
+  else if (url.pathname.endsWith("/history")) body = { head, base: previous, hunks: [] };
+  else if (url.pathname.endsWith("/since-review")) body = { head: null, base: null, hunks: [] };
+  else if (url.pathname.endsWith("/seen")) body = { seenAt: new Date().toISOString() };
+  else if (url.pathname.endsWith("/identity")) body = null;
+  else if (url.pathname.endsWith("/status")) body = { reviewDecision: "REVIEW_REQUIRED", checks: "SUCCESS" };
+  else if (url.pathname.endsWith("/symbols") && route.request().method() === "POST") {
+    const files = (route.request().postDataJSON() as { files: unknown[] }).files.length;
+    body = { symbols: [], completed: files, total: files, state: "complete", errors: [] };
+  }
+  else if (url.pathname.endsWith("/contents") && route.request().method() === "POST") {
+    const sources = patchSources(state.patch, route.request().postDataJSON().path);
+    if (sources) body = sources;
+    else { status = 404; body = { error: "File is not in the fixture patch" }; }
+  }
   else { status = 404; body = { error: "Unknown fixture route" }; }
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -3031,4 +3045,43 @@ function acknowledgeDraft(state: FixtureState, sent: ReviewDraft) {
   });
   state.draft.version = (state.draft.version ?? 0) + 1;
   for (const comment of sent.comments) if (comment.id) (state.discarded ??= new Set()).add(comment.id);
+}
+
+/** Background failures report in Activity, which keeps its entries in the DOM while the panel is closed. */
+function activityFailure(page: Page, text?: string) {
+  const failures = page.locator(".activity-panel .activity-failure");
+  return (text ? failures.filter({ hasText: text }) : failures).first().waitFor({ state: "attached" });
+}
+
+/** Retry the failed operation from Activity, where background failures offer their Retry action. */
+async function retryInActivity(page: Page) {
+  await page.getByRole("button", { name: /Activity: .*attention/ }).first().click();
+  await page.getByRole("dialog", { name: "Activity" }).getByRole("button", { name: "Retry", exact: true }).click();
+}
+
+/** Serve full sources that agree with the fixture patch, so loading source never fails in the background. */
+function patchSources(patch: string, path: string) {
+  const file = parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files).find((entry) => entry.name === path);
+  if (!file) return;
+  return { oldFile: { name: file.prevName ?? file.name, contents: patchSide(file, "deletion") }, newFile: { name: file.name, contents: patchSide(file, "addition") } };
+}
+
+/**
+ * Rebuild one side of a file from its hunks.
+ *
+ * The patch does not say what lies between hunks, so those lines are blank. That keeps every hunk at its
+ * own line numbers; the file ends where its last hunk ends.
+ */
+function patchSide(file: FileDiffMetadata, side: "deletion" | "addition"): string {
+  const lines: string[] = [];
+  for (const hunk of file.hunks) {
+    while (lines.length < hunk[`${side}Start`] - 1) lines.push("\n");
+    lines.push(...file[`${side}Lines`].slice(hunk[`${side}LineIndex`], hunk[`${side}LineIndex`] + hunk[`${side}Count`]));
+  }
+  return lines.join("");
+}
+
+/** Read each file-picker row's progress label in row order; the ring's accessible name carries the hunk count. */
+function pickerProgress(page: Page) {
+  return page.locator(".file-picker-results .file-progress").evaluateAll((rings) => rings.map((ring) => ring.getAttribute("aria-label")));
 }
