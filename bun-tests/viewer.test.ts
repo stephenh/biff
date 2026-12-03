@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chromium, expect as browserExpect, type Browser, type Locator, type Page } from "@playwright/test";
+import { mockApi, serveContents } from "../tests/fixtures/mockApi";
 
 describe("viewer", () => {
   let server: ReturnType<typeof Bun.spawn>;
@@ -795,11 +796,9 @@ async function openLongContext(page: Page) {
   const workspace = { id: "context", name: "context", path: "/context" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Context fixture" };
   await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-    route.request().url().endsWith("/contents")
-      ? { oldFile: { name: "context.txt", contents: `old first\n${context}old last\n` }, newFile: { name: "context.txt", contents: `new first\n${context}new last\n` } }
-      : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch }
-        : [],
+    route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
   ) }));
+  serveContents(await mockApi(page), () => ({ oldFile: { name: "context.txt", contents: `old first\n${context}old last\n` }, newFile: { name: "context.txt", contents: `new first\n${context}new last\n` } }));
   await page.goto("http://127.0.0.1:5174/workspaces/context");
   await browserExpect(page.locator('[data-line]').filter({ hasText: "new first" })).toBeVisible();
   await browserExpect(page.locator('[data-line]').filter({ hasText: "context 20" })).toHaveCount(0);

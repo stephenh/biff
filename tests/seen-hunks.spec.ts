@@ -39,7 +39,6 @@ test.describe("Seen hunks", () => {
         const selected = { commit_id: head, change_id: "k".repeat(32), description: "Local changes" };
         return route.fulfill({ json: { workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected, revisions: [selected], tip: selected, base: { commit_id: base }, bookmark: "", changes: "all", identity: { id: scope, closed: false }, progressScope: scope, patch } });
       }
-      if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
     await mockApi(page, {

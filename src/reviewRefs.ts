@@ -17,6 +17,13 @@ export function pullRequestRef(endpoint: string): PullRequestRef | undefined {
   return match ? { repo: `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`, number: Number(match[3]) } : undefined;
 }
 
+/** The review an endpoint names, for procedures that serve PRs and local reviews alike. */
+export function requireReviewRef(endpoint: string): ReviewRef {
+  const ref = reviewRef(endpoint);
+  if (!ref) throw new Error(`Not a review endpoint: ${endpoint}`);
+  return ref;
+}
+
 /** The PR an inbox item ID names, such as `acme/app/12`. */
 export function inboxPullRequestRef(id: string): PullRequestRef {
   const ref = pullRequestRef(`/api/github/pr/${id}`);

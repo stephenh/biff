@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Frozen diff", () => {
   let browser: Browser;
@@ -201,12 +201,12 @@ test.describe("Frozen diff", () => {
 
   test("loading reference context does not block main-pane navigation", async () => {
     // Given a reference whose full source is uncached
-    await openUncachedReference(page, 1);
+    await openUncachedReference(page, api, 1);
     // And its source request is held
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
-    await page.route("**/contents", async (route) => { await held; await route.fallback(); });
-    const requested = page.waitForRequest("**/contents");
+    beforeContents(api, () => held);
+    const requested = page.waitForRequest((request) => isContents(request.url()));
     await page.getByRole("button", { name: "Show unmodified lines in frozen diff", exact: true }).click();
     await requested;
 
@@ -221,7 +221,7 @@ test.describe("Frozen diff", () => {
 
   test("failed reference context loading can be retried", async () => {
     // Given both the initial syntax lookup and the first reference lookup fail
-    await openUncachedReference(page, 2);
+    await openUncachedReference(page, api, 2);
 
     // When the reader retries the reference lookup and scrolls into omitted context
     const reference = await retryReferenceContext(page);
@@ -277,7 +277,7 @@ test.describe("Frozen diff", () => {
 
   test("retrying reference hydration does not reuse partial syntax tokens for full-source rows", async () => {
     // Given an uncached source whose initial and reference lookups fail
-    await openUncachedReference(page, 2);
+    await openUncachedReference(page, api, 2);
     // And renderer errors are recorded even if React recovers before the final assertion
     const errors: string[] = [];
     page.on("console", (message) => {
@@ -291,9 +291,9 @@ test.describe("Frozen diff", () => {
 });
 
 /** Reload the same source so tab-local source coordinates remain valid during failure setup. */
-async function openUncachedReference(page: Page, failures: number) {
-  await page.route("**/contents", (route) => route.fulfill({ status: 503, json: { error: "Source temporarily unavailable" } }), { times: failures });
-  const initialLookup = page.waitForResponse("**/contents");
+async function openUncachedReference(page: Page, api: ApiHandlers, failures: number) {
+  beforeContents(api, () => { if (failures-- > 0) throw new Error("Source temporarily unavailable"); });
+  const initialLookup = page.waitForResponse((response) => isContents(response.url()));
   await page.reload();
   await initialLookup;
   await expect(page.locator("[data-biff-focused]")).toHaveText("const changed10 = 10;");
@@ -322,13 +322,8 @@ async function mockReview(page: Page): Promise<ApiHandlers> {
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource) + createTwoFilesPatch("other.ts", "other.ts", otherOld, otherNew);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Frozen diff fixture" };
-  await page.route("**/api/**", (route) => {
-    const url = route.request().url();
-    if (url.includes("/contents")) {
-      const path = route.request().postDataJSON().path as string;
-      return route.fulfill({ json: { oldFile: { name: path, contents: path === "large.ts" ? oldSource : otherOld }, newFile: { name: path, contents: path === "large.ts" ? newSource : otherNew } } });
-    }
-    return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
-  });
-  return mockApi(page);
+  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  const api = await mockApi(page);
+  serveContents(api, (path) => ({ oldFile: { name: path, contents: path === "large.ts" ? oldSource : otherOld }, newFile: { name: path, contents: path === "large.ts" ? newSource : otherNew } }));
+  return api;
 }

@@ -39,7 +39,6 @@ test.describe("Review update notice", () => {
         json = { pr: { number: 1, title: loads === 1 ? title : "Updated review", body: "PR description", user: { login: "me" }, state: "open",
           head: { sha: loads === 1 ? originalHead : head, ref: "feature" }, base: { sha: loads === 1 ? originalBase : base, ref: "main" } }, commit: "all", commits: [], patch };
       }
-      else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
     // The saved draft reports the PR's current comparison, which is how the viewer learns the PR moved.

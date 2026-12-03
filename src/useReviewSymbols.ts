@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { SymbolIndex } from "../shared/symbols";
+import { requireReviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
+/** The review to index, by its endpoint such as `/api/github/pr/acme/app/12`, and the comparison it shows. */
 export interface ReviewSymbolSource { endpoint: string; head: string; base?: string; single?: boolean }
 const emptyIndex: SymbolIndex = { symbols: [], completed: 0, total: 0, state: "indexing", errors: [] };
 
@@ -32,10 +35,8 @@ export function useReviewSymbols(source: ReviewSymbolSource | undefined, files: 
       clearTimeout(timer);
       busy = true;
       try {
-        const response = await fetch(endpoint!, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: retry ? JSON.stringify({ ...JSON.parse(body), retry: true }) : body, signal: controller.signal });
-        if (!response.ok) throw new Error((await response.json()).error ?? "Could not index review symbols");
-        const index: unknown = await response.json();
+        const query = JSON.parse(body) as { head: string; base?: string; single?: boolean; files: { path: string; oldPath: string }[] };
+        const index: unknown = await trpc.review.symbols.mutate({ ...requireReviewRef(endpoint!), ...query, retry }, { signal: controller.signal });
         if (!isSymbolIndex(index)) throw new Error("Invalid symbol index response");
         if (controller.signal.aborted) return;
         setResult((previous) => previous?.key === key && previous.index.completed === index.completed

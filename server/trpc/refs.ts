@@ -26,6 +26,14 @@ export type WorkspaceReviewRef = typeof WorkspaceReviewRef.infer;
 export const ReviewRef = PullRequestRef.or(WorkspaceReviewRef);
 export type ReviewRef = typeof ReviewRef.infer;
 
+/**
+ * A PR, or a local review by its durable review ID.
+ *
+ * Unlike `ReviewRef`, a jj change ID is not accepted: discussions and reconciliation belong to a review lifetime.
+ */
+export const DurableReviewRef = PullRequestRef.or({ workspace: "string > 0", review: /^[a-f0-9]{64}$/ });
+export type DurableReviewRef = typeof DurableReviewRef.infer;
+
 /** The SQLite scope string that review storage keys on, such as `owner/name/12` or `jj/workspace/review`. */
 export async function reviewScope(ctx: ApiContext, ref: ReviewRef): Promise<string> {
   if ("repo" in ref) return `${ref.repo.toLowerCase()}/${ref.number}`;

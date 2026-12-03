@@ -26,7 +26,6 @@ test.describe("Staged review comment deletion", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { number: 1, title: "Staged comments", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [],
         patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-old\n+new\n context\n untouched\n" };
-      else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
     await mockApi(page, {

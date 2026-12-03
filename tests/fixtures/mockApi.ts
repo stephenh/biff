@@ -117,6 +117,14 @@ export function defaultApi(): ApiHandlers {
     "workspaces.add": (input) => ({ id: "fixture", name: "fixture", path: input.path }),
     "workspaces.discover": () => [],
     "workspaces.remove": () => {},
+    // Without a review that started reconciliation, the server has no job to report.
+    "review.reconciliation": () => { throw new Error("Reopen the review to start reconciliation"); },
+    "review.retryReconciliation": () => { throw new Error("Reopen the review to start reconciliation"); },
+    "review.symbols": () => ({ symbols: [], completed: 0, total: 0, state: "complete", errors: [] }),
+    "pr.contents": () => noSource(),
+    "pr.viewed": () => ({ files: {} }),
+    "pr.retryViewedSync": () => ({ files: {} }),
+    "workspaces.contents": () => noSource(),
     "review.approvals": () => approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
@@ -166,6 +174,44 @@ export async function mockApi(target: Page | BrowserContext, overrides: Partial<
 export function holdUntil<Path extends keyof ApiHandlers>(api: ApiHandlers, path: Path, until: Promise<unknown>): void {
   const answer = api[path] as (input: unknown) => unknown;
   api[path] = (async (input: unknown) => { await until; return answer(input); }) as ApiHandlers[Path];
+}
+
+/** Both versions of one file, as the file-contents procedures answer. */
+export type FileContents = Awaited<ReturnType<ApiHandlers["workspaces.contents"]>>;
+
+/**
+ * A contents answer with neither file version, for specs that only render their patch.
+ *
+ * The real server always answers with both versions or fails. But a failure shows in Activity, and
+ * empty versions would replace the patch's lines. The viewer treats an answer without versions as
+ * loaded with nothing to add, which keeps the patch-only diff quiet, as these specs expect. Specs that
+ * exercise full source use `serveContents`.
+ */
+function noSource(): FileContents {
+  return {} as FileContents;
+}
+
+/** Answer file contents for PR and local reviews alike from the requested path. */
+export function serveContents(api: ApiHandlers, answer: (path: string) => FileContents | Promise<FileContents>): void {
+  api["pr.contents"] = (input) => answer(input.path);
+  api["workspaces.contents"] = (input) => answer(input.path);
+}
+
+/**
+ * Run `before` ahead of each file-contents answer in either kind of review, to hold or fail source loads.
+ *
+ * Like a newer Playwright route, a later call runs first; throwing fails the request with that message.
+ */
+export function beforeContents(api: ApiHandlers, before: (path: string) => void | Promise<void>): void {
+  const pr = api["pr.contents"];
+  const local = api["workspaces.contents"];
+  api["pr.contents"] = async (input) => { await before(input.path); return pr(input); };
+  api["workspaces.contents"] = async (input) => { await before(input.path); return local(input); };
+}
+
+/** Whether a request URL loads file contents, for `waitForRequest` and `waitForResponse`. */
+export function isContents(url: string): boolean {
+  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
 }
 
 /** Make a procedure fail with `message`, which the browser shows as the error. */

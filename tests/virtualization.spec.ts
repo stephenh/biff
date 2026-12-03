@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { cachedRead, mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi, serveContents } from "./fixtures/mockApi";
 
 test.describe("Native diff virtualization", () => {
   let browser: Browser;
@@ -63,7 +63,6 @@ test.describe("Native diff virtualization", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch };
-      else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });
     await mockApi(page, { "pr.conversation": () => cachedRead({ comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] }) });
@@ -191,9 +190,9 @@ async function openSourceReview(page: Page, oldSource: string, newSource: string
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Source fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/contents")
-    ? { oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }
-    : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  // This catch-all replaces earlier routes, so typed procedures need their own mock after it.
+  serveContents(await mockApi(page), () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }

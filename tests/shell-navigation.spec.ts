@@ -22,7 +22,6 @@ test.describe("Shell navigation", () => {
         pr: { number: 22, title: "A pull request with a reasonably long title", body: "", state: "open", user: { login: "author" }, head: { sha: revision.commit_id, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch,
       } });
-      if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       if (path.endsWith("/local-review")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
