@@ -1,15 +1,16 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Frozen diff", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
 
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
-    await mockReview(page);
+    api = await mockReview(page);
     await page.goto("/workspaces/fixture");
     await expect(page.locator("[data-biff-focused]")).toHaveText("const changed10 = 10;");
   });
@@ -260,11 +261,10 @@ test.describe("Frozen diff", () => {
     await page.locator("[data-biff-pinned]").waitFor();
     // And a progress endpoint that acknowledges review completion
     const reviewed: string[] = [];
-    await page.route("**/progress", (route) => {
-      const body = route.request().postDataJSON() as { changes: { identity: { path: string }; reviewed: boolean }[] };
-      reviewed.push(...body.changes.map((change) => change.identity.path));
-      return route.fulfill({ json: body.changes.filter((change) => change.reviewed).map((change) => change.identity) });
-    });
+    api["review.saveApprovals"] = (input) => {
+      reviewed.push(...input.changes.map((change) => change.identity.path));
+      return input.changes.filter((change) => change.reviewed).map((change) => ({ ...change.identity, head: input.head, reviewedAt: "now" }));
+    };
 
     // When the reader reviews the second file from the main pane
     await page.keyboard.press("l");
@@ -314,7 +314,7 @@ async function retryReferenceContext(page: Page) {
 }
 
 /** Serve a long, source-hydratable diff and a second file without touching live review data. */
-async function mockReview(page: Page) {
+async function mockReview(page: Page): Promise<ApiHandlers> {
   const oldSource = 'import { Before } from "module";\n\n' + Array.from({ length: 2000 }, (_, index) => `const value${index} = ${index};\n`).join("");
   const newSource = oldSource.replace("Before", "After").replace("value10 = 10", "changed10 = 10").replace("value1500 = 1500", "changed1500 = 1500");
   const otherOld = "const other = 1;\n";
@@ -330,5 +330,5 @@ async function mockReview(page: Page) {
     }
     return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
   });
-  await mockApi(page);
+  return mockApi(page);
 }

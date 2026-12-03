@@ -5,10 +5,10 @@ import { isAutoReviewedFile, matchesChange } from "../shared/progress";
 import { identifyChanges, identifyFiles, isImportOnly } from "../src/changeProgress";
 import { findImportGroups } from "../src/importGroups";
 import { parseInput } from "../src/patches";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import { Storage } from "../server/storage";
+import { createCaller } from "../server/trpc/router";
 
 describe("progress", () => {
   test("unique exact edits retain completion after unrelated lines shift", async () => {
@@ -86,17 +86,14 @@ describe("progress", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-progress-api-");
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
-      const api = createApi({ github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage });
+      const caller = createCaller({ services: { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage } });
       const [identity] = await identifyChanges(parseInput(patch(1)));
-      const url = "http://127.0.0.1:4567/api/github/pr/example/project/12/progress";
-      const marked = await api(new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...identity, reviewed: true, head: "a".repeat(40) }) }));
-      if (!marked.ok) throw new Error(await marked.text());
+      const pr = { repo: "example/project", number: 12 };
+      await caller.review.saveApprovals({ ...pr, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
       // When the same change is unmarked through the API
-      const unmarked = await api(new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...identity, reviewed: false, head: "a".repeat(40) }) }));
-      if (!unmarked.ok) throw new Error(await unmarked.text());
-      const loaded = await api(new Request(url));
+      await caller.review.saveApprovals({ ...pr, head: "a".repeat(40), changes: [{ identity, reviewed: false }] });
       // Then a later read sees no completion
-      expect(await loaded.json()).toEqual([]);
+      expect(await caller.review.approvals(pr)).toEqual([]);
     } finally { await storage.close(); await rm(directory, { recursive: true }); }
   });
   test.each([
@@ -110,19 +107,15 @@ describe("progress", () => {
     try {
       for (const id of ["first", "second"]) storage.db.query("INSERT INTO workspaces VALUES (?, ?, ?)").run(id, id, `${directory}/${id}`);
       const services = { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage };
-      const api = createApi(services);
       const [identity] = await identifyChanges(parseInput(patch(1)));
-      const base = "http://127.0.0.1:4567/api/workspaces";
-      const marked = await api(new Request(`${base}/first/changes/${"k".repeat(32)}/progress`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...identity, reviewed: true, head: "a".repeat(40) }) }));
-      if (!marked.ok) throw new Error(await marked.text());
+      await createCaller({ services }).review.saveApprovals({ workspace: "first", review: "k".repeat(32), head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
 
       // When a new server instance loads progress without using the old commit ID
-      const restarted = createApi({ ...services, storage });
-      const loaded = await restarted(new Request(`${base}/${scenario.workspace}/changes/${scenario.change}/progress`));
-      if (!loaded.ok) throw new Error(await loaded.text());
+      const restarted = createCaller({ services: { ...services, storage } });
+      const loaded = await restarted.review.approvals({ workspace: scenario.workspace, review: scenario.change });
 
       // Then only the same workspace and stable JJ change retain completion
-      expect(await loaded.json()).toHaveLength(scenario.expected);
+      expect(loaded).toHaveLength(scenario.expected);
     } finally { await storage.close(); await rm(directory, { recursive: true }); }
   });
   test("import-only edits are excluded from review progress", async () => {

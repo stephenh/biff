@@ -39,10 +39,6 @@ test.describe("Historical diff", () => {
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "history", closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
-      if (path.endsWith("/progress") && route.request().method() === "POST") {
-        const body = route.request().postDataJSON();
-        return route.fulfill({ json: body.changes.filter((entry: { reviewed: boolean }) => entry.reviewed).map((entry: { identity: object }) => ({ ...entry.identity, head, reviewedAt: "now" })) });
-      }
       return route.fulfill({ json: [] });
     });
     await mockApi(page, {

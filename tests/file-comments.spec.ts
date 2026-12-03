@@ -659,7 +659,7 @@ test.describe("File comments", () => {
     await page.keyboard.press("j");
 
     // When Space is pressed
-    const request = page.waitForRequest((request) => request.url().endsWith("/progress") && request.method() === "POST");
+    const request = page.waitForRequest((request) => request.url().includes("/api/trpc/review.saveApprovals"));
     await page.keyboard.press("Space");
 
     // Then it reviews the selected hunk instead of reopening comments
@@ -887,7 +887,7 @@ test.describe("File comments", () => {
     conversation.inline.find((comment) => comment.id === 5)!.line = 20;
     const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`).join("");
     const blocks = await identifyChanges(parseInput(patch, false));
-    await page.route("**/progress", (route) => route.fulfill({ json: blocks.filter((block) => block.path === "src/other.ts" && block.newLine === 20) }));
+    api["review.approvals"] = () => blocks.filter((block) => block.path === "src/other.ts" && block.newLine === 20).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
     await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Later hunk", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
@@ -926,7 +926,7 @@ test.describe("File comments", () => {
     const newFile = { ...oldFile, contents: oldFile.contents.replace("useState,", "useMemo,").replace("line78 = 0", "line78 = 1").replace("line90 = 0", "line90 = 1") };
     const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents) + createTwoFilesPatch("src/other.ts", "src/other.ts", "old value\n", "new value\n");
     const blocks = await identifyChanges(parseInput(patch, false));
-    await page.route("**/progress", (route) => route.fulfill({ json: blocks.filter((block) => block.newLine === 90) }));
+    api["review.approvals"] = () => blocks.filter((block) => block.newLine === 90).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
     await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Hydrated imports", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
     await page.route("**/contents", (route) => route.request().postDataJSON().path === oldFile.name ? route.fulfill({ json: { oldFile, newFile } }) : route.fulfill({ status: 503, json: { error: "No source fixture" } }));
     await page.reload();

@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import type { ChangeIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
 import type { ReviewThread } from "../shared/localReview";
+import { createCaller } from "../server/trpc/router";
 
 const patch = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
 
@@ -20,11 +20,10 @@ describe("followUps", () => {
     // Given a PR hunk and the real persistence API
     const storage = new Storage();
     try {
-      const api = createApi({ github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage });
+      const caller = createCaller({ services: { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage } });
       const [block] = await identifyChanges(parseInput(patch));
       // When the user flags the hunk
-      const response = await api(new Request("http://localhost/api/github/pr/example/project/12/follow-ups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...block, type: "hunk", head: "a".repeat(40), enabled: true }) }));
-      if (!response.ok) throw new Error(await response.text());
+      await caller.review.setFollowUp({ repo: "example/project", number: 12, enabled: true, target: { type: "hunk", identity: block, head: "a".repeat(40) } });
       // Then both personal state and reviewed progress are durable
       expect(followUps(storage, "example/project/12")).toMatchObject([{ type: "hunk", hash: block.hash }]);
       expect(await hunkApprovals(storage, "example/project/12")).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);

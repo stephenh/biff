@@ -2,6 +2,8 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../server/trpc/router";
 import type { CachedRead } from "../../shared/types";
+import type { FollowUp } from "../../shared/followUps";
+import { matchesChange, type ReviewedChange } from "../../shared/progress";
 
 /** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
 type Procedures = { [Entry in ProcedureEntries<AppRouter["_def"]["record"]> as Entry[0]]: Entry[1] };
@@ -14,28 +16,51 @@ export type ApiHandlers = {
 /**
  * Neutral answers for every procedure, so a spec only describes what it is about.
  *
- * This object is deliberately not Partial: adding a procedure to the router fails `tsc`
+ * The returned object is deliberately not Partial: adding a procedure to the router fails `tsc`
  * until it has a default here, instead of failing specs at runtime. TypeScript checks each
  * answer's required fields and their types, but not extra fields, because a handler may return
  * a value or a promise.
+ *
+ * Approvals and follow-ups keep state, like a fresh server, so saving then reloading shows the save.
  */
-export const defaultApi: ApiHandlers = {
-  "pr.stack": () => null,
-  "pr.failedChecks": () => [],
-  "pr.mentions": () => [],
-  "pr.status": () => cachedRead({ reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
-  "pr.metadata": (input) => cachedRead({ number: input.number, title: "Fixture PR", body: "", html_url: `https://github.com/${input.repo}/pull/${input.number}`, state: "open", draft: false,
-    user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
-  "pr.conversation": () => cachedRead({ viewer: "me", comments: [], inline: [], reviews: [] }),
-  "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
-  "review.activeTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
-  "review.recordActiveTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
-  "review.seenHunks": (input) => ({ head: input.head, base: input.base, hunks: [] }),
-  "review.seeHunk": () => ({ seenAt: new Date().toISOString() }),
-  "review.historicalHunks": () => ({ observations: [], missing: 0 }),
-  // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
-  "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
-};
+export function defaultApi(): ApiHandlers {
+  let approvals: ReviewedChange[] = [];
+  let followUps: FollowUp[] = [];
+  return {
+    "pr.stack": () => null,
+    "pr.failedChecks": () => [],
+    "pr.mentions": () => [],
+    "pr.status": () => cachedRead({ reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
+    "pr.metadata": (input) => cachedRead({ number: input.number, title: "Fixture PR", body: "", html_url: `https://github.com/${input.repo}/pull/${input.number}`, state: "open", draft: false,
+      user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
+    "pr.conversation": () => cachedRead({ viewer: "me", comments: [], inline: [], reviews: [] }),
+    "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
+    "review.activeTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
+    "review.recordActiveTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
+    "review.seenHunks": (input) => ({ head: input.head, base: input.base, hunks: [] }),
+    "review.seeHunk": () => ({ seenAt: new Date().toISOString() }),
+    "review.historicalHunks": () => ({ observations: [], missing: 0 }),
+    "review.approvals": () => approvals,
+    "review.saveApprovals": (input) => {
+      for (const change of input.changes) {
+        approvals = approvals.filter((record) => !matchesChange(record, change.identity));
+        if (change.reviewed) approvals.push({ ...change.identity, head: input.head, reviewedAt: new Date().toISOString() });
+      }
+      return approvals;
+    },
+    "review.followUps": () => followUps,
+    // The server also approves a hunk when it is flagged, but this fake keeps flags and approvals apart.
+    "review.setFollowUp": (input) => {
+      const target = input.target;
+      followUps = followUps.filter((item) => target.type === "hunk" ? item.type !== "hunk" || !matchesChange(item, target.identity) : item.type !== "thread" || item.id !== target.id);
+      if (input.enabled && target.type === "hunk") followUps.push({ ...target.identity, type: "hunk", head: target.head, source: "repo" in input ? "pr" : "local" });
+      if (input.enabled && target.type === "thread") followUps.push({ type: "thread", id: target.id, label: target.id, location: { path: "", line: 1, side: "RIGHT" } });
+      return followUps;
+    },
+    // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
+    "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
+  };
+}
 
 /** A saved PR projection that is fresh and not refreshing, as the server answers once GitHub has been read. */
 export function cachedRead<T>(data: T): CachedRead<T> {
@@ -50,7 +75,7 @@ export function cachedRead<T>(data: T): CachedRead<T> {
  * returned object to change an answer during a test.
  */
 export async function mockApi(target: Page | BrowserContext, overrides: Partial<ApiHandlers> = {}): Promise<ApiHandlers> {
-  const handlers: ApiHandlers = { ...defaultApi, ...overrides };
+  const handlers: ApiHandlers = { ...defaultApi(), ...overrides };
   await target.route("**/api/trpc/**", (route) => answer(route, handlers));
   return handlers;
 }

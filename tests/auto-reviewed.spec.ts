@@ -62,10 +62,6 @@ test.describe("Automatically reviewed files", () => {
   test("overall working-copy progress advances when the remaining file is reviewed", async () => {
     // Given four excluded generated hunks and one reviewable hunk
     await expect(page.getByRole("progressbar", { name: "Overall review progress" })).toHaveAttribute("aria-valuetext", "0 of 1 hunks reviewed");
-    await page.route("**/progress", (route) => {
-      const body = route.request().postDataJSON() as { changes: { identity: ChangeIdentity; reviewed: boolean }[] };
-      return route.fulfill({ json: body.changes.filter((change) => change.reviewed).map((change) => change.identity) });
-    });
 
     // When the reader marks the remaining file reviewed
     await page.getByLabel("File reviewed", { exact: true }).click();

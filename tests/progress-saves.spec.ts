@@ -24,22 +24,21 @@ test.describe("Progress saves", () => {
     patch = ["first.ts", "second.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname.endsWith("/progress")) {
-        if (route.request().method() === "POST") {
-          const body = route.request().postDataJSON() as { changes: { identity: ChangeIdentity; reviewed: boolean }[] };
-          if (body.changes.some((change) => change.identity.path === "first.ts")) await hold;
-          if (fail) return route.fulfill({ status: 503, json: { error: "Progress unavailable" } });
-          for (const change of body.changes) {
-            records = records.filter((record) => !matchesChange(record, change.identity));
-            if (change.reviewed) records.push({ ...change.identity, head, reviewedAt: "now" });
-          }
-        }
-        return route.fulfill({ json: records });
-      }
       if (url.pathname.endsWith("/review")) return route.fulfill({ json: { workspace, selected: revision, revisions: [revision], patch } });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    await mockApi(page, {
+      "review.approvals": () => records,
+      "review.saveApprovals": async (input) => {
+        if (input.changes.some((change) => change.identity.path === "first.ts")) await hold;
+        if (fail) throw new Error("Progress unavailable");
+        for (const change of input.changes) {
+          records = records.filter((record) => !matchesChange(record, change.identity));
+          if (change.reviewed) records.push({ ...change.identity, head, reviewedAt: "now" });
+        }
+        return records;
+      },
+    });
     await page.goto("/workspaces/fixture");
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
     await page.locator("[data-biff-focused]").waitFor();
