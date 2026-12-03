@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewThread } from "../shared/localReview";
+import type { ReviewSession, ReviewThread } from "../shared/localReview";
 import { holdUntil, localReviewFixture, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 import type { Discussion } from "../shared/discussion";
 import { activity } from "./fixtures/activity";
@@ -26,15 +26,6 @@ test.describe("Line comments", () => {
     threads = [{ id: "thread", anchor: { path: "src/reviews.ts", line: 3, endLine: 3, side: "RIGHT", commitId: revision.commit_id, excerpt: "" }, resolved: false, humanSequence: 0, messages: [
       { id: "first", sequence: 1, author: "agent", body: "Can we use a named constant here?", createdAt: "2026-10-17T12:00:00Z" },
     ] }];
-    await page.route("**/api/**", (route) => {
-      const url = route.request().url();
-      // Agent collaboration reviews still acknowledge over HTTP; local reviews use mockApi below.
-      if (url.endsWith("/comment-reads")) {
-        if (route.request().method() === "POST") readKeys = [...new Set([...readKeys, ...route.request().postDataJSON().keys])];
-        return route.fulfill({ json: readKeys });
-      }
-      return route.fulfill({ json: [] });
-    });
 
     /** Every change bumps the discussion version, but only resolving changes a thread; replies are not added. */
     function changed(): Discussion {
@@ -703,18 +694,22 @@ test.describe("Line comments", () => {
 
   test("replying in a collaborative review reads earlier agent messages", async () => {
     // Given a collaborative review using the same local thread
-    const snapshot = {
+    const snapshot = localReviewFixture({
       workspace: { id: "fixture", name: "fixture", path: "/fixture" },
       selected: { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment fixture" },
-      revisions: [], patch: await readFile(new URL("../fixtures/demo.diff", import.meta.url), "utf8"),
-    };
-    await page.route("**/api/reviews/collaboration**", (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith("/comment-reads")) return route.fallback();
-      if (url.pathname.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: ": connected\n\n" });
-      return route.fulfill({ json: { id: "collaboration", snapshot, sequence: 1, finished: false, threads } });
+      patch: await readFile(new URL("../fixtures/demo.diff", import.meta.url), "utf8"),
     });
-    await page.goto("/workspaces/fixture?review=collaboration");
+    const session: ReviewSession = { version: 1, id: "c0ffee00-0000-4000-8000-000000000001", agentSession: "fixture", snapshot, sequence: 1, humanSequence: 0, acknowledged: 0,
+      updatedAt: "2026-10-17T12:00:00Z", finished: false, threads };
+    api["agentReview.get"] = () => session;
+    api["agentReview.refresh"] = () => session;
+    api["agentReview.reply"] = () => session;
+    api["agentReview.commentReads"] = () => readKeys;
+    api["agentReview.saveCommentReads"] = (input) => {
+      readKeys = [...new Set([...readKeys, ...input.keys])];
+      return readKeys;
+    };
+    await page.goto(`/workspaces/fixture?review=${session.id}`);
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");
 

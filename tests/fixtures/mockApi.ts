@@ -113,6 +113,21 @@ export function defaultApi(): ApiHandlers {
     "inbox.track": () => {},
     "inbox.triage": () => ({ undo: crypto.randomUUID(), previous: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }),
     "inbox.acknowledgeChanges": () => {},
+    // A fresh server has no agent review sessions; collaboration specs answer for theirs.
+    "agentReview.list": () => [],
+    "agentReview.start": () => noSession(),
+    "agentReview.get": () => noSession(),
+    "agentReview.wait": () => noSession(),
+    "agentReview.updates": () => [],
+    "agentReview.refresh": () => noSession(),
+    "agentReview.acknowledge": () => noSession(),
+    "agentReview.finish": () => noSession(),
+    "agentReview.createThread": () => noSession(),
+    "agentReview.reply": () => noSession(),
+    "agentReview.resolve": () => noSession(),
+    "agentReview.changeMessage": () => noSession(),
+    "agentReview.commentReads": () => noSession(),
+    "agentReview.saveCommentReads": () => noSession(),
     "workspaces.list": () => [],
     "workspaces.add": (input) => ({ id: "fixture", name: "fixture", path: input.path }),
     "workspaces.discover": () => [],
@@ -217,6 +232,11 @@ export function holdUntil<Path extends keyof ApiHandlers>(api: ApiHandlers, path
 
 /** Both versions of one file, as the file-contents procedures answer. */
 export type FileContents = Awaited<ReturnType<ApiHandlers["workspaces.contents"]>>;
+
+/** What the server says for an agent review session it does not have. */
+function noSession(): never {
+  throw new Error("Review not found");
+}
 
 /**
  * A contents answer with neither file version, for specs that only render their patch.

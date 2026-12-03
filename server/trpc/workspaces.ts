@@ -10,7 +10,7 @@ import type { ReviewIdentity } from "../../shared/progress";
 /** A filesystem path the reader typed, such as `~/homebound/graphql-service`. */
 const Path = type("string.nonblank").and("string <= 4096");
 
-/** Registered working copies. `POST /api/workspaces` stays HTTP for the `biff` CLI. */
+/** Registered working copies. The browser and the `biff` CLI both register them with `add`. */
 export const workspacesRouter = router({
   /** Every registered working copy. */
   list: procedure.query((options): Promise<WorkingCopy[]> => options.ctx.services.workspaces.list()),

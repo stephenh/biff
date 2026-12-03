@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { runCommand } from "../server/commands";
 import { workspaceRoot } from "../server/workspaceRoot";
 import type { ReviewSession } from "../shared/localReview";
+import { biffClient, isUnreachable } from "../bin/client";
 import { forwardReview } from "./feedback";
 
 /** Route posted comments to the originating conversation, including while it is busy. */
@@ -11,6 +12,8 @@ export default Plugin.define({
   async setup(ctx) {
     const origin = `http://127.0.0.1:${process.env.BIFF_PORT || 4567}`;
     const stop = new AbortController();
+    // Every call carries `stop.signal`, so unloading the plugin also ends outstanding long polls.
+    const biff = biffClient(origin).agentReview;
     const watching = new Set<string>();
     const cli = resolve(import.meta.dir, "../bin/biff.ts");
     let workspace: string | undefined;
@@ -41,11 +44,11 @@ export default Plugin.define({
       try {
         // Sessions can start in a nested directory; Biff stores the canonical workspace root.
         workspace ??= await workspaceRoot(ctx.location.directory);
-        const reviews = await api<ReviewSession[]>(`?workspace=${encodeURIComponent(workspace)}`);
+        const reviews = await biff.list.query({ workspace }, { signal: stop.signal });
         for (const review of reviews) watch(review);
       } catch (error) {
         // Biff need not be running until the first /biff invocation.
-        if (!stop.signal.aborted && !(error instanceof TypeError)) console.error("Biff reconnect:", error);
+        if (!stop.signal.aborted && !isUnreachable(error)) console.error("Biff reconnect:", error);
       }
     }
 
@@ -55,20 +58,12 @@ export default Plugin.define({
       watching.add(review.id);
       void forwardReview({
         review, signal: stop.signal,
-        read: () => api<ReviewSession>(`/${review.id}/wait`),
-        acknowledge: (sequence) => api(`/${review.id}/ack`, { sequence }),
+        read: () => biff.wait.query({ id: review.id }, { signal: stop.signal }),
+        acknowledge: (sequence) => biff.acknowledge.mutate({ id: review.id, sequence }, { signal: stop.signal }),
         deliver: (prompt) => ctx.session.prompt(prompt),
       }).catch((error: unknown) => {
         if (!stop.signal.aborted) console.error("Biff feedback delivery:", error);
       }).finally(() => watching.delete(review.id));
-    }
-
-    /** Stop outstanding long polls when OpenCode unloads this plugin. */
-    async function api<T>(path: string, body?: unknown): Promise<T> {
-      const response = await fetch(`${origin}/api/reviews${path}`, { signal: stop.signal, ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Biff request failed");
-      return result;
     }
   },
 });

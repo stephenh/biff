@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { Workspaces } from "../server/workspaces";
 import { runCommand } from "../server/commands";
-import { createApi } from "../server/api";
+import { createCaller } from "../server/trpc/router";
 import { GitHub } from "../server/github";
 import { Reviews } from "../server/reviews";
 import { Storage } from "../server/storage";
-import type { ReviewSession } from "../shared/localReview";
 
 describe("bookmarkReview", () => {
   let directory: string;
@@ -182,14 +181,13 @@ describe("bookmarkReview", () => {
   test("starting an agent review selects @ instead of the parent bookmark", async () => {
     // Given the /biff startup API and an empty working commit above the feature
     await jj("new");
-    const api = createApi({ workspaces, github: new GitHub(), reviews: new Reviews(storage), storage });
+    const caller = createCaller({ services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage } });
 
     // When /biff starts its review without an explicit revision
-    const response = await api(new Request("http://127.0.0.1:4567/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: directory, agentSession: "bookmark-inference-test" }) }));
-    if (!response.ok) throw new Error(await response.text());
+    const review = await caller.agentReview.start({ path: directory, agentSession: "bookmark-inference-test" });
 
     // Then the agent review opens only the working commit above the feature
-    expect(await response.json()).toMatchObject({ snapshot: { bookmark: "", baseLabel: "feature/test", revisions: [{}], patch: "" } });
+    expect(review).toMatchObject({ snapshot: { bookmark: "", baseLabel: "feature/test", revisions: [{}], patch: "" } });
   });
 
   test("an explicit main base uses the fork point when main has advanced", async () => {
@@ -225,12 +223,12 @@ describe("bookmarkReview", () => {
   test("refreshing an inferred bookmark includes agent edits above it against the original base", async () => {
     // Given an agent review inferred from the bookmark below empty @
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
 
     // When the agent edits @ and refreshes its review
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
     const contents = await workspaces.contents(id, refreshed.snapshot.selected.commit_id, "file.ts", refreshed.snapshot.base!.commit_id);
 
     // Then the reviewed range includes both the original feature and the new agent edit
@@ -240,12 +238,12 @@ describe("bookmarkReview", () => {
   test("following working edits preserves the inferred bookmark's durable identity", async () => {
     // Given an inferred bookmark review
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
 
     // When agent edits extend its snapshot
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
 
     // Then progress and comments still belong to the same review lifetime
     expect(refreshed.snapshot.identity).toEqual(session.snapshot.identity);
@@ -254,14 +252,14 @@ describe("bookmarkReview", () => {
   test("inferred collaboration follows multiple unbookmarked descendant commits", async () => {
     // Given an inferred bookmark review
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
 
     // When the agent creates another working commit above its first edit
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
     await jj("new");
     await writeFile(`${directory}/file.ts`, "const first = 4;\nconst second = 3;\n");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
     const working = await workspaces.review(id, "@");
 
     // Then refresh follows the latest working snapshot
@@ -271,13 +269,13 @@ describe("bookmarkReview", () => {
   test("refresh does not follow an unrelated working-copy branch", async () => {
     // Given an inferred feature review
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
 
     // When the working copy switches to new work off main
     await jj("new", "main");
     await writeFile(`${directory}/file.ts`, "unrelated();\n");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
 
     // Then the session remains on its original bookmark
     expect(refreshed.snapshot.selected.commit_id).toBe(session.snapshot.selected.commit_id);
@@ -286,14 +284,14 @@ describe("bookmarkReview", () => {
   test("refresh stops at a separately bookmarked descendant review", async () => {
     // Given an inferred feature review
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
 
     // When the descendant work is given its own bookmark
     await writeFile(`${directory}/file.ts`, "anotherReview();\n");
     await jj("bookmark", "create", "follow-up");
     await jj("new");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
 
     // Then the original review does not absorb the new named review
     expect(refreshed.snapshot.selected.commit_id).toBe(session.snapshot.selected.commit_id);
@@ -302,13 +300,13 @@ describe("bookmarkReview", () => {
   test("legacy inferred sessions also follow working edits on refresh", async () => {
     // Given a session saved before the inference flag existed
     await jj("new");
-    const api = collaborationApi();
+    const caller = collaborationCaller();
     const session = await inferredSession();
     await new Reviews(storage).update(session.id, false, (review) => { delete review.snapshot.followWorkingCopy; });
 
     // When the agent edits @ and refreshes that existing session
     await writeFile(`${directory}/file.ts`, "updatedLegacyReview();\n");
-    const refreshed = await requestSession(api, `/${session.id}/refresh`, {});
+    const refreshed = await caller.agentReview.refresh({ id: session.id });
     const working = await workspaces.review(id, "@");
 
     // Then the old session receives the current working snapshot
@@ -319,11 +317,11 @@ describe("bookmarkReview", () => {
     // Given an inferred review that includes agent edits above its bookmark
     await jj("new");
     await writeFile(`${directory}/file.ts`, "updatedWorkingCommit();\n");
-    const api = collaborationApi();
-    const session = await requestSession(api, "", { path: directory });
+    const caller = collaborationCaller();
+    const session = await caller.agentReview.start({ path: directory });
 
     // When the toolbar opens the working commit from that range
-    const review = await apiClient(api).workspaces.review.query({ id, bookmark: "feature/test", changes: session.snapshot.selected.change_id, follow: true });
+    const review = await caller.workspaces.review({ id, bookmark: "feature/test", changes: session.snapshot.selected.change_id, follow: true });
 
     // Then the selected commit is still part of the range
     expect(review).toMatchObject({ selected: { commit_id: session.snapshot.selected.commit_id } });
@@ -357,17 +355,9 @@ describe("bookmarkReview", () => {
     return new Reviews(storage).start(await prepareLocalReview(storage, snapshot, new GitHub(), workspaces), "legacy-inferred-agent");
   }
 
-  /** Exercise startup, durable identity preparation, and refresh through the actual session API. */
-  function collaborationApi() {
-    return createApi({ workspaces, github: new GitHub(), reviews: new Reviews(storage), storage });
-  }
-
-  /** Fail on API errors before checking the resulting review snapshot. */
-  async function requestSession(api: ReturnType<typeof createApi>, path: string, body: unknown): Promise<ReviewSession> {
-    const response = await api(new Request(`http://127.0.0.1:4567/api/reviews${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-    if (!response.ok) throw new Error(await response.text());
-    return response.json();
+  /** Exercise startup, durable identity preparation, and refresh through the actual session procedures. */
+  function collaborationCaller() {
+    return createCaller({ services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage } });
   }
 });
 import { prepareLocalReview } from "../server/localReview";
-import { apiClient } from "./apiClient";

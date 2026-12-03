@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { post, useResource } from "./api";
+import { useResource } from "./api";
 import type { LineThread } from "./lineComments";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
-import { reviewRef } from "./reviewRefs";
+import { agentReviewId, reviewRef } from "./reviewRefs";
 import { trpc } from "./trpc";
 
 /**
@@ -12,9 +12,8 @@ import { trpc } from "./trpc";
  * Queue snapshots per thread, retaining optimistic intent across modal dismissal and navigation.
  */
 export function useCommentReads(endpoint: string | undefined, threads: LineThread[], receipts?: string[]) {
-  // Agent collaboration reviews (`/api/reviews/:id`) keep their HTTP receipts route; PRs and local reviews use tRPC.
-  const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<string[]>(!endpoint ? null : ref ? { key: `${endpoint}/comment-reads`, load: (signal) => trpc.review.commentReads.query(ref, { signal }) } : `${endpoint}/comment-reads`);
+  const receiptsApi = endpoint ? commentReadsApi(endpoint) : undefined;
+  const resource = useResource<string[]>(!receiptsApi ? null : { key: `${endpoint}/comment-reads`, load: receiptsApi.load });
   const [saved, setSaved] = useState<{ endpoint: string; keys: string[] }>();
   const scope = `comment-reads:${endpoint}`;
   const known = useMemo(() => new Set([...(resource.data ?? []), ...(receipts ?? []), ...(saved && saved.endpoint === endpoint ? saved.keys : [])]), [resource.data, receipts, saved, endpoint]);
@@ -29,11 +28,10 @@ export function useCommentReads(endpoint: string | undefined, threads: LineThrea
 
   /** Snapshot exact displayed IDs: a reply arriving during this save remains unread. */
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
-    if (!endpoint) return;
+    if (!receiptsApi) return;
     const keys = JSON.stringify([...new Set([...JSON.parse(queue.intent(thread.id, values.get(thread.id) ?? "[]")), ...selected.filter((key) => messageKeys(thread).includes(key))])]);
     queue.save(thread.id, keys, values.get(thread.id) ?? "[]", async (snapshot) => {
-      if (ref) await trpc.review.saveCommentReads.mutate({ ...ref, keys: JSON.parse(snapshot) });
-      else await post(`${endpoint}/comment-reads`, { keys: JSON.parse(snapshot) });
+      await receiptsApi.save(JSON.parse(snapshot));
       notifyResource("biff-comment-reads");
     }, `Read ${thread.location.path}:${thread.location.line}`);
   }
@@ -44,6 +42,23 @@ export function useCommentReads(endpoint: string | undefined, threads: LineThrea
     return { ...thread, unreadCount: unreadKeys.length, unreadKeys };
   }), [threads, known, queue, queue.version]);
   return { threads: annotated, markRead, scope, activity: resource.activity, error: resource.error };
+}
+
+/** Agent review sessions keep receipts per session; PRs and local reviews keep them per review. Other endpoints have none. */
+function commentReadsApi(endpoint: string) {
+  const session = agentReviewId(endpoint);
+  if (session) {
+    return {
+      load: (signal: AbortSignal) => trpc.agentReview.commentReads.query({ id: session }, { signal }),
+      save: (keys: string[]) => trpc.agentReview.saveCommentReads.mutate({ id: session, keys }),
+    };
+  }
+  const ref = reviewRef(endpoint);
+  if (!ref) return undefined;
+  return {
+    load: (signal: AbortSignal) => trpc.review.commentReads.query(ref, { signal }),
+    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ ...ref, keys }),
+  };
 }
 
 /** Local UUIDs survive edits, publication, and switching between collaboration and ordinary reviews. */

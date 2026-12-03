@@ -38,6 +38,11 @@ export function requirePullRequestRef(endpoint: string): PullRequestRef {
   return ref;
 }
 
+/** The agent review session an endpoint names, such as `/api/reviews/<uuid>`, or undefined for other reviews. */
+export function agentReviewId(endpoint: string): string | undefined {
+  return /^\/api\/reviews\/([a-f0-9-]{36})$/.exec(endpoint)?.[1];
+}
+
 /** The local review an endpoint names, or undefined for PRs. */
 export function workspaceReviewRef(endpoint: string): WorkspaceReviewRef | undefined {
   const match = /^\/api\/workspaces\/([^/]+)\/changes\/([^/]+)$/.exec(endpoint);

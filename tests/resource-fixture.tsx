@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { latestVersion, post, useResource } from "../src/api";
+import { latestVersion, useResource } from "../src/api";
 import { notifyResource, useResourceEvents } from "../src/resourceEvents";
 
 interface Snapshot { version?: number; label: string }
@@ -11,13 +11,13 @@ function ResourceFixture() {
   const [saving, setSaving] = useState(false);
   const versioned = new URLSearchParams(window.location.search).has("versioned");
   const endpoint = `/api/resource-fixture/${source}`;
-  const resource = useResource<Snapshot>(endpoint, { reconcile: versioned ? latestVersion : undefined });
+  const resource = useResource<Snapshot>({ key: endpoint, load: (signal) => readJson(endpoint, { signal }) }, { reconcile: versioned ? latestVersion : undefined });
   useResourceEvents(resource.refreshQuiet, "resource-fixture");
 
   /** Capture this resource's setter before the request, just as a background mutation does. */
   async function save() {
     setSaving(true);
-    try { resource.setData(await post<Snapshot>(endpoint, {})); }
+    try { resource.setData(await readJson(endpoint, { method: "POST" })); }
     finally { setSaving(false); }
   }
 
@@ -35,3 +35,11 @@ function ResourceFixture() {
 }
 
 createRoot(document.getElementById("root")!).render(<ResourceFixture />);
+
+/** The spec answers `/api/resource-fixture/*` with plain JSON, standing in for a procedure. */
+async function readJson(url: string, init: RequestInit): Promise<Snapshot> {
+  const response = await fetch(url, init);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
+  return body;
+}

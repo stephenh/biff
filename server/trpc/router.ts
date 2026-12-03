@@ -1,5 +1,6 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { completeServices, type ServiceOptions, type Services } from "../api";
+import { agentReviewRouter } from "./agentReview";
 import { createCallerFactory, router } from "./init";
 import { inboxRouter } from "./inbox";
 import { prRouter } from "./pr";
@@ -7,11 +8,12 @@ import { reviewRouter } from "./review";
 import { workspacesRouter } from "./workspaces";
 
 /**
- * Every typed procedure. Endpoints move here from the hand-written routes in server/api.ts one group at a time.
+ * Every typed procedure, for the browser, the `biff` CLI, and the OpenCode plugin.
  *
  * The browser imports only `AppRouter` as a type, so server code never reaches the bundle.
  */
 export const appRouter = router({
+  agentReview: agentReviewRouter,
   inbox: inboxRouter,
   pr: prRouter,
   review: reviewRouter,
