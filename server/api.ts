@@ -112,12 +112,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         const snapshot = await services.workspaces.bookmarkReview(path[2], typeof body.bookmark === "string" ? body.bookmark : undefined);
         return json(await localReview(services.storage, snapshot, true));
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && path.length === 6 && path[5] === "identity" && method === "GET" && services.storage) {
-        if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
-        if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        const scope = `jj/${path[2]}/${path[4]}`;
-        return json(await reviewIdentity(services.storage, scope));
-      }
       if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "reconciliation" && path.length === 6 && services.storage && ["GET", "POST"].includes(method)) {
         if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
         if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
@@ -195,7 +189,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           if (method === "POST") services.githubViewedSync?.wake();
           return response;
         }
-        if (action === "identity" && method === "GET" && services.storage) return json(await reviewIdentity(services.storage, `${repo.toLowerCase()}/${number}`));
         if (["history", "historical", "seen"].includes(action) && services.storage) {
           if (method === "GET") await waitForReviewState(services.storage, scope);
           return await historyResponse(request, services.storage, scope, services.github, repo, number);
@@ -207,9 +200,7 @@ export function createApi(services: Services, publicOrigin?: string) {
           return json(readSinceReview(services.storage.db, scope, viewer));
         }
         if (action === "status" && method === "GET") return json(await services.github.status(repo, number));
-        if (action === "failed-checks" && method === "GET") return json(await services.github.failedChecks(repo, number));
         if (action === "metadata" && method === "GET") return json(await services.github.pullRequest(repo, number));
-        if (action === "mentions" && method === "GET") return json(await services.github.mentionUsers(repo, number, url.searchParams.get("q") || ""));
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
           return json(await services.github.contents(repo, number, text(body.head, "head"), text(body.base, "base"), text(body.path, "path"), text(body.oldPath, "oldPath"), body.single === true));

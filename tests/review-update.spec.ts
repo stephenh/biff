@@ -50,7 +50,6 @@ test.describe("Review update notice", () => {
       else if (path.endsWith("/conversation")) json = { comments: [], inline: [], reviews: [], viewer: "me" };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, version: 0, threads: [] };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/identity")) json = null;
       await route.fulfill({ json });
     });
     await mockApi(page);

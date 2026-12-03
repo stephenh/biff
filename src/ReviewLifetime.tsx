@@ -4,6 +4,8 @@ import type { LocalReview } from "../shared/types";
 import { post, useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
+import { reviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /**
  * Show the discovered GitHub PR beside the review lifetime options.
@@ -73,7 +75,8 @@ function ReviewOptions(props: { children: ReactNode }) {
 
 /** Returning from the other view should reveal an association discovered in that tab. */
 function useReviewIdentity(endpoint: string) {
-  const resource = useResource<ReviewIdentity>(`${endpoint}/identity`);
+  const ref = reviewRef(endpoint);
+  const resource = useResource<ReviewIdentity>(ref ? { key: `${endpoint}/identity`, load: (signal) => trpc.review.identity.query(ref, { signal }) } : null);
   useEffect(() => {
     window.addEventListener("focus", resource.refresh);
     return () => window.removeEventListener("focus", resource.refresh);

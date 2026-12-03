@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import type { ReviewSymbol, SymbolIndex } from "../shared/symbols";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Review symbols", () => {
   let browser: Browser;
@@ -56,7 +57,6 @@ test.describe("Review symbols", () => {
           : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } } });
       }
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: reviewId }, threads: [], commentReads: [] } });
-      if (path.endsWith("/identity")) return route.fulfill({ json: { id: reviewId, closed: false } });
       if (path.endsWith("/review")) {
         const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
         const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, main, "", "", { context: 2 })
@@ -66,6 +66,7 @@ test.describe("Review symbols", () => {
       }
       return route.fulfill({ json: [] });
     });
+    await mockApi(page, { "review.identity": () => ({ id: reviewId, closed: false }) });
   });
 
   test("paints the first diff before starting symbol work", async () => {

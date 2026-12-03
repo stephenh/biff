@@ -3,6 +3,8 @@ import type { MentionUser } from "../shared/types";
 import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { completeMention, mentionAtCaret } from "./mentions";
+import { pullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 interface Props {
   endpoint: string;
@@ -34,7 +36,9 @@ export function MentionTextarea(props: Props) {
   const token = focused ? mentionAtCaret(props.value, selection.start, selection.end) : undefined;
   const key = token ? `${token.start}:${token.end}:${token.query}` : "";
   const open = Boolean(token && key !== dismissed);
-  const resource = useResource<MentionUser[]>(open && search !== null ? `${props.endpoint}/mentions?q=${encodeURIComponent(search)}` : null);
+  // Only PRs have repository users to mention; local reviews never ask.
+  const pr = pullRequestRef(props.endpoint);
+  const resource = useResource<MentionUser[]>(open && search !== null && pr ? { key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`, load: (signal) => trpc.pr.mentions.query({ ...pr, query: search }, { signal }) } : null);
   const users = open && search === token?.query ? resource.data ?? [] : [];
   const activeIndex = Math.min(index, Math.max(0, users.length - 1));
 

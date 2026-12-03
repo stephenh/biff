@@ -11,6 +11,7 @@ import type { ReviewedChange, ReviewIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
 import { identifyChanges, identifyFiles } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
+import { createCaller } from "../server/trpc/router";
 
 describe("reviewIdentity", () => {
   let directory: string;
@@ -68,6 +69,9 @@ describe("reviewIdentity", () => {
   /** Keep old snapshot URLs pinned to their original review lifetime. */
   function endpoint(snapshot: LocalReview) { return `/api/workspaces/${id}/changes/${snapshot.progressScope}`; }
 
+  /** Call typed procedures with this test's real services. */
+  function caller() { return createCaller({ services: { workspaces, storage, github: new GitHub(githubFixture) } }); }
+
   test("opening a PR discovers local marks by exact commit ID", async () => {
     // Given a locally reviewed edit before the PR is linked
     const snapshot = await local();
@@ -121,7 +125,7 @@ describe("reviewIdentity", () => {
 
     // When opening the PR that still contains the older snapshot
     await request(`${pr}/review`);
-    const identity = await request<ReviewIdentity>(`${pr}/identity`);
+    const identity = await caller().review.identity({ repo: "example/project", number: 12 });
 
     // Then the stable JJ change keeps the same logical review
     expect(identity.id).toBe(snapshot.identity!.id);

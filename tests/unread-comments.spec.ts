@@ -36,7 +36,6 @@ test.describe("Unread comment inbox", () => {
         return route.fulfill({ json: { ...conversation, commentReads: keys } });
       }
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
-      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });

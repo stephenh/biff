@@ -1,10 +1,11 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { PullRequestStatus } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("PR header status", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let status: PullRequestStatus;
   let failedCheckRequests: number;
   const draft = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
@@ -19,13 +20,6 @@ test.describe("PR header status", () => {
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/status")) return route.fulfill({ json: status });
-      if (path.endsWith("/failed-checks")) {
-        failedCheckRequests++;
-        return route.fulfill({ json: [
-          { name: "CircleCI / tests", url: "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123" },
-          { name: "Lint", url: "https://ci.example/lint" },
-        ] });
-      }
       if (path.endsWith("/review")) return route.fulfill({ json: {
         pr: { number: 22, title: "Expose the review API", body: "", state: "open", user: { login: "author" }, head: { sha: draft.commitId, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
@@ -35,7 +29,13 @@ test.describe("PR header status", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       return route.fulfill({ json: null });
     });
-    await mockApi(page);
+    api = await mockApi(page, { "pr.failedChecks": () => {
+      failedCheckRequests++;
+      return [
+        { name: "CircleCI / tests", url: "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123" },
+        { name: "Lint", url: "https://ci.example/lint" },
+      ];
+    } });
   });
 
   test("my approval appears beside the title while other required reviews are pending", async () => {
@@ -216,9 +216,10 @@ test.describe("PR header status", () => {
     // Given the first details request fails
     status = { ...status, checks: "Failing" };
     let attempts = 0;
-    await page.route("**/failed-checks", (route) => route.fulfill(++attempts === 1
-      ? { status: 500, json: { error: "CI unavailable" } }
-      : { json: [{ name: "Tests", url: "https://ci.example/tests" }] }));
+    api["pr.failedChecks"] = () => {
+      if (++attempts === 1) throw new Error("CI unavailable");
+      return [{ name: "Tests", url: "https://ci.example/tests" }];
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "CI failing", exact: true }).click();
 
@@ -233,7 +234,7 @@ test.describe("PR header status", () => {
   test("a changed CI result offers the full GitHub check list", async () => {
     // Given the previously failing check has since passed
     status = { ...status, checks: "Failing" };
-    await page.route("**/failed-checks", (route) => route.fulfill({ json: [] }));
+    api["pr.failedChecks"] = () => [];
     await page.goto("/pr/example/repo/22");
 
     // When the stale summary's failure chooser opens

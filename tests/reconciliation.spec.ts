@@ -41,7 +41,7 @@ test.describe("Review reconciliation", () => {
         return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       }
       if (path.endsWith("/viewed")) return route.fulfill({ json: viewed });
-      if (path.endsWith("/identity") || path.endsWith("/status")) return route.fulfill({ json: null });
+      if (path.endsWith("/status")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
     await mockApi(page);

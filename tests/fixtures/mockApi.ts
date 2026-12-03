@@ -18,6 +18,10 @@ export type ApiHandlers = {
  */
 export const defaultApi: ApiHandlers = {
   "pr.stack": () => null,
+  "pr.failedChecks": () => [],
+  "pr.mentions": () => [],
+  // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
+  "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
 };
 
 /**

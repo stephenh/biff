@@ -3,6 +3,7 @@ import type { FailedCheck } from "../shared/types";
 import { useResource } from "./api";
 import { ModalHeader } from "./ModalHeader";
 import { ActivityScope } from "./ActivityStatus";
+import { trpc } from "./trpc";
 
 /**
  * Fetch provider links on demand so failed checks are actionable without slowing the PR list.
@@ -12,7 +13,7 @@ import { ActivityScope } from "./ActivityStatus";
 export function FailedChecks(props: { repository: string; number: string | number }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const checks = useResource<FailedCheck[]>(open ? `/api/github/pr/${props.repository}/${props.number}/failed-checks` : null);
+  const checks = useResource<FailedCheck[]>(open ? { key: `/api/github/pr/${props.repository}/${props.number}/failed-checks`, load: (signal) => trpc.pr.failedChecks.query({ repo: props.repository, number: Number(props.number) }, { signal }) } : null);
 
   return <>
     <button className="pr-ci-failing" aria-label="CI failing" title="Show failed CI checks" popoverTarget={id}>×</button>

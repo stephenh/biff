@@ -6,6 +6,7 @@ import { Storage } from "../server/storage";
 import type { CommandOptions } from "../server/commands";
 import type { DiscussionComment } from "../shared/types";
 import { PrActivity } from "../server/prActivity";
+import { createCaller } from "../server/trpc/router";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -187,13 +188,13 @@ describe("github", () => {
 
   test("the mentions endpoint searches users within the PR repository", async () => {
     // Given a PR with repository-specific mentionable users
-    const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(new Storage()) } });
 
     // When a username prefix is searched through the local API
-    const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/project/12/mentions?q=review"));
+    const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "review" });
 
     // Then matching GitHub usernames and display names are returned
-    expect(await response.json()).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
+    expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
   });
 
   test("mention search text is bounded before invoking GitHub", async () => {
@@ -1049,11 +1050,11 @@ describe("github", () => {
 
   test("a bare mention puts the PR author before repository users", async () => {
     // Given a PR author absent from GitHub's repository mention list
-    const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(new Storage()) } });
     // When the composer requests suggestions for a bare @
-    const response = await api(new Request("http://localhost/api/github/pr/example/project/12/mentions?q="));
+    const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "" });
     // Then the PR author is the first selectable mention
-    expect(await response.json()).toEqual([{ login: "author", name: null }, { login: "reviewer-hb", name: "Repository Reviewer" }]);
+    expect(users).toEqual([{ login: "author", name: null }, { login: "reviewer-hb", name: "Repository Reviewer" }]);
   });
 
   test("mention searches reuse the saved PR author without another GitHub metadata read", async () => {
