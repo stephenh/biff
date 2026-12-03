@@ -5,7 +5,7 @@ import type { ReviewSession, ReviewThread } from "../shared/localReview";
 import { appendMessage, Reviews } from "./reviews";
 import type { Workspaces } from "./workspaces";
 import type { GitHub } from "./github";
-import { fileHash } from "./discussionApi";
+import { fileHash } from "./discussionActions";
 import { changeDiscussionMessage } from "./commentEdits";
 import { commentReadsResponse } from "./commentReadsApi";
 import { resolveDiscussionThread } from "./threadResolution";

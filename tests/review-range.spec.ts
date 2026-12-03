@@ -24,11 +24,9 @@ test.describe("Review range selector", () => {
         const revision = { commit_id: head, change_id: change, description: "A deliberately long local commit description" };
         return route.fulfill({ json: { workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected: revision, revisions: [revision], tip: revision, base: { commit_id: base }, baseLabel: "trunk", bookmark: "feature", bookmarks: ["feature"], changes: url.searchParams.get("changes") ?? "all", patch: "" } });
       }
-      if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture", closed: false }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    await mockApi(page, { "pr.reviewDraft": () => ({ commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 }) });
   });
 
   test("the inactive PR selector looks like compact text instead of a dropdown", async () => {

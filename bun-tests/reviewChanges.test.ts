@@ -10,6 +10,7 @@ import type { DiscussionComment, GitHubReview, PullRequestSummary } from "../sha
 import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
+import { apiClient } from "./apiClient";
 
 describe("reviewChanges", () => {
   let storage: Storage;
@@ -352,9 +353,7 @@ describe("reviewChanges", () => {
       return JSON.stringify({ id: 2, state: "COMMENTED", body: "Reviewed", user: { login: "me" }, commit_id: nextHead, html_url: current.pr.html_url });
     }, storage);
     const api = createApi({ github, storage, inbox, workspaces: new Workspaces(storage) });
-    const submitted = api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/review", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "COMMENT", commitId: nextHead, body: "Reviewed", comments: [] }),
-    }));
+    const submitted = apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "COMMENT", commitId: nextHead, body: "Reviewed", comments: [] });
     await started.promise;
 
     // When new reviewable edits appear at the same head after a base update, before publication completes

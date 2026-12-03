@@ -34,11 +34,6 @@ test.describe("Review reconciliation", () => {
         pr: { number: 1, title: "Progressive fixture", body: "", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } },
       } : { reconciliation: true, workspace: { id: "fixture", name: "fixture" }, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" }, base: { commit_id: base }, revisions: [], patch, progressScope: "review" } });
       if (path.endsWith("/contents")) return route.fulfill({ json: { oldFile: { name: route.request().postDataJSON().path, contents: "old\n" }, newFile: { name: route.request().postDataJSON().path, contents: "new\n" } } });
-      if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/discussion")) {
-        if (url.searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
-        return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
-      }
       if (path.endsWith("/viewed")) return route.fulfill({ json: viewed });
       return route.fulfill({ json: [] });
     });

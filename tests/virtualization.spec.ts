@@ -63,8 +63,6 @@ test.describe("Native diff virtualization", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch };
-      else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
+import { readDiscussion } from "../server/discussionThreads";
 import { Storage } from "../server/storage";
 import { Workspaces } from "../server/workspaces";
 import type { StackPullRequest } from "../server/prStack";
@@ -59,6 +60,23 @@ describe("trpc", () => {
 
     // Then it is rejected before any procedure runs
     expect(response.status).toEqual(403);
+  });
+
+  test("a subscription streams the discussion as server-sent events", async () => {
+    // Given a PR with review storage
+    const api = createApi({ workspaces: new Workspaces(storage), github: new GitHub(githubFixture), storage });
+    const input = encodeURIComponent(JSON.stringify({ repo: "example/project", number: 12 }));
+
+    // When the browser follows its discussion
+    const response = await api(new Request(`${origin}/api/trpc/review.discussionUpdates?input=${input}`, { headers: { Accept: "text/event-stream" } }));
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let received = "";
+    while (!received.includes("\ndata: {\"identity\"")) received += (await reader.read()).value;
+    await reader.cancel();
+
+    // Then the stream announces the connection, with its reconnect policy, and sends the current discussion
+    const lines = received.split("\n").filter((line) => line.startsWith("event:") || line.startsWith("data:"));
+    expect(lines.slice(0, 3)).toEqual(["event: connected", 'data: {"reconnectAfterInactivityMs":30000}', `data: ${JSON.stringify(await readDiscussion(storage, "example/project/12"))}`]);
   });
 });
 

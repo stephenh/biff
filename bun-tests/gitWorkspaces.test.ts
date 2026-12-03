@@ -13,6 +13,7 @@ import type { ReviewSession } from "../shared/localReview";
 import type { LocalReview } from "../shared/types";
 import { identifyChanges } from "../shared/changeProgress";
 import { createCaller } from "../server/trpc/router";
+import { apiClient } from "./apiClient";
 
 describe("gitWorkspaces", () => {
   let directory: string;
@@ -559,9 +560,9 @@ describe("gitWorkspaces", () => {
     const response = await api(new Request(`http://localhost/api/workspaces/${workspace.id}/review`));
     const review = await response.json() as LocalReview;
     // When a local comment is saved on its initial work
-    const saved = await api(new Request(`http://localhost/api/workspaces/${workspace.id}/changes/${review.progressScope}/discussion`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", path: "new.ts", side: "RIGHT", line: 1, commitId: review.selected.commit_id, body: "Explain this" }) }));
+    const saved = await apiClient(api, "http://localhost").review.createThread.mutate({ workspace: workspace.id, review: review.progressScope!, path: "new.ts", side: "RIGHT", line: 1, commitId: review.selected.commit_id, body: "Explain this" });
     // Then it succeeds without manufacturing an empty Git commit
-    expect(saved.status).toBe(200);
+    expect(saved.threads).toHaveLength(1);
   });
 
   test("committed diffs do not lazily fetch missing objects into partial clones", async () => {

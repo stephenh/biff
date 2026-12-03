@@ -1,17 +1,26 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../server/trpc/router";
-import type { CachedRead } from "../../shared/types";
+import type { Discussion } from "../../shared/discussion";
+import type { ReviewThread } from "../../shared/localReview";
+import type { CachedRead, ReviewDraft } from "../../shared/types";
 import type { FollowUp } from "../../shared/followUps";
 import { matchesChange, type ReviewedChange } from "../../shared/progress";
 
 /** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
 type Procedures = { [Entry in ProcedureEntries<AppRouter["_def"]["record"]> as Entry[0]]: Entry[1] };
 
-/** A fake answer for each procedure, typed by the real router so a changed API fails `tsc` here. */
+/**
+ * A fake answer for each procedure, typed by the real router so a changed API fails `tsc` here.
+ *
+ * A subscription answers with the events to send when the browser connects, such as `[discussion]`.
+ */
 export type ApiHandlers = {
-  [Path in keyof Procedures]: (input: inferProcedureInput<Procedures[Path]>) => inferProcedureOutput<Procedures[Path]> | Promise<inferProcedureOutput<Procedures[Path]>>;
+  [Path in keyof Procedures]: (input: inferProcedureInput<Procedures[Path]>) => Answer<inferProcedureOutput<Procedures[Path]>> | Promise<Answer<inferProcedureOutput<Procedures[Path]>>>;
 };
+
+/** A query or mutation's result, or a subscription's list of events. */
+type Answer<Output> = Output extends AsyncIterable<infer Event> ? Event[] : Output;
 
 /**
  * Neutral answers for every procedure, so a spec only describes what it is about.
@@ -28,6 +37,18 @@ export function defaultApi(): ApiHandlers {
   let followUps: FollowUp[] = [];
   let reads: string[] = [];
   let commentIds = 1000;
+  let discussion: Discussion = { identity: { id: "f".repeat(64), closed: false }, version: 0, threads: [] };
+  let draft: ReviewDraft = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
+
+  /** Apply a change to one local thread and return the new discussion, as the server does. */
+  function changeThread(threadId: string, change: (thread: ReviewThread) => void): Discussion {
+    const thread = discussion.threads.find((entry) => entry.id === threadId);
+    if (!thread) throw new Error("Comment thread not found");
+    change(thread);
+    discussion = { ...discussion, version: discussion.version + 1 };
+    return discussion;
+  }
+
   return {
     "pr.stack": () => null,
     "pr.failedChecks": () => [],
@@ -53,6 +74,38 @@ export function defaultApi(): ApiHandlers {
     "pr.postInlineComment": (input) => ({ ...input.comment, id: commentIds++, user: { login: "me" }, html_url: "" }),
     "pr.changeComment": () => ({ saved: true }),
     "pr.reanchorThread": (input) => ({ path: input.path, line: input.line, side: input.side, commitId: input.commitId, baseCommitId: input.baseCommitId, matched: true }),
+    "review.discussion": () => discussion,
+    // No live updates unless a spec sends some; the browser reconnects after each answer, as it would to a restarted server.
+    "review.discussionUpdates": () => [],
+    "review.createThread": (input) => {
+      const thread: ReviewThread = { id: crypto.randomUUID(), resolved: false, humanSequence: 1,
+        anchor: { path: input.path, line: input.line, endLine: input.endLine ?? input.line, side: input.side, commitId: input.commitId, baseCommitId: input.baseCommitId, excerpt: "" },
+        messages: [{ id: crypto.randomUUID(), author: "user", body: input.body, createdAt: new Date().toISOString(), sequence: 1 }] };
+      discussion = { ...discussion, version: discussion.version + 1, threads: [...discussion.threads, thread] };
+      return discussion;
+    },
+    "review.publishThread": (input) => changeThread(input.threadId, () => {}),
+    "review.replyToThread": (input) => changeThread(input.threadId, (thread) => {
+      thread.humanSequence = Math.max(...thread.messages.map((message) => message.sequence)) + 1;
+      thread.messages.push({ id: crypto.randomUUID(), author: "user", body: input.body, createdAt: new Date().toISOString(), sequence: thread.humanSequence });
+      thread.resolved = false;
+    }),
+    "review.changeThreadMessage": (input) => changeThread(input.threadId, (thread) => {
+      const message = thread.messages.find((entry) => entry.id === input.messageId)!;
+      if (input.action === "edit") message.body = input.body!;
+      else thread.messages = thread.messages.filter((entry) => entry !== message);
+    }),
+    "review.resolveLocalThread": (input) => changeThread(input.threadId, (thread) => { thread.resolved = input.resolved; }),
+    "pr.reviewDraft": () => draft,
+    "pr.saveReviewDraft": (input) => {
+      draft = { commitId: input.commitId, body: input.body, comments: input.comments, version: (draft.version ?? 0) + 1 };
+      return draft;
+    },
+    // Submitting removes what was sent from the draft, so the next read starts empty.
+    "pr.submitReview": (input) => {
+      draft = { commitId: input.commitId, body: "", comments: [], version: (draft.version ?? 0) + 1 };
+      return { id: commentIds++, body: input.body, user: { login: "me" }, html_url: "", biffDraft: draft };
+    },
     "review.approvals": () => approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
@@ -120,6 +173,11 @@ async function answer(route: Route, handlers: ApiHandlers): Promise<void> {
   const raw = request.method() === "GET" ? url.searchParams.get("input") : request.postData();
   try {
     const data = await handler(raw ? JSON.parse(raw) : undefined);
+    // A subscription is an EventSource: announce the connection, send each event, then end the stream.
+    if (request.resourceType() === "eventsource") {
+      const events = (data as unknown[]).map((event) => `data: ${JSON.stringify(event)}\n\n`);
+      return await route.fulfill({ contentType: "text/event-stream", body: ["event: connected\ndata: {}\n\n", ...events].join("") });
+    }
     await route.fulfill({ json: { result: { data } } });
   } catch (cause) {
     await route.fulfill({ status: 400, json: failure(cause instanceof Error ? cause.message : String(cause), "BAD_REQUEST", 400, path) });

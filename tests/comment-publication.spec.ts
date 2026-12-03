@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { Conversation, DiscussionComment, ReviewDraft } from "../shared/types";
+import type { Conversation, DiscussionComment } from "../shared/types";
 import { cachedRead, mockApi } from "./fixtures/mockApi";
 
 test.describe("Optimistic GitHub publication", () => {
@@ -21,7 +21,6 @@ test.describe("Optimistic GitHub publication", () => {
     includePublished = false;
     published = [];
     attempts = [];
-    let draft: ReviewDraft = { commitId: head, body: "", comments: [], version: 0 };
     const conversation: Conversation = { viewer: "me", comments: [], reviews: [], inline: [
       { id: 1, body: "Existing thread", user: { login: "alice" }, html_url: "", path: "file.ts", line: 2, side: "RIGHT", reviewThread: { id: "T1", resolved: false, canResolve: true, canReopen: true } },
     ] };
@@ -30,10 +29,6 @@ test.describe("Optimistic GitHub publication", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Optimistic publication", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n" };
-      else if (path.endsWith("/review-draft")) {
-        if (route.request().method() === "POST") draft = { ...route.request().postDataJSON(), version: (draft.version ?? 0) + 1 };
-        json = draft;
-      } else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });

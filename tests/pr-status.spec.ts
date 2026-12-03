@@ -23,11 +23,9 @@ test.describe("PR header status", () => {
         pr: { number: 22, title: "Expose the review API", body: "", state: "open", user: { login: "author" }, head: { sha: draft.commitId, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
       } });
-      if (path.endsWith("/review-draft")) return route.fulfill({ json: draft });
-      if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       return route.fulfill({ json: null });
     });
-    api = await mockApi(page, { "pr.status": () => cachedRead(status), "pr.failedChecks": () => {
+    api = await mockApi(page, { "pr.reviewDraft": () => draft, "pr.status": () => cachedRead(status), "pr.failedChecks": () => {
       failedCheckRequests++;
       return [
         { name: "CircleCI / tests", url: "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123" },
@@ -87,12 +85,12 @@ test.describe("PR header status", () => {
     // Given a review submission held until GitHub acknowledges it
     const release = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
+    api["pr.submitReview"] = async () => {
       submitted.resolve();
       await release.promise;
       status = { ...status, approvers: ["me"], viewerHasApproved: true };
-      await route.fulfill({ json: { id: 42, user: { login: "me" }, state: "APPROVED", body: "", biffDraft: draft } });
-    });
+      return { id: 42, user: { login: "me" }, state: "APPROVED", body: "", html_url: "", biffDraft: draft };
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
@@ -120,11 +118,11 @@ test.describe("PR header status", () => {
     // Given GitHub has not yet acknowledged the review submission
     const release = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
+    api["pr.submitReview"] = async () => {
       submitted.resolve();
       await release.promise;
-      await route.fulfill({ json: { id: 42, user: { login: "me" }, state: "APPROVED", body: "", biffDraft: draft } });
-    });
+      return { id: 42, user: { login: "me" }, state: "APPROVED", body: "", html_url: "", biffDraft: draft };
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
@@ -280,10 +278,10 @@ test.describe("PR header status", () => {
   test("publishing a new review replaces the redo indicator with the retained approval", async () => {
     // Given a pending re-review and an acknowledgement that clears the request
     status = { ...status, approvers: ["me"], viewerHasApproved: true, reviewRequested: true, viewerReReviewRequested: true };
-    await page.route("**/review", async (route) => {
+    api["pr.submitReview"] = () => {
       status = { ...status, reviewRequested: false, viewerReReviewRequested: false };
-      await route.fulfill({ json: { id: 100, user: { login: "me" }, state: "APPROVED", body: "", biffDraft: draft } });
-    });
+      return { id: 100, user: { login: "me" }, state: "APPROVED", body: "", html_url: "", biffDraft: draft };
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("img", { name: "Re-review requested", exact: true }).waitFor();
 

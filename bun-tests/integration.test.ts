@@ -62,6 +62,14 @@ describe("integration", () => {
         return state.progress;
       },
       "review.followUps": () => followUps,
+      "pr.reviewDraft": () => reviewDraft(state),
+      "pr.saveReviewDraft": (input) => reviewDraft(state, input),
+      "pr.submitReview": (input) => {
+        if (state.rejectReview) throw new Error("GitHub rejected this review");
+        state.writes.push({ commitId: input.commitId, body: input.body, event: input.event, comments: input.comments.map((comment) => ({ path: comment.path, side: comment.side, line: comment.line, body: comment.body })) });
+        acknowledgeDraft(state, input);
+        return { id: 42, body: input.body, user: { login: "reviewer" }, html_url: "", biffDraft: state.draft };
+      },
       "pr.reanchorThread": (input) => {
         if (state.rejectAnchor) throw new Error("Anchor save rejected");
         const comment = state.inline.find((entry) => entry.id === input.githubId)!;
@@ -737,7 +745,7 @@ describe("integration", () => {
 
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
     // Given a PR with an unpublished local note
-    await localDiscussionFixture(page);
+    localDiscussionFixture(api);
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page.locator(".file-comment-thread").first().click();
@@ -752,7 +760,7 @@ describe("integration", () => {
 
   test("a local reply to a published thread is explicitly labeled unpublished", async () => {
     // Given a local thread whose root has been published
-    await localDiscussionFixture(page);
+    localDiscussionFixture(api);
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page.locator(".file-comment-thread").first().click();
@@ -2425,10 +2433,12 @@ describe("integration", () => {
     await composeComment(page);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review-draft", async (route) => {
-      if (route.request().method() === "POST") { started.resolve(); await held.promise; }
-      await fixtureResponse(route, state);
-    });
+    const save = api["pr.saveReviewDraft"];
+    api["pr.saveReviewDraft"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return save(input);
+    };
 
     try {
       // When saving and navigating away before the request completes
@@ -2474,10 +2484,12 @@ describe("integration", () => {
     await browserExpect.poll(() => state.draft?.body).toBe("The submitted summary.");
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
-      if (route.request().method() === "POST") { started.resolve(); await held.promise; }
-      await fixtureResponse(route, state);
-    });
+    const submit = api["pr.submitReview"];
+    api["pr.submitReview"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return submit(input);
+    };
 
     try {
       // When a newer summary is typed before the earlier publication is acknowledged
@@ -2618,10 +2630,12 @@ describe("integration", () => {
     await browserExpect.poll(() => state.draft?.comments.length).toBe(1);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
-      if (route.request().method() === "POST") { started.resolve(); await held.promise; }
-      await fixtureResponse(route, state);
-    });
+    const submit = api["pr.submitReview"];
+    api["pr.submitReview"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return submit(input);
+    };
 
     try {
       // When editing that comment while its earlier text is being published
@@ -2652,20 +2666,24 @@ describe("integration", () => {
     const publishing = Promise.withResolvers<void>();
     const edit = Promise.withResolvers<void>();
     const editing = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
-      if (route.request().method() === "POST") { publishing.resolve(); await publish.promise; }
-      await fixtureResponse(route, state);
-    });
+    const submit = api["pr.submitReview"];
+    api["pr.submitReview"] = async (input) => {
+      publishing.resolve();
+      await publish.promise;
+      return submit(input);
+    };
 
     try {
       // When new text is typed but not yet persisted as the old review succeeds
       await page.getByRole("button", { name: "PR overview", exact: true }).click();
       await page.getByRole("group", { name: "Submit review", exact: true }).getByRole("button", { name: "Comment", exact: true }).click();
       await publishing.promise;
-      await page.route("**/review-draft", async (route) => {
-        if (route.request().method() === "POST") { editing.resolve(); await edit.promise; }
-        await fixtureResponse(route, state);
-      });
+      const save = api["pr.saveReviewDraft"];
+      api["pr.saveReviewDraft"] = async (input) => {
+        editing.resolve();
+        await edit.promise;
+        return save(input);
+      };
       await page.getByRole("button", { name: "PR overview", exact: true }).click();
       await page.getByLabel("Draft comment 1", { exact: true }).fill("Keep this even before its save completes.");
       await editing.promise;
@@ -2723,10 +2741,12 @@ describe("integration", () => {
     state.rejectReview = false;
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review", async (route) => {
-      if (route.request().method() === "POST") { started.resolve(); await held.promise; }
-      await fixtureResponse(route, state);
-    });
+    const submit = api["pr.submitReview"];
+    api["pr.submitReview"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return submit(input);
+    };
 
     try {
       // When publishing the same comment with an added summary
@@ -2907,27 +2927,58 @@ async function composeComment(page: Page): Promise<void> {
 function commentBadge(page: Page) { return page.getByRole("button", { name: /^\d+ (unread )?comments? on line 3$/ }); }
 
 /** Supply explicit per-message publication state for browser label/action coverage. */
-async function localDiscussionFixture(page: Page): Promise<void> {
+function localDiscussionFixture(api: ApiHandlers): void {
   const discussion: Discussion = {
     identity: { id: "local-fixture", pr: "example/project/12", closed: false }, version: 0,
     threads: [{ id: "local-thread", resolved: false, humanSequence: 1, anchor: { path: "src/reviews.ts", side: "RIGHT", line: 3, endLine: 3, commitId: head, baseCommitId: previous, excerpt: "review code" }, messages: [{ id: "local-message", author: "user", body: "A private review note.", createdAt: "2026-10-17T00:00:00Z", sequence: 1 }] }],
   };
-  await page.route("**/api/**/discussion**", async (route) => {
-    if (route.request().method() === "POST") {
-      const body = route.request().postDataJSON() as { action: string; body?: string };
-      const thread = discussion.threads[0];
-      if (body.action === "publish") thread.messages[0].published = { pr: "example/project/12", id: 99, url: "https://github.com/example/project/pull/12#discussion_r99", publishedAt: "2026-10-17T00:00:00Z" };
-      if (body.action === "reply") thread.messages.push({ id: "local-reply", author: "user", body: body.body!, createdAt: "2026-10-17T00:00:01Z", sequence: 2 });
-      discussion.version++;
-    }
-    const events = new URL(route.request().url()).searchParams.has("events");
-    await route.fulfill({ contentType: events ? "text/event-stream" : "application/json", body: events ? `data: ${JSON.stringify(discussion)}\n\n` : JSON.stringify(discussion) });
-  });
+  const thread = discussion.threads[0];
+  api["review.discussion"] = () => discussion;
+  api["review.discussionUpdates"] = () => [discussion];
+  api["review.publishThread"] = () => {
+    thread.messages[0].published = { pr: "example/project/12", id: 99, url: "https://github.com/example/project/pull/12#discussion_r99", publishedAt: "2026-10-17T00:00:00Z" };
+    discussion.version++;
+    return discussion;
+  };
+  api["review.replyToThread"] = (input) => {
+    thread.messages.push({ id: "local-reply", author: "user", body: input.body, createdAt: "2026-10-17T00:00:01Z", sequence: 2 });
+    discussion.version++;
+    return discussion;
+  };
 }
 
 /** Build a published comment at a real coordinate in the demo patch. */
 function inlineComment(id: number, body: string): DiscussionComment {
   return { id, body, user: { login: "reviewer" }, html_url: `https://github.com/example/project/pull/12#discussion_r${id}`, path: "src/reviews.ts", line: 3, side: "RIGHT" };
+}
+
+/**
+ * Read or save the review draft like the server: stale versions are rejected, imports add without
+ * replacing saved text, and comments follow their hunks to the PR's current head.
+ */
+async function reviewDraft(state: FixtureState, update?: ReviewDraft & { importing?: boolean }): Promise<ReviewDraft> {
+  state.draft ??= { commitId: state.prHead ?? head, version: 0, body: "", comments: [] };
+  const hunks = await commentHunks(state.patch);
+  if (update) {
+    const importKey = JSON.stringify([update.commitId, update.body, update.comments.map((comment) => [comment.id, comment.body])]);
+    if (state.rejectDraft) throw new Error("Draft save rejected");
+    if (!update.importing && update.version !== state.draft.version) throw new Error("This review draft changed since you loaded it. Your text is kept in this browser; reload the saved draft before retrying.");
+    if (!update.importing || !state.draftImports?.has(importKey)) {
+      const comments = update.comments.filter((comment) => !state.discarded?.has(comment.id!)).map((comment) => {
+        const existing = state.draft!.comments.find((entry) => entry.id === comment.id);
+        if (existing && !comment.reanchor) return { ...existing, body: update.importing ? existing.body : comment.body };
+        return comment.commitId === (state.prHead ?? head) ? anchorComment(hunks, comment) : comment;
+      });
+      state.draft = { commitId: update.commitId, version: (state.draft.version ?? 0) + 1, body: update.importing ? state.draft.body || update.body : update.body,
+        comments: update.importing ? [...state.draft.comments, ...comments.filter((comment) => !state.draft!.comments.some((entry) => entry.id === comment.id))] : comments };
+      if (update.importing) (state.draftImports ??= new Set()).add(importKey);
+    }
+  }
+  state.draft.comments = state.draft.comments.map((comment) => {
+    const followed = followComment(hunks, comment);
+    return followed ? { ...followed, commitId: state.prHead ?? head, baseCommitId: previous, needsReanchoring: false } : { ...comment, needsReanchoring: true };
+  });
+  return state.draft;
 }
 
 /** Serve deterministic API responses; browser tests never post to a real PR. */
@@ -2942,38 +2993,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   else if (url.pathname.endsWith("/inbox")) body = {};
   else if (url.pathname.endsWith("/track")) body = { ok: true };
   else if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
-  else if (url.pathname.endsWith("/review-draft")) {
-    state.draft ??= { commitId: state.prHead ?? head, version: 0, body: "", comments: [] };
-    const hunks = await commentHunks(state.patch);
-    if (route.request().method() === "POST") {
-      const update = route.request().postDataJSON() as ReviewDraft & { importing?: boolean };
-      const importKey = JSON.stringify([update.commitId, update.body, update.comments.map((comment) => [comment.id, comment.body])]);
-      if (state.rejectDraft) { status = 400; body = { error: "Draft save rejected" }; }
-      else if (!update.importing && update.version !== state.draft.version) { status = 400; body = { error: "This review draft changed since you loaded it. Your text is kept in this browser; reload the saved draft before retrying." }; }
-      else if (!update.importing || !state.draftImports?.has(importKey)) {
-        const comments = update.comments.filter((comment) => !state.discarded?.has(comment.id!)).map((comment) => {
-          const existing = state.draft!.comments.find((entry) => entry.id === comment.id);
-          if (existing && !comment.reanchor) return { ...existing, body: update.importing ? existing.body : comment.body };
-          return comment.commitId === (state.prHead ?? head) ? anchorComment(hunks, comment) : comment;
-        });
-        state.draft = { commitId: update.commitId, version: (state.draft.version ?? 0) + 1, body: update.importing ? state.draft.body || update.body : update.body,
-          comments: update.importing ? [...state.draft.comments, ...comments.filter((comment) => !state.draft!.comments.some((entry) => entry.id === comment.id))] : comments };
-        if (update.importing) (state.draftImports ??= new Set()).add(importKey);
-      }
-    }
-    state.draft.comments = state.draft.comments.map((comment) => {
-      const followed = followComment(hunks, comment);
-      return followed ? { ...followed, commitId: state.prHead ?? head, baseCommitId: previous, needsReanchoring: false } : { ...comment, needsReanchoring: true };
-    });
-    body ??= state.draft;
-  }
-  else if (url.pathname.endsWith("/discussion")) {
-    body = { identity: { id: "fixture", closed: false }, version: 0, threads: [] };
-    if (url.searchParams.has("events")) {
-      await route.fulfill({ contentType: "text/event-stream", body: `data: ${JSON.stringify(body)}\n\n` });
-      return;
-    }
-  }
   else if (url.pathname.endsWith("/viewed") && route.request().method() === "POST") {
     const update = route.request().postDataJSON() as { path: string; viewed: boolean };
     if (state.rejectViewed) { status = 400; body = { error: "GitHub rejected this Viewed update" }; }
@@ -2990,15 +3009,7 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     body = { files: state.viewedFiles, syncErrors: state.syncErrors };
   }
   else if (url.pathname.endsWith("/viewed")) body = { files: state.viewedFiles, syncErrors: state.syncErrors };
-  else if (url.pathname.endsWith("/review") && route.request().method() === "POST") {
-    if (state.rejectReview) { status = 400; body = { error: "GitHub rejected this review" }; }
-    else {
-      const submission = route.request().postDataJSON() as ReviewSubmission;
-      state.writes.push({ commitId: submission.commitId, body: submission.body, event: submission.event, comments: submission.comments.map((comment) => ({ path: comment.path, side: comment.side, line: comment.line, body: comment.body })) });
-      acknowledgeDraft(state, submission);
-      body = { id: 42, biffDraft: state.draft };
-    }
-  } else if (url.pathname.endsWith("/review")) {
+  else if (url.pathname.endsWith("/review")) {
     // The API now imports GitHub marks before delivering the review; the browser only renders them.
     if (!state.importedViewed) {
       state.importedViewed = true;

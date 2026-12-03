@@ -56,7 +56,6 @@ test.describe("Review symbols", () => {
           ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: main } }
           : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } } });
       }
-      if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: reviewId }, threads: [], commentReads: [] } });
       if (path.endsWith("/review")) {
         const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
         const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, main, "", "", { context: 2 })

@@ -202,14 +202,13 @@ describe("reviewThreads", () => {
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
     const requestId = "22222222-2222-4222-8222-222222222222";
     state.loseWriteResponse = true;
-    await api(reviewRequest(sent, requestId));
+    await submitReview(api, sent, requestId).catch(() => undefined);
     // And the original hunk no longer matches
     state.head = second;
     state.patches.set(second, patch(40).replace("new first", "changed first"));
 
     // When the same submission is retried
-    const response = await api(reviewRequest(sent, requestId));
-    if (!response.ok) throw new Error(await response.text());
+    await submitReview(api, sent, requestId);
 
     // Then remote success is recovered without another publication
     expect(state.writes.length).toEqual(1);
@@ -510,7 +509,7 @@ function patch(line: number): string {
   return `diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -${line},2 +${line},2 @@\n-old first\n-old second\n+new first\n+new second\n`;
 }
 
-/** Construct a retryable review write at the HTTP boundary, never against real GitHub. */
-function reviewRequest(draft: ReviewDraft, requestId: string): Request {
-  return new Request(`http://127.0.0.1/api/github/pr/${scope}/review`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestId }, body: JSON.stringify({ ...draft, event: "COMMENT" }) });
+/** Submit a retryable review through the HTTP boundary, never against real GitHub. */
+function submitReview(api: ReturnType<typeof createApi>, draft: ReviewDraft, submissionId: string) {
+  return apiClient(api, "http://127.0.0.1").pr.submitReview.mutate({ repo: "example/project", number: 12, ...draft, event: "COMMENT", submissionId });
 }

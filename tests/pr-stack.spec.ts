@@ -32,9 +32,6 @@ test.describe("PR stack navigation", () => {
         pr: { ...entries.find((pr) => pr.number === number), user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
       } });
-      if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
-      if (path.endsWith("/discussion") && new URL(route.request().url()).searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
-      if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "stack-fixture" }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
     statuses = new Map();
