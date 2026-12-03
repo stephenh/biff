@@ -1,4 +1,6 @@
 [test]
-root = "./bun-tests"
-preload = ["./bun-tests/setup.ts"]
+# test/unit and test/e2e run here. test/browser holds Playwright specs, which `bun test` would also match.
+root = "./test"
+pathIgnorePatterns = ["test/browser/**"]
+preload = ["./test/unit/setup.ts"]
 timeout = 15000
