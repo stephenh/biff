@@ -13,6 +13,7 @@ import { createApi } from "../server/api";
 import { Workspaces } from "../server/workspaces";
 import { PrActivity } from "../server/prActivity";
 import { commentHunks } from "../shared/commentHunks";
+import { apiClient } from "./apiClient";
 
 const first = "a".repeat(40);
 const second = "b".repeat(40);
@@ -221,14 +222,13 @@ describe("reviewThreads", () => {
     const requestId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
     state.loseWriteResponse = true;
-    await api(new Request(`http://127.0.0.1/api/github/pr/${scope}/inline-comment`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestId }, body: JSON.stringify(body) }));
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: requestId }).catch(() => undefined);
     // And the hunk subsequently changes
     state.head = second;
     state.patches.set(second, patch(40).replace("new first", "changed first"));
 
     // When publication is retried with its original submission ID
-    const response = await api(new Request(`http://127.0.0.1/api/github/pr/${scope}/inline-comment`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": requestId }, body: JSON.stringify(body) }));
-    if (!response.ok) throw new Error(await response.text());
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: requestId });
 
     // Then the existing GitHub message is recovered rather than reposted
     expect(state.writes.length).toEqual(1);
@@ -427,7 +427,7 @@ describe("reviewThreads", () => {
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
 
     // When publication cannot locate the original code
-    await api(new Request(`http://127.0.0.1/api/github/pr/${scope}/inline-comment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commitId: first, comment: draft().comments[0] }) }));
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: first, comment: draft().comments[0] }).catch(() => undefined);
 
     // Then the backend still exposes the pending comment for recovery
     expect((await readReviewDraft(storage, scope)).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);

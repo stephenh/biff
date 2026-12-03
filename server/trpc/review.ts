@@ -12,6 +12,7 @@ import { waitForReviewComparison, waitForReviewState } from "../reviewReconcilia
 import { reviewIdentity } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
+import { commentReadProcedures } from "./comments";
 import { procedure, router } from "./init";
 import { PullRequestRef, requireStorage, reviewScope, ReviewRef, WorkspaceReviewRef } from "./refs";
 import { ActiveTimeSegment, HunkComparison, HunkIdentity, UnitIdentity } from "./schemas";
@@ -29,6 +30,8 @@ export type FollowUpTarget = typeof FollowUpTarget.infer;
 
 /** Procedures that work for both GitHub PRs and local working-copy reviews. */
 export const reviewRouter = router({
+  ...commentReadProcedures,
+
   /** The durable review lifetime, created on first read, with its linked PR or local bookmark. */
   // Identity creates the lifetime, so local reads accept only durable review IDs, not jj change IDs.
   identity: procedure.input(PullRequestRef.or(WorkspaceReviewRef.merge({ review: /^[a-f0-9]{64}$/ }))).query(async (options): Promise<ReviewIdentity> => {

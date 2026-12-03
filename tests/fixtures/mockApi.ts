@@ -26,6 +26,8 @@ export type ApiHandlers = {
 export function defaultApi(): ApiHandlers {
   let approvals: ReviewedChange[] = [];
   let followUps: FollowUp[] = [];
+  let reads: string[] = [];
+  let commentIds = 1000;
   return {
     "pr.stack": () => null,
     "pr.failedChecks": () => [],
@@ -40,6 +42,17 @@ export function defaultApi(): ApiHandlers {
     "review.seenHunks": (input) => ({ head: input.head, base: input.base, hunks: [] }),
     "review.seeHunk": () => ({ seenAt: new Date().toISOString() }),
     "review.historicalHunks": () => ({ observations: [], missing: 0 }),
+    "review.commentReads": () => reads,
+    "review.saveCommentReads": (input) => {
+      reads = [...new Set([...reads, ...input.keys])];
+      return reads;
+    },
+    "pr.resolveComment": (input) => ({ resolved: input.resolved, version: 1 }),
+    "pr.resolveThread": () => ({ viewer: "me", comments: [], inline: [], reviews: [], version: 1, commentReads: reads }),
+    "pr.postComment": (input) => ({ id: commentIds++, body: input.body, user: { login: "me" }, html_url: "", ...(input.replyTo ? { in_reply_to_id: input.replyTo } : {}) }),
+    "pr.postInlineComment": (input) => ({ ...input.comment, id: commentIds++, user: { login: "me" }, html_url: "" }),
+    "pr.changeComment": () => ({ saved: true }),
+    "pr.reanchorThread": (input) => ({ path: input.path, line: input.line, side: input.side, commitId: input.commitId, baseCommitId: input.baseCommitId, matched: true }),
     "review.approvals": () => approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
@@ -78,6 +91,17 @@ export async function mockApi(target: Page | BrowserContext, overrides: Partial<
   const handlers: ApiHandlers = { ...defaultApi(), ...overrides };
   await target.route("**/api/trpc/**", (route) => answer(route, handlers));
   return handlers;
+}
+
+/** Hold a procedure's answer until `until` settles, then answer as before; for testing pending saves. */
+export function holdUntil<Path extends keyof ApiHandlers>(api: ApiHandlers, path: Path, until: Promise<unknown>): void {
+  const answer = api[path] as (input: unknown) => unknown;
+  api[path] = (async (input: unknown) => { await until; return answer(input); }) as ApiHandlers[Path];
+}
+
+/** Make a procedure fail with `message`, which the browser shows as the error. */
+export function rejectWith(api: ApiHandlers, path: keyof ApiHandlers, message: string): void {
+  api[path] = (() => { throw new Error(message); }) as never;
 }
 
 /**

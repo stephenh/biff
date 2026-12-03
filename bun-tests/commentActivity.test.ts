@@ -4,7 +4,6 @@ import { conversationActivity, relevantComments, commentReadKey, isAutoReadAutho
 import { autoReadComments } from "../server/commentReadsApi";
 import { Storage } from "../server/storage";
 import type { Conversation } from "../shared/types";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import { PullRequestReads } from "../server/pullRequestReads";
@@ -41,7 +40,7 @@ describe("commentActivity", () => {
     } finally { await storage.close(); }
   });
   it("loading a conversation makes bot receipts available through the read API", async () => {
-    // Given a real API backed by SQLite and a stubbed GitHub discussion
+    // Given the PR procedures over in-memory SQLite and a stubbed GitHub discussion
     const storage = new Storage();
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "author" });
@@ -53,16 +52,16 @@ describe("commentActivity", () => {
       return JSON.stringify([args[2].includes("/issues/") ? discussion().comments : []]);
     });
     const prReads = new PullRequestReads(storage, github);
-    const api = createApi({ github, workspaces: new Workspaces(storage), storage, prReads });
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage, prReads } });
 
     try {
       // When the background refresh admitted by the cold read imports the bot messages
-      await createCaller({ services: { github, workspaces: new Workspaces(storage), storage, prReads } }).pr.conversation({ repo: "example/repo", number: 1 });
+      await caller.pr.conversation({ repo: "example/repo", number: 1 });
       await prReads.drain();
-      const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/comment-reads"));
+      const reads = await caller.review.commentReads({ repo: "example/repo", number: 1 });
 
       // Then consumers receive ordinary persisted read receipts
-      expect(await response.json()).toEqual(["general:1", "general:3", "general:4"]);
+      expect(reads).toEqual(["general:1", "general:3", "general:4"]);
     } finally { await storage.close(); }
   });
 

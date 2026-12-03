@@ -3,7 +3,6 @@ import { Markdown } from "./Markdown";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MentionTextarea } from "./MentionTextarea";
 import { EditableComment } from "./EditableComment";
-import { post } from "./api";
 import { ThreadResolution } from "./ThreadResolution";
 import { CommentHeader } from "./CommentHeader";
 import { FollowUpButton } from "./FollowUpButton";
@@ -14,6 +13,8 @@ import type { useCommentReads } from "./useCommentReads";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { commentPublications, publicationPending } from "./commentPublications";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 interface Props {
   endpoint: string;
@@ -61,7 +62,7 @@ export function CommentOverlay(props: Props) {
     <CommentHeader title={kind === "general" ? "PR discussion" : kind === "review" ? "Review summary" : published ? "Comment thread" : props.thread ? "Review comment" : "New comment"} line={props.selection.line} embedded={props.selection.embedded} reviewWide={props.selection.reviewWide} hideLine={Boolean(kind)} outdated={props.thread?.outdated} busy={busy} onClose={props.onClose} status={<span className={`comment-visibility ${published && !pending ? "published" : "local"}`} title={published && !pending ? "Published to GitHub" : "Not published to GitHub"}>{pending ? "Not published" : published ? "GitHub" : "Local"}</span>} />
     <div className="comment-body">
     {published && <CommentMessages thread={props.thread} reads={props.reads}>{props.thread!.comments.map((comment) => <article className="discussion-comment" key={comment.id}>
-      {kind === "review" ? <><div className="comment-author"><strong>{comment.user.login}</strong></div><Markdown body={comment.body} /></> : <EditableComment scope={`${props.endpoint}:${kind ?? "inline"}:${comment.id}`} own={Boolean(comment.own)} header={<strong>{comment.user.login}</strong>} body={comment.body} onEdit={async (body) => { await post(`${props.endpoint}/comment-edit`, { id: comment.id, kind: kind ?? "inline", action: "edit", body }); props.onCommentChanged(); }} onDelete={async () => { await post(`${props.endpoint}/comment-edit`, { id: comment.id, kind: kind ?? "inline", action: "delete" }); commentPublications.remove(props.endpoint, kind ? "comments" : "inline", comment.id); props.onCommentChanged(); props.onClose(); }} />}
+      {kind === "review" ? <><div className="comment-author"><strong>{comment.user.login}</strong></div><Markdown body={comment.body} /></> : <EditableComment scope={`${props.endpoint}:${kind ?? "inline"}:${comment.id}`} own={Boolean(comment.own)} header={<strong>{comment.user.login}</strong>} body={comment.body} onEdit={async (body) => { await trpc.pr.changeComment.mutate({ ...requirePullRequestRef(props.endpoint), id: comment.id, kind: kind ?? "inline", action: "edit", body }); props.onCommentChanged(); }} onDelete={async () => { await trpc.pr.changeComment.mutate({ ...requirePullRequestRef(props.endpoint), id: comment.id, kind: kind ?? "inline", action: "delete" }); commentPublications.remove(props.endpoint, kind ? "comments" : "inline", comment.id); props.onCommentChanged(); props.onClose(); }} />}
     </article>)}</CommentMessages>}
     <ActivityScope scope={`load:${props.endpoint}/review-draft`} />
     <ActivityScope scope={scope} />

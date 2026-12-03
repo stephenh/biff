@@ -11,6 +11,7 @@ import type { TrackedPullRequest } from "../shared/inbox";
 import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
+import { apiClient } from "./apiClient";
 
 
 const day = 86_400_000;
@@ -598,7 +599,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, storage, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage) });
 
     // When the reader acknowledges its exact displayed message
-    await api(new Request(`http://127.0.0.1:4567/api/github/pr/${id}/comment-reads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: ["github:1"] }) }));
+    await apiClient(api).review.saveCommentReads.mutate({ repo: "example/repo", number: 1, keys: ["github:1"] });
 
     // Then the dashboard uses that same persisted receipt immediately
     expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(0);

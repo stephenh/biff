@@ -11,6 +11,8 @@ import type { Discussion } from "../shared/discussion";
 import type { ReviewSession } from "../shared/localReview";
 import type { DiscussionComment, LocalReview } from "../shared/types";
 import { createTwoFilesPatch } from "diff";
+import { apiClient } from "./apiClient";
+import { reviewRef } from "../src/reviewRefs";
 
 describe("discussion", () => {
   let directory: string;
@@ -423,7 +425,7 @@ describe("discussion", () => {
     await request(`${local}/discussion`, { action: "publish", threadId: discussion.threads[0].id });
 
     // When deleting it through the GitHub discussion endpoint
-    await request(`${pr}/comment-edit`, { id: published[0].id, kind: "inline", action: "delete" });
+    await apiClient(api).pr.changeComment.mutate({ repo: "example/project", number: 12, id: published[0].id, kind: "inline", action: "delete" });
     const saved = await request<Discussion>(`${local}/discussion`);
 
     // Then the durable discussion no longer contains the deleted message
@@ -467,7 +469,7 @@ describe("discussion", () => {
     await request(`${local}/discussion`, { action: "publish", threadId: discussion.threads[0].id });
 
     // When resolving it through the GitHub thread endpoint
-    await request(`${pr}/thread`, { id: "THREAD_1", resolved: true });
+    await apiClient(api).pr.resolveThread.mutate({ repo: "example/project", number: 12, id: "THREAD_1", resolved: true });
     const saved = await request<Discussion>(`${local}/discussion`);
 
     // Then the linked local discussion agrees with GitHub
@@ -513,7 +515,7 @@ describe("discussion", () => {
     await request(`${local}/discussion`, { action: "resolve", threadId: thread.id, resolved: true, keys });
 
     // Then the late reply has no receipt
-    expect(await request(`${local}/comment-reads`)).toEqual(keys);
+    expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual(keys);
   });
   test("agent-session resolution updates the published GitHub thread", async () => {
     // Given a published thread shared with an agent session
@@ -549,7 +551,7 @@ describe("discussion", () => {
     await request(`/api/reviews/${session.id}/resolve`, { threadId: thread.id, resolved: true, author: "agent", keys: thread.messages.map((message) => `local:${message.id}`) });
 
     // Then no human read receipts are created
-    expect(await request(`${local}/comment-reads`)).toEqual([]);
+    expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual([]);
   });
 
   test("human session resolution acknowledges only displayed messages", async () => {
@@ -564,7 +566,7 @@ describe("discussion", () => {
     await request(`/api/reviews/${session.id}/resolve`, { threadId: thread.id, resolved: true, author: "user", keys });
 
     // Then the newer reply stays unread in the canonical discussion
-    expect(await request(`${local}/comment-reads`)).toEqual(keys);
+    expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual(keys);
   });
 
   test("failed session resolution leaves the shared thread unresolved", async () => {
@@ -588,7 +590,7 @@ describe("discussion", () => {
     await request(`/api/reviews/${session.id}/resolve`, { threadId: session.threads[0].id, resolved: true, author: "user" }).catch(() => {});
 
     // Then no read receipts are committed
-    expect(await request(`${local}/comment-reads`)).toEqual([]);
+    expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual([]);
   });
 
   test("editing a published message through the session updates GitHub", async () => {

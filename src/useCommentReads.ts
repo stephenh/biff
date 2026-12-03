@@ -3,6 +3,8 @@ import { post, useResource } from "./api";
 import type { LineThread } from "./lineComments";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
+import { reviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /**
  * Explicit message receipts share one durable source across dashboard and thread views.
@@ -10,7 +12,9 @@ import { notifyResource, useResourceEvents } from "./resourceEvents";
  * Queue snapshots per thread, retaining optimistic intent across modal dismissal and navigation.
  */
 export function useCommentReads(endpoint: string | undefined, threads: LineThread[], receipts?: string[]) {
-  const resource = useResource<string[]>(endpoint ? `${endpoint}/comment-reads` : null);
+  // Agent collaboration reviews (`/api/reviews/:id`) keep their HTTP receipts route; PRs and local reviews use tRPC.
+  const ref = endpoint ? reviewRef(endpoint) : undefined;
+  const resource = useResource<string[]>(!endpoint ? null : ref ? { key: `${endpoint}/comment-reads`, load: (signal) => trpc.review.commentReads.query(ref, { signal }) } : `${endpoint}/comment-reads`);
   const [saved, setSaved] = useState<{ endpoint: string; keys: string[] }>();
   const scope = `comment-reads:${endpoint}`;
   const known = useMemo(() => new Set([...(resource.data ?? []), ...(receipts ?? []), ...(saved && saved.endpoint === endpoint ? saved.keys : [])]), [resource.data, receipts, saved, endpoint]);
@@ -28,7 +32,8 @@ export function useCommentReads(endpoint: string | undefined, threads: LineThrea
     if (!endpoint) return;
     const keys = JSON.stringify([...new Set([...JSON.parse(queue.intent(thread.id, values.get(thread.id) ?? "[]")), ...selected.filter((key) => messageKeys(thread).includes(key))])]);
     queue.save(thread.id, keys, values.get(thread.id) ?? "[]", async (snapshot) => {
-      await post(`${endpoint}/comment-reads`, { keys: JSON.parse(snapshot) });
+      if (ref) await trpc.review.saveCommentReads.mutate({ ...ref, keys: JSON.parse(snapshot) });
+      else await post(`${endpoint}/comment-reads`, { keys: JSON.parse(snapshot) });
       notifyResource("biff-comment-reads");
     }, `Read ${thread.location.path}:${thread.location.line}`);
   }

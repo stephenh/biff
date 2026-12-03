@@ -1,6 +1,7 @@
 import { registerReviewChanges } from "../reviewChanges";
 import { waitForReviewState } from "../reviewReconciliation";
 import { readSinceReview } from "../sinceReview";
+import { prCommentProcedures } from "./comments";
 import { procedure, router } from "./init";
 import { PullRequestRef, requireStorage, reviewScope } from "./refs";
 import type { ApiContext } from "./init";
@@ -19,6 +20,8 @@ const CachedPullRequestRead = PullRequestRef.merge({ "refresh?": "boolean" });
 
 /** Procedures scoped to one GitHub PR. */
 export const prRouter = router({
+  ...prCommentProcedures,
+
   /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */
   stack: procedure.input(PullRequestRef).query((options): Promise<StackPosition | null> => options.ctx.services.github.stack(options.input.repo, String(options.input.number))),
 
