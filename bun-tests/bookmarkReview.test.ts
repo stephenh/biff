@@ -182,7 +182,7 @@ describe("bookmarkReview", () => {
   test("starting an agent review selects @ instead of the parent bookmark", async () => {
     // Given the /biff startup API and an empty working commit above the feature
     await jj("new");
-    const api = createApi({ workspaces, github: new GitHub(), reviews: new Reviews(storage) });
+    const api = createApi({ workspaces, github: new GitHub(), reviews: new Reviews(storage), storage });
 
     // When /biff starts its review without an explicit revision
     const response = await api(new Request("http://127.0.0.1:4567/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: directory, agentSession: "bookmark-inference-test" }) }));

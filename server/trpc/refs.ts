@@ -1,6 +1,5 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import type { Storage } from "../storage";
 import type { ApiContext } from "./init";
 
 /** A GitHub PR, named as `owner/name` plus its number. */
@@ -42,10 +41,4 @@ export async function reviewScope(ctx: ApiContext, ref: ReviewRef): Promise<stri
     throw new TRPCError({ code: "NOT_FOUND", message: "Working copy not found" });
   }
   return `jj/${ref.workspace}/${ref.review}`;
-}
-
-/** Review storage is optional in tests and tools; procedures that need it fail clearly without it. */
-export function requireStorage(ctx: ApiContext): Storage {
-  if (!ctx.services.storage) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Review storage is unavailable" });
-  return ctx.services.storage;
 }

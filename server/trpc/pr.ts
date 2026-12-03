@@ -7,10 +7,7 @@ import { prCommentProcedures } from "./comments";
 import { prDraftProcedures } from "./drafts";
 import { prFileProcedures } from "./files";
 import { procedure, router } from "./init";
-import { PullRequestRef, requireStorage, reviewScope } from "./refs";
-import type { ApiContext } from "./init";
-import type { PullRequestReads } from "../pullRequestReads";
-import { TRPCError } from "@trpc/server";
+import { PullRequestRef, reviewScope } from "./refs";
 import type { CachedRead, Conversation, FailedCheck, GitHubReview, MentionUser, PullRequest, PullRequestStatus, StackPosition } from "../../shared/types";
 import type { SinceReview } from "../../shared/sinceReview";
 
@@ -41,10 +38,10 @@ export const prRouter = router({
     const number = String(options.input.number);
     const scope = `${repo.toLowerCase()}/${number}`;
     const review = await services.github.review(repo, number, options.input.commit || "all");
-    if (services.storage) await recordPullRequest(services.storage, scope, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
+    await recordPullRequest(services.storage, scope, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
     if (review.pr.state !== "closed") services.localPrLinks?.schedule(scope, review.pr.head.sha);
     const viewedSync = services.githubViewedSync;
-    if (review.commit === "all" && services.storage && viewedSync) {
+    if (review.commit === "all" && viewedSync) {
       const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files.map((file) => file.name));
       startReviewReconciliation(services.storage, scope, { head: review.pr.head.sha, base: review.pr.base.sha }, files, async (reporter) => {
         await services.github.syncThreads(repo, number, review);
@@ -68,17 +65,17 @@ export const prRouter = router({
   }),
 
   /** Review decision, approvers, and CI summary from SQLite, refreshed from GitHub in the background. */
-  status: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequestStatus>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "status", options.input.refresh === true)),
+  status: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequestStatus>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "status", options.input.refresh === true)),
 
   /** Title, description, and branches from SQLite, refreshed from GitHub in the background. */
-  metadata: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequest>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "metadata", options.input.refresh === true)),
+  metadata: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequest>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "metadata", options.input.refresh === true)),
 
   /** Comments, reviews, and threads from SQLite, refreshed from GitHub in the background. */
-  conversation: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<Conversation>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "conversation", options.input.refresh === true)),
+  conversation: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<Conversation>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "conversation", options.input.refresh === true)),
 
   /** Hunks added or kept since the reader's last submitted review, once shared reconciliation settles. */
   sinceReview: procedure.input(PullRequestRef).query(async (options): Promise<SinceReview> => {
-    const storage = requireStorage(options.ctx);
+    const storage = options.ctx.services.storage;
     const scope = await reviewScope(options.ctx, options.input);
     await waitForReviewState(storage, scope);
     const viewer = await options.ctx.services.github.viewerLogin();
@@ -86,9 +83,3 @@ export const prRouter = router({
     return readSinceReview(storage.db, scope, viewer);
   }),
 });
-
-/** The one PullRequestReads per server, which coalesces refreshes and cooldowns across tabs. */
-function prReads(ctx: ApiContext): PullRequestReads {
-  if (!ctx.services.prReads) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Saved PR reads are unavailable" });
-  return ctx.services.prReads;
-}

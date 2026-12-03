@@ -7,7 +7,7 @@ import { reviewReconciliation, waitForReviewState } from "../reviewReconciliatio
 import { captureSinceReview, recordSinceReview } from "../sinceReview";
 import { CommitSha, DraftCommentInput, SubmissionId } from "./comments";
 import { procedure } from "./init";
-import { PullRequestRef, requireStorage } from "./refs";
+import { PullRequestRef } from "./refs";
 
 /** GitHub's receipt for a submitted review, with the saved draft left after removing what was sent. */
 export type SubmittedReview = DiscussionComment & { biffDraft?: ReviewDraft };
@@ -25,7 +25,7 @@ const ReviewContent = { commitId: CommitSha, "baseCommitId?": CommitSha, body: "
 export const prDraftProcedures = {
   /** The durable review draft, with its comments moved to the PR's current head where they still match. */
   reviewDraft: procedure.input(PullRequestRef).query(async (options): Promise<ReviewDraft> => {
-    const storage = requireStorage(options.ctx);
+    const storage = options.ctx.services.storage;
     const scope = `${options.input.repo.toLowerCase()}/${options.input.number}`;
     await waitForReviewState(storage, scope);
     if (reviewReconciliation(storage, scope)?.state !== "running") await options.ctx.services.github.syncThreads(options.input.repo, String(options.input.number));
@@ -66,9 +66,9 @@ export const prDraftProcedures = {
     const changesReceipt = services.inbox?.reviewChangesReceipt(scope, submission.commitId);
     let sent: ReviewDraft = submission;
     const receipt = input.submissionId ? await github.submittedReview(repo, number, input.submissionId, submission) : undefined;
-    if (storage && !receipt) await waitForReviewState(storage, scope);
-    const captured = storage && submission.baseCommitId ? captureSinceReview(storage.db, scope, submission.commitId, submission.baseCommitId) : undefined;
-    if (!receipt && submission.baseCommitId && storage && !captured) throw new Error("The reviewed comparison is no longer current. Refresh the PR before submitting.");
+    if (!receipt) await waitForReviewState(storage, scope);
+    const captured = submission.baseCommitId ? captureSinceReview(storage.db, scope, submission.commitId, submission.baseCommitId) : undefined;
+    if (!receipt && submission.baseCommitId && !captured) throw new Error("The reviewed comparison is no longer current. Refresh the PR before submitting.");
 
     // Save line comments first and follow them to the current head, so a rejected review keeps them.
     if (!receipt && github.threadSync && submission.comments.length) {
@@ -81,15 +81,15 @@ export const prDraftProcedures = {
     const review = receipt ?? await github.submitReview(repo, number, submission, input.submissionId);
 
     // Remove the sent text from the draft and record the review for the inbox and "since review" diffs.
-    if (storage) await acknowledgeReview(storage, scope, sent, review.id);
+    await acknowledgeReview(storage, scope, sent, review.id);
     services.inbox?.recordReview(scope, review, changesReceipt);
-    if (storage && captured) await storage.serialize("review", async () => storage.db.transaction(() => {
+    if (captured) await storage.serialize("review", async () => storage.db.transaction(() => {
       const db = storage.db;
       if (!db.query("SELECT id FROM prs WHERE id=?").get(scope)) return;
       new PrActivity(db).review(scope, review);
       registerReviewChanges(db, scope, review.user.login);
       recordSinceReview(db, scope, review.user.login, review.id, submission.commitId, captured.base, captured.units);
     })());
-    return { ...review, ...(storage ? { biffDraft: await readReviewDraft(storage, scope) } : {}) };
+    return { ...review, biffDraft: await readReviewDraft(storage, scope) };
   }),
 };

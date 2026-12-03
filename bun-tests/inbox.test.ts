@@ -199,7 +199,7 @@ describe("Inbox", () => {
   test("the public API persists Archive without removing the GitHub snapshot", async () => {
     // Given a populated inbox served by the local API
     await inbox.refresh("authored");
-    const api = createApi({ inbox, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage) });
+    const api = createApi({ inbox, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage });
 
     // When the browser archives the PR through its normal procedures
     await apiClient(api).inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "archive" } });
@@ -346,7 +346,7 @@ describe("Inbox", () => {
       dashboard: async () => [], dashboardActivity: async () => activity,
       trackedPullRequests: async () => [{ pr: row, state: "OPEN", view: "requested" }],
     }, () => now);
-    const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage) });
+    const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage), storage });
 
     // When the URL box registers it before opening the review
     await apiClient(api).inbox.track.mutate({ repo: "example/repo", number: 1 });
@@ -780,7 +780,7 @@ describe("Inbox", () => {
         if (args[2] === "repos/example/repo/pulls/1/reviews" && options?.input) { started.resolve(); return held.promise; }
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
       });
-      const api = createApi({ github, inbox, workspaces: new Workspaces(storage) });
+      const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
       const response = apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event, commitId: activity.head, body: "My review", comments: [] });
       await started.promise;
       const before = inbox.act(id, { action: "set", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }).item;
@@ -806,7 +806,7 @@ describe("Inbox", () => {
       if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify({ head: { sha: activity.head } });
       throw new Error("Review rejected");
     });
-    const api = createApi({ github, inbox, workspaces: new Workspaces(storage) });
+    const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
 
     // When the user submits an approval
     await apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: activity.head, body: "", comments: [] }).catch(() => undefined);
@@ -937,7 +937,7 @@ describe("Inbox", () => {
   test("the full-state save used by the UI clears my GitHub request before acknowledging Archive", async () => {
     // Given an outstanding request served through the normal inbox API
     await inbox.refresh("requested");
-    const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage) });
+    const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage), storage });
 
     // When the browser saves its optimistic archived state
     const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "set", personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 } } });

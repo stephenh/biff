@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi, type Services } from "../server/api";
+import { createApi, type ServiceOptions } from "../server/api";
 import { GitHub } from "../server/github";
 import { Storage as BiffStorage } from "../server/storage";
 import { Workspaces } from "../server/workspaces";
@@ -16,7 +16,7 @@ describe("activeTime", () => {
 
   beforeEach(() => {
     storage = new BiffStorage();
-    const services: Services = { storage, workspaces: new Workspaces(storage), github: new GitHub(async (args) => { throw new Error(`Unexpected GitHub request: ${args.join(" ")}`); }) };
+    const services: ServiceOptions = { storage, workspaces: new Workspaces(storage), github: new GitHub(async (args) => { throw new Error(`Unexpected GitHub request: ${args.join(" ")}`); }) };
     api = createApi(services);
     // Procedures validate input exactly as over HTTP; the outbox tests below still go through fetch.
     caller = createCaller({ services });

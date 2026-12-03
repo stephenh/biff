@@ -6,7 +6,7 @@ import { Storage } from "../server/storage";
 import { runCommand } from "../server/commands";
 import { parseInput } from "../src/patches";
 import { localReview } from "../server/reviewStore";
-import { createApi, type Services } from "../server/api";
+import { createApi, type ServiceOptions } from "../server/api";
 import { GitHub } from "../server/github";
 import { Reviews } from "../server/reviews";
 import type { ReviewSession } from "../shared/localReview";
@@ -579,7 +579,7 @@ describe("gitWorkspaces", () => {
   test("agent refreshes retain encountered working-tree hunks without committing", async () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
-    const services: Services = { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() };
+    const services: ServiceOptions = { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() };
     const api = createApi(services);
     const caller = createCaller({ services });
     const first = await apiRequest<ReviewSession>(api, "/api/reviews", { path: repo, agentSession: "history" });

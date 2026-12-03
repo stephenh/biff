@@ -79,7 +79,7 @@ describe("failedChecks", () => {
     // Given only a CI lookup fixture
     const github = checksFixture([checksPage([{ __typename: "StatusContext", context: "ci/tests", state: "FAILURE", targetUrl: "https://ci.example/tests" }])]);
     const storage = new Storage();
-    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage) } });
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
 
     // When the failure chooser opens
     const checks = await caller.pr.failedChecks({ repo: "example/repo", number: 12 });
