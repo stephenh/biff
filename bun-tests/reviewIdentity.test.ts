@@ -23,6 +23,7 @@ describe("reviewIdentity", () => {
   let state: string;
   let targetTip: string | undefined;
   const pr = "/api/github/pr/example/project/12";
+  const pullRequest = { repo: "example/project", number: 12 };
 
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-identity-");
@@ -66,11 +67,14 @@ describe("reviewIdentity", () => {
   /** Open the bookmark's combined review through normal routing. */
   function local(): Promise<LocalReview> { return request(`/api/workspaces/${id}/review?bookmark=feature`); }
 
-  /** Keep old snapshot URLs pinned to their original review lifetime. */
-  function endpoint(snapshot: LocalReview) { return `/api/workspaces/${id}/changes/${snapshot.progressScope}`; }
-
   /** Call typed procedures with this test's real services. */
   function caller() { return createCaller({ services: { workspaces, storage, github: new GitHub(githubFixture) } }); }
+
+  /** Name a snapshot's local review lifetime for typed procedures. */
+  function localRef(snapshot: LocalReview) { return { workspace: id, review: snapshot.progressScope! }; }
+
+  /** Keep old snapshot URLs pinned to their original review lifetime. */
+  function endpoint(snapshot: LocalReview) { return `/api/workspaces/${id}/changes/${snapshot.progressScope}`; }
 
   test("opening a PR discovers local marks by exact commit ID", async () => {
     // Given a locally reviewed edit before the PR is linked
@@ -125,7 +129,7 @@ describe("reviewIdentity", () => {
 
     // When opening the PR that still contains the older snapshot
     await request(`${pr}/review`);
-    const identity = await caller().review.identity({ repo: "example/project", number: 12 });
+    const identity = await caller().review.identity(pullRequest);
 
     // Then the stable JJ change keeps the same logical review
     expect(identity.id).toBe(snapshot.identity!.id);
@@ -435,13 +439,12 @@ describe("reviewIdentity", () => {
     // Given a locally encountered hunk in the current working commit
     const first = await local();
     const [identity] = await identifyChanges(parseInput(first.patch));
-    await request(`${endpoint(first)}/seen`, { identity, head: first.selected.commit_id, base: first.base?.commit_id ?? "" });
+    await caller().review.seeHunk({ ...localRef(first), identity, head: first.selected.commit_id, base: first.base?.commit_id ?? "" });
     // And another local iteration rewrites that working commit
     await writeFile(`${directory}/file.ts`, "newer();\n");
     // When the combined local review is refreshed
     const second = await local();
-    const query = new URLSearchParams({ path: "file.ts", head: second.selected.commit_id, base: second.base?.commit_id ?? "" });
-    const history = await request(`${endpoint(second)}/historical?${query}`);
+    const history = await caller().review.historicalHunks({ ...localRef(second), path: "file.ts", comparison: { head: second.selected.commit_id, base: second.base?.commit_id ?? "" } });
     // Then its previous encountered text is retained without submission or pushing
     expect(history).toMatchObject({ observations: [{ diffText: "-before();\n+after();\n" }], missing: 0 });
   });
@@ -450,14 +453,14 @@ describe("reviewIdentity", () => {
     // Given a minute of active time on the local review
     const snapshot = await local();
     const now = Date.now();
-    await request(`${endpoint(snapshot)}/active-time`, { segments: [{ id: "local", head: null, startedAt: now - 180_000, endedAt: now - 120_000 }] });
+    await caller().review.recordActiveTime({ ...localRef(snapshot), segments: [{ id: "local", head: null, startedAt: now - 180_000, endedAt: now - 120_000 }] });
     // And a minute of active time through the PR URL
-    await request(`${pr}/active-time`, { segments: [{ id: "remote", head: null, startedAt: now - 60_000, endedAt: now }] });
+    await caller().review.recordActiveTime({ ...pullRequest, segments: [{ id: "remote", head: null, startedAt: now - 60_000, endedAt: now }] });
 
     // When the shared commit links the reviews
     await request(`${pr}/review`);
 
     // Then the local review reports both minutes
-    expect((await request<{ totalMs: number }>(`${endpoint(snapshot)}/active-time`)).totalMs).toBe(120_000);
+    expect((await caller().review.activeTime(localRef(snapshot))).totalMs).toBe(120_000);
   });
 });

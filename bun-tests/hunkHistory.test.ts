@@ -7,13 +7,13 @@ import { findReview, recordPullRequest } from "../server/reviewStore";
 import { backfillHunkHistory, readHunkHistory, seeHunk } from "../server/hunkHistory";
 import { captureSinceReview, recordSinceReview } from "../server/sinceReview";
 import { registerReviewChanges } from "../server/reviewChanges";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import type { GitHubReview } from "../shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkText } from "../shared/hunkText";
 import { identifyChanges } from "../shared/changeProgress";
+import { createCaller } from "../server/trpc/router";
 
 describe("hunkHistory", () => {
   let storage: Storage;
@@ -136,10 +136,9 @@ describe("hunkHistory", () => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     }, storage);
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const caller = createCaller({ services: { github, storage, workspaces: new Workspaces(storage) } });
     // When the file's historical pane loads
-    const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/historical?path=example.ts"));
-    const result = await response.json();
+    const result = await caller.review.historicalHunks({ repo: "example/repo", number: 1, path: "example.ts" });
     // Then it receives the retained hunk without a historical GitHub fetch
     expect(result.observations).toMatchObject([{ path: "example.ts", diffText: "-before\n+first\n" }]);
   });
@@ -178,11 +177,11 @@ describe("hunkHistory", () => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     }, storage);
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const caller = createCaller({ services: { github, storage, workspaces: new Workspaces(storage) } });
     // When the historical pane loads
-    const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/historical?path=example.ts"));
+    const history = await caller.review.historicalHunks({ repo: "example/repo", number: 1, path: "example.ts" });
     // Then the retained version is still usable alongside the recoverable error
-    expect(await response.json()).toMatchObject({ observations: [{ diffText: "-before\n+second\n" }], backfillError: `Read GitHub repos/example/repo/compare/${base}...${head}: Historical commit unavailable` });
+    expect(history).toMatchObject({ observations: [{ diffText: "-before\n+second\n" }], backfillError: `Read GitHub repos/example/repo/compare/${base}...${head}: Historical commit unavailable` });
   });
 });
 

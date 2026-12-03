@@ -3,6 +3,8 @@ import { formatActiveTime, type ActiveTimeSummary } from "../shared/activeTime";
 import { ActiveTimeTracker, activeTimeChannel, flushActiveTime, saveActiveTime } from "./activeTimeTracker";
 import { useResource } from "./api";
 import { useResourceEvents } from "./resourceEvents";
+import { reviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Heartbeats are also flush points; the tracker computes exact ends from the last input. */
 const heartbeatMs = 30_000;
@@ -10,7 +12,8 @@ const inputEvents = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
 
 /** Record attention on this review and show the lifetime's total active time. */
 export function ActiveTime(props: { endpoint: string; head: string | null }) {
-  const summary = useResource<ActiveTimeSummary>(`${props.endpoint}/active-time`);
+  const ref = reviewRef(props.endpoint);
+  const summary = useResource<ActiveTimeSummary>(ref ? { key: `${props.endpoint}/active-time`, load: (signal) => trpc.review.activeTime.query(ref, { signal }) } : null);
   useResourceEvents(summary.refreshQuiet, activeTimeChannel);
   useActiveTimeTracking(props.endpoint, props.head);
 

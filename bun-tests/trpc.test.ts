@@ -36,6 +36,20 @@ describe("trpc", () => {
     expect((await response.json()).error.message).toEqual("number must be positive");
   });
 
+  test("a domain rejection answers 400 with its message, like the hand-written routes", async () => {
+    // Given review storage and an active-time segment that ends before it starts
+    const now = Date.now();
+    api = createApi({ storage, workspaces: new Workspaces(storage), github: new GitHub(githubFixture) });
+    const body = JSON.stringify({ repo: "example/project", number: 12, segments: [{ id: "a", head: null, startedAt: now, endedAt: now - 1 }] });
+
+    // When the browser records it
+    const response = await api(new Request(`${origin}/api/trpc/review.recordActiveTime`, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+
+    // Then the domain's message comes back as a client error rather than a server failure
+    expect(response.status).toEqual(400);
+    expect((await response.json()).error.message).toEqual("Invalid active time range");
+  });
+
   test("tRPC procedures keep the API's cross-origin protection", async () => {
     // Given a request from another site
     const request = new Request(`${origin}/api/trpc/pr.stack?input=${encodeURIComponent(JSON.stringify({ repo: "example/project", number: 12 }))}`, { headers: { Origin: "https://evil.example" } });

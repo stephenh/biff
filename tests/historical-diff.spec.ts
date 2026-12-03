@@ -36,15 +36,6 @@ test.describe("Historical diff", () => {
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/review")) return route.fulfill({ json: { pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch: currentPatch } });
-      if (path.endsWith("/since-review")) return route.fulfill({ json: history });
-      if (path.endsWith("/history")) return route.fulfill({ json: history });
-      if (path.endsWith("/seen")) return route.fulfill({ json: { seenAt: "2026-11-07" } });
-      if (path.endsWith("/historical")) {
-        await held;
-        const file = new URL(route.request().url()).searchParams.get("path");
-        const observations = [...await retainedHunks(previousPatch, history), ...earlierVersions].filter((unit) => unit.path === file);
-        return route.fulfill({ json: { ...history, observations, missing: 0 } });
-      }
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "history", closed: false }, threads: [], version: 0 } });
@@ -55,7 +46,17 @@ test.describe("Historical diff", () => {
       }
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    await mockApi(page, {
+      "pr.sinceReview": () => history,
+      // Every hunk in the last review counts as seen when that review was submitted.
+      "review.seenHunks": () => ({ head, base, hunks: history.hunks.map((unit) => ({ ...unit, seenAt: "2026-11-04" })) }),
+      "review.seeHunk": () => ({ seenAt: "2026-11-07" }),
+      "review.historicalHunks": async (input) => {
+        await held;
+        const observations = [...await retainedHunks(previousPatch, history), ...earlierVersions].filter((unit) => unit.path === input.path);
+        return { observations, missing: 0 };
+      },
+    });
     await page.goto("/pr/example/repo/1");
     await expect(page.locator("[data-biff-focused]")).toHaveText("current");
   });

@@ -6,12 +6,13 @@ import { Storage } from "../server/storage";
 import { runCommand } from "../server/commands";
 import { parseInput } from "../src/patches";
 import { localReview } from "../server/reviewStore";
-import { createApi } from "../server/api";
+import { createApi, type Services } from "../server/api";
 import { GitHub } from "../server/github";
 import { Reviews } from "../server/reviews";
 import type { ReviewSession } from "../shared/localReview";
 import type { LocalReview } from "../shared/types";
 import { identifyChanges } from "../shared/changeProgress";
+import { createCaller } from "../server/trpc/router";
 
 describe("gitWorkspaces", () => {
   let directory: string;
@@ -579,17 +580,18 @@ describe("gitWorkspaces", () => {
   test("agent refreshes retain encountered working-tree hunks without committing", async () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
-    const api = createApi({ storage, workspaces, reviews: new Reviews(storage), github: new GitHub() });
+    const services: Services = { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() };
+    const api = createApi(services);
+    const caller = createCaller({ services });
     const first = await apiRequest<ReviewSession>(api, "/api/reviews", { path: repo, agentSession: "history" });
     const [identity] = await identifyChanges(parseInput(first.snapshot.patch));
-    const endpoint = `/api/workspaces/${first.snapshot.workspace.id}/changes/${first.snapshot.progressScope}`;
-    await apiRequest(api, `${endpoint}/seen`, { identity, head: first.snapshot.selected.commit_id, base: first.snapshot.base?.commit_id ?? "" });
+    const review = { workspace: first.snapshot.workspace.id, review: first.snapshot.progressScope! };
+    await caller.review.seeHunk({ ...review, identity, head: first.snapshot.selected.commit_id, base: first.snapshot.base?.commit_id ?? "" });
     // And the agent changes the working file again
     await writeFile(join(repo, "example.ts"), "second agent edit\n");
     // When the same agent review is refreshed
     const second = await apiRequest<ReviewSession>(api, `/api/reviews/${first.id}/refresh`, {});
-    const query = new URLSearchParams({ head: second.snapshot.selected.commit_id, base: second.snapshot.base?.commit_id ?? "", path: "example.ts" });
-    const history = await apiRequest(api, `${endpoint}/historical?${query}`);
+    const history = await caller.review.historicalHunks({ ...review, path: "example.ts", comparison: { head: second.snapshot.selected.commit_id, base: second.snapshot.base?.commit_id ?? "" } });
     // Then captured text remains readable even though the live working tree no longer has it
     expect(history).toMatchObject({ observations: [{ diffText: "-export const value = 1;\n+first agent edit\n" }], missing: 0 });
   });

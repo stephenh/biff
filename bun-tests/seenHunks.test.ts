@@ -6,11 +6,11 @@ import { Storage } from "../server/storage";
 import { ensureReview } from "../server/reviewStore";
 import { beginHunkReconciliation, hunkApprovals, recordLatestHunks, mergeLogicalHunks } from "../server/logicalHunks";
 import { readHunkHistory, readSeenHunks, seeHunk } from "../server/hunkHistory";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import { settleReviewReconciliations, startReviewReconciliation } from "../server/reviewReconciliation";
 import type { HunkComparison } from "../shared/hunkHistory";
+import { createCaller } from "../server/trpc/router";
 
 describe("seenHunks", () => {
   let storage: Storage;
@@ -140,10 +140,8 @@ describe("seenHunks", () => {
       await held.promise;
       await reconcile("first", comparison);
     });
-    const api = createApi({ storage, workspaces: new Workspaces(storage), github: new GitHub() });
-    const pending = api(new Request(`http://127.0.0.1:4567/api/github/pr/${scope}/seen`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identity: unit, ...comparison }),
-    }));
+    const caller = createCaller({ services: { storage, workspaces: new Workspaces(storage), github: new GitHub() } });
+    const pending = caller.review.seeHunk({ repo: "example/repo", number: 1, identity: unit, ...comparison });
     await hunkApprovals(storage, scope);
     // When finalization commits the server-observed comparison
     held.resolve();

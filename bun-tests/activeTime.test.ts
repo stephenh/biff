@@ -1,29 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi } from "../server/api";
+import { createApi, type Services } from "../server/api";
 import { GitHub } from "../server/github";
 import { Storage as BiffStorage } from "../server/storage";
 import { Workspaces } from "../server/workspaces";
 import { summarizeActiveTime, type ActiveTimeSegment, type ActiveTimeSummary } from "../shared/activeTime";
 import { ActiveTimeTracker, flushActiveTime, idleGraceMs, idleMs, saveActiveTime } from "../src/activeTimeTracker";
+import { createCaller } from "../server/trpc/router";
 
 describe("activeTime", () => {
   const pr = "/api/github/pr/example/repo/1";
   let storage: BiffStorage;
+  const ref = { repo: "example/repo", number: 1 };
   let api: ReturnType<typeof createApi>;
+  let caller: ReturnType<typeof createCaller>;
 
   beforeEach(() => {
     storage = new BiffStorage();
-    api = createApi({ storage, workspaces: new Workspaces(storage), github: new GitHub(async (args) => { throw new Error(`Unexpected GitHub request: ${args.join(" ")}`); }) });
+    const services: Services = { storage, workspaces: new Workspaces(storage), github: new GitHub(async (args) => { throw new Error(`Unexpected GitHub request: ${args.join(" ")}`); }) };
+    api = createApi(services);
+    // Procedures validate input exactly as over HTTP; the outbox tests below still go through fetch.
+    caller = createCaller({ services });
   });
   afterEach(async () => { await storage.close(); });
-
-  /** Use the public API so routing and validation are covered. */
-  async function request<T>(path: string, body?: unknown): Promise<T> {
-    const response = await api(new Request(`http://127.0.0.1:4567${path}`, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error);
-    return value as T;
-  }
 
   it("credits reading time between input and a heartbeat inside the idle window", () => {
     // Given input on a focused review
@@ -71,9 +69,9 @@ describe("activeTime", () => {
   it("extends a resent segment instead of adding another", async () => {
     // Given a recorded segment
     const now = Date.now();
-    await request(`${pr}/active-time`, { segments: [segment("a", now - 60_000, now - 30_000)] });
+    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now - 30_000)] });
     // When a heartbeat resends it with a later end
-    const summary = await request<ActiveTimeSummary>(`${pr}/active-time`, { segments: [segment("a", now - 60_000, now)] });
+    const summary = await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now)] });
     // Then the one segment covers the whole minute
     expect(summary.totalMs).toBe(60_000);
   });
@@ -81,17 +79,17 @@ describe("activeTime", () => {
   it("does not let a stale resend shrink a segment", async () => {
     // Given a segment already extended to a minute
     const now = Date.now();
-    await request(`${pr}/active-time`, { segments: [segment("a", now - 60_000, now)] });
+    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now)] });
     // When an older request for the same segment arrives late
-    await request(`${pr}/active-time`, { segments: [segment("a", now - 60_000, now - 30_000)] });
+    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now - 30_000)] });
     // Then the later end is kept
-    expect((await request<ActiveTimeSummary>(`${pr}/active-time`)).totalMs).toBe(60_000);
+    expect((await caller.review.activeTime(ref)).totalMs).toBe(60_000);
   });
 
   it("reads time for an unseen PR without allocating a review", async () => {
     // Given a PR that was never opened
     // When its active time is read
-    await request(`${pr}/active-time`);
+    await caller.review.activeTime(ref);
     // Then no review lifetime exists
     expect(storage.db.query("SELECT count(*) AS count FROM reviews").get()).toEqual({ count: 0 });
   });
@@ -100,7 +98,7 @@ describe("activeTime", () => {
     // Given a malformed segment
     const now = Date.now();
     // When it is posted
-    const posting = request(`${pr}/active-time`, { segments: [segment("a", now, now - 1)] });
+    const posting = caller.review.recordActiveTime({ ...ref, segments: [segment("a", now, now - 1)] });
     // Then the server refuses it
     await expect(posting).rejects.toThrow("Invalid active time range");
   });
@@ -133,7 +131,7 @@ describe("activeTime", () => {
       // When the outbox is flushed
       await flushActiveTime(outbox, now);
       // Then the review has that minute of active time
-      expect((await request<ActiveTimeSummary>(`${pr}/active-time`)).totalMs).toBe(60_000);
+      expect((await caller.review.activeTime(ref)).totalMs).toBe(60_000);
     } finally { restore(); }
   });
 });

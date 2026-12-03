@@ -14,10 +14,16 @@ import { findDiffLine } from "./diffViewport";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "./useStableCallback";
 import { textSelectionShortcuts } from "./shortcutDefinitions";
+import { reviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Show previously seen hunks without assigning ancestors to today's hunks. */
 export function HistoricalDiff(props: { endpoint: string; comparisonQuery: string; path: string; oldPath?: string; location?: ReviewLine; onSelectHunk(line: ReviewLine): void; onClose(): void }) {
-  const history = useResource<HunkHistory>(`${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`);
+  const ref = reviewRef(props.endpoint);
+  const comparison = new URLSearchParams(props.comparisonQuery);
+  const head = comparison.get("head");
+  const historical = { path: props.path, ...(head ? { comparison: { head, base: comparison.get("base") ?? "" } } : {}) };
+  const history = useResource<HunkHistory>(ref ? { key: `${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`, load: (signal) => trpc.review.historicalHunks.query({ ...ref, ...historical }, { signal }) } : null);
   const groups = useMemo(() => groupHunkHistory(history.data?.observations ?? []), [history.data?.observations]);
   const nearest = groups.reduce((best, group, index) => {
     const line = props.location?.line ?? 1;
