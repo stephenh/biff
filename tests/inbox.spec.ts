@@ -2,6 +2,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import type { InboxPR, PersonalState } from "../shared/inbox";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
 import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Personal PR inbox", () => {
   let browser: Browser;
@@ -108,7 +109,7 @@ test.describe("Personal PR inbox", () => {
 
     // When a background refresh reports an outage
     refreshError = "GitHub unavailable";
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
 
     // Then the cached queue remains visible
     await expect(page.locator(".pr-list .card-title")).toHaveText(["First PR", "Second PR"]);
@@ -277,7 +278,7 @@ test.describe("Personal PR inbox", () => {
     await page.keyboard.press("a");
     await page.getByRole("link", { name: "All 2", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     await expect(page.getByRole("link", { name: "Todo 2", exact: true })).toBeVisible();
     fail = false;

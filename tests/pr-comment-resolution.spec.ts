@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
 import { cachedRead, mockApi } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("PR comment resolution", () => {
   let browser: Browser;
@@ -85,14 +86,14 @@ test.describe("PR comment resolution", () => {
     // Given a rejected resolution
     fail = true;
     await page.getByRole("button", { name: "Resolve comment", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true })).toBeVisible();
+    await expect(activity(page, "Activity: 1 operation needs attention")).toBeVisible();
     await expect(page.getByRole("button", { name: "Resolve comment", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     // And the server recovers
     fail = false;
 
     // When retrying from global feedback after the modal unmounts
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the retained intent is saved

@@ -2,6 +2,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import type { Conversation } from "../shared/types";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
 import { cachedRead, mockApi, prReviewFixture, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
+import { activity, shellActivity } from "./fixtures/activity";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
@@ -160,7 +161,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     pending.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
@@ -289,11 +290,13 @@ test.describe("Unread comment inbox", () => {
     await expect(inline).toHaveAttribute("data-resolved", "");
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     pending.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByRole("button", { name: "3 unread threads on PR 1", exact: true }).click();
+    // While PR metadata loads, a placeholder list shows; the real list then mounts with its own Unread filter.
+    await page.locator(".file-comment-thread").first().waitFor();
 
     // And the now-read thread is inspected in the full list
     await page.getByRole("checkbox", { name: /^Unread/ }).uncheck();
@@ -365,10 +368,11 @@ test.describe("Unread comment inbox", () => {
 
     // When Space fails and the user closes the browser before retrying
     await page.keyboard.press("Space");
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    // The receipt belongs to the inbox, so the shell reports it behind the open modal.
+    await shellActivity(page, /Activity: .*attention/).waitFor();
     await page.keyboard.press("Escape");
     fail = false;
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the retried thread receipt updates the inbox
@@ -588,7 +592,7 @@ test.describe("Unread comment inbox", () => {
 
     // When publication fails after the composer closes
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
 
     // Then no read receipt was sent
     expect(receipts).toEqual([]);
@@ -612,7 +616,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
 
     // When the receipt is retried after the browser has closed
@@ -656,7 +660,7 @@ test.describe("Unread comment inbox", () => {
 
     // When its reply is submitted
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
 
     // Then the final row stays selected instead of dismissing the browser
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Check this constant" })).toBeFocused();

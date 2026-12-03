@@ -3,6 +3,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import type { ReviewThread } from "../shared/localReview";
 import { holdUntil, localReviewFixture, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 import type { Discussion } from "../shared/discussion";
+import { activity } from "./fixtures/activity";
 
 test.describe("Line comments", () => {
   let browser: Browser;
@@ -406,13 +407,13 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Keep this draft");
     await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).waitFor();
 
     // When the reader retries from persistent background feedback
     fail = false;
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the same exact message becomes durably read
@@ -589,7 +590,7 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
     await expect(page.locator("[data-comment-message]").first()).toBeFocused();
     await page.keyboard.press("Space");
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
 
     // When the next comment is read after connectivity recovers
     fail = false;
@@ -694,7 +695,7 @@ test.describe("Line comments", () => {
 
     // When saving the reply fails
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
 
     // Then the original message still needs reading
     await expect(page.getByRole("button", { name: "Mark comment read", exact: true })).toBeVisible();

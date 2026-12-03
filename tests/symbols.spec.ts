@@ -2,6 +2,7 @@ import { chromium, expect, test, type Browser, type Locator, type Page } from "@
 import { createTwoFilesPatch } from "diff";
 import type { ReviewSymbol, SymbolIndex } from "../shared/symbols";
 import { beforeContents, isContents, localReviewFixture, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Review symbols", () => {
   let browser: Browser;
@@ -203,7 +204,7 @@ test.describe("Review symbols", () => {
     await page.keyboard.press("Escape");
     failed = false;
     // When the reader retries from the shell's existing Activity feedback
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+o");

@@ -4,6 +4,7 @@ import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
 import { cachedRead, holdUntil, mockApi, prReviewFixture, rejectWith, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { activity, shellActivity } from "./fixtures/activity";
 
 test.describe("File comments", () => {
   let browser: Browser;
@@ -56,14 +57,14 @@ test.describe("File comments", () => {
   test("the shared file bar keeps the review controls in order", async () => {
     // Given a loaded PR
     // When the file controls are shown
-    // Then hunk progress, Reviewed, follow-ups and comments keep their reading order
-    await expect(page.getByRole("navigation", { name: "File review controls" })).toHaveText("0/1 ReviewedFollow-ups (0)Comments (3)");
+    // Then symbols, freeze, follow-ups and comments keep their reading order; Reviewed and hunk progress live in the file rail
+    await expect(page.getByRole("navigation", { name: "File review controls" })).toHaveText("SymbolsFreezeFollow-ups (0)Comments (2/4)");
   });
 
   test("current and orphaned comments stay together under their file", async () => {
     // Given current and outdated discussions on the same line
     // When file comments opens
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // Then both threads and their replies appear under the file
     await expect(page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("region", { name: "src/example.ts", exact: true }).locator(".file-comment-message > .markdown-text")).toHaveText(["Current discussion", "Orphaned discussion", "An older reply"]);
@@ -71,8 +72,9 @@ test.describe("File comments", () => {
 
   test("comments on files absent from the patch remain accessible", async () => {
     // Given a discussion on a file absent from the diff
-    // When file comments opens
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    // When review-wide comments open
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then the missing file keeps its own orphaned discussion group
     await expect(page.getByRole("region", { name: "src/removed.ts", exact: true }).locator(".file-comment-message > .markdown-text")).toHaveText("Discussion on a missing file");
@@ -88,8 +90,9 @@ test.describe("File comments", () => {
   });
 
   test("j and k move focus between threads", async () => {
-    // Given file comments focused on the first current thread
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    // Given review-wide comments focused on the first current thread
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // When the reader moves down, back up, then down
     await page.keyboard.press("j");
@@ -100,7 +103,7 @@ test.describe("File comments", () => {
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
   });
 
-  test("Enter focuses the orphaned thread's read acknowledgement", async () => {
+  test("Enter focuses the orphaned thread's first unread message", async () => {
     // Given the orphaned thread is selected
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await focusOrphanedThread(page);
@@ -109,12 +112,13 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
 
     // Then Enter can explicitly acknowledge the displayed thread
-    await expect(page.getByRole("button", { name: "Mark read", exact: true })).toBeFocused();
+    // The first unread message takes focus; Space acknowledges it and advances.
+    await expect(page.locator("[data-comment-message][data-selected]")).toBeFocused();
   });
 
   test("Enter opens the selected thread's reply composer", async () => {
     // Given an orphaned thread is focused
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When Enter is pressed on the thread
@@ -126,7 +130,7 @@ test.describe("File comments", () => {
 
   test("replying uses the orphaned root comment rather than its reused line", async () => {
     // Given the orphaned thread's reply composer
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Still worth fixing");
@@ -141,7 +145,7 @@ test.describe("File comments", () => {
 
   test("Escape returns from a thread to its position in file comments", async () => {
     // Given an open thread inside file comments
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).waitFor();
@@ -174,7 +178,7 @@ test.describe("File comments", () => {
 
   test("Enter navigates into the thread without opening another dialog", async () => {
     // Given an orphaned thread selected in file comments
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When the reader navigates into the thread
@@ -187,7 +191,7 @@ test.describe("File comments", () => {
 
   test("the Back action returns to the selected thread", async () => {
     // Given an orphaned thread open inside file comments
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
 
@@ -200,7 +204,7 @@ test.describe("File comments", () => {
 
   test("Back retains an unsent reply when the thread is reopened", async () => {
     // Given an unsent reply in an orphaned thread
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this draft");
@@ -215,7 +219,7 @@ test.describe("File comments", () => {
 
   test("thread navigation shortcuts remain ordinary text while replying", async () => {
     // Given a focused reply box
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).focus();
@@ -233,16 +237,18 @@ test.describe("File comments", () => {
     // Given a thread whose reply will be rejected
     rejectWith(api, "pr.postComment", "Reply rejected");
     // And an unsent reply
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this failed reply");
 
     // When the reply fails
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByText("Reply rejected", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Close activity", exact: true }).click();
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    // And the comments dialog is closed and the thread reopened
+    await page.getByRole("button", { name: "Close file comments", exact: true }).click();
+    await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
 
     // Then the failed text remains available after reopening the thread
@@ -252,7 +258,7 @@ test.describe("File comments", () => {
   test("replies are indented beneath their root comment", async () => {
     // Given a file with a multi-message thread
     // When its comments list opens
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     const thread = page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" });
     const root = await thread.locator(":scope > .file-comment-message").boundingBox();
     const reply = await thread.locator(".file-comment-replies .file-comment-message").boundingBox();
@@ -293,7 +299,7 @@ test.describe("File comments", () => {
   test("the comments list omits file-path headings and the current-file label", async () => {
     // Given a loaded PR with comments across files
     // When file comments opens
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // Then only the modal title is rendered as a heading
     await expect(page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("heading")).toHaveText(["File comments"]);
@@ -301,7 +307,7 @@ test.describe("File comments", () => {
 
   test("the comment count and shortcuts sit above the comments", async () => {
     // Given file comments is open
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // When the summary and comments positions are measured
     const tools = await page.locator(".file-comments-tools").boundingBox();
@@ -313,12 +319,12 @@ test.describe("File comments", () => {
 
   test("r resolves the selected GitHub thread instead of opening a reply", async () => {
     // Given an orphaned thread selected in the list
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When resolve is pressed
     await page.keyboard.press("r");
-    await page.getByRole("button", { name: "Unresolve thread", exact: true }).waitFor();
+    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
 
     // Then GitHub receives the original thread ID and explicit resolved state
     await expect.poll(() => resolutionWrites).toEqual([{ id: "thread-2", resolved: true }]);
@@ -326,12 +332,12 @@ test.describe("File comments", () => {
 
   test("resolving a thread collapses its message bodies", async () => {
     // Given an orphaned discussion with a reply
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When it is resolved
     await page.keyboard.press("r");
-    await page.getByRole("button", { name: "Unresolve thread", exact: true }).waitFor();
+    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
 
     // Then its full message previews are collapsed
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).locator(".file-comment-message")).toHaveCount(0);
@@ -355,7 +361,7 @@ test.describe("File comments", () => {
     // Given a resolved orphaned discussion
     conversation.inline[1].reviewThread!.resolved = true;
     await page.reload();
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (1/3)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When the collapsed thread is opened
@@ -367,7 +373,7 @@ test.describe("File comments", () => {
 
   test("r resolves a drilled-in thread without discarding its reply draft", async () => {
     // Given an open orphaned thread and an unsent reply
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this while resolving");
@@ -404,12 +410,12 @@ test.describe("File comments", () => {
     // Given GitHub will reject resolving the thread
     rejectWith(api, "pr.resolveThread", "Cannot resolve this thread");
     // And an orphaned discussion is selected
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When resolution fails
     await page.keyboard.press("r");
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByText("Cannot resolve this thread", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Close activity", exact: true }).click();
 
@@ -421,7 +427,7 @@ test.describe("File comments", () => {
     // Given the current thread cannot be resolved by this user
     conversation.inline[0].reviewThread!.canResolve = false;
     await page.reload();
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // When resolve is pressed
     await page.keyboard.press("r");
@@ -435,19 +441,19 @@ test.describe("File comments", () => {
     const held = Promise.withResolvers<void>();
     holdUntil(api, "pr.resolveThread", held.promise);
     // And an orphaned thread selected in file comments
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
 
     try {
       // When resolve is pressed while the server is still waiting
       await page.keyboard.press("r");
-      await page.getByRole("button", { name: "Activity: Saving or syncing (1)", exact: true }).waitFor();
+      await activity(page, "Activity: Saving or syncing (1)").waitFor();
 
       // Then the selected thread is already collapsed
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -472,7 +478,7 @@ test.describe("File comments", () => {
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).locator(".file-comment-message > .markdown-text")).toHaveText(["Orphaned discussion", "An older reply"]);
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -485,7 +491,7 @@ test.describe("File comments", () => {
       return resolve(input);
     };
     // And file comments is focused on that thread
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     try {
       // When the reader resolves it, moves down, and resolves the next thread
@@ -493,11 +499,11 @@ test.describe("File comments", () => {
       await page.keyboard.press("j");
       await page.keyboard.press("r");
 
-      // Then the second thread can reach the server independently
-      await expect.poll(() => resolutionWrites).toEqual([{ id: "thread-5", resolved: true }]);
+      // Then the file's next thread, the orphaned one, can reach the server independently
+      await expect.poll(() => resolutionWrites).toEqual([{ id: "thread-2", resolved: true }]);
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -514,7 +520,7 @@ test.describe("File comments", () => {
       await page.keyboard.press("r");
       await page.keyboard.press("u");
     } finally { held.resolve(); }
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
 
     // Then the final server state follows the reader's latest intent
     expect(resolutionWrites).toEqual([{ id: "thread-1", resolved: true }, { id: "thread-1", resolved: false }]);
@@ -524,20 +530,20 @@ test.describe("File comments", () => {
     // Given a held resolution request
     const held = Promise.withResolvers<void>();
     holdUntil(api, "pr.resolveThread", held.promise);
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     // And a thread has been optimistically resolved
     await page.keyboard.press("r");
 
     try {
-      // When the comments modal is closed and reopened
+      // When the comments modal is closed and reopened, its count already reflecting the resolution
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+      await page.getByRole("button", { name: /^Comments \(/ }).click();
 
       // Then the unresolved server snapshot does not undo the pending collapse
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Current discussion" })).toHaveAttribute("data-resolved", "");
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -552,12 +558,12 @@ test.describe("File comments", () => {
     // And the reader has attempted to resolve a thread
     await page.keyboard.press("Shift+C");
     await page.keyboard.press("r");
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("Temporary save failure", { exact: true }).waitFor();
 
     // When Retry is clicked
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
 
     // Then the failed resolve is retried and persisted
     expect(resolutionWrites).toEqual([{ id: "thread-1", resolved: true }]);
@@ -571,7 +577,7 @@ test.describe("File comments", () => {
       throw new Error("Save failed after leaving");
     };
     // And a resolution has been started
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("r");
 
     try {
@@ -582,20 +588,22 @@ test.describe("File comments", () => {
     } finally { held.resolve(); }
 
     // Then the app shell retains the failed save and its retry action
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
-    await expect(page.locator(".activity-entry")).toHaveText("Thread src/example.ts:1Save failed after leavingRetry");
+    await activity(page, "Activity: 1 operation needs attention").click();
+    // Other entries, such as seen-hunk history, may be listed too.
+    await expect(page.locator(".activity-entry").filter({ hasText: "Save failed after leaving" })).toHaveText("Thread src/example.ts:1Save failed after leavingRetry");
   });
 
   test("a refresh failure does not roll back an acknowledged save", async () => {
     // Given the resolution can save but its follow-up refresh will fail
     api["pr.conversation"] = () => { throw new Error("Refresh unavailable"); };
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // When the resolution is acknowledged and the refresh fails
     const refresh = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.conversation") && !response.ok());
     await page.keyboard.press("r");
     await refresh;
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).waitFor();
+    // The refresh belongs to the review, so the shell reports it behind the open modal.
+    await shellActivity(page, "Activity: 1 operation needs attention").waitFor();
 
     // Then the server-acknowledged resolution stays collapsed
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Current discussion" })).toHaveAttribute("data-resolved", "");
@@ -605,7 +613,7 @@ test.describe("File comments", () => {
     // Given a held background write
     const held = Promise.withResolvers<void>();
     holdUntil(api, "pr.resolveThread", held.promise);
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("r");
 
     try {
@@ -614,14 +622,15 @@ test.describe("File comments", () => {
       await expect.poll(() => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toEqual(true);
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
   test("orphaned threads follow current threads from all files", async () => {
     // Given current discussions on two files and orphaned discussions on existing and missing files
-    // When file comments opens
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    // When review-wide comments open
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then every current discussion appears before the orphaned discussions
     await expect(page.locator(".file-comments-body .file-comment-message > .markdown-text")).toHaveText(["Current discussion", "Other file discussion", "Orphaned discussion", "An older reply", "Discussion on a missing file"]);
@@ -629,9 +638,9 @@ test.describe("File comments", () => {
 
   test("j reclaims diff focus after closing file comments", async () => {
     // Given a comments button that regained focus after its modal closed
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).focus();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).focus();
 
     // When keyboard reading resumes, even at the last line of this small file
     await page.keyboard.press("j");
@@ -653,7 +662,7 @@ test.describe("File comments", () => {
 
   test("Space reviews the hunk after j resumes reading", async () => {
     // Given the reader closed the comments modal and returned to line navigation
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("j");
 
@@ -667,7 +676,7 @@ test.describe("File comments", () => {
 
   test("Space still activates a deliberately focused comments button", async () => {
     // Given keyboard focus is intentionally on the comments button
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).focus();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).focus();
 
     // When Space is used without resuming diff navigation
     await page.keyboard.press("Space");
@@ -693,7 +702,7 @@ test.describe("File comments", () => {
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -701,7 +710,7 @@ test.describe("File comments", () => {
     // Given a line without an existing thread and a held publication request
     conversation.inline = [];
     await page.reload();
-    await page.getByRole("button", { name: "Comments (0)", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Comments (0/0)", exact: true }).waitFor();
     const held = Promise.withResolvers<void>();
     api["pr.postInlineComment"] = async (input) => {
       await held.promise;
@@ -720,7 +729,7 @@ test.describe("File comments", () => {
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -734,16 +743,16 @@ test.describe("File comments", () => {
       return post(input);
     };
     // And a reply is submitted from file comments
-    await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
+    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Do not lose or duplicate this reply");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByText("Publication interrupted", { exact: true }).waitFor();
 
     // When the background error is retried
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
 
     // Then the same immutable submission is retried
     expect(attempts).toEqual([{ id: expect.any(String), body: { body: "Do not lose or duplicate this reply", replyTo: 1 } }, attempts[0]]);
@@ -763,7 +772,7 @@ test.describe("File comments", () => {
 
     // When the older publication succeeds
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
 
     // Then the newer text remains in its open composer
     await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this newer draft");
@@ -807,7 +816,7 @@ test.describe("File comments", () => {
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).getByText("Unread", { exact: true })).toHaveCount(0);
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
   test("Space resolves a GitHub thread started by the reader", async () => {
@@ -841,7 +850,7 @@ test.describe("File comments", () => {
       await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -932,7 +941,8 @@ test.describe("File comments", () => {
       if (path !== oldFile.name) throw new Error("No source fixture");
       return { oldFile, newFile };
     });
-    await page.reload();
+    // A fresh visit, not a reload: reloading restores the reading position that jump history keeps in the URL.
+    await page.goto("/pr/example/repo/1");
     await page.locator('[data-biff-focused][data-line="78"]').waitFor();
     // And the reader navigates away before selecting the original file's comment
     await page.keyboard.press("l");
@@ -1212,7 +1222,7 @@ test.describe("File comments", () => {
       await expect(modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
     } finally {
       held.resolve();
-      await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+      await activity(page, "Activity: Saved").waitFor();
     }
   });
 
@@ -1223,7 +1233,7 @@ test.describe("File comments", () => {
     await focusOrphanedThread(page);
     // When the reader clicks Resolve thread, lets it save, and continues up
     await modal.locator(".file-comment-card").filter({ hasText: "Orphaned discussion" }).getByRole("button", { name: "Resolve thread", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     await page.keyboard.press("k");
     // Then the previous thread receives focus without clicking help
     await expect(modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();

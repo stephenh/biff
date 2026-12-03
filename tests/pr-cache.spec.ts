@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
 import { mockApi, prReviewFixture } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Cached PR reads", () => {
   let browser: Browser;
@@ -38,7 +39,7 @@ test.describe("Cached PR reads", () => {
     await page.goto("/pr/example/repo/1?comments=unread");
     await page.getByText("Previously saved feedback", { exact: true }).waitFor();
     // When the reader inspects the failed-refresh status
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     // Then the existing activity feedback explains the failure without removing cached text
     await expect(page.getByText(/GitHub refresh failed: GitHub offline/)).toBeVisible();
   });
@@ -68,7 +69,7 @@ test.describe("Cached PR reads", () => {
     error = "GitHub offline";
     await page.goto("/pr/example/repo/1?comments=unread");
     await page.getByText("Previously saved feedback", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     // When the reader retries from the existing activity panel
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     // Then the shared refresh is requested once, instead of merely rereading the failed cache

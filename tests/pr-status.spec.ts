@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { PullRequestStatus } from "../shared/types";
 import { cachedRead, mockApi, prReviewFixture, type ApiHandlers } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("PR header status", () => {
   let browser: Browser;
@@ -216,7 +217,7 @@ test.describe("PR header status", () => {
     await page.getByRole("button", { name: "CI failing", exact: true }).click();
 
     // When the reader retries
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the failed check becomes actionable
@@ -393,10 +394,10 @@ test.describe("PR header status", () => {
 
     // When the save fails, the overview closes, and the retained operation is retried
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     await page.keyboard.press("Escape");
     await page.locator(".pr-review-heading .pr-new-changes").waitFor();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the successful retry clears attention without reopening the overview
