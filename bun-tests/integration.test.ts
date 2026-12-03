@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chromium, expect as browserExpect, type Browser, type BrowserContext, type Page, type Route } from "@playwright/test";
-import type { DiscussionComment, DraftComment, FileViewedState, ReviewDraft, ReviewSubmission } from "../shared/types";
+import type { DiscussionComment, DraftComment, FileViewedState, GitHubReview, LocalReview, ReviewDraft, ReviewSubmission } from "../shared/types";
 import { matchesChange, type ReviewedChange } from "../shared/progress";
 import type { Discussion } from "../shared/discussion";
 import type { FollowUp } from "../shared/followUps";
@@ -40,7 +40,7 @@ describe("integration", () => {
   beforeEach(async () => {
     state = { progress: [], patch: await Bun.file(new URL("../fixtures/demo.diff", import.meta.url)).text(), writes: [], rejectReview: false, empty: false, viewedFiles: { "src/reviews.ts": "UNVIEWED" }, rejectViewed: false, inline: [], lineWrites: [], replies: [], rejectInline: false };
     context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
-    await context.route("**/api/**", (route) => fixtureResponse(route, state));
+    await context.route("**/api/**", (route) => fixtureResponse(route));
     api = await mockApi(context, { "pr.conversation": () => cachedRead({ viewer: "reviewer", comments: [], inline: state.inline, reviews: [] }), "pr.mentions": (input) => {
       const query = input.query.toLowerCase();
       return [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
@@ -68,6 +68,8 @@ describe("integration", () => {
         return state.progress;
       },
       "review.followUps": () => followUps,
+      "pr.review": (input) => pullRequestReview(state, input.commit),
+      "workspaces.review": () => localReview(state),
       "pr.viewed": () => ({ files: state.viewedFiles, syncErrors: state.syncErrors }),
       // Retrying applies each failed file's saved approval to GitHub, as the server's sync does.
       "pr.retryViewedSync": () => {
@@ -2997,31 +2999,32 @@ function inboxQueue(state: FixtureState): InboxQueue {
   return { updatedAt: Date.now(), refreshing: false, truncated: false, items: [{ id: "example/project/12", number: 12, title: "Improve the viewer", url: "https://github.com/example/project/pull/12", repository: { nameWithOwner: "example/project" }, author: { login: "reviewer" }, isDraft: false, updatedAt: "2026-10-15T00:00:00Z", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 }, unread: false, needsReview: true, followUpCount: 0, activity: state.approvalActivity }] };
 }
 
-/** Serve deterministic API responses; browser tests never post to a real PR. */
-async function fixtureResponse(route: Route, state: FixtureState) {
-  const url = new URL(route.request().url());
-  const workspace = { id: "project", name: "project", path: "/repositories/project" };
+/** Fail any plain HTTP request the fixture does not expect; browser tests never post to a real PR. */
+async function fixtureResponse(route: Route) {
+  await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: `Unknown fixture route ${new URL(route.request().url()).pathname}` }) });
+}
+
+/** The project working copy's review of the fixture patch. */
+function localReview(state: FixtureState): LocalReview {
   const revision = { commit_id: head, change_id: "qwertyui", description: "Update project", author: { name: "Reviewer", email: "reviewer@example.com", timestamp: "2026-10-15T00:00:00Z" } };
-  let body: unknown;
-  let status = 200;
-  if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
-  else if (url.pathname.endsWith("/review")) {
-    // The API now imports GitHub marks before delivering the review; the browser only renders them.
-    if (!state.importedViewed) {
-      state.importedViewed = true;
-      const files = parseInput(state.patch);
-      const blocks = await identifyChanges(files);
-      const identities = [...blocks, ...await identifyMetadata(files, head)];
-      for (const identity of identities.filter((entry) => state.viewedFiles[entry.path] === "VIEWED")) state.progress.push({ ...identity, head, reviewedAt: new Date().toISOString() });
-    }
-    body = {
+  return { workspace: { id: "project", name: "project", path: "/repositories/project" }, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
+}
+
+/** PR 12's review of the fixture patch, for all changes unless `commit` names one. */
+async function pullRequestReview(state: FixtureState, commit: string | undefined): Promise<GitHubReview> {
+  // The API now imports GitHub marks before delivering the review; the browser only renders them.
+  if (!state.importedViewed) {
+    state.importedViewed = true;
+    const files = parseInput(state.patch);
+    const blocks = await identifyChanges(files);
+    const identities = [...blocks, ...await identifyMetadata(files, head)];
+    for (const identity of identities.filter((entry) => state.viewedFiles[entry.path] === "VIEWED")) state.progress.push({ ...identity, head, reviewedAt: new Date().toISOString() });
+  }
+  return {
     pr: { number: 12, title: "Improve the viewer", body: "A useful change.", html_url: "https://github.com/example/project/pull/12", state: "open", draft: false, user: { login: "reviewer" }, head: { sha: state.prHead ?? head, ref: "feature" }, base: { sha: previous, ref: "main" } },
     commits: [{ sha: previous, commit: { message: "First commit", author: { name: "Reviewer", date: "2026-10-15" } } }, { sha: head, commit: { message: "Second commit", author: { name: "Reviewer", date: "2026-10-15" } } }],
-    patch: state.patch, commit: url.searchParams.get("commit") || "all",
-    };
-  }
-  else { status = 404; body = { error: "Unknown fixture route" }; }
-  await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    patch: state.patch, commit: commit || "all",
+  };
 }
 
 /** The fixture models acknowledgement of the sent text, not a blanket clear of the current editor. */

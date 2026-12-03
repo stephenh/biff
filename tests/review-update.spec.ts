@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewDraft } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Review update notice", () => {
   let browser: Browser;
@@ -31,18 +31,15 @@ test.describe("Review update notice", () => {
     draft = { commitId: originalHead, body: "Saved summary", version: 1, comments: [
       { id: "11111111-1111-4111-8111-111111111111", path: "file.ts", side: "RIGHT", line: 1, body: "Saved review comment", commitId: originalHead, baseCommitId: originalBase },
     ] };
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) {
-        loads++;
-        json = { pr: { number: 1, title: loads === 1 ? title : "Updated review", body: "PR description", user: { login: "me" }, state: "open",
-          head: { sha: loads === 1 ? originalHead : head, ref: "feature" }, base: { sha: loads === 1 ? originalBase : base, ref: "main" } }, commit: "all", commits: [], patch };
-      }
-      await route.fulfill({ json });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     // The saved draft reports the PR's current comparison, which is how the viewer learns the PR moved.
     await mockApi(page, {
+      // The first load shows the original comparison; later loads show the PR after its update.
+      "pr.review": () => {
+        loads++;
+        return prReviewFixture({ pr: { number: 1, title: loads === 1 ? title : "Updated review", body: "PR description", user: { login: "me" }, state: "open",
+          head: { sha: loads === 1 ? originalHead : head }, base: { sha: loads === 1 ? originalBase : base } }, patch });
+      },
       "pr.reviewDraft": () => ({ ...draft, currentHead: head, currentBase: base }),
       "pr.saveReviewDraft": async (input) => {
         await saveGate;

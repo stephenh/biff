@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import type { ReviewSymbol, SymbolIndex } from "../shared/symbols";
-import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { beforeContents, isContents, localReviewFixture, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Review symbols", () => {
   let browser: Browser;
@@ -38,20 +38,15 @@ test.describe("Review symbols", () => {
     advanced = false;
     paintedAtRequest = false;
     started = Promise.withResolvers<void>();
-    await page.route("**/api/**", async (route) => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      const main = ambiguous ? `${newMain}function saveReview() {}\n` : newMain;
-      if (path.endsWith("/review")) {
-        const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
-        const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, main, "", "", { context: 2 })
-          + createTwoFilesPatch("definitions.ts", "definitions.ts", oldDefinitions, newDefinitions, "", "", { context: 2 });
-        return route.fulfill({ json: { workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision,
-          base: { ...revision, commit_id: base }, revisions: [revision], patch, changes: "all", identity: { id: reviewId, closed: false }, progressScope: reviewId } });
-      }
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     api = await mockApi(page, {
+      // An ambiguous review adds a second declaration of saveReview to main.ts.
+      "workspaces.review": () => {
+        const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
+        const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, mainSource(), "", "", { context: 2 })
+          + createTwoFilesPatch("definitions.ts", "definitions.ts", oldDefinitions, newDefinitions, "", "", { context: 2 });
+        return localReviewFixture({ selected: revision, base: { ...revision, commit_id: base }, patch, changes: "all", identity: { id: reviewId, closed: false }, progressScope: reviewId });
+      },
       "review.identity": () => ({ id: reviewId, closed: false }),
       "review.symbols": async () => {
         paintedAtRequest = await page.locator('[data-content] > [data-line]').filter({ hasText: "current call" }).isVisible();
@@ -63,8 +58,10 @@ test.describe("Review symbols", () => {
         return { symbols, completed: progressive && !advanced ? 1 : 2, total: 2, state: progressive && !advanced ? "indexing" : "complete", errors: [] } satisfies SymbolIndex;
       },
     });
+    /** The current main.ts, which an ambiguous review extends with a second saveReview declaration. */
+    function mainSource() { return ambiguous ? `${newMain}function saveReview() {}\n` : newMain; }
     serveContents(api, (file) => file === "main.ts"
-      ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: ambiguous ? `${newMain}function saveReview() {}\n` : newMain } }
+      ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: mainSource() } }
       : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } });
   });
 
@@ -474,16 +471,8 @@ async function openPrivateSymbols(page: Page, api: ApiHandlers, includePrivate =
     { name: "foo", kind: "method", scope: "Example", path: "example.js", side: "RIGHT", line: 5 },
     ...(includePrivate ? [{ name: "#foo", kind: "method", scope: "Example", path: "example.js", side: "RIGHT" as const, line: 4 }] : []),
   ];
-  await page.route("**/api/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/review")) {
-      const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Private symbols fixture" };
-      return route.fulfill({ json: { workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision,
-        revisions: [revision], identity: { id: "c".repeat(64), closed: false }, progressScope: "c".repeat(64),
-        patch: createTwoFilesPatch("example.js", "example.js", "", source) } });
-    }
-    return route.fallback();
-  });
+  api["workspaces.review"] = () => localReviewFixture({ selected: { commit_id: "a".repeat(40), change_id: "qwerty", description: "Private symbols fixture" },
+    identity: { id: "c".repeat(64), closed: false }, progressScope: "c".repeat(64), patch: createTwoFilesPatch("example.js", "example.js", "", source) });
   api["review.symbols"] = () => ({ symbols, completed: 1, total: 1, state: "complete", errors: [] });
   serveContents(api, () => ({ oldFile: { name: "example.js", contents: "" }, newFile: { name: "example.js", contents: source } }));
   await openSymbols(page);

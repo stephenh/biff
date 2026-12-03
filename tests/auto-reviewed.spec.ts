@@ -1,10 +1,11 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ChangeIdentity } from "../shared/progress";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, prReviewFixture, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Automatically reviewed files", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let patch: string;
 
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
@@ -17,10 +18,8 @@ test.describe("Automatically reviewed files", () => {
     patch = [".history.json", "src/.history.json", "schema.graphql", "yarn.lock", "src/schema.graphql"].map((path) =>
       `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old value\n+new value\n`,
     ).join("");
-    await page.route("**/api/**", (route) => route.fulfill({ json:
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    api = await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
     await page.goto("/workspaces/fixture");
     await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute("aria-valuetext", "0 of 1 changes reviewed");
   });
@@ -72,12 +71,7 @@ test.describe("Automatically reviewed files", () => {
 
   test("the PR toolbar shows the same overall hunk counts", async () => {
     // Given the same diff in a PR with no saved review marks
-    await page.route("**/api/github/pr/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { title: "Generated files", user: { login: "reader" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch };
-      return route.fulfill({ json });
-    });
+    api["pr.review"] = () => prReviewFixture({ pr: { title: "Generated files", user: { login: "reader" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
 
     // When the PR opens
     await page.goto("/pr/example/repo/1");

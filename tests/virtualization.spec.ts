@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { cachedRead, mockApi, serveContents } from "./fixtures/mockApi";
+import { cachedRead, localReviewFixture, mockApi, prReviewFixture, serveContents } from "./fixtures/mockApi";
 
 test.describe("Native diff virtualization", () => {
   let browser: Browser;
@@ -59,13 +59,7 @@ test.describe("Native diff virtualization", () => {
   test("a comment jump from a deep-linked file reveals its offscreen source coordinate", async () => {
     // Given a PR discussion on an unmounted line in a deep-linked file
     const patch = await openLargeReview(page, 100);
-    await page.route("**/api/github/pr/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch };
-      return route.fulfill({ json });
-    });
-    await mockApi(page, { "pr.conversation": () => cachedRead({ comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] }) });
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch }), "pr.conversation": () => cachedRead({ comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] }) });
     await page.goto("/pr/example/repo/1/f/large.ts");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -179,7 +173,8 @@ async function openLargeReview(page: Page, blocks: number) {
   const patch = `diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n@@ -1,${blocks * 20} +1,${blocks * 20} @@\n${lines.join("\n")}\n`;
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Virtualization fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+  await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
   return patch;
@@ -190,9 +185,9 @@ async function openSourceReview(page: Page, oldSource: string, newSource: string
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Source fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
   // This catch-all replaces earlier routes, so typed procedures need their own mock after it.
-  serveContents(await mockApi(page), () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
+  serveContents(await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }

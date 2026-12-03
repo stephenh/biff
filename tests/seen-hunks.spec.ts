@@ -4,7 +4,7 @@ import { identifyChanges } from "../shared/changeProgress";
 import { captureHunkTexts } from "../shared/hunkText";
 import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { HunkObservation, SeenHunk } from "../shared/hunkHistory";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Seen hunks", () => {
   let browser: Browser;
@@ -29,19 +29,14 @@ test.describe("Seen hunks", () => {
     observations = [];
     held = undefined;
     reject = false;
-    await page.route("**/api/**", async (route) => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      if (path.endsWith("/review") && path.startsWith("/api/github")) return route.fulfill({ json: {
-        pr: { number: 1, title: "Encounter history", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch,
-      } });
-      if (path.endsWith("/review")) {
-        const selected = { commit_id: head, change_id: "k".repeat(32), description: "Local changes" };
-        return route.fulfill({ json: { workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected, revisions: [selected], tip: selected, base: { commit_id: base }, bookmark: "", changes: "all", identity: { id: scope, closed: false }, progressScope: scope, patch } });
-      }
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await mockApi(page, {
+      "pr.review": () => prReviewFixture({ pr: { number: 1, title: "Encounter history", html_url: "https://github.com/example/repo/pull/1", user: { login: "author" }, head: { sha: head }, base: { sha: base } }, patch }),
+      "workspaces.review": () => {
+        const selected = { commit_id: head, change_id: "k".repeat(32), description: "Local changes" };
+        return localReviewFixture({ workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected, tip: selected,
+          base: { commit_id: base, change_id: "base", description: "Base" }, bookmark: "", changes: "all", identity: { id: scope, closed: false }, progressScope: scope, patch });
+      },
       "review.seeHunk": async (input) => {
         const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
         const blocks = await identifyChanges(files);

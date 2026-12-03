@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Typography", () => {
   let browser: Browser;
@@ -9,15 +9,8 @@ test.describe("Typography", () => {
   test.afterEach(async () => { await page.close(); });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/review")) return route.fulfill({ json: {
-        pr: { number: 1, title: "Keep review discussion readable", body: "Review `descriptions` and comments share a comfortable reading scale.\n\n```ts\nconst review = 123;\n```", state: "OPEN", user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
-        commit: "all", commits: [], patch: "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n",
-      } });
-      return route.fulfill({ json: [] });
-    });
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { number: 1, title: "Keep review discussion readable", body: "Review `descriptions` and comments share a comfortable reading scale.\n\n```ts\nconst review = 123;\n```", state: "OPEN", user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n", }) });
   });
 
   test("default code fonts load without Google Fonts access", async () => {

@@ -3,7 +3,7 @@ import type { Conversation } from "../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
-import { cachedRead, holdUntil, mockApi, rejectWith, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, holdUntil, mockApi, prReviewFixture, rejectWith, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("File comments", () => {
   let browser: Browser;
@@ -30,13 +30,8 @@ test.describe("File comments", () => {
     for (const comment of conversation.inline.filter((comment) => !comment.in_reply_to_id)) {
       comment.reviewThread = { id: `thread-${comment.id}`, resolved: false, canResolve: true, canReopen: true };
     }
-    await page.route("**/api/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { title: "File comments fixture", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch };
-      return route.fulfill({ json });
-    });
-    api = await mockApi(page, {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    api = await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "File comments fixture", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch }),
       "pr.conversation": () => cachedRead(conversation),
       "pr.resolveThread": (input) => {
         const root = conversation.inline.find((comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id)!;
@@ -893,7 +888,7 @@ test.describe("File comments", () => {
     const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`).join("");
     const blocks = await identifyChanges(parseInput(patch, false));
     api["review.approvals"] = () => blocks.filter((block) => block.path === "src/other.ts" && block.newLine === 20).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
-    await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Later hunk", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
+    api["pr.review"] = () => prReviewFixture({ pr: { title: "Later hunk", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Shift+C");
@@ -912,7 +907,7 @@ test.describe("File comments", () => {
     const oldFile = { name: "src/example.ts", contents: Array.from({ length: 30 }, (_, index) => `const line${index + 1} = 0;\n`).join("") };
     const newFile = { ...oldFile, contents: oldFile.contents.replace("line1 = 0", "line1 = 1").replace("line30 = 0", "line30 = 1") };
     const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents);
-    await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Omitted context", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
+    api["pr.review"] = () => prReviewFixture({ pr: { title: "Omitted context", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
     serveContents(api, () => ({ oldFile, newFile }));
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
@@ -932,7 +927,7 @@ test.describe("File comments", () => {
     const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents) + createTwoFilesPatch("src/other.ts", "src/other.ts", "old value\n", "new value\n");
     const blocks = await identifyChanges(parseInput(patch, false));
     api["review.approvals"] = () => blocks.filter((block) => block.newLine === 90).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
-    await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Hydrated imports", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
+    api["pr.review"] = () => prReviewFixture({ pr: { title: "Hydrated imports", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
     serveContents(api, (path) => {
       if (path !== oldFile.name) throw new Error("No source fixture");
       return { oldFile, newFile };
@@ -958,7 +953,7 @@ test.describe("File comments", () => {
     conversation.inline.find((comment) => comment.id === 5)!.line = null;
     conversation.inline.find((comment) => comment.id === 5)!.original_line = 18;
     const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`).join("");
-    await loadCommentJumpPatch(page, patch);
+    await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
     await page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }).focus();
@@ -978,7 +973,7 @@ test.describe("File comments", () => {
     comment.original_line = 100;
     const patch = "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n"
       + "diff --git a/src/old-other.ts b/src/other.ts\nsimilarity index 50%\nrename from src/old-other.ts\nrename to src/other.ts\n--- a/src/old-other.ts\n+++ b/src/other.ts\n@@ -20 +20 @@\n-old renamed\n+new renamed\n";
-    await loadCommentJumpPatch(page, patch);
+    await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
     await page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }).focus();
@@ -1027,7 +1022,7 @@ test.describe("File comments", () => {
     conversation.inline.find((comment) => comment.id === 5)!.original_line = 50;
     const patch = "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n"
       + "diff --git a/src/other.ts b/src/other.ts\nold mode 100644\nnew mode 100755\n";
-    await loadCommentJumpPatch(page, patch);
+    await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
     await page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }).focus();
@@ -1043,7 +1038,7 @@ test.describe("File comments", () => {
     // Given an outdated old-side comment beyond the current deletion block
     conversation.inline[1].side = "LEFT";
     conversation.inline[1].original_line = 100;
-    await loadCommentJumpPatch(page, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old start\n+new start\n@@ -10,2 +10 @@\n-old first\n-old last\n+new value\n");
+    await loadCommentJumpPatch(page, api, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old start\n+new start\n@@ -10,2 +10 @@\n-old first\n-old last\n+new value\n");
     await page.keyboard.press("Shift+C");
     await focusOrphanedThread(page);
 
@@ -1057,7 +1052,7 @@ test.describe("File comments", () => {
   test("review-wide comments retain best-effort navigation for outdated lines", async () => {
     // Given an outdated comment between two current hunks
     conversation.inline[1].original_line = 18;
-    await loadCommentJumpPatch(page, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n");
+    await loadCommentJumpPatch(page, api, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n");
     // And the review-wide modal is open rather than the viewer's file modal
     await page.goto("/pr/example/repo/1?comments=unread");
     await focusOrphanedThread(page);
@@ -1241,8 +1236,8 @@ async function focusOrphanedThread(page: Page) {
 }
 
 /** Replace only the review diff so navigation tests keep the same discussion fixtures. */
-async function loadCommentJumpPatch(page: Page, patch: string) {
-  await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Outdated comment navigation", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
+async function loadCommentJumpPatch(page: Page, api: ApiHandlers, patch: string) {
+  api["pr.review"] = () => prReviewFixture({ pr: { title: "Outdated comment navigation", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
   await page.reload();
   await page.locator("[data-biff-focused]").waitFor();
 }

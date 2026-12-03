@@ -12,6 +12,7 @@ import { identifyChanges } from "../shared/changeProgress";
 import { parseInput } from "../src/patches";
 import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
+import { apiClient } from "./apiClient";
 
 describe("localPrLinks", () => {
   let directory: string;
@@ -189,10 +190,10 @@ describe("localPrLinks", () => {
 
     try {
       // When the PR is opened before the local lookup finishes
-      const response = await api(new Request(`http://127.0.0.1:4567/api/github/pr/${scope}/review`));
+      const review = await apiClient(api).pr.review.query({ repo: "example/project", number: 12 });
 
       // Then the diff response is independent of background linking
-      expect(response.status).toBe(200);
+      expect(review.pr.head.sha).toBe(head);
     } finally { held.resolve(undefined); }
   });
 

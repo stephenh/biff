@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { beforeContents, isContents, localReviewFixture, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Frozen diff", () => {
   let browser: Browser;
@@ -322,8 +322,8 @@ async function mockReview(page: Page): Promise<ApiHandlers> {
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource) + createTwoFilesPatch("other.ts", "other.ts", otherOld, otherNew);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Frozen diff fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
-  const api = await mockApi(page);
+  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+  const api = await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
   serveContents(api, (path) => ({ oldFile: { name: path, contents: path === "large.ts" ? oldSource : otherOld }, newFile: { name: path, contents: path === "large.ts" ? newSource : otherNew } }));
   return api;
 }

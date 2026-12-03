@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi } from "./fixtures/mockApi";
 
 test.describe("Hunk navigation", () => {
   let browser: Browser;
@@ -14,8 +14,8 @@ test.describe("Hunk navigation", () => {
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Blank line navigation" };
     const patch = "diff --git a/first.txt b/first.txt\n--- a/first.txt\n+++ b/first.txt\n@@ -1 +1,7 @@\n+\n+ \t\n+new first\n context\n+\n+ \t\n+new second\n"
       + "diff --git a/second.txt b/second.txt\n--- a/second.txt\n+++ b/second.txt\n@@ -1 +1,3 @@\n context\n+\n+new third\n";
-    await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
     await page.goto("/workspaces/fixture");
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
     await page.locator("[data-biff-focused]").waitFor();

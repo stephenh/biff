@@ -39,7 +39,7 @@ interface CommentSubmission { entry?: ComposerBody; body: string; id: string }
 export function WorkingCopyReview(props: { id: string }) {
   const search = useSearch();
   const revision = new URLSearchParams(search).get("rev") || "all";
-  const resource = useResource<LocalReview>(`/api/workspaces/${props.id}/review?${search}`);
+  const resource = useResource<LocalReview>({ key: `/api/workspaces/${props.id}/review?${search}`, load: (signal) => trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }) });
   return <WorkspaceReviewView id={props.id} revision={revision} data={resource.data} loading={resource.loading} error={resource.error} />;
 }
 
@@ -110,7 +110,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const endpoint = `/api/github/pr/${repository}/${props.number}`;
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
-  const resource = useResource<GitHubReview>(`${endpoint}/review?commit=${encodeURIComponent(commit)}`);
+  const resource = useResource<GitHubReview>({ key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`, load: (signal) => trpc.pr.review.query({ repo: repository, number: Number(props.number), commit }, { signal }) });
   const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ repo: repository, number: Number(props.number) }, { signal }) });
   const status = useResource<PullRequestStatus>({ key: `${endpoint}/status`, cached: (signal, refresh) => trpc.pr.status.query({ repo: repository, number: Number(props.number), refresh }, { signal }) });
   const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined);
@@ -401,4 +401,14 @@ function useReviewTitle(title: string) {
     document.title = `${title} — Biff`;
     return () => { document.title = previous; };
   }, [title]);
+}
+
+/**
+ * Read a local review's options from its page URL.
+ *
+ * I.e. `?bookmark=` asks for the default bookmark explicitly, while an empty `rev` or `changes` means none.
+ */
+function workspaceReviewQuery(id: string, search: string) {
+  const params = new URLSearchParams(search);
+  return { id, rev: params.get("rev") || undefined, bookmark: params.get("bookmark") ?? undefined, changes: params.get("changes") || undefined, follow: params.get("follow") === "1" };
 }

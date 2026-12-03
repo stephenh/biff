@@ -5,7 +5,7 @@ import type { SinceReview } from "../shared/sinceReview";
 import { captureHunkTexts } from "../shared/hunkText";
 import { matchesChange } from "../shared/progress";
 import type { HunkObservation } from "../shared/hunkHistory";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Historical diff", () => {
   let browser: Browser;
@@ -33,12 +33,8 @@ test.describe("Historical diff", () => {
     const oldUnits = await identifyChanges(parsePatchFiles(oldPatch).flatMap((entry) => entry.files));
     history = { review: { id: 1, head: "a".repeat(40), base, submittedAt: "2026-11-04" }, head, base,
       hunks: [...units.map((unit) => ({ ...unit, sinceReview: "new" as const, present: true })), ...oldUnits.map((unit) => ({ ...unit, sinceReview: "existing" as const, present: false }))] };
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/review")) return route.fulfill({ json: { pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch: currentPatch } });
-      return route.fulfill({ json: [] });
-    });
-    await mockApi(page, {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch: currentPatch }),
       "pr.sinceReview": () => history,
       // Every hunk in the last review counts as seen when that review was submitted.
       "review.seenHunks": () => ({ head, base, hunks: history.hunks.map((unit) => ({ ...unit, seenAt: "2026-11-04" })) }),

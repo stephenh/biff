@@ -10,6 +10,8 @@ import { Storage } from "../server/storage";
 import { runCommand } from "../server/commands";
 import type { ReviewSession } from "../shared/localReview";
 import { forwardReview, type FeedbackPrompt } from "../integrations/feedback";
+import { createTRPCClient, httpLink } from "@trpc/client";
+import type { AppRouter } from "../server/trpc/router";
 
 describe("localReviews", () => {
   let directory: string;
@@ -49,13 +51,17 @@ describe("localReviews", () => {
     await rm(join(repo, "other.ts"), { force: true });
     // Agent sessions now share durable threads within a lifetime; each test starts independent work.
     const workspace = await workspaces.add(repo);
-    const reset = await fetch(`${server.url}api/workspaces/${workspace.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookmark: "" }) });
-    if (!reset.ok) throw new Error(await reset.text());
+    await startReview(workspace.id);
     review = await api("", { path: repo, agentSession: crypto.randomUUID() });
   });
   afterAll(async () => { await browser?.close(); uiServer?.kill(); await uiServer?.exited; await server?.stop(true); await storage.close(); await rm(directory, { recursive: true, force: true }); });
 
   /** Exercise the public JSON protocol rather than store implementation details. */
+  /** Start a fresh review lifetime for the working copy's default bookmark, as the toolbar's New review does. */
+  async function startReview(id: string): Promise<void> {
+    await createTRPCClient<AppRouter>({ links: [httpLink({ url: `${server.url}api/trpc` })] }).workspaces.startReview.mutate({ id, bookmark: "" });
+  }
+
   async function api(path: string, body?: unknown): Promise<ReviewSession> {
     const response = await fetch(`${server.url}api/reviews${path}`, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const result = await response.json();
@@ -281,7 +287,7 @@ describe("localReviews", () => {
 
   test("reviewing a local file persists all of its blocks across reload", async () => {
     // Given a local review with an unreviewed file
-    await fetch(`${server.url}api/workspaces/${review.snapshot.workspace.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookmark: "" }) });
+    await startReview(review.snapshot.workspace.id);
     const page = await browser.newPage();
     try {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
@@ -299,7 +305,7 @@ describe("localReviews", () => {
 
   test("unmarking a reviewed file clears its block approvals", async () => {
     // Given a file completed through its individual block
-    await fetch(`${server.url}api/workspaces/${review.snapshot.workspace.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookmark: "" }) });
+    await startReview(review.snapshot.workspace.id);
     const page = await browser.newPage();
     try {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
@@ -405,8 +411,7 @@ describe("localReviews", () => {
     await comment();
 
     // And the working-copy review lifetime has ended and been restarted
-    const response = await fetch(`${server.url}api/workspaces/${review.snapshot.workspace.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookmark: "" }) });
-    if (!response.ok) throw new Error(await response.text());
+    await startReview(review.snapshot.workspace.id);
 
     // When the same conversation invokes Biff again
     const started = await api("", { path: repo, agentSession: review.agentSession });

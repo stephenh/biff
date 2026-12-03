@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Cached PR reads", () => {
   let browser: Browser;
@@ -21,13 +21,8 @@ test.describe("Cached PR reads", () => {
     error = undefined;
     polls = 0;
     retries = 0;
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { title: "Cached PR", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch: "" };
-      return route.fulfill({ json });
-    });
-    await mockApi(page, { "pr.conversation": (input) => {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "Cached PR", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch: "" }), "pr.conversation": (input) => {
       polls++;
       // An explicit Retry asks for the shared background refresh.
       if (input.refresh) { retries++; error = undefined; ready = true; }

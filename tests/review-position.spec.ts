@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi, serveContents } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, serveContents } from "./fixtures/mockApi";
 
 test.describe("Review position", () => {
   let browser: Browser;
@@ -20,20 +20,11 @@ test.describe("Review position", () => {
     newLines[10] = "const changed11 = 11;";
     newLines[469] = "const changed470 = 470;";
     head = "a".repeat(40);
-    await page.route("**/api/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      const oldSource = `${oldLines.join("\n")}\n`;
-      const newSource = `${newLines.join("\n")}\n`;
-      if (path.endsWith("/review")) {
-        const revision = { commit_id: head, change_id: "qwerty", description: "Position fixture" };
-        const patch = createTwoFilesPatch("src/costs.ts", "src/costs.ts", oldSource, newSource)
-          + createTwoFilesPatch("other.ts", "other.ts", "old\n", "new\n");
-        return route.fulfill({ json: { workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision, revisions: [revision], patch } });
-      }
-      return route.fulfill({ json: [] });
-    });
-    // Read the lines when asked, since tests change them before reloading.
-    serveContents(await mockApi(page), () => ({ oldFile: { name: "src/costs.ts", contents: `${oldLines.join("\n")}\n` }, newFile: { name: "src/costs.ts", contents: `${newLines.join("\n")}\n` } }));
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    // Read the lines and head when asked, since tests change them before reloading.
+    const api = await mockApi(page, { "workspaces.review": () => localReviewFixture({ selected: { commit_id: head, change_id: "qwerty", description: "Position fixture" },
+      patch: createTwoFilesPatch("src/costs.ts", "src/costs.ts", `${oldLines.join("\n")}\n`, `${newLines.join("\n")}\n`) + createTwoFilesPatch("other.ts", "other.ts", "old\n", "new\n") }) });
+    serveContents(api, () => ({ oldFile: { name: "src/costs.ts", contents: `${oldLines.join("\n")}\n` }, newFile: { name: "src/costs.ts", contents: `${newLines.join("\n")}\n` } }));
     await page.goto(url);
     await page.locator("[data-biff-focused]").filter({ hasText: "const changed11 = 11;" }).waitFor();
   });

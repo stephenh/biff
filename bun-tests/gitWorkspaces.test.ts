@@ -10,7 +10,6 @@ import { createApi, type Services } from "../server/api";
 import { GitHub } from "../server/github";
 import { Reviews } from "../server/reviews";
 import type { ReviewSession } from "../shared/localReview";
-import type { LocalReview } from "../shared/types";
 import { identifyChanges } from "../shared/changeProgress";
 import { createCaller } from "../server/trpc/router";
 import { apiClient } from "./apiClient";
@@ -557,8 +556,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(unborn, "new.ts"), "new\n");
     const workspace = await workspaces.add(unborn);
     const api = createApi({ storage, workspaces, github: new GitHub() });
-    const response = await api(new Request(`http://localhost/api/workspaces/${workspace.id}/review`));
-    const review = await response.json() as LocalReview;
+    const review = await apiClient(api, "http://localhost").workspaces.review.query({ id: workspace.id });
     // When a local comment is saved on its initial work
     const saved = await apiClient(api, "http://localhost").review.createThread.mutate({ workspace: workspace.id, review: review.progressScope!, path: "new.ts", side: "RIGHT", line: 1, commitId: review.selected.commit_id, body: "Explain this" });
     // Then it succeeds without manufacturing an empty Git commit

@@ -4,7 +4,7 @@ import type { AppRouter } from "../../server/trpc/router";
 import type { Discussion } from "../../shared/discussion";
 import type { InboxQueue } from "../../shared/inbox";
 import type { ReviewThread } from "../../shared/localReview";
-import type { CachedRead, ReviewDraft } from "../../shared/types";
+import type { CachedRead, GitHubReview, LocalReview, PullRequest, ReviewDraft, Revision, WorkingCopy } from "../../shared/types";
 import type { FollowUp } from "../../shared/followUps";
 import { matchesChange, type ReviewedChange } from "../../shared/progress";
 
@@ -125,6 +125,9 @@ export function defaultApi(): ApiHandlers {
     "pr.viewed": () => ({ files: {} }),
     "pr.retryViewedSync": () => ({ files: {} }),
     "workspaces.contents": () => noSource(),
+    "pr.review": (input) => prReviewFixture({ pr: { number: input.number, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "", commit: input.commit || "all" }),
+    "workspaces.review": (input) => localReviewFixture({ workspace: { id: input.id, name: input.id, path: `/${input.id}` }, selected: { commit_id: "a".repeat(40), change_id: "k".repeat(32), description: "Fixture" }, patch: "" }),
+    "workspaces.startReview": () => ({ id: "f".repeat(64), closed: false }),
     "review.approvals": () => approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
@@ -145,6 +148,42 @@ export function defaultApi(): ApiHandlers {
     // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
     "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
   };
+}
+
+/** A revision as specs write it; the author is filled in when a spec does not care who wrote it. */
+type RevisionFields = Omit<Revision, "author"> & { author?: Revision["author"] };
+
+/** A local review as specs write it: revisions may omit authors, and `revisions` defaults to the selected one. */
+type LocalReviewFields = Omit<LocalReview, "workspace" | "selected" | "revisions" | "base" | "tip" | "bookmarkTip"> & {
+  workspace?: WorkingCopy; selected: RevisionFields; revisions?: RevisionFields[]; base?: RevisionFields; tip?: RevisionFields; bookmarkTip?: RevisionFields;
+};
+
+/** A local review in the `fixture` working copy, with the fields a spec does not care about filled in. */
+export function localReviewFixture(fields: LocalReviewFields): LocalReview {
+  return {
+    ...fields,
+    workspace: fields.workspace ?? { id: "fixture", name: "fixture", path: "/fixture" },
+    selected: revisionFixture(fields.selected),
+    revisions: (fields.revisions ?? [fields.selected]).map(revisionFixture),
+    base: fields.base && revisionFixture(fields.base),
+    tip: fields.tip && revisionFixture(fields.tip),
+    bookmarkTip: fields.bookmarkTip && revisionFixture(fields.bookmarkTip),
+  };
+}
+
+/** A PR as specs write it: only the head and base SHAs are required. */
+type PullRequestFields = Partial<Omit<PullRequest, "head" | "base">> & { head: { sha: string; ref?: string }; base: { sha: string; ref?: string } };
+
+/** A PR review of `patch`, for all changes unless `commit` names one, with the fields a spec does not care about filled in. */
+export function prReviewFixture(fields: Omit<Partial<GitHubReview>, "pr"> & { pr: PullRequestFields; patch: string }): GitHubReview {
+  const pr: PullRequest = { number: 1, title: "Fixture PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" },
+    ...fields.pr, head: { ref: "feature", ...fields.pr.head }, base: { ref: "main", ...fields.pr.base } };
+  return { commit: "all", commits: [], ...fields, pr };
+}
+
+/** A revision with a fixed author when the spec gives none. */
+function revisionFixture(fields: RevisionFields): Revision {
+  return { author: { name: "Reviewer", email: "reviewer@example.com", timestamp: "2026-10-15T00:00:00Z" }, ...fields };
 }
 
 /** An inbox queue with no PRs that has just synced. */

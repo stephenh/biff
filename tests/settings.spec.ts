@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { readingDefaults } from "../src/config";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi } from "./fixtures/mockApi";
 
 test.describe("Settings", () => {
   let browser: Browser;
@@ -13,10 +13,8 @@ test.describe("Settings", () => {
     const patch = await readFile(new URL("../fixtures/demo.diff", import.meta.url), "utf8");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Settings fixture" };
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
   });
   test.afterEach(async () => { await page.close(); });
   test.afterAll(async () => { await browser.close(); });

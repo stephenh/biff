@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi } from "./fixtures/mockApi";
 
 test.describe("Progress saves", () => {
   let records: ReviewedChange[];
@@ -22,12 +22,9 @@ test.describe("Progress saves", () => {
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: head, change_id: "qwerty", description: "Progress fixture" };
     patch = ["first.ts", "second.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
-    await page.route("**/api/**", async (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith("/review")) return route.fulfill({ json: { workspace, selected: revision, revisions: [revision], patch } });
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await mockApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
       "review.approvals": () => records,
       "review.saveApprovals": async (input) => {
         if (input.changes.some((change) => change.identity.path === "first.ts")) await hold;
