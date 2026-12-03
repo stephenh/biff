@@ -34,7 +34,7 @@ test.describe("Staged review comment deletion", () => {
           draft = { ...incoming, version: (draft.version ?? 0) + 1 };
         }
         json = draft;
-      } else if (path.endsWith("/conversation")) json = { viewer: "me", comments: [], reviews: [], inline: [] };
+      }
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });

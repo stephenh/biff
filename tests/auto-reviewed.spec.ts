@@ -81,7 +81,6 @@ test.describe("Automatically reviewed files", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Generated files", user: { login: "reader" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch };
       else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/conversation")) json = { comments: [], inline: [], reviews: [] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = route.request().method() === "POST" ? { state: "VIEWED" } : { files: {} };
       return route.fulfill({ json });

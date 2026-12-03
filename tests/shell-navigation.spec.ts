@@ -25,10 +25,9 @@ test.describe("Shell navigation", () => {
         commit: "all", commits: [], patch,
       } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: revision.commit_id, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
-      if (path.endsWith("/status") || path.endsWith("/local-review")) return route.fulfill({ json: null });
+      if (path.endsWith("/local-review")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
     await mockApi(page);

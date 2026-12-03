@@ -102,6 +102,8 @@ export interface Conversation {
 }
 /** A missing snapshot is loading, not an authoritative empty PR or discussion. */
 export interface PullRequestSync { updatedAt: number | null; refreshing: boolean; error?: string }
+/** A saved PR projection plus its refresh state; `data` is absent until the first GitHub read commits. */
+export interface CachedRead<T> { data?: T; sync: PullRequestSync }
 export interface ReviewLine { path: string; line: number; side: "LEFT" | "RIGHT" }
 export interface CommentAttachment extends ReviewLine { commitId: string; baseCommitId: string; matched: boolean }
 export interface CommentHunkAnchor { change: ChangeIdentity; offset: number; text: string; lineCount?: number }

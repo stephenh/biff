@@ -1,11 +1,12 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
 import { inboxPR } from "./inbox-fixture";
-import { mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.afterAll(async () => { await browser.close(); });
   test.afterEach(async () => { await page.close(); });
@@ -25,10 +26,8 @@ test.describe("Unread comment inbox", () => {
         return route.fulfill({ json: keys });
       }
       if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }] } });
-      if (path.endsWith("/metadata")) return route.fulfill({ json: pr });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
       if (path.endsWith("/review")) return route.fulfill({ json: { pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: conversation });
       if (path.endsWith("/thread")) {
         const body = route.request().postDataJSON();
         if (body.action !== "complete") conversation.inline[0].reviewThread!.resolved = body.resolved;
@@ -39,7 +38,10 @@ test.describe("Unread comment inbox", () => {
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    api = await mockApi(page, {
+      "pr.metadata": () => cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
+      "pr.conversation": () => cachedRead(conversation),
+    });
   });
 
   test("dashboard badges use the file-comment browser for all kinds of feedback", async () => {
@@ -226,7 +228,7 @@ test.describe("Unread comment inbox", () => {
   test("PR overview contains metadata and review submission without fetching comments", async () => {
     // Given the inbox with comment requests recorded
     const requests: string[] = [];
-    page.on("request", (request) => { if (new URL(request.url()).pathname.endsWith("/conversation")) requests.push(request.url()); });
+    page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/trpc/pr.conversation") requests.push(request.url()); });
     await page.goto("/prs");
 
     // When PR overview is opened from the row menu
@@ -320,13 +322,13 @@ test.describe("Unread comment inbox", () => {
   });
   test("GitHub thread reading excludes own replies and restricts edit controls", async () => {
     // Given an unread root, an own reply, and another unread reply in one thread
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", comments: [], reviews: [], inline: [
         { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" },
         { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My reply", html_url: "" },
         { id: 5, in_reply_to_id: 1, user: { login: "alice" }, body: "Another question", html_url: "" },
       ],
-    } }));
+    });
     await openInboxComments(page);
 
     // When opening the thread without acknowledging any message
@@ -372,12 +374,12 @@ test.describe("Unread comment inbox", () => {
   });
   test("GitHub arrows align after read status and own editing controls", async () => {
     // Given another author's comment followed by an own reply
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", comments: [], reviews: [], inline: [
         { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "https://github.com/example/repo/pull/1#discussion_r1" },
         { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My reply", html_url: "https://github.com/example/repo/pull/1#discussion_r2" },
       ],
-    } }));
+    });
     await openInboxComments(page);
 
     // When viewing both message headers
@@ -392,10 +394,10 @@ test.describe("Unread comment inbox", () => {
   });
   test("PR overview renders screenshot tags without executing their HTML attributes", async () => {
     // Given a description with a large screenshot and an untrusted event handler
-    await page.route("**/metadata", (route) => route.fulfill({ json: {
+    api["pr.metadata"] = () => cachedRead({ number: 1, html_url: "", state: "open", draft: false, ...{
       title: "My change", body: 'Before screenshot\n<img width="1600" alt="Updated screen" src="https://github.com/user-attachments/assets/e056a94d-514e-4fe6-af87-25c2d09a1ca0" onload="document.title=\'unsafe\'">\nAfter screenshot',
       user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } }));
+    } });
     await page.route("**/api/github/attachment/e056a94d-514e-4fe6-af87-25c2d09a1ca0", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="green"/></svg>' }));
 
     // When the overview opens
@@ -413,10 +415,10 @@ test.describe("Unread comment inbox", () => {
   });
   test("PR descriptions render GitHub Markdown and discard executable HTML", async () => {
     // Given a description containing common GitHub formatting and untrusted HTML
-    await page.route("**/metadata", (route) => route.fulfill({ json: {
+    api["pr.metadata"] = () => cachedRead({ number: 1, html_url: "", state: "open", draft: false, ...{
       title: "My change", body: '# Summary\n\n**Important** with `code` and [details](https://github.com/example/repo).\n\n- [x] Tested\n\n| Column | Value |\n| --- | --- |\n| Status | Ready |\n\n```ts\nconst ready = true;\n```\n\n<script>alert("unsafe")</script>\n<a href="javascript:alert(1)">Unsafe link</a>',
       user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } }));
+    } });
 
     // When the overview opens
     await page.goto("/prs");
@@ -438,12 +440,12 @@ test.describe("Unread comment inbox", () => {
   test("GitHub comments render Markdown while editing retains the original source", async () => {
     // Given a thread with Markdown in another author's root and my own reply
     const body = "My **formatted** reply with `code`";
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", comments: [], reviews: [], inline: [
         { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check **this constant** and [reference](https://github.com/example/repo)", html_url: "" },
         { id: 2, in_reply_to_id: 1, user: { login: "me" }, body, html_url: "" },
       ],
-    } }));
+    });
     await openInboxComments(page);
 
     // When opening the rendered preview and editing my reply
@@ -459,9 +461,9 @@ test.describe("Unread comment inbox", () => {
 
   test("g carries an outdated inbox comment to the closest current hunk", async () => {
     // Given an outdated comment between two current hunks
-    await page.route("**/conversation", (route) => route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [
+    api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline: [
       { id: 1, path: "file.ts", line: null, original_line: 18, side: "RIGHT", user: { login: "alice" }, body: "Outdated inbox comment", html_url: "" },
-    ] } }));
+    ] });
     // And the review will mount only after leaving the inbox
     await page.route("**/review?*", (route) => route.fulfill({ json: {
       pr: { title: "My change", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [],
@@ -479,12 +481,12 @@ test.describe("Unread comment inbox", () => {
 
   test("independent PR comments from the same author have separate cards", async () => {
     // Given two unrelated top-level bot comments
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", reviews: [], inline: [], comments: [
         { id: 3, user: { login: "bot" }, body: "Audit passed", html_url: "" },
         { id: 5, user: { login: "bot" }, body: "Preview deployed", html_url: "" },
       ],
-    } }));
+    });
 
     // When the review comments list opens
     await openInboxComments(page);
@@ -495,12 +497,12 @@ test.describe("Unread comment inbox", () => {
 
   test("acknowledging one top-level PR comment leaves the other unread", async () => {
     // Given two independent unread PR comments
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", reviews: [], inline: [], comments: [
         { id: 3, user: { login: "alice" }, body: "First concern", html_url: "" },
         { id: 5, user: { login: "alice" }, body: "Second concern", html_url: "" },
       ],
-    } }));
+    });
     await openInboxComments(page);
     await openThread(page, "First concern");
 
@@ -514,13 +516,13 @@ test.describe("Unread comment inbox", () => {
 
   test("replying reads every earlier message in that thread only", async () => {
     // Given a thread with two unread messages and one own reply
-    await page.route("**/conversation", (route) => route.fulfill({ json: {
+    api["pr.conversation"] = () => cachedRead({
       viewer: "me", comments: [], reviews: [], inline: [
         { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" },
         { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My earlier reply", html_url: "" },
         { id: 5, in_reply_to_id: 1, user: { login: "alice" }, body: "Another question", html_url: "" },
       ],
-    } }));
+    });
     // And published replies succeed while receipt writes are recorded
     const receipts: string[][] = [];
     await page.route("**/comment", (route) => route.fulfill({ json: { id: 6 } }));
@@ -542,7 +544,7 @@ test.describe("Unread comment inbox", () => {
   test("a reply arriving during publication remains unread", async () => {
     // Given an unread thread and a held publication request
     const inline: Conversation["inline"] = [{ id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" }];
-    await page.route("**/conversation", (route) => route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline } }));
+    api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline });
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     await page.route("**/comment", async (route) => {
@@ -613,10 +615,10 @@ test.describe("Unread comment inbox", () => {
 
   test("replying selects the next inbox thread without waiting for publication", async () => {
     // Given two unread threads and a held reply request
-    await page.route("**/conversation", (route) => route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [
+    api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline: [
       { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "First question", html_url: "" },
       { id: 5, path: "file.ts", line: 2, user: { login: "alice" }, body: "Next question", html_url: "" },
-    ] } }));
+    ] });
     const held = Promise.withResolvers<void>();
     await page.route("**/comment", async (route) => { await held.promise; await route.fulfill({ json: { id: 6 } }); });
     await openInboxComments(page);

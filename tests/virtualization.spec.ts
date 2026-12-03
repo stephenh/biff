@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi } from "./fixtures/mockApi";
 
 test.describe("Native diff virtualization", () => {
   let browser: Browser;
@@ -64,13 +64,11 @@ test.describe("Native diff virtualization", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch };
       else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/conversation")) json = { comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/status")) json = null;
       return route.fulfill({ json });
     });
-    await mockApi(page);
+    await mockApi(page, { "pr.conversation": () => cachedRead({ comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] }) });
     await page.goto("/pr/example/repo/1/f/large.ts");
     await page.locator("[data-biff-focused]").waitFor();
 

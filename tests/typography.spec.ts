@@ -16,7 +16,6 @@ test.describe("Typography", () => {
         commit: "all", commits: [], patch: "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n",
       } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });

@@ -26,17 +26,18 @@ test.describe("Cached PR reads", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Cached PR", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch: "" };
       else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/conversation")) {
-        polls++;
-        if (route.request().method() === "POST") { retries++; error = undefined; ready = true; }
-        const sync = { updatedAt: ready ? Date.now() - 600_000 : null, refreshing: !ready && !error, error };
-        return route.fulfill({ status: ready ? 200 : 202, json: { ...(ready ? snapshot : {}), sync } });
-      }
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });
-    await mockApi(page);
+    await mockApi(page, { "pr.conversation": (input) => {
+      polls++;
+      // An explicit Retry asks for the shared background refresh.
+      if (input.refresh) { retries++; error = undefined; ready = true; }
+      const sync = { updatedAt: ready ? Date.now() - 600_000 : null, refreshing: !ready && !error, ...(error ? { error } : {}) };
+      // Without saved data, the read omits `data`, as the server does before the first GitHub read.
+      return ready ? { data: snapshot, sync } : { sync };
+    } });
   });
 
   test("cached comments stay visible when background revalidation fails", async () => {

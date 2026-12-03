@@ -111,7 +111,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const [, navigate] = useLocation();
   const resource = useResource<GitHubReview>(`${endpoint}/review?commit=${encodeURIComponent(commit)}`);
   const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ repo: repository, number: Number(props.number) }, { signal }) });
-  const status = useResource<PullRequestStatus>(`${endpoint}/status`, { cached: true });
+  const status = useResource<PullRequestStatus>({ key: `${endpoint}/status`, cached: (signal, refresh) => trpc.pr.status.query({ repo: repository, number: Number(props.number), refresh }, { signal }) });
   const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined);
   const [updateTarget, setUpdateTarget] = useState<HTMLSpanElement | null>(null);
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);

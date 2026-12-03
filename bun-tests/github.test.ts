@@ -589,17 +589,13 @@ describe("github", () => {
     expect(activity.approvers).toEqual(["me", "reviewer"]);
   });
 
-  test("the inbox discussion metadata endpoint returns the current PR head", async () => {
-    // Given the public API backed by GitHub's PR metadata
-    const storage = new Storage();
-    const api = createApi({ github, workspaces: new Workspaces(storage) });
-
+  test("the inbox discussion metadata lookup returns the current PR head", async () => {
+    // Given GitHub's PR metadata
     // When discussion opens without asking for a diff snapshot
-    const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/project/12/metadata"));
+    const metadata = await github.pullRequest("example/project", "12");
 
     // Then review drafts can use the current PR head
-    try { expect(await response.json()).toMatchObject({ head: { sha: head } }); }
-    finally { await storage.close(); }
+    expect(metadata).toMatchObject({ head: { sha: head } });
   });
 
   test("current review requests are refreshed even when discussion is unchanged", async () => {
@@ -842,18 +838,15 @@ describe("github", () => {
     expect(status.viewerHasApproved).toEqual(false);
   });
 
-  test("the PR status endpoint returns normalized indicators without loading the diff", async () => {
+  test("the PR status lookup returns normalized indicators without loading the diff", async () => {
     // Given a standalone status lookup and no inbox or diff fixture
     const service = new GitHub(statusFixture("APPROVED", "ERROR"));
-    const storage = new Storage();
-    const api = createApi({ github: service, workspaces: new Workspaces(storage) });
 
-    // When the header requests status
-    const response = await api(new Request("http://localhost/api/github/pr/example/project/12/status"));
-    await storage.close();
+    // When the header's status is read from GitHub
+    const status = await service.status("example/project", "12");
 
-    // Then the route exposes the status summary
-    expect(await response.json()).toEqual({ reviewDecision: "REVIEW_REQUIRED", approvers: ["Me", "other"], changeRequesters: [], checks: "Failing", reviewRequested: false, viewerHasApproved: true, viewerRequestedChanges: false, viewerReReviewRequested: false });
+    // Then it exposes the normalized summary
+    expect(status).toEqual({ reviewDecision: "REVIEW_REQUIRED", approvers: ["Me", "other"], changeRequesters: [], checks: "Failing", reviewRequested: false, viewerHasApproved: true, viewerRequestedChanges: false, viewerReReviewRequested: false });
   });
 
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {

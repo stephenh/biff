@@ -3,7 +3,7 @@ import { acceptSnapshot } from "./reviewSnapshots";
 import { prepareLocalReview } from "./localReview";
 import { localReview, recordPullRequest, commentReads } from "./reviewStore";
 import { readReviewDraft, acknowledgeReview } from "./reviewDrafts";
-import { reconcileFollowUpThreads, followUps, followUpHunk, followUpThread } from "./followUps";
+import { followUps, followUpHunk, followUpThread } from "./followUps";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { hunkApprovals, updateHunkApprovals, updateHunkApproval } from "./logicalHunks";
 import type { DraftComment, ReviewDraft, ReviewSubmission } from "../shared/types";
@@ -14,8 +14,7 @@ import { reviewApi } from "./reviewApi";
 import type { ChangeIdentity } from "../shared/progress";
 import { discussionApi } from "./discussionApi";
 import { changeMessage } from "./commentEdits";
-import { autoReadComments, commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
-import { conversationActivity } from "../shared/commentActivity";
+import { commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
 import type { Inbox } from "./inbox";
 import { queueView, type InboxAction } from "../shared/inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
@@ -58,7 +57,7 @@ export function createApi(services: Services, publicOrigin?: string) {
       if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Cross-site requests are not allowed", 403);
 
       // Typed procedures share the host and origin checks above.
-      if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, services);
+      if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, { ...services, prReads, symbols });
       const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
       const method = request.method;
       if (path[1] === "reviews" && services.reviews) return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
@@ -155,9 +154,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
           return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
         }
-        if (prReads && ["metadata", "status", "conversation"].includes(action) && ["GET", "POST"].includes(method)) {
-          return await prReads.read(repo, number, action as "metadata" | "status" | "conversation", method === "POST");
-        }
         if (services.storage && method === "GET" && ["progress", "follow-ups", "discussion", "review-draft"].includes(action)) await waitForReviewState(services.storage, scope);
         if (action === "track" && method === "POST" && services.inbox) {
           if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
@@ -182,8 +178,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           if (method === "POST") services.githubViewedSync?.wake();
           return response;
         }
-        if (action === "status" && method === "GET") return json(await services.github.status(repo, number));
-        if (action === "metadata" && method === "GET") return json(await services.github.pullRequest(repo, number));
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
           return json(await services.github.contents(repo, number, text(body.head, "head"), text(body.base, "base"), text(body.path, "path"), text(body.oldPath, "oldPath"), body.single === true));
@@ -232,14 +226,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           if (!expected || typeof expected.matched !== "boolean" || expected.side !== "LEFT" && expected.side !== "RIGHT") throw new Error("Missing thread attachment evidence");
           return json(await services.github.threadSync.reanchor(repo, number, positiveInteger(body.githubId, "GitHub comment"), location, text(body.commitId, "head"), text(body.baseCommitId, "base"),
             { path: text(expected.path, "expected path"), line: positiveInteger(expected.line, "expected line"), side: expected.side, commitId: text(expected.commitId, "expected head"), baseCommitId: text(expected.baseCommitId, "expected base"), matched: expected.matched }));
-        }
-        if (action === "conversation" && method === "GET") {
-          const remote = await services.github.conversation(repo, number);
-          const choices = services.storage ? new PrActivity(services.storage.db).commentResolutions(scope) : new Map<number, boolean>();
-          const conversation = { ...remote, comments: remote.comments.map((comment) => ({ ...comment, biffResolved: choices.get(comment.id) })) };
-          if (services.storage) await autoReadComments(services.storage, `${repo.toLowerCase()}/${number}`, conversationActivity(conversation));
-          if (services.storage) await reconcileFollowUpThreads(services.storage, `${repo.toLowerCase()}/${number}`, conversation.inline.filter((comment) => !comment.in_reply_to_id).map((comment) => comment.id));
-          return json({ ...conversation, commentReads: services.storage ? await commentReads(services.storage, `${repo.toLowerCase()}/${number}`) : undefined });
         }
         if (action === "comment-resolution" && method === "POST" && services.storage) {
           const body = await readBody(request);

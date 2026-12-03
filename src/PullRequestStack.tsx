@@ -6,6 +6,7 @@ import { ProgressRing } from "./ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import { useResource } from "./api";
 import { matchesShortcut, type Shortcut } from "./shortcuts";
+import { trpc } from "./trpc";
 
 const stackNavigationShortcuts: Shortcut[] = [
   { keys: "j", aliases: ["ArrowDown"], description: "Next PR" }, { keys: "k", aliases: ["ArrowUp"], description: "Previous PR" },
@@ -65,7 +66,9 @@ function StackProgress(props: { progress?: { reviewed: number; total: number } }
 
 /** Reuse the current title's live status; load other summaries only while the stack is open. */
 function StackStatus(props: { repository: string; number: number; current: boolean; status?: PullRequestStatus }) {
-  const status = useResource<PullRequestStatus>(props.current ? null : `/api/github/pr/${props.repository}/${props.number}/status`);
+  // Neighbors read their saved status once while the stack is open; nothing saved yet shows no indicators.
+  const status = useResource<PullRequestStatus | undefined>(props.current ? null : { key: `/api/github/pr/${props.repository}/${props.number}/status`,
+    load: async (signal) => (await trpc.pr.status.query({ repo: props.repository, number: props.number }, { signal })).data });
   return <span className="pr-stack-status"><PullRequestStatusIndicators status={props.current ? props.status : status.data} repository={props.repository} number={props.number} /></span>;
 }
 

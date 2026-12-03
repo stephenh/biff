@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { InboxPR, PersonalState } from "../shared/inbox";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
-import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Personal PR inbox", () => {
   let browser: Browser;
@@ -457,9 +457,9 @@ test.describe("Personal PR inbox", () => {
   test("the inbox overview shares the PR's saved re-review status", async () => {
     // Given a cached re-review and metadata that can load without opening the diff
     items[0].activity = { ...items[0].activity!, approvers: ["me"], viewerHasApproved: true, reviewRequested: true, viewerReReviewRequested: true };
-    await page.route("**/api/github/pr/example/repo/1/metadata", (route) => route.fulfill({ json: {
-      number: 1, title: "First PR", body: "", state: "open", user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } }));
+    api["pr.metadata"] = () => cachedRead({
+      number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
+    });
     await page.route("**/api/github/pr/example/repo/1/review-draft", (route) => route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } }));
     await page.goto("/needs-review");
 
@@ -498,9 +498,9 @@ test.describe("Personal PR inbox", () => {
     // Given new changes as the PR's only Todo reason and a stale inbox snapshot
     items[0].needsReview = false;
     items[0].activity = { ...items[0].activity!, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
-    await page.route("**/api/github/pr/example/repo/1/metadata", (route) => route.fulfill({ json: {
-      number: 1, title: "First PR", body: "", state: "open", user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } }));
+    api["pr.metadata"] = () => cachedRead({
+      number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
+    });
     await page.route("**/api/github/pr/example/repo/1/review-draft", (route) => route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } }));
     await page.route("**/review-changes", (route) => route.fulfill({ json: { ok: true } }));
     await page.goto("/needs-review");

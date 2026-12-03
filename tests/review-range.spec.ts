@@ -26,8 +26,6 @@ test.describe("Review range selector", () => {
       }
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture", closed: false }, threads: [], version: 0 } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
-      if (path.endsWith("/status")) return route.fulfill({ json: { checks: "Passing" } });
       return route.fulfill({ json: [] });
     });
     await mockApi(page);

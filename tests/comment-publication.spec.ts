@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation, DiscussionComment, ReviewDraft } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi } from "./fixtures/mockApi";
 
 test.describe("Optimistic GitHub publication", () => {
   let browser: Browser;
@@ -33,8 +33,7 @@ test.describe("Optimistic GitHub publication", () => {
       else if (path.endsWith("/review-draft")) {
         if (route.request().method() === "POST") draft = { ...route.request().postDataJSON(), version: (draft.version ?? 0) + 1 };
         json = draft;
-      } else if (path.endsWith("/conversation")) json = { ...conversation, comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [], inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] };
-      else if (path.endsWith("/inline-comment") || path.endsWith("/comment")) {
+      } else if (path.endsWith("/inline-comment") || path.endsWith("/comment")) {
         const body = route.request().postDataJSON();
         attempts.push({ id: route.request().headers()["idempotency-key"], body });
         await held.promise;
@@ -46,7 +45,9 @@ test.describe("Optimistic GitHub publication", () => {
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
-    await mockApi(page);
+    await mockApi(page, { "pr.conversation": () => cachedRead({ ...conversation,
+      comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [],
+      inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] }) });
     await page.goto("/pr/example/repo/1");
     await page.locator("[data-biff-focused]").waitFor();
   });

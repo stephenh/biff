@@ -3,12 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../server/pullRequestReads";
 import { PrActivity } from "../server/prActivity";
 import { Storage } from "../server/storage";
-import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import { startReviewReconciliation } from "../server/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../shared/types";
 import { reviewWaitingStatus } from "../server/reviewChanges";
+import { createCaller } from "../server/trpc/router";
 
 describe("pullRequestReads", () => {
   let storage: Storage;
@@ -33,12 +33,12 @@ describe("pullRequestReads", () => {
     // And all future remote reads are held
     source.fetchConversation = async () => { await held.promise; return conversation(); };
     now += 120_001;
-    const api = createApi({ storage, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), prReads: reads });
+    const caller = createCaller({ services: { storage, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), prReads: reads } });
     try {
       // When the browser requests its saved conversation
-      const response = await api(new Request(`http://127.0.0.1:4567/api/github/pr/${scope}/conversation`));
+      const response = await caller.pr.conversation({ repo: "example/repo", number: 1 });
       // Then it receives real content without waiting for either remote work or reconciliation
-      expect(await response.json()).toMatchObject({ comments: [{ body: "Saved feedback" }], sync: { refreshing: true } });
+      expect(response).toMatchObject({ data: { comments: [{ body: "Saved feedback" }] }, sync: { refreshing: true } });
     } finally { held.resolve(); }
   });
 
@@ -50,16 +50,16 @@ describe("pullRequestReads", () => {
       // When the conversation is requested
       const response = await reads.read("example/repo", "1", "conversation");
       // Then the response explicitly describes the missing snapshot
-      expect(await response.json()).toEqual({ sync: { updatedAt: null, refreshing: true } });
+      expect(response).toEqual({ sync: { updatedAt: null, refreshing: true } });
     } finally { held.resolve(conversation()); }
   });
 
-  it("cold reads use HTTP 202", async () => {
+  it("cold reads have no data", async () => {
     // Given an unknown PR
     // When its overview is requested
     const response = await reads.read("example/repo", "1", "metadata");
     // Then clients can distinguish initial preparation from a complete snapshot
-    expect(response.status).toEqual(202);
+    expect(response.data).toBeUndefined();
   });
 
   it("reconstructs coordinates, permissions, bot identity, and review summaries", async () => {
@@ -68,7 +68,7 @@ describe("pullRequestReads", () => {
     // When the saved discussion is read without GitHub
     const response = await reads.read("example/repo", "1", "conversation");
     // Then the existing conversation contract retains the information needed by the viewer
-    expect(await response.json()).toMatchObject({
+    expect(response.data).toMatchObject({
       comments: [{ body: "Saved feedback", user: { login: "bot", type: "Bot" } }],
       inline: [{ id: 2, path: "src/file.ts", line: 3, original_line: 2, side: "RIGHT", commit_id: "head",
         reviewThread: { id: "thread", resolved: false, canResolve: true, canReopen: true } }],
@@ -109,7 +109,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", "1");
     const response = await reads.read("example/repo", "1", "conversation");
     // Then failure is visible beside the last good content
-    expect(await response.json()).toMatchObject({ comments: [{ body: "Saved feedback" }], sync: { refreshing: false, error: "GitHub offline" } });
+    expect(response).toMatchObject({ data: { comments: [{ body: "Saved feedback" }] }, sync: { refreshing: false, error: "GitHub offline" } });
   });
 
   it("failed cold loads do not retry on every browser poll", async () => {
@@ -135,7 +135,7 @@ describe("pullRequestReads", () => {
     await reads.drain();
     const response = await reads.read("example/repo", "1", "conversation");
     // Then the saved snapshot replaces the failure
-    expect(await response.json()).toMatchObject({ sync: { refreshing: false, updatedAt: now }, comments: [{ body: "Saved feedback" }] });
+    expect(response).toMatchObject({ sync: { refreshing: false, updatedAt: now }, data: { comments: [{ body: "Saved feedback" }] } });
   });
 
   it("a failed status read does not withhold a successfully fetched overview", async () => {
@@ -145,7 +145,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", "1");
     const response = await reads.read("example/repo", "1", "metadata");
     // Then overview content is available with the independent refresh failure
-    expect(await response.json()).toMatchObject({ title: "A saved PR", body: "PR description", sync: { error: "Status unavailable" } });
+    expect(response).toMatchObject({ data: { title: "A saved PR", body: "PR description" }, sync: { error: "Status unavailable" } });
   });
 
   it("a held fetch cannot overwrite an acknowledged edit", async () => {
@@ -163,7 +163,7 @@ describe("pullRequestReads", () => {
     await task;
     const response = await reads.read("example/repo", "1", "conversation");
     // Then the acknowledged edit remains visible
-    expect(await response.json()).toMatchObject({ comments: [{ body: "Acknowledged edit" }] });
+    expect(response.data).toMatchObject({ comments: [{ body: "Acknowledged edit" }] });
   });
 
   it("a held fetch cannot delete a newly acknowledged publication", async () => {
@@ -216,7 +216,7 @@ describe("pullRequestReads", () => {
       reads = new PullRequestReads(storage, source, () => now);
       const response = await reads.read("example/repo", "1", "conversation");
       // Then cached content and its failed-refresh status need no new remote request
-      expect(await response.json()).toMatchObject({ comments: [{ body: "Saved feedback" }], sync: { error: "Offline", refreshing: false } });
+      expect(response).toMatchObject({ data: { comments: [{ body: "Saved feedback" }] }, sync: { error: "Offline", refreshing: false } });
     } finally { await reads.drain(); await storage.close(); storage = new Storage(); await rm(directory, { recursive: true, force: true }); }
   });
 
@@ -230,9 +230,8 @@ describe("pullRequestReads", () => {
     try {
       // When the other account reads saved text during revalidation
       const response = await reads.read("example/repo", "1", "conversation");
-      const body = await response.json() as Conversation;
       // Then the prior account's capabilities are not exposed
-      expect(body.inline[0]?.reviewThread).toEqual(undefined);
+      expect(response.data?.inline[0]?.reviewThread).toEqual(undefined);
     } finally { held.resolve(conversation()); }
   });
 

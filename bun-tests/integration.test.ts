@@ -11,7 +11,7 @@ import type { ReviewTimings } from "../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
 import { anchorComment, commentHunks, followComment } from "../shared/commentHunks";
-import { mockApi, type ApiHandlers } from "../tests/fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "../tests/fixtures/mockApi";
 
 const head = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -41,7 +41,7 @@ describe("integration", () => {
     state = { progress: [], patch: await Bun.file(new URL("../fixtures/demo.diff", import.meta.url)).text(), writes: [], rejectReview: false, empty: false, viewedFiles: { "src/reviews.ts": "UNVIEWED" }, rejectViewed: false, inline: [], lineWrites: [], replies: [], rejectInline: false };
     context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
     await context.route("**/api/**", (route) => fixtureResponse(route, state));
-    api = await mockApi(context, { "pr.mentions": (input) => {
+    api = await mockApi(context, { "pr.conversation": () => cachedRead({ viewer: "reviewer", comments: [], inline: state.inline, reviews: [] }), "pr.mentions": (input) => {
       const query = input.query.toLowerCase();
       return [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
     } });
@@ -1216,7 +1216,7 @@ describe("integration", () => {
     followUps = [{ type: "thread", id: "github:42", label: "Should drafts be nullable?", location: { path: "schema/review.graphql", line: 6, side: "RIGHT" } }];
 
     // When the file URL opens with that retained query
-    const conversation = page.waitForResponse("**/conversation");
+    const conversation = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.conversation"));
     await page.goto(`${url}/pr/example/project/12/f/settings.json?followUp=first`);
     await browserExpect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
     await conversation;
@@ -2908,7 +2908,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     }
     body = state.progress;
   }
-  else if (url.pathname.endsWith("/conversation")) body = { viewer: "reviewer", comments: [], inline: state.inline, reviews: [] };
   else if (url.pathname.endsWith("/thread-anchor")) {
     const update = route.request().postDataJSON();
     if (state.rejectAnchor) { status = 400; body = { error: "Anchor save rejected" }; }
@@ -3016,7 +3015,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     };
   }
   // Reads that every review makes; empty answers keep unrelated failures out of Activity.
-  else if (url.pathname.endsWith("/status")) body = { reviewDecision: "REVIEW_REQUIRED", checks: "SUCCESS" };
   else if (url.pathname.endsWith("/symbols") && route.request().method() === "POST") {
     const files = (route.request().postDataJSON() as { files: unknown[] }).files.length;
     body = { symbols: [], completed: files, total: files, state: "complete", errors: [] };

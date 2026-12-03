@@ -35,13 +35,11 @@ test.describe("Review reconciliation", () => {
       } : { reconciliation: true, workspace: { id: "fixture", name: "fixture" }, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" }, base: { commit_id: base }, revisions: [], patch, progressScope: "review" } });
       if (path.endsWith("/contents")) return route.fulfill({ json: { oldFile: { name: route.request().postDataJSON().path, contents: "old\n" }, newFile: { name: route.request().postDataJSON().path, contents: "new\n" } } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) {
         if (url.searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
         return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       }
       if (path.endsWith("/viewed")) return route.fulfill({ json: viewed });
-      if (path.endsWith("/status")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
     await mockApi(page);
