@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { PullRequestStatus } from "../shared/types";
 import { useOptimisticSave } from "./useOptimisticSave";
-import { post } from "./api";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 export const reviewChangesScope = "review-changes";
 
@@ -17,7 +18,7 @@ export function useReviewChanges(endpoint: string, status?: PullRequestStatus) {
     if (!status?.viewerNewChanges || status.newChangesVersion === undefined) return;
     const version = status.newChangesVersion;
     saves.save(key, version, reviewChangesValue(status), async () => {
-      await post(`${endpoint}/review-changes`, { head, version });
+      await trpc.inbox.acknowledgeChanges.mutate({ ...requirePullRequestRef(endpoint), head, version });
       // Refresh failures cannot undo the acknowledged write.
       onSaved?.();
     }, `Mark changes reviewed · ${endpoint.replace("/api/github/pr/", "")}`);

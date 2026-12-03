@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxQueue } from "./inbox-fixture";
 import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Shell navigation", () => {
@@ -16,7 +15,6 @@ test.describe("Shell navigation", () => {
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Navigation fixture" };
     await page.route("**/api/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/inbox") return route.fulfill({ json: inboxQueue([]) });
       if (path === "/api/workspaces/fixture/review") return route.fulfill({ json: {
         workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision, revisions: [revision], patch,
       } });

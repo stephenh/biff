@@ -1,10 +1,12 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
-import { mockApi } from "./fixtures/mockApi";
+import type { InboxPR, QueueView } from "../shared/inbox";
+import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Navigation shortcuts", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
 
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.afterAll(async () => { await browser.close(); });
@@ -12,8 +14,7 @@ test.describe("Navigation shortcuts", () => {
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await mockApi(page);
-    await page.route("**/api/inbox?*", (route) => route.fulfill({ json: inboxQueue([]) }));
+    api = await mockApi(page);
   });
 
   test("g m opens My PRs", async () => {
@@ -55,7 +56,7 @@ test.describe("Navigation shortcuts", () => {
   });
   test("the PR queue initially focuses the first PR", async () => {
     // Given a queue with two PRs
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
 
     // When the queue opens
     await page.goto("/prs");
@@ -66,7 +67,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("j and k select a PR that Enter opens", async () => {
     // Given a queue focused on its first PR
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -81,8 +82,8 @@ test.describe("Navigation shortcuts", () => {
   });
   test("g n switches to Needs Review with a PR focused", async () => {
     // Given the authored PR queue
-    await mockPullRequests(page);
-    await page.route("**/api/inbox?view=requested", (route) => route.fulfill({ json: inboxQueue([inboxPR(3, "Requested PR")]) }));
+    await mockPullRequests(page, api);
+    serveQueue(api, [inboxPR(3, "Requested PR")], "requested");
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -96,7 +97,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("g m switches back to My PRs with a PR focused", async () => {
     // Given the requested PR queue
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs?view=requested");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -109,7 +110,7 @@ test.describe("Navigation shortcuts", () => {
   });
   test("g g opens the focused PR on GitHub", async () => {
     // Given the second PR is focused
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.context().route("https://github.com/**", (route) => route.fulfill({ body: "GitHub PR" }));
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
@@ -127,7 +128,7 @@ test.describe("Navigation shortcuts", () => {
   });
   test("Shift+Enter opens the focused PR in a new Biff tab", async () => {
     // Given the second PR is focused
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.context().route("**/api/github/pr/**", (route) => route.fulfill({ status: 503, json: { error: "Review unavailable in queue fixture" } }));
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
@@ -149,7 +150,7 @@ test.describe("Navigation shortcuts", () => {
   });
   test("author tabs show counts and creation ages, including bots", async () => {
     // Given human requests with different creation dates and a separate bot discovery queue
-    await mockAuthors(page);
+    await mockAuthors(page, api);
 
     // When Needs Review opens
     await page.goto("/needs-review");
@@ -160,7 +161,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("h and l filter review authors while preserving All status", async () => {
     // Given unread human and bot reviews
-    await mockAuthors(page);
+    await mockAuthors(page, api);
     await page.goto("/needs-review?filter=all");
     await page.getByRole("link", { name: "Old human PR", exact: true }).waitFor();
 
@@ -175,7 +176,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("the bot author tab filters the merged review queue", async () => {
     // Given human and bot review requests
-    await mockAuthors(page);
+    await mockAuthors(page, api);
     await page.goto("/needs-review");
 
     // When the bot author tab is selected
@@ -198,7 +199,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("page shortcut registrations are removed after navigation", async () => {
     // Given a PR inbox with row shortcuts
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs");
     await page.keyboard.press("?");
     await page.getByRole("button", { name: "j shortcut", exact: true }).waitFor();
@@ -213,7 +214,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("j advances the selected PR after clicking shortcut help", async () => {
     // Given the first PR is selected before focus moves to the help button
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs");
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
@@ -227,7 +228,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("shortcut hint buttons do not reset the selected PR", async () => {
     // Given the last PR is selected before a shortcut hint receives focus
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs");
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     await page.keyboard.press("j");
@@ -243,7 +244,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("j and k remain text in the PR filter", async () => {
     // Given the PR filter has keyboard focus
-    await mockPullRequests(page);
+    await mockPullRequests(page, api);
     await page.goto("/prs");
     const filter = page.getByRole("textbox", { name: "Filter PRs", exact: true });
     await filter.focus();
@@ -257,7 +258,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("All authors excludes Dependabot from the Todo count", async () => {
     // Given two human reviews and one Dependabot review
-    await mockAuthors(page);
+    await mockAuthors(page, api);
     // When the human-only All authors view opens
     await page.goto("/needs-review?filter=todo&author=all");
     // Then the Todo count excludes the separately listed bot review
@@ -266,7 +267,7 @@ test.describe("Navigation shortcuts", () => {
 
   test("the Dependabot author tab counts only its own Todo reviews", async () => {
     // Given two human reviews and one Dependabot review
-    await mockAuthors(page);
+    await mockAuthors(page, api);
     // When the separate Dependabot view opens
     await page.goto("/needs-review?filter=todo&author=dependabot");
     // Then its Todo count remains useful without including human reviews
@@ -275,17 +276,25 @@ test.describe("Navigation shortcuts", () => {
 });
 
 /** Use fixed ages to verify creation dates rather than recent activity dates. */
-async function mockAuthors(page: Page) {
+async function mockAuthors(page: Page, api: ApiHandlers) {
   const now = new Date("2026-10-23T12:00:00Z");
   await page.clock.setFixedTime(now);
   const old = { ...inboxPR(1, "Old human PR"), author: { login: "apatterson" }, createdAt: new Date(now.getTime() - 9 * 86_400_000).toISOString(), unread: true };
   const recent = { ...inboxPR(2, "New human PR"), author: { login: "apatterson" }, createdAt: new Date(now.getTime() - 120_000).toISOString() };
   const bot = { ...inboxPR(3, "Bot PR"), author: { login: "dependabot" }, createdAt: new Date(now.getTime() - 3_600_000).toISOString(), unread: true };
-  await page.route("**/api/inbox?view=requested", (route) => route.fulfill({ json: inboxQueue([old, recent, bot]) }));
+  serveQueue(api, [old, recent, bot], "requested");
 }
 
 /** Supply a stable queue without requiring GitHub credentials. */
-async function mockPullRequests(page: Page) {
+async function mockPullRequests(page: Page, api: ApiHandlers) {
   await page.route("**/api/github/pr/**", (route) => route.fulfill({ status: 503, json: { error: "Review unavailable in queue fixture" } }));
-  await page.route("**/api/inbox?*", (route) => route.fulfill({ json: inboxQueue([inboxPR(1, "First PR"), inboxPR(2, "Second PR")]) }));
+  serveQueue(api, [inboxPR(1, "First PR"), inboxPR(2, "Second PR")]);
+}
+
+/** Answer one queue view, or every view, with these PRs. A later call wins, as a later route would. */
+function serveQueue(api: ApiHandlers, items: InboxPR[], view?: QueueView) {
+  const read = api["inbox.queue"];
+  const refresh = api["inbox.refresh"];
+  api["inbox.queue"] = (input) => !view || input.view === view ? inboxQueue(items) : read(input);
+  api["inbox.refresh"] = (input) => !view || input.view === view ? inboxQueue(items) : refresh(input);
 }

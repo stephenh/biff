@@ -201,10 +201,9 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
     const api = createApi({ inbox, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage) });
 
-    // When the browser archives the PR through its normal endpoint
-    await api(new Request(`http://127.0.0.1:4567/api/github/pr/${id}/inbox`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "archive" }) }));
-    const response = await api(new Request("http://127.0.0.1:4567/api/inbox?view=authored"));
-    const queue = await response.json();
+    // When the browser archives the PR through its normal procedures
+    await apiClient(api).inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "archive" } });
+    const queue = await apiClient(api).inbox.queue.query({ view: "authored" });
 
     // Then the snapshot remains available for the Archived filter
     expect(queue.items[0]).toMatchObject({ id, title: "A PR", personal: { archived: true } });
@@ -350,8 +349,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage) });
 
     // When the URL box registers it before opening the review
-    const response = await api(new Request(`http://127.0.0.1:4567/api/github/pr/${id}/track`, { method: "POST" }));
-    if (!response.ok) throw new Error(await response.text());
+    await apiClient(api).inbox.track.mutate({ repo: "example/repo", number: 1 });
     await inbox.refresh("requested");
 
     // Then the recovered review survives the next discovery search
@@ -942,12 +940,10 @@ describe("Inbox", () => {
     const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage) });
 
     // When the browser saves its optimistic archived state
-    const response = await api(new Request(`http://localhost/api/github/pr/${id}/inbox`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set", personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 } }),
-    }));
+    const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "set", personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 } } });
 
     // Then the receipt confirms both the archive and the cleared review request
-    expect(await response.json()).toMatchObject({ item: { personal: { archived: true }, needsReview: false, activity: { reviewRequested: false } } });
+    expect(receipt).toMatchObject({ item: { personal: { archived: true }, needsReview: false, activity: { reviewRequested: false } } });
   });
 
   test("a removed review request remains in archived history after disappearing from discovery", async () => {

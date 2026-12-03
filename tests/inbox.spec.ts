@@ -18,18 +18,19 @@ test.describe("Personal PR inbox", () => {
     items = [inboxPR(1, "First PR"), inboxPR(2, "Second PR")];
     refreshError = undefined;
     const receipts = new Map<string, PersonalState>();
-    await page.route("**/api/inbox?*", (route) => route.fulfill({ json: { ...inboxQueue(items), error: refreshError } }));
-    await page.route("**/api/github/pr/*/*/*/inbox", async (route) => {
-      const number = Number(route.request().url().split("/").at(-2));
-      const pr = items.find((entry) => entry.number === number)!;
-      const body = route.request().postDataJSON();
-      const previous = structuredClone(pr.personal);
-      const token = crypto.randomUUID();
-      if (body.action === "set") { pr.personal = body.personal; receipts.set(token, previous); }
-      if (body.action === "undo") pr.personal = receipts.get(body.token)!;
-      await route.fulfill({ json: { item: pr, undo: token, previous } });
+    api = await mockApi(page, {
+      "inbox.queue": () => ({ ...inboxQueue(items), error: refreshError }),
+      "inbox.refresh": () => ({ ...inboxQueue(items), error: refreshError }),
+      "inbox.triage": (input) => {
+        const pr = items.find((entry) => entry.number === input.number)!;
+        const change = input.change;
+        const previous = structuredClone(pr.personal);
+        const token = crypto.randomUUID();
+        if (change.action === "set") { pr.personal = change.personal; receipts.set(token, previous); }
+        if (change.action === "undo") pr.personal = receipts.get(change.token)!;
+        return { item: pr, undo: token, previous };
+      },
     });
-    api = await mockApi(page);
   });
 
   test("Archive hides a PR until the Archived filter is selected", async () => {
@@ -241,7 +242,12 @@ test.describe("Personal PR inbox", () => {
     // Given an archive request held by the server
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/api/github/pr/example/repo/1/inbox", async (route) => { started.resolve(); await held.promise; await route.fallback(); });
+    const triage = api["inbox.triage"];
+    api["inbox.triage"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return triage(input);
+    };
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
 
@@ -258,11 +264,12 @@ test.describe("Personal PR inbox", () => {
     // Given an archive request that will fail after navigation
     const held = Promise.withResolvers<void>();
     let fail = true;
-    await page.route("**/api/github/pr/example/repo/1/inbox", async (route) => {
+    const triage = api["inbox.triage"];
+    api["inbox.triage"] = async (input) => {
       await held.promise;
-      if (fail) return route.fulfill({ status: 500, json: { error: "Archive unavailable" } });
-      return route.fallback();
-    });
+      if (fail) throw new Error("Archive unavailable");
+      return triage(input);
+    };
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
 
@@ -285,12 +292,13 @@ test.describe("Personal PR inbox", () => {
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     const writes: boolean[] = [];
-    await page.route("**/api/github/pr/example/repo/1/inbox", async (route) => {
-      writes.push(route.request().postDataJSON().personal.archived);
+    const triage = api["inbox.triage"];
+    api["inbox.triage"] = async (input) => {
+      if (input.change.action === "set") writes.push(input.change.personal.archived);
       started.resolve();
       if (writes.length === 1) await held.promise;
-      await route.fallback();
-    });
+      return triage(input);
+    };
     await page.goto("/prs?filter=all");
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
 
@@ -417,7 +425,7 @@ test.describe("Personal PR inbox", () => {
   test("a re-requested review returns to Todo on the next inbox poll", async () => {
     // Given an acknowledged archive whose saved state has reached the browser
     await page.goto("/needs-review?filter=todo");
-    const saved = page.waitForResponse(async (response) => response.url().includes("/api/inbox?") && response.request().method() === "GET" && (await response.json()).items[0].personal.archived);
+    const saved = page.waitForResponse(async (response) => response.url().includes("/api/trpc/inbox.queue") && (await response.json()).result.data.items[0].personal.archived);
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
     await page.keyboard.press("a");
     await saved;
@@ -500,7 +508,6 @@ test.describe("Personal PR inbox", () => {
     api["pr.metadata"] = () => cachedRead({
       number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
     });
-    await page.route("**/review-changes", (route) => route.fulfill({ json: { ok: true } }));
     await page.goto("/needs-review");
     await page.getByLabel("Actions for PR 1", { exact: true }).click();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -508,7 +515,7 @@ test.describe("Personal PR inbox", () => {
     // When acknowledgment succeeds, the overview closes, and the old snapshot is fetched again
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
-    const refreshed = page.waitForResponse("**/api/inbox?*");
+    const refreshed = page.waitForResponse((response) => response.url().includes("/api/trpc/inbox.queue"));
     await page.keyboard.press("Escape");
     await refreshed;
 
@@ -594,13 +601,14 @@ test.describe("Personal PR inbox", () => {
     // Given an already loaded dashboard
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
-    const methods: string[] = [];
-    await page.route("**/api/inbox?*", (route) => { methods.push(route.request().method()); return route.fulfill({ json: inboxQueue(items) }); });
+    const reads: string[] = [];
+    api["inbox.queue"] = () => { reads.push("queue"); return inboxQueue(items); };
+    api["inbox.refresh"] = () => { reads.push("refresh"); return inboxQueue(items); };
     // When focus repeatedly returns to the tab
     await page.evaluate(() => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus")); });
-    await expect.poll(() => methods.length).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => reads.length).toBeGreaterThanOrEqual(2);
     // Then focus uses local reads instead of bypassing the backend refresh deadline
-    expect(methods.every((method) => method === "GET")).toEqual(true);
+    expect(reads.every((read) => read === "queue")).toEqual(true);
   });
 
   test("Waiting lists author handoffs separately from Todo", async () => {

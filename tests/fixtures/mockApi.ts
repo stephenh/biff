@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../server/trpc/router";
 import type { Discussion } from "../../shared/discussion";
+import type { InboxQueue } from "../../shared/inbox";
 import type { ReviewThread } from "../../shared/localReview";
 import type { CachedRead, ReviewDraft } from "../../shared/types";
 import type { FollowUp } from "../../shared/followUps";
@@ -106,6 +107,16 @@ export function defaultApi(): ApiHandlers {
       draft = { commitId: input.commitId, body: "", comments: [], version: (draft.version ?? 0) + 1 };
       return { id: commentIds++, body: input.body, user: { login: "me" }, html_url: "", biffDraft: draft };
     },
+    "inbox.queue": () => emptyQueue(),
+    "inbox.refresh": () => emptyQueue(),
+    "inbox.savePreferences": (input) => ({ repository: input.repository }),
+    "inbox.track": () => {},
+    "inbox.triage": () => ({ undo: crypto.randomUUID(), previous: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }),
+    "inbox.acknowledgeChanges": () => {},
+    "workspaces.list": () => [],
+    "workspaces.add": (input) => ({ id: "fixture", name: "fixture", path: input.path }),
+    "workspaces.discover": () => [],
+    "workspaces.remove": () => {},
     "review.approvals": () => approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
@@ -126,6 +137,11 @@ export function defaultApi(): ApiHandlers {
     // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
     "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
   };
+}
+
+/** An inbox queue with no PRs that has just synced. */
+function emptyQueue(): InboxQueue {
+  return { items: [], updatedAt: Date.now(), refreshing: false, truncated: false };
 }
 
 /** A saved PR projection that is fresh and not refreshing, as the server answers once GitHub has been read. */

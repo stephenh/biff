@@ -1,14 +1,15 @@
 import { useRef, useState } from "react";
 import { Link } from "wouter";
 import type { WorkingCopy } from "../shared/types";
-import { post, request, useResource } from "./api";
+import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
+import { trpc } from "./trpc";
 export { PullRequests } from "./PullRequests";
 
 /** Persistent entry points to stable local repository directories. */
 export function WorkingCopies() {
-  const resource = useResource<WorkingCopy[]>("/api/workspaces");
+  const resource = useResource<WorkingCopy[]>({ key: "/api/workspaces", load: () => trpc.workspaces.list.query() });
   const [path, setPath] = useState("");
   const lastAction = useRef<() => void>(() => {});
   const scope = "working-copies:update";
@@ -18,7 +19,7 @@ export function WorkingCopies() {
     lastAction.current = () => void add(discover);
     setBusy(true); setError("");
     try {
-      await post(`/api/workspaces${discover ? "/discover" : ""}`, { path });
+      await (discover ? trpc.workspaces.discover : trpc.workspaces.add).mutate({ path });
       setPath(""); resource.refresh();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
@@ -48,7 +49,7 @@ function WorkingCopyCard(props: { entry: WorkingCopy; onChanged(): void }) {
   /** Keep the repository visible until removal is acknowledged. */
   async function remove() {
     setBusy(true);
-    try { await request(`/api/workspaces/${entry.id}`, { method: "DELETE" }); props.onChanged(); }
+    try { await trpc.workspaces.remove.mutate({ id: entry.id }); props.onChanged(); }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }

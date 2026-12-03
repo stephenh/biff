@@ -228,5 +228,5 @@ describe("api", () => {
 
 /** Exercise a real JSON write without running jj or contacting GitHub. */
 function preferencesRequest(origin: string, headers: Record<string, string> = {}): Request {
-  return new Request(`${origin}/api/inbox/preferences`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ repository: "example/project" }) });
+  return new Request(`${origin}/api/trpc/inbox.savePreferences`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ view: "authored", repository: "example/project" }) });
 }
