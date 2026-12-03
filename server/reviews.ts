@@ -91,18 +91,18 @@ export class Reviews {
    * while agent replies and publication receipts only wake browser streams.
    */
   private async syncDiscussion(review: ReviewSession, edited?: ReviewThread[]): Promise<boolean> {
-    const scope = review.snapshot.identity ? `jj/${review.snapshot.workspace.id}/${review.snapshot.progressScope}` : `collaboration/${review.id}`;
+    const alias = review.snapshot.identity ? `jj/${review.snapshot.workspace.id}/${review.snapshot.progressScope}` : `collaboration/${review.id}`;
     const before = structuredClone(review);
     if (!review.discussionScope) {
-      await updateDiscussion(this.storage, scope, (discussion) => mergeThreadEdits(discussion.threads, review.threads, []));
+      await updateDiscussion(this.storage, alias, (discussion) => mergeThreadEdits(discussion.threads, review.threads, []));
     }
-    const sameScope = !review.discussionScope || review.discussionScope === scope;
+    const sameScope = !review.discussionScope || review.discussionScope === alias;
     const observedMessages = edited ? edited.flatMap((thread) => thread.messages.map((message) => ({ message_id: message.id, sequence: message.sequence, body_hash: bodyHash(message.body) }))) : messageDeliveries(this.storage.db, review.id);
     const observedThreads = edited ? edited.map((thread) => ({ thread_id: thread.id, human_sequence: thread.humanSequence, fingerprint: threadFingerprint(thread) })) : threadDeliveries(this.storage.db, review.id);
     const messages = new Map((sameScope ? observedMessages : []).map((entry) => [entry.message_id, entry]));
     const threads = new Map((sameScope ? observedThreads : []).map((entry) => [entry.thread_id, entry]));
-    review.discussionScope = scope;
-    const discussion = await readDiscussion(this.storage, scope);
+    review.discussionScope = alias;
+    const discussion = await readDiscussion(this.storage, alias);
     review.commentReads = discussion.commentReads;
     review.threads = discussion.threads.filter((thread) => !thread.kind && !thread.discarded).map((source) => {
       const existing = threads.get(source.id);

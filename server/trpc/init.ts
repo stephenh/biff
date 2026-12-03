@@ -1,8 +1,12 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { Services } from "../api";
+import type { ReviewId } from "../reviewStore";
 
 /** Each call sees the same services as the hand-written routes. */
 export interface ApiContext { services: Services }
+
+/** What a procedure sees: the services, plus the review lifetimes it looked up, which `reviewMerges` checks afterward. */
+export interface ProcedureContext extends ApiContext { resolvedReviews: Set<ReviewId> }
 
 /**
  * Shared tRPC builder for every procedure.
@@ -34,8 +38,26 @@ const domainErrors = t.middleware(async (options) => {
   return result;
 });
 
+/**
+ * Report a review merged mid-request as a conflict to reload, not as a missing row or an empty read.
+ *
+ * Procedures look up a review's ID once (`ensureReviewId`, `findReviewId`). Linking a PR to a local bookmark
+ * merges the PR's lifetime into the bookmark's and deletes the PR's row. If that happens between the lookup and
+ * the read or write, a write fails on its foreign key and a read finds nothing. Either way, a retry looks the ID
+ * up again and finds the surviving lifetime.
+ */
+const reviewMerges = t.middleware(async (options) => {
+  const resolvedReviews = new Set<ReviewId>();
+  const result = await options.next({ ctx: { resolvedReviews } });
+  const db = options.ctx.services.storage.db;
+  if ([...resolvedReviews].some((id) => !db.query("SELECT 1 FROM reviews WHERE id=?").get(id))) {
+    throw new TRPCError({ code: "CONFLICT", message: "This review was merged into another one. Reload to continue." });
+  }
+  return result;
+});
+
 export const router = t.router;
-export const procedure = t.procedure.use(domainErrors);
+export const procedure = t.procedure.use(domainErrors).use(reviewMerges);
 export const createCallerFactory = t.createCallerFactory;
 
 /** Join Standard Schema issue messages, which ArkType already writes as whole lines naming their path, or return undefined for other errors. */

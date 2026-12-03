@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { reviewIdentity } from "../server/reviewStore";
 import { updateDiscussion, readDiscussion } from "../server/discussionThreads";
 import { followUpHunk, followUps } from "../server/followUps";
@@ -32,7 +33,7 @@ describe("logicalHunks", () => {
     const before = storage.db.query<{ hunk_id: string }, []>("SELECT hunk_id FROM thread_anchors").get()!;
 
     // When the edit is flagged and approved, then the database reopens
-    await followUpHunk(storage, scope, block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
     await reopen();
 
     // Then one canonical entity owns all three features
@@ -44,15 +45,15 @@ describe("logicalHunks", () => {
   test("unapproving a hunk preserves its follow-up and comment anchor", async () => {
     // Given a flagged, approved, commented edit
     await updateDiscussion(storage, scope, (discussion) => { discussion.threads.push(thread(block)); });
-    await followUpHunk(storage, scope, block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
     const before = await readDiscussion(storage, scope);
 
     // When the approval is cleared
-    await updateHunkApproval(storage, scope, block, false, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, "head");
 
     // Then only approval state is removed
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
-    expect(followUps(storage, scope)).toMatchObject([{ hash: block.hash }]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
+    expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ hash: block.hash }]);
     expect(await readDiscussion(storage, scope)).toEqual(before);
   });
 
@@ -85,20 +86,20 @@ describe("logicalHunks", () => {
     const mode = patch.replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts");
     const [metadata] = await identifyMetadata(parseInput(mode), "head");
     await recordPatch(storage, scope, mode, "head", "pr");
-    await updateHunkApproval(storage, scope, metadata, true, "head");
-    const before = await hunkApprovals(storage, scope);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), metadata, true, "head");
+    const before = await hunkApprovals(storage, reviewIdFor(storage, scope));
 
     // When the text changes but the mode change is unchanged
     await recordPatch(storage, scope, mode.replace("after();", "different();"), "new-head", "pr");
 
     // Then the original metadata receipt remains approved and present
-    expect(await hunkApprovals(storage, scope)).toEqual(before);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual(before);
     expect(storage.db.query("SELECT pr_head FROM logical_hunks WHERE kind='metadata'").all()).toEqual([{ pr_head: "new-head" }]);
   });
 
   test("a duplicate occurrence cannot inherit another occurrence's approval", async () => {
     // Given a formerly unique edit approved at line one
-    await updateHunkApproval(storage, scope, block, true, "old");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, "old");
 
     // When the new comparison contains the same edit twice
     await recordPatch(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "new", "pr");
@@ -111,10 +112,10 @@ describe("logicalHunks", () => {
   test("commented hunk identity and text/metadata approvals survive restart", async () => {
     // Given a commented, flagged hunk and text/metadata approvals
     await updateDiscussion(storage, scope, (discussion) => { discussion.threads.push(thread(block)); });
-    await followUpHunk(storage, scope, block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
     const original = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
     const metadata = { ...block, kind: "metadata" as const, hash: "metadata-hash", oldLine: 0, newLine: 0 };
-    await updateHunkApproval(storage, scope, metadata, true, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), metadata, true, "head");
     storage.db.exec("UPDATE logical_hunks SET reviewed_at='2026-01-01T00:00:00Z' WHERE reviewed_at IS NOT NULL");
 
     // When two successive startups open the database
@@ -125,7 +126,7 @@ describe("logicalHunks", () => {
     expect(storage.db.query("SELECT id,follow_up,reviewed_head,reviewed_at FROM logical_hunks WHERE kind=''").all()).toEqual([
       { id: original.id, follow_up: 1, reviewed_head: "head", reviewed_at: "2026-01-01T00:00:00Z" },
     ]);
-    expect(await hunkApprovals(storage, scope)).toEqual([
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([
       { ...block, head: "head", reviewedAt: "2026-01-01T00:00:00Z" },
       { ...metadata, head: "head", reviewedAt: "2026-01-01T00:00:00Z" },
     ]);
@@ -134,7 +135,7 @@ describe("logicalHunks", () => {
 
   test("a disappearing duplicate leaves one current unit without borrowing its sibling's approval", async () => {
     // Given an approved first occurrence followed by a second identical occurrence
-    await updateHunkApproval(storage, scope, block, true, "old");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, "old");
     await recordPatch(storage, scope, patch + "@@ -20 +20 @@\n-before();\n+after();\n", "duplicated", "pr");
 
     // When the first occurrence disappears and only the second remains
@@ -160,6 +161,6 @@ function thread(change: ChangeIdentity): ReviewThread {
 }
 
 /** Record a patch's hunks the way the inbox and local reviews do, capturing the token before parsing. */
-async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, scope, source)) {
-  await recordLatestHunks(storage, scope, await parsePatchHunks(patch, head), head, source, token);
+async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, reviewIdFor(storage, scope), source)) {
+  await recordLatestHunks(storage, reviewIdFor(storage, scope), await parsePatchHunks(patch, head), head, source, token);
 }

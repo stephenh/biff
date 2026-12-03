@@ -17,8 +17,8 @@ export function symbolRequest(body: Record<string, unknown>): { head: string; ba
 }
 
 /** Share the request manifest with polling; callbacks stay server-owned and never cross the wire. */
-export function symbolSource(scope: string, request: ReturnType<typeof symbolRequest>, load: SymbolSource["load"]): SymbolSource {
-  return { scope, revision: request.revision, files: request.files, load };
+export function symbolSource(alias: string, request: ReturnType<typeof symbolRequest>, load: SymbolSource["load"]): SymbolSource {
+  return { alias, revision: request.revision, files: request.files, load };
 }
 
 /** Paths are repository-relative; temporary parser paths are independently constructed from basenames. */

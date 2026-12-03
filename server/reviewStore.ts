@@ -20,7 +20,17 @@ interface ReviewRow {
   closed: number; discussion_version: number;
 }
 interface CommitRow { commit_sha: string; commit_position: number | null; bookmark_tip_position: number | null; pr_head_position: number | null; change_id: string | null }
-export interface PrHeadChange { scope: string; head: string; changeId: string; workspaces: string[] }
+/**
+ * A `reviews.id`: one review lifetime, which procedures look up once from the alias a request names.
+ *
+ * Branded so a caller cannot pass an alias such as `owner/name/12` where an ID belongs.
+ */
+export type ReviewId = string & { readonly reviewId: unique symbol };
+
+/** A review lifetime whose `id` is a ReviewId. */
+export type StoredReview = ReviewIdentity & { id: ReviewId };
+
+export interface PrHeadChange { pr: string; head: string; changeId: string; workspaces: string[] }
 
 /** Persist identity and linking evidence in the caller's atomic review transaction. */
 export class ReviewStore {
@@ -77,29 +87,34 @@ export class ReviewStore {
   }
 }
 
-/** Resolve only the requested review; reads of absent scopes do not allocate rows. */
-export function findReview(db: Database, scope: string): ReviewIdentity | undefined {
-  const row = db.query<ReviewRow, [string, string]>("SELECT * FROM reviews WHERE id=? OR id=(SELECT review_id FROM review_aliases WHERE alias=?)").get(scope, scope);
-  return row ? { id: row.id, closed: Boolean(row.closed), ...(row.pr === null ? {} : { pr: row.pr }),
+/** Resolve only the requested review; reads of absent aliases do not allocate rows. */
+export function findReview(db: Database, alias: string): StoredReview | undefined {
+  const row = db.query<ReviewRow, [string, string]>("SELECT * FROM reviews WHERE id=? OR id=(SELECT review_id FROM review_aliases WHERE alias=?)").get(alias, alias);
+  return row ? { id: row.id as ReviewId, closed: Boolean(row.closed), ...(row.pr === null ? {} : { pr: row.pr }),
     ...(row.local_workspace === null ? {} : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark! } }) } : undefined;
 }
 
 /** Allocate inside the caller's transaction so alias failures cannot leave an orphan lifetime. */
-export function ensureReview(db: Database, scope: string, id?: string): ReviewIdentity {
-  const existing = findReview(db, scope);
+export function ensureReview(db: Database, alias: string, id?: string): StoredReview {
+  const existing = findReview(db, alias);
   if (existing) return existing;
   id ??= newReviewId();
   db.query("INSERT INTO reviews (id) VALUES (?)").run(id);
-  db.query("INSERT INTO review_aliases (alias,review_id) VALUES (?,?)").run(scope, id);
-  return { id, closed: false };
+  db.query("INSERT INTO review_aliases (alias,review_id) VALUES (?,?)").run(alias, id);
+  return { id: id as ReviewId, closed: false };
+}
+
+/** The PR a review lifetime belongs to, such as `owner/name/12`, or undefined for a local-only review. */
+export function reviewPr(db: Database, reviewId: ReviewId): string | undefined {
+  return db.query<{ pr: string | null }, [string]>("SELECT pr FROM reviews WHERE id=?").get(reviewId)?.pr ?? undefined;
 }
 
 /** Allocate a lifetime independently of mutable bookmark names and remote URLs. */
-export function newReviewId(): string { return createHash("sha256").update(crypto.randomUUID()).digest("hex"); }
+export function newReviewId(): ReviewId { return createHash("sha256").update(crypto.randomUUID()).digest("hex") as ReviewId; }
 
 /** Return identity after earlier admitted review mutations have committed. */
-export function reviewIdentity(storage: Storage, scope: string): Promise<ReviewIdentity> {
-  return storage.serialize("review", async () => storage.db.transaction(() => ensureReview(storage.db, scope))());
+export function reviewIdentity(storage: Storage, alias: string): Promise<StoredReview> {
+  return storage.serialize("review", async () => storage.db.transaction(() => ensureReview(storage.db, alias))());
 }
 
 /**
@@ -109,7 +124,7 @@ export function reviewIdentity(storage: Storage, scope: string): Promise<ReviewI
  * review create a new lifetime. Only observed bookmark tips can establish a link to a PR head,
  * through either an exact commit ID or a repository-verified JJ change ID.
  */
-export function localReview(storage: Storage, snapshot: LocalReview, fresh = false): Promise<ReviewIdentity> {
+export function localReview(storage: Storage, snapshot: LocalReview, fresh = false): Promise<StoredReview> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
     const key = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
@@ -122,7 +137,7 @@ export function localReview(storage: Storage, snapshot: LocalReview, fresh = fal
     if (!review || fresh || review.closed || unrelated) {
       if (review) db.query("UPDATE reviews SET local_workspace=NULL,local_bookmark=NULL WHERE id=?").run(review.id);
       const id = newReviewId();
-      // Keep the historical local alias prefix for both backends so existing scopes stay valid.
+      // Keep the historical local alias prefix for both backends so existing aliases stay valid.
       review = { ...ensureReview(db, `jj/${snapshot.workspace.id}/${id}`, id), commits: [], changes: [] };
       db.query("INSERT INTO local_reviews (scope,review_id) VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET review_id=excluded.review_id").run(key, id);
     }
@@ -140,15 +155,15 @@ export function localReview(storage: Storage, snapshot: LocalReview, fresh = fal
 }
 
 /** Record PR history and redirect aliases atomically when an exact, unambiguous local match exists. */
-export function recordPullRequest(storage: Storage, scope: string, commits: string[], closed = false, head?: string): Promise<ReviewIdentity> {
+export function recordPullRequest(storage: Storage, pr: string, commits: string[], closed = false, head?: string): Promise<StoredReview> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
-    const review = ensureReview(db, scope);
-    db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(scope, Number(closed), review.id);
+    const review = ensureReview(db, pr);
+    db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(pr, Number(closed), review.id);
     addCommits(db, review.id, "commit_position", commits);
     if (head) addCommits(db, review.id, "pr_head_position", [head]);
     discoverLinks(storage);
-    return findReview(db, scope)!;
+    return findReview(db, pr)!;
   })());
 }
 
@@ -157,12 +172,12 @@ export function recordPrChangeIds(storage: Storage, observations: PrHeadChange[]
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
     for (const entry of observations) {
-      const review = findReview(db, entry.scope);
+      const review = findReview(db, entry.pr);
       if (!review?.pr || review.closed || !/^[k-z]{32}$/.test(entry.changeId)) continue;
       const observed = db.query("SELECT id FROM review_commits WHERE review_id=? AND commit_sha=? AND pr_head_position IS NOT NULL").get(review.id, entry.head);
       if (!observed) continue;
 
-      const repository = entry.scope.slice(0, entry.scope.lastIndexOf("/"));
+      const repository = entry.pr.slice(0, entry.pr.lastIndexOf("/"));
       db.query("UPDATE review_commits SET change_id=? WHERE review_id=? AND commit_sha=?").run(entry.changeId, review.id, entry.head);
       for (const workspace of entry.workspaces) db.query(`INSERT INTO review_repositories (review_id,repository)
         SELECT id,? FROM reviews WHERE local_workspace=? AND pr IS NULL AND closed=0 ON CONFLICT DO NOTHING`).run(repository, workspace);
@@ -173,16 +188,16 @@ export function recordPrChangeIds(storage: Storage, observations: PrHeadChange[]
 }
 
 /** Closing a PR ends its lifetime without changing old bookmark snapshot aliases. */
-export function closeReview(storage: Storage, scope: string): Promise<void> {
+export function closeReview(storage: Storage, reviewId: ReviewId): Promise<void> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    storage.db.query("UPDATE reviews SET closed=1 WHERE id=?").run(ensureReview(storage.db, scope).id);
+    storage.db.query("UPDATE reviews SET closed=1 WHERE id=?").run(reviewId);
   })());
 }
 
 /** Reject comment anchors from snapshots never observed for this review. */
-export function requireReviewSnapshot(storage: Storage, scope: string, commitId: string): Promise<void> {
+export function requireReviewSnapshot(storage: Storage, alias: string, commitId: string): Promise<void> {
   return storage.serialize("review", async () => {
-    if (!storage.db.query("SELECT id FROM review_commits WHERE review_id=? AND commit_sha=? AND commit_position IS NOT NULL").get(findReview(storage.db, scope)?.id ?? "", commitId)) {
+    if (!storage.db.query("SELECT id FROM review_commits WHERE review_id=? AND commit_sha=? AND commit_position IS NOT NULL").get(findReview(storage.db, alias)?.id ?? "", commitId)) {
       throw new Error("This snapshot does not belong to the review. Refresh before commenting.");
     }
   });
@@ -195,17 +210,16 @@ export function addCommentReads(db: Database, review: string, keys: string[]): v
 }
 
 /** Remember individual messages so new replies never inherit a thread's read state. */
-export function commentReads(storage: Storage, scope: string, keys: string[] = []): Promise<string[]> {
+export function commentReads(storage: Storage, reviewId: ReviewId, keys: string[] = []): Promise<string[]> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const review = ensureReview(storage.db, scope).id;
-    addCommentReads(storage.db, review, keys);
-    return new ReviewStore(storage.db).reads(review);
+    addCommentReads(storage.db, reviewId, keys);
+    return new ReviewStore(storage.db).reads(reviewId);
   })());
 }
 
-/** Dashboard reads do not allocate lifetimes for unseen PRs. */
-export function commentReadSnapshot(storage: Storage, scope: string): string[] {
-  return new ReviewStore(storage.db).reads(findReview(storage.db, scope)?.id ?? "");
+/** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate lifetimes for unseen PRs. */
+export function commentReadSnapshot(storage: Storage, alias: string): string[] {
+  return new ReviewStore(storage.db).reads(findReview(storage.db, alias)?.id ?? "");
 }
 
 /** Append observations without rewriting other commit roles or their synthetic IDs. */

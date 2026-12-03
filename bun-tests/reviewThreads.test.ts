@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { readReviewDraft, acknowledgeReview } from "../server/reviewDrafts";
 import { updateDiscussion, readDiscussion } from "../server/discussionThreads";
 import { localReview, reviewIdentity } from "../server/reviewStore";
@@ -43,7 +44,7 @@ describe("reviewThreads", () => {
     // When the daemon's storage is reopened
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const saved = await readReviewDraft(storage, scope);
+    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the independent comment remains recoverable from the relational store
     expect(saved).toMatchObject({ body: "A saved summary.", comments: [{ id, body: "Keep this comment.", line: 11, needsReanchoring: false }] });
@@ -57,7 +58,7 @@ describe("reviewThreads", () => {
 
     // When PR synchronization follows the hunk
     await github.syncThreads("example/project", "12");
-    const saved = await readReviewDraft(storage, scope);
+    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the current attachment moved without changing the thread identity
     expect(saved.comments).toMatchObject([{ id, line: 41, commitId: second, needsReanchoring: false }]);
@@ -88,7 +89,7 @@ describe("reviewThreads", () => {
 
     // When synchronizing the new comparison
     await github.syncThreads("example/project", "12");
-    const saved = await readReviewDraft(storage, scope);
+    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then no text is dropped or attached to the changed edit
     expect(saved.comments).toMatchObject([{ id, body: "Keep this comment.", line: 11, needsReanchoring: true }]);
@@ -102,7 +103,7 @@ describe("reviewThreads", () => {
 
     // When the stale tab tries replacing the draft
     await expect(github.threadSync!.saveDraft("example/project", "12", { ...saved, body: "Stale summary." })).rejects.toThrow("changed since you loaded it");
-    const current = await readReviewDraft(storage, scope);
+    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the newer summary remains durable
     expect(current.body).toEqual("Newer summary.");
@@ -125,7 +126,7 @@ describe("reviewThreads", () => {
     // Given a browser-only draft imported into Biff and then submitted
     const source = draft();
     const imported = await github.threadSync!.saveDraft("example/project", "12", source, true);
-    await acknowledgeReview(storage, scope, imported);
+    await acknowledgeReview(storage, reviewIdFor(storage, scope), imported);
 
     // When an old browser repeats the same import
     const restored = await github.threadSync!.saveDraft("example/project", "12", source, true);
@@ -141,8 +142,8 @@ describe("reviewThreads", () => {
     await github.threadSync!.saveDraft("example/project", "12", { ...sent, body: "Newer summary.", comments: [{ ...sent.comments[0], body: "Newer comment." }] });
 
     // When the older submission succeeds
-    await acknowledgeReview(storage, scope, sent);
-    const current = await readReviewDraft(storage, scope);
+    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent);
+    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the newer text remains in the draft
     expect(current).toMatchObject({ body: "Newer summary.", comments: [{ supersedes: id, body: "Newer comment." }] });
@@ -176,7 +177,7 @@ describe("reviewThreads", () => {
     state.head = first;
     held.resolve();
     await pending;
-    const saved = await readReviewDraft(storage, scope);
+    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the obsolete second-head attachment was not installed
     expect(saved.comments).toMatchObject([{ id, line: 11, commitId: first }]);
@@ -242,7 +243,7 @@ describe("reviewThreads", () => {
 
     // When importing the receipt
     await github.threadSync!.observe("example/project", "12", [published]);
-    const current = await readReviewDraft(storage, scope);
+    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then only the newer text remains an unsent comment
     expect(current.comments).toMatchObject([{ body: "Newer, still unsent." }]);
@@ -304,13 +305,13 @@ describe("reviewThreads", () => {
   test("replaying an acknowledged review cannot consume another identical summary", async () => {
     // Given an acknowledged review and another deliberately typed identical summary
     const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    await acknowledgeReview(storage, scope, sent, 42);
-    const empty = await readReviewDraft(storage, scope);
+    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
+    const empty = await readReviewDraft(storage, reviewIdFor(storage, scope));
     await github.threadSync!.saveDraft("example/project", "12", { ...empty, body: sent.body });
 
     // When recovering the original review receipt again
-    await acknowledgeReview(storage, scope, sent, 42);
-    const current = await readReviewDraft(storage, scope);
+    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
+    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the later summary remains unsent
     expect(current.body).toEqual(sent.body);
@@ -354,20 +355,20 @@ describe("reviewThreads", () => {
     const local = `jj/workspace/${identity.id}`;
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(local, identity.id);
     const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, local, block, first, true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, first, true);
     state.changedFiles = 1;
 
     // When the full current PR comparison is refreshed
     await github.syncThreads("example/project", "12");
 
     // Then the PR list can expose the same flagged edit
-    expect(followUps(storage, scope)).toMatchObject([{ type: "hunk", source: "pr", head: first, hash: block.hash }]);
+    expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ type: "hunk", source: "pr", head: first, hash: block.hash }]);
   });
 
   test("an incomplete PR comparison cannot clear a flagged hunk", async () => {
     // Given a flagged edit and a remote response missing one advertised file
     const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, scope, block, first, true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, first, true);
     state.head = second;
     state.changedFiles = 2;
     state.patches.set(second, patch(40).replaceAll("new", "different"));
@@ -376,13 +377,13 @@ describe("reviewThreads", () => {
     await github.syncThreads("example/project", "12");
 
     // Then the flag and observation remain pending a complete comparison
-    expect(followUps(storage, scope)).toMatchObject([{ head: first }]);
-    expect(needsFollowUpDiff(storage, scope, second)).toEqual(true);
+    expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ head: first }]);
+    expect(needsFollowUpDiff(storage, reviewIdFor(storage, scope), second)).toEqual(true);
   });
 
   test("hydrating a follow-up placeholder keeps the flag on the imported thread", async () => {
     // Given preserved GitHub follow-up evidence without a cached message
-    await followUpThread(storage, scope, { type: "thread", id: "github:42", label: "Old label", location: { path: "file.txt", side: "RIGHT", line: 11 } }, true);
+    await followUpThread(storage, reviewIdFor(storage, scope), "pr", { type: "thread", id: "github:42", label: "Old label", location: { path: "file.txt", side: "RIGHT", line: 11 } }, true);
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_threads").get()!;
 
     // When GitHub supplies the actual root and the attachment is refreshed
@@ -390,7 +391,7 @@ describe("reviewThreads", () => {
 
     // Then the same thread owns the flag and the current message label
     expect(storage.db.query("SELECT id,follow_up FROM review_threads").all()).toEqual([{ id: before.id, follow_up: 1 }]);
-    expect(followUps(storage, scope)).toMatchObject([{ id: "github:42", label: comment().body }]);
+    expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ id: "github:42", label: comment().body }]);
   });
   test("opening a complete untouched PR registers text and metadata units", async () => {
     // Given a PR with a text edit and an executable-bit change, but no Biff interactions
@@ -416,7 +417,7 @@ describe("reviewThreads", () => {
     await github.threadSync!.saveDraft("example/project", "12", draft());
 
     // Then its text remains recoverable from the backend
-    expect((await readReviewDraft(storage, scope)).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);
+    expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);
   });
 
   test("direct inline publication retains an unrepairable comment without a prior draft save", async () => {
@@ -429,7 +430,7 @@ describe("reviewThreads", () => {
     await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: first, comment: draft().comments[0] }).catch(() => undefined);
 
     // Then the backend still exposes the pending comment for recovery
-    expect((await readReviewDraft(storage, scope)).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);
+    expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);
   });
   test("comment text is durable while GitHub comparison reads are held", async () => {
     // Given an unavailable GitHub comparison response
@@ -443,13 +444,13 @@ describe("reviewThreads", () => {
     await started.promise;
     try {
       // Then an independent backend read already contains the comment
-      expect((await readReviewDraft(storage, scope)).comments).toMatchObject([{ id, body: "Keep this comment." }]);
+      expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([{ id, body: "Keep this comment." }]);
     } finally { held.resolve(); await saving; }
   });
   test("linking a local review during attachment sync saves the comparison on the surviving identity", async () => {
     // Given a PR synchronization paused while fetching its comparison
     const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, scope, block, first, true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, first, true);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     state.holdPatch = held.promise;

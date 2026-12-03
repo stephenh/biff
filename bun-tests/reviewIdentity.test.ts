@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { recordPullRequest, commentReads, localReview, reviewIdentity } from "../server/reviewStore";
 import { hunkApprovals } from "../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -107,7 +108,7 @@ describe("reviewIdentity", () => {
     await recordPullRequest(storage, "example/project/12", [snapshot.selected.commit_id]);
 
     // Then no legacy copy restores the mark
-    expect(await hunkApprovals(storage, `jj/${id}/${snapshot.progressScope}`)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, `jj/${id}/${snapshot.progressScope}`))).toEqual([]);
   });
 
   test("patch equality cannot establish a link without an exact commit ID", async () => {
@@ -281,7 +282,7 @@ describe("reviewIdentity", () => {
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
 
     // Then the message retains its read receipt
-    expect(await commentReads(storage, `jj/${id}/${snapshot.progressScope}`)).toEqual(["local:message-one"]);
+    expect(await commentReads(storage, reviewIdFor(storage, `jj/${id}/${snapshot.progressScope}`))).toEqual(["local:message-one"]);
   });
 
   test("linking reviews merges comment read receipts from both views", async () => {

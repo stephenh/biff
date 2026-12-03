@@ -78,6 +78,27 @@ describe("trpc", () => {
     const lines = received.split("\n").filter((line) => line.startsWith("event:") || line.startsWith("data:"));
     expect(lines.slice(0, 3)).toEqual(["event: connected", 'data: {"reconnectAfterInactivityMs":30000}', `data: ${JSON.stringify(await readDiscussion(storage, "example/project/12"))}`]);
   });
+
+  test("a review merged away mid-request answers a conflict to reload", async () => {
+    // Given a PR review that is merged into a local bookmark's lifetime after the procedure looks up its ID
+    const now = Date.now();
+    const serialize = storage.serialize.bind(storage);
+    let reviewWrites = 0;
+    storage.serialize = (key, task) => serialize(key, async () => {
+      // The first "review" task is the lookup; a merge commits before the second, the write, as mergeReviews would.
+      if (key === "review" && ++reviewWrites === 2) {
+        storage.db.exec("DELETE FROM review_aliases; DELETE FROM reviews;");
+      }
+      return task();
+    });
+    const body = JSON.stringify({ repo: "example/project", number: 12, segments: [{ id: "a", head: null, startedAt: now - 1000, endedAt: now }] });
+
+    // When the browser records active time
+    const response = await api(new Request(`${origin}/api/trpc/review.recordActiveTime`, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+
+    // Then it is told to reload rather than shown a foreign-key failure
+    expect((await response.json()).error).toMatchObject({ message: "This review was merged into another one. Reload to continue.", data: { code: "CONFLICT" } });
+  });
 });
 
 /** Serve GitHub's open-PR list, where PR 12's base branch is PR 11's head branch. */

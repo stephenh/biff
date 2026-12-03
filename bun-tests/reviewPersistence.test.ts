@@ -1,3 +1,4 @@
+import type { ReviewIdentity } from "../shared/progress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { ReviewStore, recordPullRequest, reviewIdentity } from "../server/reviewStore";
@@ -78,7 +79,7 @@ describe("reviewPersistence", () => {
     await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared").catch(() => {});
 
     // Then all ownership changes rolled back with the redirect
-    expect(await reviewIdentity(storage, "example/repo/1")).toEqual({ id: "remote", pr: "example/repo/1", closed: false });
+    expect<ReviewIdentity>(await reviewIdentity(storage, "example/repo/1")).toEqual({ id: "remote", pr: "example/repo/1", closed: false });
     expect(storage.db.query("SELECT id,review_id FROM review_files").all()).toEqual([{ id: 42, review_id: "remote" }]);
   });
 

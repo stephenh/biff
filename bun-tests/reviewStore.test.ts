@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { commentReads, commentReadSnapshot, closeReview } from "../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -33,7 +34,7 @@ describe("reviewStore", () => {
     // Given existing receipts for inline comments, submitted reviews, and general comments
 
     // When a duplicate and a new acknowledgement are saved through the PR alias
-    await commentReads(storage, metadata.pr, ["inline:42", "general:2"]);
+    await commentReads(storage, reviewIdFor(storage, metadata.pr), ["inline:42", "general:2"]);
     await reopen();
 
     // Then the synchronous dashboard projection sees each receipt exactly once
@@ -46,23 +47,23 @@ describe("reviewStore", () => {
     const receipts = storage.db.query("SELECT * FROM review_comment_reads ORDER BY id").all();
 
     // When an unrelated review lifecycle field changes
-    await closeReview(storage, metadata.pr);
+    await closeReview(storage, reviewIdFor(storage, metadata.pr));
 
     // Then the existing relational identities remain stable
     expect(storage.db.query("SELECT * FROM review_commits ORDER BY id").all()).toEqual(before);
     expect(storage.db.query("SELECT * FROM review_comment_reads ORDER BY id").all()).toEqual(receipts);
   });
 
-  test("a receipt failure rolls back newly allocated review identity and alias", async () => {
-    // Given a rejected receipt write
+  test("a receipt failure commits none of the batch's receipts", async () => {
+    // Given a new review whose receipt writes are rejected
+    const reviewId = reviewIdFor(storage, "example/repo/2");
     storage.db.exec("CREATE TRIGGER reject_receipt BEFORE INSERT ON review_comment_reads BEGIN SELECT RAISE(ABORT, 'rejected'); END");
 
-    // When a new review cannot persist its first acknowledgement
-    await commentReads(storage, "example/repo/2", ["general:2"]).catch(() => {});
+    // When the review cannot persist its first acknowledgements
+    await commentReads(storage, reviewId, ["general:2", "general:3"]).catch(() => {});
 
-    // Then no partial lifetime or alias is committed
-    expect(storage.db.query("SELECT id FROM reviews").all()).toEqual([{ id }]);
-    expect(storage.db.query("SELECT alias FROM review_aliases ORDER BY alias").all()).toEqual([{ alias: metadata.pr }]);
+    // Then none of them is committed
+    expect(storage.db.query("SELECT receipt_key FROM review_comment_reads WHERE review_id=?").all(reviewId)).toEqual([]);
   });
 
   /** Reopen the physical database to verify durable state rather than cached service objects. */

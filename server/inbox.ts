@@ -1,4 +1,4 @@
-import { reviewIdentity, commentReadSnapshot } from "./reviewStore";
+import { reviewIdentity, commentReadSnapshot, findReview } from "./reviewStore";
 import { needsFollowUpDiff, beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
@@ -316,14 +316,19 @@ export class Inbox {
     // Allocate through the shared progress writer before synchronous discussion persistence.
     if (activity.events.length) await reviewIdentity(this.storage, id);
     await autoReadComments(this.storage, id, activity.events);
-    if (needsFollowUpDiff(this.storage, id, activity.head) && this.source.followUpSnapshot) {
-      const token = beginHunkReconciliation(this.storage, id, "pr");
+    // A PR nobody has opened in Biff has no lifetime, and so no follow-ups to refresh.
+    const review = findReview(this.db, id);
+    if (review && needsFollowUpDiff(this.storage, review.id, activity.head) && this.source.followUpSnapshot) {
+      // The reconciliation token rejects this write if a merge moves the PR to another lifetime meanwhile.
+      const token = beginHunkReconciliation(this.storage, review.id, "pr");
       const snapshot = await this.source.followUpSnapshot(row.repository.nameWithOwner, String(row.number), activity.head);
       // Follow-ups only need presence, so this skips import-only classification.
       const hunks = await parsePatchHunks(snapshot.patch, activity.head);
-      await recordLatestHunks(this.storage, id, hunks, activity.head, "pr", token);
+      await recordLatestHunks(this.storage, review.id, hunks, activity.head, "pr", token);
     }
-    await reconcileFollowUpThreads(this.storage, id, activity.events.filter((event) => event.key.startsWith("inline:")).map((event) => Number(event.key.slice(7))));
+    // Look again after the GitHub request above, in case a merge moved the PR to another lifetime.
+    const current = findReview(this.db, id);
+    if (current) await reconcileFollowUpThreads(this.storage, current.id, activity.events.filter((event) => event.key.startsWith("inline:")).map((event) => Number(event.key.slice(7))));
     if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion) this.db.transaction(() => {
       // Replies and pushes do not wake manual archives. Only a newly outstanding review request does.
       if (activity.reviewRequested && this.tracked(id)?.state === "OPEN") {
@@ -360,7 +365,13 @@ export class Inbox {
     const needsReview = state === "OPEN" && (tracked?.view === "authored" || Boolean(activity?.reviewRequested));
     const waiting = state === "OPEN" && !needsReview && !activity?.viewerNewChanges ? reviewWaitingStatus(this.db, id, this.viewer) : {};
     const archivedAt = personal.restoredUntil > this.now() ? undefined : tracked?.archived_at_ms ?? undefined;
-    return { ...summary, ...waiting, id, state, closedAt: tracked?.closed_at_ms ?? undefined, archivedAt, activity, personal, needsReview, unreadThreads, followUpCount: followUps(this.storage, id).length, unread: unreadThreads > 0, activityError: row.activity_error ?? undefined };
+    return { ...summary, ...waiting, id, state, closedAt: tracked?.closed_at_ms ?? undefined, archivedAt, activity, personal, needsReview, unreadThreads, followUpCount: this.followUpCount(id), unread: unreadThreads > 0, activityError: row.activity_error ?? undefined };
+  }
+
+  /** Follow-up flags visible on a PR, or none when nobody has opened it in Biff. */
+  private followUpCount(id: string): number {
+    const review = findReview(this.db, id);
+    return review ? followUps(this.storage, review.id, "pr").length : 0;
   }
 
   /** Record GitHub's closure time once; missing timestamps must not restart the clock on every poll. */

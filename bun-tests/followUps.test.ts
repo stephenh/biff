@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { followUps, followUpHunk, followUpThread, reconcileFollowUpThreads } from "../server/followUps";
 import { hunkApprovals, beginHunkReconciliation, needsFollowUpDiff, parsePatchHunks, recordLatestHunks } from "../server/logicalHunks";
 import { reviewIdentity, localReview, recordPullRequest } from "../server/reviewStore";
@@ -25,8 +26,8 @@ describe("followUps", () => {
       // When the user flags the hunk
       await caller.review.setFollowUp({ repo: "example/project", number: 12, enabled: true, target: { type: "hunk", identity: block, head: "a".repeat(40) } });
       // Then both personal state and reviewed progress are durable
-      expect(followUps(storage, "example/project/12")).toMatchObject([{ type: "hunk", hash: block.hash }]);
-      expect(await hunkApprovals(storage, "example/project/12")).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ type: "hunk", hash: block.hash }]);
+      expect(await hunkApprovals(storage, reviewIdFor(storage, "example/project/12"))).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);
     } finally { await storage.close(); }
   });
 
@@ -35,12 +36,12 @@ describe("followUps", () => {
     const storage = new Storage();
     try {
       const [block] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "example/project/12", block, "head", true);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "head", true);
       // When the flag is cleared
-      await followUpHunk(storage, "example/project/12", block, "head", false);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "head", false);
       // Then completion remains but the follow-up is gone
-      expect(followUps(storage, "example/project/12")).toEqual([]);
-      expect(await hunkApprovals(storage, "example/project/12")).toMatchObject([{ hash: block.hash }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
+      expect(await hunkApprovals(storage, reviewIdFor(storage, "example/project/12"))).toMatchObject([{ hash: block.hash }]);
     } finally { await storage.close(); }
   });
 
@@ -49,11 +50,11 @@ describe("followUps", () => {
     const storage = new Storage();
     try {
       const [block] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "example/project/12", block, "old", true);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "old", true);
       // When unrelated edits shift its coordinates
       await recordPatch(storage, "example/project/12", patch.replace("-1 +1", "-20 +20"), "new", "pr");
       // Then the flag follows its exact content
-      expect(followUps(storage, "example/project/12")).toMatchObject([{ hash: block.hash }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ hash: block.hash }]);
     } finally { await storage.close(); }
   });
 
@@ -62,11 +63,11 @@ describe("followUps", () => {
     const storage = new Storage();
     try {
       const [block] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "example/project/12", block, "old", true);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "old", true);
       // When the new complete diff replaces the edit
       await recordPatch(storage, "example/project/12", patch.replace("after();", "different();"), "new", "pr");
       // Then the obsolete flag is gone
-      expect(followUps(storage, "example/project/12")).toEqual([]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
     } finally { await storage.close(); }
   });
 
@@ -77,12 +78,12 @@ describe("followUps", () => {
       const identity = await reviewIdentity(storage, "example/project/12");
       storage.db.query("INSERT INTO review_aliases VALUES (?, ?)").run("jj/workspace/local", identity.id);
       const [block] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "jj/workspace/local", block, "unpublished", true);
+      await followUpHunk(storage, reviewIdFor(storage, "jj/workspace/local"), "local", block, "unpublished", true);
       // When the older remote diff is reconciled
       await recordPatch(storage, "example/project/12", "", "remote", "pr");
       // Then unpublished work stays flagged
-      expect(followUps(storage, "jj/workspace/local")).toMatchObject([{ hash: block.hash, source: "local" }]);
-      expect(followUps(storage, "example/project/12")).toEqual([]);
+      expect(followUps(storage, reviewIdFor(storage, "jj/workspace/local"), "local")).toMatchObject([{ hash: block.hash, source: "local" }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
     } finally { await storage.close(); }
   });
 
@@ -91,12 +92,12 @@ describe("followUps", () => {
     const storage = new Storage();
     try {
       const location = { path: "file.ts", line: 1, side: "RIGHT" as const };
-      await followUpThread(storage, "example/project/12", { type: "thread", id: "github:1", location, label: "first" }, true);
-      await followUpThread(storage, "example/project/12", { type: "thread", id: "github:2", location, label: "second" }, true);
+      await followUpThread(storage, reviewIdFor(storage, "example/project/12"), "pr", { type: "thread", id: "github:1", location, label: "first" }, true);
+      await followUpThread(storage, reviewIdFor(storage, "example/project/12"), "pr", { type: "thread", id: "github:2", location, label: "second" }, true);
       // When a complete conversation contains only the second thread
-      await reconcileFollowUpThreads(storage, "example/project/12", [2]);
+      await reconcileFollowUpThreads(storage, reviewIdFor(storage, "example/project/12"), [2]);
       // Then only the surviving thread stays flagged
-      expect(followUps(storage, "example/project/12")).toMatchObject([{ id: "github:2" }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ id: "github:2" }]);
     } finally { await storage.close(); }
   });
 
@@ -105,14 +106,14 @@ describe("followUps", () => {
     const storage = new Storage();
     try {
       const [block] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "example/project/12", block, "old", true);
-      const token = beginHunkReconciliation(storage, "example/project/12", "pr");
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "old", true);
+      const token = beginHunkReconciliation(storage, reviewIdFor(storage, "example/project/12"), "pr");
       // And a reader flags a newer version while that fetch is pending
-      await followUpHunk(storage, "example/project/12", block, "newer", true);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", block, "newer", true);
       // When the older complete diff arrives
       await recordPatch(storage, "example/project/12", "", "old", "pr", token);
       // Then the newer flag is retained
-      expect(followUps(storage, "example/project/12")).toMatchObject([{ head: "newer" }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ head: "newer" }]);
     } finally { await storage.close(); }
   });
 });
@@ -135,7 +136,7 @@ describe("relational followUps", () => {
   test("JJ rewrites update presence without replacing the commented logical hunk", async () => {
     // Given a flagged hunk shared with a comment anchor
     await updateDiscussion(storage, local, (discussion) => { discussion.threads.push(thread("thread", block)); });
-    await followUpHunk(storage, local, block, "old-sha", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "old-sha", true);
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
 
     // When JJ rewrites the commit and the edit moves to a later line
@@ -150,20 +151,20 @@ describe("relational followUps", () => {
 
   test("PR disappearance hides a flag there while preserving its local presence", async () => {
     // Given one flagged edit observed in both sources
-    await followUpHunk(storage, local, block, "local-head", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "local-head", true);
     await recordPatch(storage, pr, patch, "pr-head", "pr");
 
     // When only the PR loses the edit
     await recordPatch(storage, pr, "", "next-pr-head", "pr");
 
     // Then PR counts and lists exclude it while local review can still act on it
-    expect(followUps(storage, pr)).toEqual([]);
-    expect(followUps(storage, local)).toEqual([{ ...block, type: "hunk", head: "local-head", source: "local" }]);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toEqual([]);
+    expect(followUps(storage, reviewIdFor(storage, local), "local")).toEqual([{ ...block, type: "hunk", head: "local-head", source: "local" }]);
   });
 
   test("disappearance from both sources clears the flag without deleting the entity", async () => {
     // Given a flagged edit present locally and on the PR
-    await followUpHunk(storage, local, block, "local-head", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "local-head", true);
     await recordPatch(storage, pr, patch, "pr-head", "pr");
     // And the local edit has disappeared
     await recordPatch(storage, local, "", "next-local", "local");
@@ -178,7 +179,7 @@ describe("relational followUps", () => {
 
   test("an automatically cleared flag does not return when its hunk reappears", async () => {
     // Given an edit whose last presence disappeared
-    await followUpHunk(storage, pr, block, "old", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "old", true);
     await recordPatch(storage, pr, "", "gone", "pr");
 
     // When its exact content returns in another commit
@@ -190,9 +191,9 @@ describe("relational followUps", () => {
 
   test("a held older fetch cannot undo a newer completed comparison", async () => {
     // Given two independent source fetches started in order
-    await followUpHunk(storage, pr, block, "initial", true);
-    const older = beginHunkReconciliation(storage, pr, "pr");
-    const newer = beginHunkReconciliation(storage, pr, "pr");
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "initial", true);
+    const older = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
+    const newer = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
     const held = Promise.withResolvers<void>();
     const pending = held.promise.then(() => recordPatch(storage, pr, "", "older", "pr", older));
     // And the newer comparison finishes first
@@ -203,38 +204,38 @@ describe("relational followUps", () => {
     await pending;
 
     // Then it cannot clear the newer observation or flag
-    expect(followUps(storage, pr)).toMatchObject([{ head: "newer" }]);
-    expect(needsFollowUpDiff(storage, pr, "newer")).toEqual(false);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([{ head: "newer" }]);
+    expect(needsFollowUpDiff(storage, reviewIdFor(storage, pr), "newer")).toEqual(false);
   });
 
   test("same-head flag reversals invalidate a pending empty snapshot", async () => {
     // Given a pending fetch at the same head as the original flag
-    await followUpHunk(storage, pr, block, "head", true);
-    const pending = beginHunkReconciliation(storage, pr, "pr");
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", true);
+    const pending = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
     // And the user clears then restores that flag before it completes
-    await followUpHunk(storage, pr, block, "head", false);
-    await followUpHunk(storage, pr, block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", false);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", true);
 
     // When the older response arrives
     await recordPatch(storage, pr, "", "head", "pr", pending);
 
     // Then the latest intent survives and a fresh comparison is still required
-    expect(followUps(storage, pr)).toMatchObject([{ head: "head" }]);
-    expect(needsFollowUpDiff(storage, pr, "head")).toEqual(true);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([{ head: "head" }]);
+    expect(needsFollowUpDiff(storage, reviewIdFor(storage, pr), "head")).toEqual(true);
   });
 
   test("duplicate edits do not borrow each other's presence", async () => {
     // Given two identical edits distinguished by their coordinates
     const first = { ...block, duplicate: true };
     const second = { ...first, oldLine: 20, newLine: 20 };
-    await followUpHunk(storage, pr, first, "old", true);
-    await followUpHunk(storage, pr, second, "old", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", first, "old", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", second, "old", true);
 
     // When the current comparison retains only the second duplicate
-    await recordLatestHunks(storage, pr, [second], "new", "pr", beginHunkReconciliation(storage, pr, "pr"));
+    await recordLatestHunks(storage, reviewIdFor(storage, pr), [second], "new", "pr", beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr"));
 
     // Then only that exact duplicate remains flagged
-    expect(followUps(storage, pr)).toEqual([{ ...second, type: "hunk", source: "pr", head: "new" }]);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toEqual([{ ...second, type: "hunk", source: "pr", head: "new" }]);
   });
 
   test("linking reviews merges presence and redirects comment anchors", async () => {
@@ -242,10 +243,10 @@ describe("relational followUps", () => {
     const localIdentity = await localReview(storage, snapshot());
     const localScope = `jj/workspace/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => { discussion.threads.push(thread("local-thread", block)); });
-    await followUpHunk(storage, localScope, block, "local-head", true);
+    await followUpHunk(storage, reviewIdFor(storage, localScope), "local", block, "local-head", true);
     const target = storage.db.query<{ id: string }, [string]>("SELECT id FROM logical_hunks WHERE review_id=?").get(localIdentity.id)!;
     await updateDiscussion(storage, pr, (discussion) => { discussion.threads.push(thread("pr-thread", block)); });
-    await followUpHunk(storage, pr, block, "shared", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "shared", true);
 
     // When the PR head links it to the local bookmark
     await recordPullRequest(storage, pr, ["shared"], false, "shared");
@@ -255,20 +256,20 @@ describe("relational followUps", () => {
       { id: target.id, review_id: localIdentity.id, follow_up: 1, local_head: "local-head", pr_head: "shared" },
     ]);
     expect(storage.db.query("SELECT hunk_id FROM thread_anchors ORDER BY id").all()).toEqual([{ hunk_id: target.id }, { hunk_id: target.id }]);
-    expect(await hunkApprovals(storage, pr)).toMatchObject([{ hash: block.hash, head: "local-head" }]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, pr))).toMatchObject([{ hash: block.hash, head: "local-head" }]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
   test("thread follow-up labels are derived from the current canonical message", async () => {
     // Given a flagged local conversation
     await updateDiscussion(storage, local, (discussion) => { discussion.threads.push(thread("thread", block)); });
-    await followUpThread(storage, local, { type: "thread", id: "local:thread", label: "Stale label", location: { path: "file.ts", side: "RIGHT", line: 1 } }, true);
+    await followUpThread(storage, reviewIdFor(storage, local), "local", { type: "thread", id: "local:thread", label: "Stale label", location: { path: "file.ts", side: "RIGHT", line: 1 } }, true);
 
     // When the message text changes
     await updateDiscussion(storage, local, (discussion) => { discussion.threads[0].messages[0].body = "Updated question"; });
 
     // Then the follow-up label uses that message instead of a separate JSON copy
-    expect(followUps(storage, local)).toMatchObject([{ type: "thread", id: "local:thread", label: "Updated question" }]);
+    expect(followUps(storage, reviewIdFor(storage, local), "local")).toMatchObject([{ type: "thread", id: "local:thread", label: "Updated question" }]);
   });
 });
 
@@ -285,6 +286,6 @@ function snapshot(): LocalReview {
 }
 
 /** Record a patch's hunks the way the inbox and local reviews do, capturing the token before parsing. */
-async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, scope, source)) {
-  await recordLatestHunks(storage, scope, await parsePatchHunks(patch, head), head, source, token);
+async function recordPatch(storage: Storage, scope: string, patch: string, head: string, source: "pr" | "local", token = beginHunkReconciliation(storage, reviewIdFor(storage, scope), source)) {
+  await recordLatestHunks(storage, reviewIdFor(storage, scope), await parsePatchHunks(patch, head), head, source, token);
 }

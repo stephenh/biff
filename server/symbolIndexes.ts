@@ -9,7 +9,7 @@ import { findReview, reviewIdentity } from "./reviewStore";
 import type { Storage } from "./storage";
 
 export interface SymbolSource {
-  scope: string;
+  alias: string;
   /** An explicit comparison tuple, not a digest or a mutable branch name. */
   revision: string;
   files: SymbolFile[];
@@ -39,7 +39,7 @@ export class SymbolIndexes {
 
   /** Return immediately; neither source loading nor parsing belongs in this response's critical path. */
   read(source: SymbolSource, retry = false): SymbolIndex {
-    const key = JSON.stringify([source.scope, source.revision, source.files]);
+    const key = JSON.stringify([source.alias, source.revision, source.files]);
     let job = this.jobs.get(key);
     if (!job || (retry && job.result.state === "failed")) {
       job = { source, result: { symbols: [], completed: 0, total: source.files.length, state: "indexing", errors: [] }, pending: true };
@@ -86,10 +86,10 @@ export class SymbolIndexes {
   private async index(job: IndexJob): Promise<void> {
     const source = job.source;
     const version = await (this.version ??= this.executableVersion().catch((error) => { this.version = undefined; throw error; }));
-    await reviewIdentity(this.storage, source.scope);
+    await reviewIdentity(this.storage, source.alias);
     for (const file of source.files) {
       try {
-        let review = findReview(this.storage.db, source.scope)!;
+        let review = findReview(this.storage.db, source.alias)!;
         const cached = this.storage.db.query<CachedIndex, [string, string, string, string, string]>(`SELECT symbols_json FROM symbol_indexes
           WHERE review_id=? AND revision=? AND path=? AND old_path=? AND indexer_version=?`)
           .get(review.id, source.revision, file.path, file.oldPath, version);
@@ -98,7 +98,7 @@ export class SymbolIndexes {
         else {
           const contents = await source.load(file);
           symbols = await outlineSymbols(file, contents, this.run);
-          review = findReview(this.storage.db, source.scope)!;
+          review = findReview(this.storage.db, source.alias)!;
           this.storage.db.query(`INSERT INTO symbol_indexes (review_id,revision,path,old_path,indexer_version,symbols_json)
             VALUES (?,?,?,?,?,?) ON CONFLICT(review_id,revision,path,old_path,indexer_version)
             DO UPDATE SET symbols_json=excluded.symbols_json`)

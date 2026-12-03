@@ -12,14 +12,15 @@ import { waitForReviewComparison, waitForReviewState } from "../reviewReconcilia
 import { reviewIdentity } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
+import type { ReviewId } from "../reviewStore";
 import { commentReadProcedures } from "./comments";
 import { discussionProcedures } from "./discussion";
 import { reviewFileProcedures } from "./files";
 import { procedure, router } from "./init";
-import { PullRequestRef, reviewScope, ReviewRef, WorkspaceReviewRef } from "./refs";
+import { ensureReviewId, findReviewId, PullRequestRef, reviewAlias, ReviewRef, WorkspaceReviewRef } from "./refs";
 import { ActiveTimeSegment, HunkComparison, HunkIdentity, UnitIdentity } from "./schemas";
 import type { ApiContext } from "./init";
-import type { ActiveTimeSummary } from "../../shared/activeTime";
+import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
 import type { ReviewIdentity, ReviewedChange } from "../../shared/progress";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
@@ -39,23 +40,26 @@ export const reviewRouter = router({
   /** The durable review lifetime, created on first read, with its linked PR or local bookmark. */
   // Identity creates the lifetime, so local reads accept only durable review IDs, not jj change IDs.
   identity: procedure.input(PullRequestRef.or(WorkspaceReviewRef.merge({ review: /^[a-f0-9]{64}$/ }))).query(async (options): Promise<ReviewIdentity> => {
-    return reviewIdentity(options.ctx.services.storage, await reviewScope(options.ctx, options.input));
+    return reviewIdentity(options.ctx.services.storage, await reviewAlias(options.ctx, options.input));
   }),
 
   /** Personal reading time for this lifetime. Totals never wait for hunk reconciliation. */
-  activeTime: procedure.input(ReviewRef).query(async (options): Promise<ActiveTimeSummary> => activeTimeSummary(options.ctx.services.storage, await reviewScope(options.ctx, options.input))),
+  activeTime: procedure.input(ReviewRef).query(async (options): Promise<ActiveTimeSummary> => {
+    const reviewId = await findReviewId(options.ctx, options.input);
+    return reviewId ? activeTimeSummary(options.ctx.services.storage, reviewId) : summarizeActiveTime([]);
+  }),
 
   /** Save reading segments idempotently by segment ID; the browser sends these with `keepalive` as the page hides. */
   recordActiveTime: procedure.input(ReviewRef.and({ segments: ActiveTimeSegment.array().atMostLength(100) })).mutation(async (options): Promise<ActiveTimeSummary> => {
-    return recordActiveTime(options.ctx.services.storage, await reviewScope(options.ctx, options.input), parseActiveTimeSegments(options.input.segments));
+    return recordActiveTime(options.ctx.services.storage, await ensureReviewId(options.ctx, options.input), parseActiveTimeSegments(options.input.segments));
   }),
 
   /** Approved hunks and metadata units, after shared reconciliation has settled. */
   approvals: procedure.input(ReviewRef).query(async (options): Promise<ReviewedChange[]> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewState(storage, scope);
-    return hunkApprovals(storage, scope);
+    await waitForReviewState(storage, await reviewAlias(options.ctx, options.input));
+    const reviewId = await findReviewId(options.ctx, options.input);
+    return reviewId ? hunkApprovals(storage, reviewId) : [];
   }),
 
   /**
@@ -66,7 +70,7 @@ export const reviewRouter = router({
   saveApprovals: procedure.input(ReviewRef.and({ head: "0 < string <= 200", changes: ApprovalChange.array().atMostLength(10000) })).mutation(async (options): Promise<ReviewedChange[]> => {
     const changes = options.input.changes;
     if (changes.some((change) => change.identity.path !== changes[0].identity.path)) throw new TRPCError({ code: "BAD_REQUEST", message: "Progress batch must belong to one file" });
-    const approvals = await updateHunkApprovals(options.ctx.services.storage, await reviewScope(options.ctx, options.input), changes, options.input.head);
+    const approvals = await updateHunkApprovals(options.ctx.services.storage, await ensureReviewId(options.ctx, options.input), changes, options.input.head);
     if ("repo" in options.input) options.ctx.services.githubViewedSync?.wake();
     return approvals;
   }),
@@ -74,36 +78,41 @@ export const reviewRouter = router({
   /** Personal follow-up flags on hunks and threads, after shared reconciliation has settled. */
   followUps: procedure.input(ReviewRef).query(async (options): Promise<FollowUp[]> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewState(storage, scope);
-    return followUps(storage, scope);
+    await waitForReviewState(storage, await reviewAlias(options.ctx, options.input));
+    const reviewId = await findReviewId(options.ctx, options.input);
+    return reviewId ? followUps(storage, reviewId, reviewSource(options.input)) : [];
   }),
 
   /** Flag or clear one follow-up. Flagging a hunk also approves it, in one durable operation. */
   setFollowUp: procedure.input(ReviewRef.and({ enabled: "boolean", target: FollowUpTarget })).mutation(async (options): Promise<FollowUp[]> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
+    const reviewId = await ensureReviewId(options.ctx, options.input);
+    const source = reviewSource(options.input);
     const target = options.input.target;
-    if (target.type === "hunk") return followUpHunk(storage, scope, target.identity, target.head, options.input.enabled);
-    const existing = followUps(storage, scope).find((item) => item.type === "thread" && item.id === target.id);
-    if (!options.input.enabled && existing?.type === "thread") return followUpThread(storage, scope, existing, false);
-    return followUpThread(storage, scope, await threadFollowUp(options.ctx, options.input, scope, target.id), options.input.enabled);
+    if (target.type === "hunk") return followUpHunk(storage, reviewId, source, target.identity, target.head, options.input.enabled);
+    const existing = followUps(storage, reviewId, source).find((item) => item.type === "thread" && item.id === target.id);
+    if (!options.input.enabled && existing?.type === "thread") return followUpThread(storage, reviewId, source, existing, false);
+    const thread = await threadFollowUp(options.ctx, options.input, await reviewAlias(options.ctx, options.input), target.id);
+    return followUpThread(storage, reviewId, source, thread, options.input.enabled);
   }),
 
   /** Hunks the reader has encountered in this comparison, after shared reconciliation has settled. */
   seenHunks: procedure.input(ReviewRef.and(HunkComparison)).query(async (options): Promise<SeenHunks> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewState(storage, scope);
-    return readSeenHunks(storage.db, scope, { head: options.input.head, base: options.input.base });
+    const comparison = { head: options.input.head, base: options.input.base };
+    await waitForReviewState(storage, await reviewAlias(options.ctx, options.input));
+    const reviewId = await findReviewId(options.ctx, options.input);
+    return reviewId ? readSeenHunks(storage.db, reviewId, comparison) : { ...comparison, hunks: [] };
   }),
 
   /** Record that the reader encountered a hunk, once its comparison is classified. */
   seeHunk: procedure.input(ReviewRef.and(HunkComparison).and({ identity: UnitIdentity })).mutation(async (options): Promise<{ seenAt: string }> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewComparison(storage, scope);
-    return seeHunk(storage, scope, options.input.identity, { head: options.input.head, base: options.input.base });
+    await waitForReviewComparison(storage, await reviewAlias(options.ctx, options.input));
+    // Only hunks in a recorded comparison can be seen, and a review with no lifetime has recorded none.
+    const reviewId = await findReviewId(options.ctx, options.input);
+    if (!reviewId) throw new Error("This hunk is not in the captured comparison. Refresh the review and try again.");
+    return seeHunk(storage, reviewId, options.input.identity, { head: options.input.head, base: options.input.base });
   }),
 
   /**
@@ -114,25 +123,26 @@ export const reviewRouter = router({
    */
   historicalHunks: procedure.input(ReviewRef.and({ path: "0 < string <= 65000", "comparison?": HunkComparison })).query(async (options): Promise<HunkHistory> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewState(storage, scope);
+    await waitForReviewState(storage, await reviewAlias(options.ctx, options.input));
+    const reviewId = await findReviewId(options.ctx, options.input);
+    if (!reviewId) return { observations: [], missing: 0 };
     const pr = "repo" in options.input ? { repo: options.input.repo, number: String(options.input.number) } : undefined;
-    return readHistoricalHunks(storage, scope, options.input.path, options.input.comparison, pr && { ...pr, github: options.ctx.services.github });
+    return readHistoricalHunks(storage, reviewId, options.input.path, options.input.comparison, pr && { ...pr, github: options.ctx.services.github });
   }),
 });
 
 /** Read retained versions, backfilling legacy PR text from GitHub only when some is missing. */
-async function readHistoricalHunks(storage: Storage, scope: string, path: string, comparison: typeof HunkComparison.infer | undefined,
+async function readHistoricalHunks(storage: Storage, reviewId: ReviewId, path: string, comparison: typeof HunkComparison.infer | undefined,
   pr: { repo: string; number: string; github: GitHub } | undefined): Promise<HunkHistory> {
-  let retained = readHunkHistory(storage.db, scope, path, comparison);
+  let retained = readHunkHistory(storage.db, reviewId, path, comparison);
   if (!retained.missing || !pr) return retained;
   try {
     const viewer = await pr.github.viewerLogin();
-    const history = readSinceReview(storage.db, scope, viewer);
+    const history = readSinceReview(storage.db, reviewId, viewer);
     if (history.review) {
       const patch = await pr.github.patch(pr.repo, history.review.base, history.review.head);
-      await backfillHunkHistory(storage.db, scope, patch, history.review.head, history.review.base, history.review.submittedAt);
-      retained = readHunkHistory(storage.db, scope, path, comparison);
+      await backfillHunkHistory(storage.db, reviewId, patch, history.review.head, history.review.base, history.review.submittedAt);
+      retained = readHunkHistory(storage.db, reviewId, path, comparison);
     }
   } catch (cause) {
     // Unavailable legacy evidence must not hide versions already retained locally.
@@ -148,10 +158,10 @@ async function readHistoricalHunks(storage: Storage, scope: string, path: string
  * Clients cannot invent thread identities: local threads must exist in the discussion,
  * and GitHub threads must exist in the PR's conversation.
  */
-async function threadFollowUp(ctx: ApiContext, ref: ReviewRef, scope: string, id: string): Promise<Extract<FollowUp, { type: "thread" }>> {
+async function threadFollowUp(ctx: ApiContext, ref: ReviewRef, alias: string, id: string): Promise<Extract<FollowUp, { type: "thread" }>> {
   const storage = ctx.services.storage;
   if (id.startsWith("local:")) {
-    const discussion = await readDiscussion(storage, scope);
+    const discussion = await readDiscussion(storage, alias);
     const thread = discussion.threads.find((entry) => `local:${entry.id}` === id);
     if (!thread) throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found" });
     return { type: "thread", id, location: thread.anchor, label: thread.messages[0]?.body.slice(0, 120) || "Local thread" };
@@ -161,4 +171,9 @@ async function threadFollowUp(ctx: ApiContext, ref: ReviewRef, scope: string, id
   const thread = conversation.inline.find((entry) => !entry.in_reply_to_id && `github:${entry.id}` === id);
   if (!thread?.path) throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found" });
   return { type: "thread", id, label: thread.body.slice(0, 120), location: { path: thread.path, line: thread.line ?? thread.original_line ?? 1, side: thread.side ?? "RIGHT" } };
+}
+
+/** Which side's presence a review's follow-ups use: a local review's working copy, or the PR's head. */
+function reviewSource(ref: ReviewRef): "local" | "pr" {
+  return "repo" in ref ? "pr" : "local";
 }

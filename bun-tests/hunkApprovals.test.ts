@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { updateHunkApproval, updateHunkApprovals, hunkApprovals } from "../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -18,7 +19,7 @@ describe("hunkApprovals", () => {
     // Given a persisted hunk approval
     const [block] = await identifyChanges(parseInput(patch));
     storage = new Storage(`${directory}/state.sqlite`);
-    await updateHunkApproval(storage, "review", block, true, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, "review"), block, true, "head");
     storage.db.exec("UPDATE logical_hunks SET reviewed_at='2026-01-01T00:00:00Z'");
 
     // When the daemon restarts
@@ -35,10 +36,10 @@ describe("hunkApprovals", () => {
     const files = parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n");
     const blocks = await identifyChanges(files);
     const [file] = await identifyFiles(files, blocks);
-    await updateHunkApproval(storage, "review", file, true, "head", blocks);
+    await updateHunkApproval(storage, reviewIdFor(storage, "review"), file, true, "head", blocks);
 
     // When one hunk is cleared
-    const records = await updateHunkApproval(storage, "review", blocks[0], false, "head");
+    const records = await updateHunkApproval(storage, reviewIdFor(storage, "review"), blocks[0], false, "head");
 
     // Then the file is incomplete even though it was marked as a whole
     expect(fileReviewed(file.path, blocks, (unit) => records.some((record) => matchesChange(record, unit)))).toBe(false);
@@ -52,10 +53,10 @@ describe("hunkApprovals", () => {
     const [file] = await identifyFiles(files, [block]);
 
     // When a batch starts with a valid update but later contains an invalid file approval
-    await updateHunkApprovals(storage, "review", [{ identity: block, reviewed: true }, { identity: file, reviewed: true }], "head").catch(() => {});
+    await updateHunkApprovals(storage, reviewIdFor(storage, "review"), [{ identity: block, reviewed: true }, { identity: file, reviewed: true }], "head").catch(() => {});
 
     // Then no part of the batch was saved
-    expect(await hunkApprovals(storage, "review")).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, "review"))).toEqual([]);
   });
 
   test("non-text approval does not change when unrelated text changes", async () => {
@@ -85,13 +86,13 @@ describe("hunkApprovals", () => {
     // Given two approved occurrences of the same edit
     storage = new Storage();
     const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-old\n+new\n"));
-    await updateHunkApprovals(storage, "review", blocks.map((identity) => ({ identity, reviewed: true })), "head");
+    await updateHunkApprovals(storage, reviewIdFor(storage, "review"), blocks.map((identity) => ({ identity, reviewed: true })), "head");
 
     // When the first occurrence is unreviewed
-    await updateHunkApproval(storage, "review", blocks[0], false, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, "review"), blocks[0], false, "head");
 
     // Then only the second occurrence retains approval
-    expect((await hunkApprovals(storage, "review")).map((record) => record.oldLine)).toEqual([20]);
+    expect((await hunkApprovals(storage, reviewIdFor(storage, "review"))).map((record) => record.oldLine)).toEqual([20]);
   });
 
   test("clearing a hunk after file approval survives restart", async () => {
@@ -100,15 +101,15 @@ describe("hunkApprovals", () => {
     const [block] = await identifyChanges(files);
     const [file] = await identifyFiles(files, [block]);
     storage = new Storage(`${directory}/state.sqlite`);
-    await updateHunkApproval(storage, "review", file, true, "head", [block]);
+    await updateHunkApproval(storage, reviewIdFor(storage, "review"), file, true, "head", [block]);
 
     // When the hunk is cleared and the database reopens
-    await updateHunkApproval(storage, "review", block, false, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, "review"), block, false, "head");
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
 
     // Then restarting cannot resurrect the hunk approval
-    expect(await hunkApprovals(storage, "review")).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, "review"))).toEqual([]);
   });
 
 });

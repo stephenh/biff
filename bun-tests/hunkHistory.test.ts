@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { PrActivity } from "../server/prActivity";
@@ -32,14 +33,14 @@ describe("hunkHistory", () => {
   async function reconcile(sha: string, content: string, line = 1, comparisonBase = base, reviewScope = scope, changedFiles = 1) {
     const review: GitHubReview = { pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", draft: false, user: { login: "author" }, head: { sha, ref: "feature" }, base: { sha: comparisonBase, ref: "main" }, changed_files: changedFiles }, commit: "all", commits: [], patch: patch(content, line) };
     await recordPullRequest(storage, reviewScope, [sha], false, sha);
-    return recordPrHunks(storage, { pullRequest: async () => review.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before\n" }, newFile: { name: "example.ts", contents: content + "\n" } }) }, reviewScope, review, beginHunkReconciliation(storage, reviewScope, "pr"));
+    return recordPrHunks(storage, { pullRequest: async () => review.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before\n" }, newFile: { name: "example.ts", contents: content + "\n" } }) }, reviewScope, review, beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), "pr"));
   }
 
   /** Keep the submitted comparison available to the legacy backfill path. */
   function submit() {
-    const captured = captureSinceReview(storage.db, scope, head, base)!;
+    const captured = captureSinceReview(storage.db, reviewIdFor(storage, scope), head, base)!;
     new PrActivity(storage.db).review(scope, { id: 1, user: { login: "me" }, state: "APPROVED", body: "", commit_id: head, submitted_at: "2026-11-01T12:00:00Z", html_url: "https://github.com/example/repo/pull/1" });
-    recordSinceReview(storage.db, scope, "me", 1, head, base, captured.units);
+    recordSinceReview(storage.db, reviewIdFor(storage, scope), "me", 1, head, base, captured.units);
   }
 
   test("reconciliation stores the hunk body without positional headers", () => {
@@ -53,12 +54,12 @@ describe("hunkHistory", () => {
   test("moving unchanged content retains both observed positions", async () => {
     // Given the same logical edit observed at two positions
     const [unit] = await identifyChanges(parsePatchFiles(patch("first")).flatMap((entry) => entry.files));
-    await seeHunk(storage, scope, unit, { head, base });
+    await seeHunk(storage, reviewIdFor(storage, scope), unit, { head, base });
     await reconcile("b".repeat(40), "first", 50);
     // When a later edit makes that hunk historical
     await reconcile("d".repeat(40), "replacement", 50);
     // Then the earlier coordinates survive current-state reconciliation
-    expect(readHunkHistory(storage.db, scope, "example.ts").observations).toMatchObject([
+    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations).toMatchObject([
       { head, oldLine: 1, newLine: 1, diffText: "-before\n+first\n" },
       { head: "b".repeat(40), oldLine: 50, newLine: 50, diffText: "-before\n+first\n" },
     ]);
@@ -103,16 +104,16 @@ describe("hunkHistory", () => {
     storage.db.exec("UPDATE logical_hunks SET diff_text=NULL; DELETE FROM logical_hunk_observations;");
     await reconcile("b".repeat(40), "replacement");
     // When the exact submitted comparison supplies the old body
-    await backfillHunkHistory(storage.db, scope, patch("first"), head, base, "2026-11-01T12:00:00Z");
+    await backfillHunkHistory(storage.db, reviewIdFor(storage, scope), patch("first"), head, base, "2026-11-01T12:00:00Z");
     // Then historical time is grounded in the review receipt
-    expect(readHunkHistory(storage.db, scope, "example.ts").observations).toMatchObject([{ diffText: "-before\n+first\n", observedAt: "2026-11-01T12:00:00Z", head, base }]);
+    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations).toMatchObject([{ diffText: "-before\n+first\n", observedAt: "2026-11-01T12:00:00Z", head, base }]);
   });
 
   test("backfill does not guess text for unmatched identities", async () => {
     // Given a legacy hunk with missing text
     storage.db.exec("UPDATE logical_hunks SET diff_text=NULL; DELETE FROM logical_hunk_observations;");
     // When a different edit occupies the same source range in historical evidence
-    await backfillHunkHistory(storage.db, scope, patch("different"), head, base, null);
+    await backfillHunkHistory(storage.db, reviewIdFor(storage, scope), patch("different"), head, base, null);
     // Then matching coordinates alone cannot fill the content
     expect(storage.db.query("SELECT diff_text FROM logical_hunks").all()).toEqual([{ diff_text: null }]);
   });
@@ -169,7 +170,7 @@ describe("hunkHistory", () => {
     await reconcile("b".repeat(40), "second");
     // And the intermediate hunk was encountered before it disappeared
     const [unit] = await identifyChanges(parsePatchFiles(patch("second")).flatMap((entry) => entry.files));
-    await seeHunk(storage, scope, unit, { head: "b".repeat(40), base });
+    await seeHunk(storage, reviewIdFor(storage, scope), unit, { head: "b".repeat(40), base });
     await reconcile("d".repeat(40), "current");
     storage.db.query("UPDATE logical_hunks SET diff_text=NULL WHERE diff_text=?").run("-before\n+first\n");
     // And GitHub can no longer supply the missing submitted comparison

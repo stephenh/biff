@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { followUpHunk, followUps } from "../server/followUps";
 import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "../server/logicalHunks";
 import { describe, expect, test } from "bun:test";
@@ -160,14 +161,14 @@ describe("semanticChanges", () => {
     try {
       const patch = addition('function first() {}\n\nfunction second() {}\n');
       const [, second] = await identifyChanges(parseInput(patch));
-      await followUpHunk(storage, "example/project/12", second, "old", true);
+      await followUpHunk(storage, reviewIdFor(storage, "example/project/12"), "pr", second, "old", true);
 
       // When the server reconciles the same patch at a new head
-      const token = beginHunkReconciliation(storage, "example/project/12", "pr");
-      await recordLatestHunks(storage, "example/project/12", await parsePatchHunks(patch, "new"), "new", "pr", token);
+      const token = beginHunkReconciliation(storage, reviewIdFor(storage, "example/project/12"), "pr");
+      await recordLatestHunks(storage, reviewIdFor(storage, "example/project/12"), await parsePatchHunks(patch, "new"), "new", "pr", token);
 
       // Then its independently computed identities preserve the flag
-      expect(followUps(storage, "example/project/12")).toMatchObject([{ hash: second.hash }]);
+      expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ hash: second.hash }]);
     } finally { await storage.close(); }
   });
 

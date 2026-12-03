@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { hunkApprovals, updateHunkApproval } from "../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -52,7 +53,7 @@ describe("viewedFiles", () => {
 
     // Then canonical unreviewed state wins and corrects GitHub
     expect(remote).toEqual("UNVIEWED");
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
     expect(worker.status(scope)?.syncErrors).toEqual([]);
   });
 
@@ -63,7 +64,7 @@ describe("viewedFiles", () => {
     // When classification is rebuilt and a later approval is synchronized
     await worker.retry(scope);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, "head");
     await worker.retry(scope);
 
     // Then the receipt updates on the original file row

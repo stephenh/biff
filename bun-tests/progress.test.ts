@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { updateHunkApproval, hunkApprovals } from "../server/logicalHunks";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -72,10 +73,10 @@ describe("progress", () => {
       const [first] = await identifyChanges(parseInput(patch(1)));
       const [second] = await identifyChanges(parseInput(patch(1).replaceAll("file.ts", "second.ts")));
       // When two tabs save concurrently and the server restarts
-      await Promise.all([updateHunkApproval(storage, "repo/1", first, true, "head"), updateHunkApproval(storage, "repo/1", second, true, "head")]);
+      await Promise.all([updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), first, true, "head"), updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), second, true, "head")]);
       await storage.close();
       storage = new Storage(`${directory}/biff.sqlite`);
-      const restored = await hunkApprovals(storage, "repo/1");
+      const restored = await hunkApprovals(storage, reviewIdFor(storage, "repo/1"));
       // Then both completions are durably present
       expect(restored.map((entry) => entry.path)).toEqual(["file.ts", "second.ts"]);
     } finally { await storage.close(); await rm(directory, { recursive: true }); }

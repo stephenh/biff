@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { retryReviewReconciliation, reviewReconciliation } from "../reviewReconciliation";
 import { symbolRequest, symbolSource } from "../symbolApi";
 import { procedure } from "./init";
-import { DurableReviewRef, PullRequestRef, reviewScope, ReviewRef } from "./refs";
+import { DurableReviewRef, PullRequestRef, reviewAlias, ReviewRef } from "./refs";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
@@ -23,14 +23,14 @@ const SymbolQuery = type({ head: "string", "base?": "string", "single?": "boolea
 export const reviewFileProcedures = {
   /** Progress of the shared job that classifies files and moves saved state to this comparison. */
   reconciliation: procedure.input(DurableReviewRef).query(async (options): Promise<ReconciliationStatus> => {
-    const status = reviewReconciliation(options.ctx.services.storage, await reviewScope(options.ctx, options.input));
+    const status = reviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
 
   /** Retry a failed reconciliation of the same comparison. */
   retryReconciliation: procedure.input(DurableReviewRef).mutation(async (options): Promise<ReconciliationStatus> => {
-    const status = retryReviewReconciliation(options.ctx.services.storage, await reviewScope(options.ctx, options.input));
+    const status = retryReviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
@@ -43,16 +43,16 @@ export const reviewFileProcedures = {
   symbols: procedure.input(ReviewRef.and(SymbolQuery)).mutation(async (options): Promise<SymbolIndex> => {
     const input = options.input;
     const symbols = options.ctx.services.symbols;
-    const scope = await reviewScope(options.ctx, input);
+    const alias = await reviewAlias(options.ctx, input);
     const query = symbolRequest(input);
     if (!("repo" in input)) {
       const workspace = input.workspace;
-      return symbols.read(symbolSource(scope, query, (file) => options.ctx.services.workspaces.contents(workspace, query.head, file.path, query.base)), query.retry);
+      return symbols.read(symbolSource(alias, query, (file) => options.ctx.services.workspaces.contents(workspace, query.head, file.path, query.base)), query.retry);
     }
     const base = query.base;
     if (!base || !/^[a-f0-9]{40}$/.test(query.head) || !/^[a-f0-9]{40}$/.test(base)) throw new Error("Invalid PR symbol comparison");
     const github = options.ctx.services.github;
-    return symbols.read(symbolSource(scope, query, (file) => github.contents(input.repo, String(input.number), query.head, base, file.path, file.oldPath, query.single)), query.retry);
+    return symbols.read(symbolSource(alias, query, (file) => github.contents(input.repo, String(input.number), query.head, base, file.path, file.oldPath, query.single)), query.retry);
   }),
 };
 
@@ -74,9 +74,9 @@ export const prFileProcedures = {
   retryViewedSync: procedure.input(PullRequestRef).mutation(async (options): Promise<ViewedFiles | undefined> => {
     const sync = options.ctx.services.githubViewedSync;
     if (!sync) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "GitHub Viewed sync is unavailable" });
-    const scope = `${options.input.repo.toLowerCase()}/${options.input.number}`;
-    await sync.retry(scope);
-    return sync.status(scope);
+    const pr = `${options.input.repo.toLowerCase()}/${options.input.number}`;
+    await sync.retry(pr);
+    return sync.status(pr);
   }),
 };
 

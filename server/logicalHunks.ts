@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
 import type { Storage } from "./storage";
-import { ensureReview, findReview } from "./reviewStore";
+import { reviewPr, type ReviewId } from "./reviewStore";
 import { beginReconciliation, currentReconciliation, type HunkReconciliation } from "./reconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyChanges, identifyMetadata } from "../shared/changeProgress";
@@ -50,15 +50,13 @@ export function reviewedHunks(db: Database, review: string): ReviewedChange[] {
 }
 
 /** Count only a complete, classified PR comparison that still matches GitHub's head and base. */
-export function prHunkProgress(db: Database, scope: string, head: string, base: string): { reviewed: number; total: number } | undefined {
-  const review = findReview(db, scope)?.id;
-  if (!review) return;
+export function prHunkProgress(db: Database, reviewId: ReviewId, head: string, base: string): { reviewed: number; total: number } | undefined {
 
   // Old approvals and local-only units remain durable, but must not inflate this PR's progress.
   return db.query<{ reviewed: number; total: number }, [string, string, string]>(`SELECT
     count(h.id) AS total, count(h.reviewed_at) AS reviewed
     FROM reviews r LEFT JOIN logical_hunks h ON h.review_id=r.id AND h.pr_head=r.pr_reconciled_head AND h.pr_reviewable=1
-    WHERE r.id=? AND r.pr_reconciled_head=? AND r.pr_reconciled_base=? GROUP BY r.id`).get(review, head, base) ?? undefined;
+    WHERE r.id=? AND r.pr_reconciled_head=? AND r.pr_reconciled_base=? GROUP BY r.id`).get(reviewId, head, base) ?? undefined;
 }
 
 /**
@@ -117,13 +115,13 @@ export function mergeLogicalHunks(db: Database, from: string, to: string): void 
 }
 
 /** Read approvals through local/PR aliases after previously admitted writes. */
-export function hunkApprovals(storage: Storage, scope: string): Promise<ReviewedChange[]> {
-  return storage.serialize("review", async () => reviewedHunks(storage.db, findReview(storage.db, scope)?.id ?? ""));
+export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedChange[]> {
+  return storage.serialize("review", async () => reviewedHunks(storage.db, reviewId));
 }
 
 /** A whole-file action changes its constituent units, never a separate file approval. */
-export function updateHunkApproval(storage: Storage, scope: string, identity: ChangeIdentity, reviewed: boolean, head: string, blocks: ChangeIdentity[] = []): Promise<ReviewedChange[]> {
-  return updateHunkApprovals(storage, scope, (identity.kind === "file" ? blocks : [identity]).map((entry) => ({ identity: entry, reviewed })), head);
+export function updateHunkApproval(storage: Storage, reviewId: ReviewId, identity: ChangeIdentity, reviewed: boolean, head: string, blocks: ChangeIdentity[] = []): Promise<ReviewedChange[]> {
+  return updateHunkApprovals(storage, reviewId, (identity.kind === "file" ? blocks : [identity]).map((entry) => ({ identity: entry, reviewed })), head);
 }
 
 /**
@@ -132,20 +130,19 @@ export function updateHunkApproval(storage: Storage, scope: string, identity: Ch
  * This deliberately leaves in-flight hunk recording alone: recording never writes approvals, and
  * Viewed imports skip hunks the reader approved or unreviewed (see reviewHunk).
  */
-export function updateHunkApprovals(storage: Storage, scope: string, changes: { identity: ChangeIdentity; reviewed: boolean }[], head: string): Promise<ReviewedChange[]> {
+export function updateHunkApprovals(storage: Storage, reviewId: ReviewId, changes: { identity: ChangeIdentity; reviewed: boolean }[], head: string): Promise<ReviewedChange[]> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const id = ensureReview(storage.db, scope).id;
     for (const change of changes) {
       if (change.identity.kind === "file") throw new Error("Expected a hunk or metadata unit");
-      reviewHunk(storage.db, id, change.identity, head, change.reviewed ? new Date().toISOString() : null);
+      reviewHunk(storage.db, reviewId, change.identity, head, change.reviewed ? new Date().toISOString() : null);
     }
-    return reviewedHunks(storage.db, id);
+    return reviewedHunks(storage.db, reviewId);
   })());
 }
 
 /** Capture the shared generation before fetching comparison evidence. */
-export function beginHunkReconciliation(storage: Storage, scope: string, source: "local" | "pr"): HunkReconciliation {
-  return beginReconciliation(storage, findReview(storage.db, scope)?.id ?? "", source);
+export function beginHunkReconciliation(storage: Storage, reviewId: ReviewId, source: "local" | "pr"): HunkReconciliation {
+  return beginReconciliation(storage, reviewId, source);
 }
 
 /** One hunk in the latest diff, with its text and, for classified PR diffs, whether it counts toward progress. */
@@ -173,24 +170,25 @@ export async function parsePatchHunks(patch: string, head: string): Promise<Late
  * the other source is untouched. Generations reject stale fetches and same-head flag reversals. Durable
  * reconciled heads resume this work after a restart, when no in-flight network requests can survive.
  */
-export function recordLatestHunks(storage: Storage, scope: string, blocks: LatestHunk[], head: string,
+export function recordLatestHunks(storage: Storage, reviewId: ReviewId, blocks: LatestHunk[], head: string,
   source: "local" | "pr", token: HunkReconciliation, base?: string): Promise<boolean> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
-    const review = findReview(db, scope)?.id ?? "";
-    if (!currentReconciliation(storage, review, source, token)) return false;
+    // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as `owner/name/12`.
+    const pr = reviewPr(db, reviewId) ?? "";
+    if (!currentReconciliation(storage, reviewId, source, token)) return false;
     const column = source === "local" ? "local_head" : "pr_head";
-    const previous = db.query<{ pr_reconciled_head: string | null; pr_reconciled_base: string | null; closed: number }, [string]>("SELECT pr_reconciled_head,pr_reconciled_base,closed FROM reviews WHERE id=?").get(review);
-    const previousUnits = new Set(db.query<{ id: string }, [string, string | null]>("SELECT id FROM logical_hunks WHERE review_id=? AND pr_head=? AND pr_reviewable=1").all(review, previous?.pr_reconciled_head ?? null).map((row) => row.id));
-    const viewer = db.query<{ changes_viewer: string | null }, [string]>("SELECT changes_viewer FROM pr_user_state WHERE id=?").get(scope)?.changes_viewer;
-    if (source === "pr" && viewer) invalidateSinceReview(db, scope, viewer);
-    const hasSubmittedReview = source === "pr" && viewer && latestSubmittedReview(db, scope, viewer)?.comparison_base_sha;
+    const previous = db.query<{ pr_reconciled_head: string | null; pr_reconciled_base: string | null; closed: number }, [string]>("SELECT pr_reconciled_head,pr_reconciled_base,closed FROM reviews WHERE id=?").get(reviewId);
+    const previousUnits = new Set(db.query<{ id: string }, [string, string | null]>("SELECT id FROM logical_hunks WHERE review_id=? AND pr_head=? AND pr_reviewable=1").all(reviewId, previous?.pr_reconciled_head ?? null).map((row) => row.id));
+    const viewer = db.query<{ changes_viewer: string | null }, [string]>("SELECT changes_viewer FROM pr_user_state WHERE id=?").get(pr)?.changes_viewer;
+    if (source === "pr" && viewer) invalidateSinceReview(db, reviewId, viewer);
+    const hasSubmittedReview = source === "pr" && viewer && latestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
     // Completion must include units nobody has interacted with yet.
     const present = new Set<string>();
     let newReviewableChanges = false;
     const observedAt = new Date().toISOString();
     for (const block of blocks) {
-      const id = logicalHunk(db, review, block);
+      const id = logicalHunk(db, reviewId, block);
       if (block.text) {
         if (base !== undefined) observeHunk(db, id, head, base, block.text, observedAt);
         else db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(block.text.diffText, id);
@@ -200,34 +198,34 @@ export function recordLatestHunks(storage: Storage, scope: string, blocks: Lates
       if (block.reviewable && !previousUnits.has(id)) newReviewableChanges = true;
       if (source === "pr" && block.reviewable !== undefined) db.query("UPDATE logical_hunks SET pr_reviewable=? WHERE id=?").run(Number(block.reviewable), id);
     }
-    for (const row of db.query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?").all(review)) {
+    for (const row of db.query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?").all(reviewId)) {
       db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(present.has(row.id) ? head : null, row.id);
     }
-    db.query("UPDATE logical_hunks SET follow_up=0 WHERE review_id=? AND local_head IS NULL AND pr_head IS NULL").run(review);
+    db.query("UPDATE logical_hunks SET follow_up=0 WHERE review_id=? AND local_head IS NULL AND pr_head IS NULL").run(reviewId);
     const cursor = source === "local" ? "local_reconciled_head" : "pr_reconciled_head";
-    db.query(`UPDATE reviews SET ${cursor}=? WHERE id=?`).run(head, review);
-    if (source === "pr") db.query("UPDATE reviews SET pr_reconciled_base=? WHERE id=?").run(base ?? null, review);
+    db.query(`UPDATE reviews SET ${cursor}=? WHERE id=?`).run(head, reviewId);
+    if (source === "pr") db.query("UPDATE reviews SET pr_reconciled_base=? WHERE id=?").run(base ?? null, reviewId);
     // Only complete, classified PR comparisons can create attention. A first inventory is not a change.
     if (source === "pr" && base && previous?.pr_reconciled_base && !previous.closed && newReviewableChanges) {
-      recordReviewableChanges(db, findReview(db, scope)?.pr ?? scope);
+      recordReviewableChanges(db, pr);
     }
     return true;
   })());
 }
 
 /** Classification covers both sides of the complete PR comparison. */
-export function needsPrComparison(storage: Storage, scope: string, head: string, base: string): boolean {
-  return !storage.db.query("SELECT id FROM reviews WHERE id=? AND pr_reconciled_head=? AND pr_reconciled_base=?").get(findReview(storage.db, scope)?.id ?? "", head, base);
+export function needsPrComparison(storage: Storage, reviewId: ReviewId, head: string, base: string): boolean {
+  return !storage.db.query("SELECT id FROM reviews WHERE id=? AND pr_reconciled_head=? AND pr_reconciled_base=?").get(reviewId, head, base);
 }
 
 /** Background follow-up refreshes need a diff only when the flagged PR head changed. */
-export function needsFollowUpDiff(storage: Storage, scope: string, head: string): boolean {
+export function needsFollowUpDiff(storage: Storage, reviewId: ReviewId, head: string): boolean {
   return Boolean(storage.db.query(`SELECT id FROM reviews WHERE id=? AND pr_reconciled_head IS NOT ?
-    AND EXISTS (SELECT 1 FROM logical_hunks WHERE review_id=reviews.id AND follow_up=1)`).get(findReview(storage.db, scope)?.id ?? "", head));
+    AND EXISTS (SELECT 1 FROM logical_hunks WHERE review_id=reviews.id AND follow_up=1)`).get(reviewId, head));
 }
 
 /** A source cursor covers every unit, including unapproved and unflagged hunks. */
-export function needsHunkReconciliation(storage: Storage, scope: string, source: "local" | "pr", head: string): boolean {
+export function needsHunkReconciliation(storage: Storage, reviewId: ReviewId, source: "local" | "pr", head: string): boolean {
   const column = source === "local" ? "local_reconciled_head" : "pr_reconciled_head";
-  return Boolean(storage.db.query(`SELECT id FROM reviews WHERE id=? AND ${column} IS NOT ?`).get(findReview(storage.db, scope)?.id ?? "", head));
+  return Boolean(storage.db.query(`SELECT id FROM reviews WHERE id=? AND ${column} IS NOT ?`).get(reviewId, head));
 }
