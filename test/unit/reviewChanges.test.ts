@@ -7,7 +7,7 @@ import {
   hunkApprovals,
   updateHunkApprovals,
 } from "../../server/logicalHunks";
-import { recordPrHunks } from "../../server/prComparison";
+import { recordPrHunks } from "../../server/recordPrHunks";
 import { recordPullRequest, findReview } from "../../server/reviewStore";
 import { acknowledgeReviewChanges, reviewChangesStatus } from "../../server/reviewChanges";
 import { inboxMatches } from "../../shared/inbox";

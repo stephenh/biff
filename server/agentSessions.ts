@@ -16,7 +16,7 @@ import {
 const refreshes = new WeakMap<Storage, Map<string, number>>();
 
 /** Persist independent agent sessions with per-session ordering and shared canonical discussions. */
-export class Reviews {
+export class AgentSessions {
   private listeners = new Set<() => void>();
   private unsubscribe?: () => void;
 

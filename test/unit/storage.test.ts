@@ -4,7 +4,7 @@ import { updateDiscussion, readDiscussion } from "../../server/discussionThreads
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
-import { Reviews } from "../../server/reviews";
+import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Inbox } from "../../server/inbox";
 import type { LocalReview } from "../../shared/types";
@@ -36,7 +36,7 @@ describe("Storage", () => {
 
   test("session delivery cursors survive closing and reopening the database", async () => {
     // Given a session with acknowledged human feedback
-    const reviews = new Reviews(storage);
+    const reviews = new AgentSessions(storage);
     const session = await reviews.start(snapshot(directory), "agent-session");
     await reviews.update(session.id, true, () => {});
     await reviews.update(session.id, false, (review) => {
@@ -45,7 +45,7 @@ describe("Storage", () => {
 
     // When a fresh daemon reads the session
     await reopen();
-    const restored = await new Reviews(storage).get(session.id);
+    const restored = await new AgentSessions(storage).get(session.id);
 
     // Then it retains the independent delivery counters
     expect(restored).toMatchObject({
@@ -168,14 +168,14 @@ describe("Storage", () => {
 
   test("agent sessions survive subsequent restarts", async () => {
     // Given a saved collaboration session
-    const session = await new Reviews(storage).start(snapshot(directory), "agent-session");
+    const session = await new AgentSessions(storage).start(snapshot(directory), "agent-session");
 
     // When successive startups open the database
     await reopen();
     await reopen();
 
     // Then the entire session remains readable through the existing API
-    expect(await new Reviews(storage).get(session.id)).toEqual(session);
+    expect(await new AgentSessions(storage).get(session.id)).toEqual(session);
     expect(
       storage.db
         .query("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'")
@@ -227,7 +227,7 @@ describe("Storage", () => {
 
   test("reopening canonical session feedback does not deliver the same message again", async () => {
     // Given feedback with a persisted session-local delivery sequence
-    const reviews = new Reviews(storage);
+    const reviews = new AgentSessions(storage);
     const session = await reviews.start(snapshot(directory), "agent-session");
     const delivered = await reviews.update(session.id, true, (review) => {
       review.threads.push({
@@ -258,7 +258,7 @@ describe("Storage", () => {
     await reopen();
 
     // Then reconstructing the shared message preserves the original delivery state exactly
-    expect(await new Reviews(storage).get(session.id)).toEqual(delivered);
+    expect(await new AgentSessions(storage).get(session.id)).toEqual(delivered);
   });
 
   /** Exercise real connection teardown rather than just constructing a new service. */

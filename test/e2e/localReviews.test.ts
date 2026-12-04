@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { chromium, expect as browserExpect, type Browser } from "@playwright/test";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Reviews } from "../../server/reviews";
+import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import { runCommand } from "../../server/commands";
@@ -16,7 +16,7 @@ describe("localReviews", () => {
   let directory: string;
   let storage: Storage;
   let repo: string;
-  let reviews: Reviews;
+  let sessions: AgentSessions;
   let workspaces: Workspaces;
   let server: ReturnType<typeof Bun.serve>;
   let uiServer: ReturnType<typeof Bun.spawn>;
@@ -34,9 +34,14 @@ describe("localReviews", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 1;\n");
     await runCommand(["jj", "new"], { cwd: repo });
     storage = new Storage(join(directory, "biff.sqlite"));
-    reviews = new Reviews(storage);
+    sessions = new AgentSessions(storage);
     workspaces = new Workspaces(storage);
-    const api = createApi({ reviews, workspaces, github: new GitHub(undefined, storage), storage });
+    const api = createApi({
+      agentSessions: sessions,
+      workspaces,
+      github: new GitHub(undefined, storage),
+      storage,
+    });
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, fetch: api });
     biff = biffClient(server.url.origin);
     // Serve source through Vite so fresh checkouts do not need a pre-existing dist/.
@@ -109,7 +114,7 @@ describe("localReviews", () => {
     // Given a posted comment
     await comment();
     // When the store is reopened
-    const restored = await new Reviews(storage).get(review.id);
+    const restored = await new AgentSessions(storage).get(review.id);
     // Then the original immutable anchor and message remain available
     expect(restored.threads[0]).toMatchObject({
       anchor: {
@@ -233,7 +238,7 @@ describe("localReviews", () => {
     await biff.agentReview.finish.mutate({ id: review.id });
     await waiting;
     // Then completion is persisted
-    expect((await new Reviews(storage).get(review.id)).finished).toBe(true);
+    expect((await new AgentSessions(storage).get(review.id)).finished).toBe(true);
   });
 
   test("browser comments and CLI replies share a live thread", async () => {
@@ -280,7 +285,7 @@ describe("localReviews", () => {
     // When a fresh review starts
     await biff.agentReview.start.mutate({ path: repo });
     // Then the expired session is gone
-    await expect(reviews.get(review.id)).rejects.toThrow("Review session not found");
+    await expect(sessions.get(review.id)).rejects.toThrow("Review session not found");
   });
 
   test("a rejected host admission leaves feedback available for retry", async () => {
@@ -482,7 +487,7 @@ describe("localReviews", () => {
     }
   });
 
-  test("ordinary bookmark reviews can save visibly local comments", async () => {
+  test("ordinary bookmark sessions can save visibly local comments", async () => {
     // Given a bookmark review without an agent-session query parameter
     const page = await browser.newPage();
     try {

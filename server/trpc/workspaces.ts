@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { prepareLocalReview } from "../localReview";
+import { prepareLocalReview } from "../prepareLocalReview";
 import { acceptSnapshot } from "../reviewSnapshots";
 import { localReview } from "../reviewStore";
 import { PathOrRevision } from "./schemas";

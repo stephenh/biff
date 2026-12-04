@@ -47,9 +47,9 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 | `server/api.ts`                                   | Routing, origin checks, parsing, validation, response mapping, plus several domain workflows and thread serialization                                             |
 | `server/discussionApi.ts`                         | Local thread commands, anchor validation, publication orchestration, GitHub edits/resolution, SSE                                                                 |
 | `server/trpc/agentReview.ts`                      | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
-| `server/threadResolution.ts`                      | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts                                   |
+| `server/resolveDiscussionThread.ts`               | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts                                   |
 | `server/progress.ts` (`Progress`)                 | Review lifetimes, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping               |
-| `server/reviews.ts` (`Reviews`)                   | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling                                                                 |
+| `server/agentSessions.ts` (`AgentSessions`)       | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling                                                                 |
 | `server/inbox.ts`                                 | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination                                                              |
 | `server/github.ts`                                | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior                                        |
 | `server/pullRequestReads.ts`                      | SQLite-backed overview/status/conversation queries, per-PR background refresh deduplication, last-good snapshots and retry feedback                               |
@@ -60,7 +60,7 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 | `server/discussionThreads.ts`                     | Relational threads, messages, logical hunks, anchor evidence, and current attachments                                                                             |
 | `server/threadSync.ts`                            | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates                                                                |
 
-These are concrete service classes and functions, not a layered entity model. `Progress` is effectively the review domain and repository combined. `Reviews` means agent sessions rather than the same reviews that `Progress` stores. Those names obscure the model.
+These are concrete service classes and functions, not a layered entity model. `Progress` is effectively the review domain and repository combined. `AgentSessions` owns agent sessions, which attach to the reviews that `Progress` stores.
 
 ### The domain model hiding inside the implementation
 
@@ -298,7 +298,7 @@ These are observed code paths or design limitations, not hypothetical reasons to
 | Thread ownership cleanup is partial                         | Standalone and session resolve/reopen and edit/delete share implementations; reply/publication coordination remains separate             | C1/B1         |
 | Read snapshot contract is permissive                        | `receiptSnapshot(undefined, available)` acknowledges all fetched messages; general receipt POST validates shape, not membership          | C2            |
 | Broad registry lock and full-registry reads                 | `Progress.transaction()` scans all reviews even for common reads; remote work inside discussion edits blocks unrelated progress          | B2            |
-| Split session/discussion ownership                          | `Reviews.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                        | B3            |
+| Split session/discussion ownership                          | `AgentSessions.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                  | B3            |
 | Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates   | B4            |
 | Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required       | C3 (complete) |
 | Optimistic convention only partially adopted                | Progress is migrated; `useFollowUps`, local/session composers, and `ThreadResolution` retain independent busy/error logic                | F1–F2         |

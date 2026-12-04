@@ -1,7 +1,7 @@
 import type { Storage } from "./storage";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
-import { Reviews } from "./reviews";
+import { AgentSessions } from "./agentSessions";
 import type { Inbox } from "./inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
@@ -20,7 +20,7 @@ export interface Services {
   workspaces: Workspaces;
   github: GitHub;
   storage: Storage;
-  reviews: Reviews;
+  agentSessions: AgentSessions;
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox?: Inbox;
@@ -29,8 +29,8 @@ export interface Services {
 }
 
 /** Services a caller supplies. The ones that only wrap storage and GitHub default to new instances. */
-export type ServiceOptions = Omit<Services, "reviews" | "prReads" | "symbols"> &
-  Partial<Pick<Services, "reviews" | "prReads" | "symbols">>;
+export type ServiceOptions = Omit<Services, "agentSessions" | "prReads" | "symbols"> &
+  Partial<Pick<Services, "agentSessions" | "prReads" | "symbols">>;
 
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
@@ -44,7 +44,7 @@ export type ServiceOptions = Omit<Services, "reviews" | "prReads" | "symbols"> &
 export function createApi(options: ServiceOptions, publicOrigin?: string) {
   const publicUrl = configuredPublicOrigin(publicOrigin);
   const services = completeServices(options);
-  services.reviews.connectDiscussions();
+  services.agentSessions.connectDiscussions();
   return async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -90,7 +90,7 @@ function failure(error: string, status: number): Response {
 export function completeServices(options: ServiceOptions): Services {
   return {
     ...options,
-    reviews: options.reviews ?? new Reviews(options.storage),
+    agentSessions: options.agentSessions ?? new AgentSessions(options.storage),
     prReads: options.prReads ?? new PullRequestReads(options.storage, options.github),
     symbols: options.symbols ?? new SymbolIndexes(options.storage),
   };

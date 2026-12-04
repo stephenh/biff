@@ -5,7 +5,7 @@ import { PrActivity } from "../../server/prActivity";
 import { beginHunkReconciliation } from "../../server/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
 import { recordPullRequest } from "../../server/reviewStore";
-import { recordPrHunks } from "../../server/prComparison";
+import { recordPrHunks } from "../../server/recordPrHunks";
 import { captureSinceReview, readSinceReview, recordSinceReview } from "../../server/sinceReview";
 import { registerReviewChanges } from "../../server/reviewChanges";
 import { createApi } from "../../server/api";

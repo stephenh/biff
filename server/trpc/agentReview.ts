@@ -1,11 +1,11 @@
 import { type } from "arktype";
-import { changeDiscussionMessage } from "../commentEdits";
+import { changeDiscussionMessage } from "../changeDiscussionMessage";
 import { fileHash } from "../discussionActions";
 import { updateDiscussion } from "../discussionThreads";
-import { prepareLocalReview } from "../localReview";
-import { appendMessage } from "../reviews";
+import { prepareLocalReview } from "../prepareLocalReview";
+import { appendMessage } from "../agentSessions";
 import { commentReads } from "../reviewStore";
-import { resolveDiscussionThread } from "../threadResolution";
+import { resolveDiscussionThread } from "../resolveDiscussionThread";
 import { CommentText, ReadKeys } from "./schemas";
 import { procedure, router } from "./init";
 import { ensureAliasReviewId, findAliasReviewId } from "./refs";
@@ -42,7 +42,7 @@ export const agentReviewRouter = router({
       const workspace = (await options.ctx.services.workspaces.list()).find(
         (entry) => entry.id === options.input.workspace || entry.path === options.input.workspace,
       );
-      return workspace ? options.ctx.services.reviews.list(workspace.id) : [];
+      return workspace ? options.ctx.services.agentSessions.list(workspace.id) : [];
     }),
 
   /**
@@ -63,7 +63,7 @@ export const agentReviewRouter = router({
         input.revision === undefined || input.revision === "@"
           ? await services.workspaces.bookmarkReview(workspace.id, input.bookmark ?? "")
           : await services.workspaces.review(workspace.id, input.revision);
-      return options.ctx.services.reviews.start(
+      return options.ctx.services.agentSessions.start(
         await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces),
         input.agentSession ?? "",
       );
@@ -72,7 +72,9 @@ export const agentReviewRouter = router({
   /** The session as saved. */
   get: procedure
     .input(SessionRef)
-    .query((options): Promise<ReviewSession> => options.ctx.services.reviews.get(options.input.id)),
+    .query((options): Promise<ReviewSession> =>
+      options.ctx.services.agentSessions.get(options.input.id),
+    ),
 
   /**
    * Long-poll for user feedback after `after` (default: the acknowledged sequence).
@@ -82,7 +84,7 @@ export const agentReviewRouter = router({
   wait: procedure
     .input(SessionRef.and({ "after?": Sequence }))
     .query((options): Promise<ReviewSession> => {
-      return options.ctx.services.reviews.wait(
+      return options.ctx.services.agentSessions.wait(
         options.input.id,
         options.input.after,
         options.signal ?? new AbortController().signal,
@@ -93,11 +95,11 @@ export const agentReviewRouter = router({
   updates: procedure
     .input(SessionRef)
     .subscription(async function* (options): AsyncGenerator<ReviewSession> {
-      const reviews = options.ctx.services.reviews;
+      const sessions = options.ctx.services.agentSessions;
       const signal = options.signal ?? new AbortController().signal;
       let after = -1;
       while (!signal.aborted) {
-        const review = await reviews.wait(options.input.id, after, signal, true);
+        const review = await sessions.wait(options.input.id, after, signal, true);
         yield review;
         after = review.sequence;
         if (review.finished) return;
@@ -107,7 +109,7 @@ export const agentReviewRouter = router({
   /** Capture the working copy again so the session shows the agent's latest edits. */
   refresh: procedure.input(SessionRef).mutation((options): Promise<ReviewSession> => {
     const services = options.ctx.services;
-    return options.ctx.services.reviews.refresh(options.input.id, async (previous) => {
+    return options.ctx.services.agentSessions.refresh(options.input.id, async (previous) => {
       // Older agent sessions did not record inference, but their bookmark ranges were
       // always selected automatically at startup. Let those sessions follow edits too.
       const loaded = previous.tip
@@ -127,7 +129,7 @@ export const agentReviewRouter = router({
   acknowledge: procedure
     .input(SessionRef.and({ sequence: Sequence }))
     .mutation((options): Promise<ReviewSession> => {
-      return options.ctx.services.reviews.update(options.input.id, false, (review) => {
+      return options.ctx.services.agentSessions.update(options.input.id, false, (review) => {
         if (options.input.sequence > review.sequence - 1)
           throw new Error("Cannot acknowledge unseen feedback");
         review.acknowledged = Math.max(review.acknowledged, options.input.sequence);
@@ -136,7 +138,7 @@ export const agentReviewRouter = router({
 
   /** Close the session; it stays readable but accepts no new comments. */
   finish: procedure.input(SessionRef).mutation((options): Promise<ReviewSession> =>
-    options.ctx.services.reviews.update(options.input.id, true, (review) => {
+    options.ctx.services.agentSessions.update(options.input.id, true, (review) => {
       review.finished = true;
     }),
   ),
@@ -160,8 +162,8 @@ export const agentReviewRouter = router({
     )
     .mutation(async (options): Promise<ReviewSession> => {
       const input = options.input;
-      const reviews = options.ctx.services.reviews;
-      const current = await reviews.get(input.id);
+      const sessions = options.ctx.services.agentSessions;
+      const current = await sessions.get(input.id);
       const baseCommitId =
         current.snapshot.changes === "all" ? current.snapshot.base?.commit_id : undefined;
       if (
@@ -185,7 +187,7 @@ export const agentReviewRouter = router({
       if (endLine > lines.length) throw new Error("Line outside reviewed file");
       const excerpt = lines.slice(Math.max(0, input.line - 3), endLine + 2).join("\n");
 
-      return reviews.update(input.id, true, (review) => {
+      return sessions.update(input.id, true, (review) => {
         requireOpen(review);
         if (review.snapshot.selected.commit_id !== input.commitId)
           throw new Error("The diff changed. Refresh before posting this comment.");
@@ -223,7 +225,7 @@ export const agentReviewRouter = router({
     .mutation((options): Promise<ReviewSession> => {
       const input = options.input;
       const author = input.author ?? "user";
-      return options.ctx.services.reviews.update(input.id, author === "user", (review) => {
+      return options.ctx.services.agentSessions.update(input.id, author === "user", (review) => {
         const thread = openThread(review, input.threadId);
         if (author === "user") thread.humanSequence = review.sequence;
         appendMessage(review, thread, author, input.body);
@@ -237,16 +239,20 @@ export const agentReviewRouter = router({
     .mutation((options): Promise<ReviewSession> => {
       const input = options.input;
       const author = input.author ?? "user";
-      return options.ctx.services.reviews.update(input.id, author === "user", async (review) => {
-        const thread = openThread(review, input.threadId);
-        if (author === "user") thread.humanSequence = review.sequence;
-        await resolveDiscussionThread(
-          review,
-          thread,
-          { resolved: input.resolved, author, keys: input.keys },
-          options.ctx.services.github,
-        );
-      });
+      return options.ctx.services.agentSessions.update(
+        input.id,
+        author === "user",
+        async (review) => {
+          const thread = openThread(review, input.threadId);
+          if (author === "user") thread.humanSequence = review.sequence;
+          await resolveDiscussionThread(
+            review,
+            thread,
+            { resolved: input.resolved, author, keys: input.keys },
+            options.ctx.services.github,
+          );
+        },
+      );
     }),
 
   /** Edit or delete one of the user's messages; a published message changes on GitHub too. */
@@ -264,8 +270,8 @@ export const agentReviewRouter = router({
         throw new Error("Invalid comment text");
       const value = input.action === "edit" ? input.body : undefined;
       const services = options.ctx.services;
-      const reviews = options.ctx.services.reviews;
-      const current = await reviews.get(input.id);
+      const sessions = options.ctx.services.agentSessions;
+      const current = await sessions.get(input.id);
       requireOpen(current);
 
       // A session on a bookmark shares that bookmark's discussion, so the change goes there.
@@ -279,9 +285,9 @@ export const agentReviewRouter = router({
             services.github,
           );
         });
-        return reviews.get(input.id);
+        return sessions.get(input.id);
       }
-      return reviews.update(input.id, true, async (review) => {
+      return sessions.update(input.id, true, async (review) => {
         requireOpen(review);
         const thread = await changeDiscussionMessage(
           review.threads,
@@ -317,7 +323,7 @@ export const agentReviewRouter = router({
 
 /** The alias a session's read receipts live under. Sessions on a bookmark share its receipts; other sessions keep their own. */
 async function readAlias(ctx: ApiContext, id: string): Promise<string> {
-  const review = await ctx.services.reviews.get(id);
+  const review = await ctx.services.agentSessions.get(id);
   return review.discussionScope ?? `collaboration/${id}`;
 }
 
