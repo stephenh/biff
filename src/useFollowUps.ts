@@ -5,38 +5,39 @@ import { matchesChange } from "../shared/progress";
 import { useResource, resourceLabel } from "./api";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
-import { reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import type { FollowUpTarget } from "../server/trpc/review";
 
 /** Keep personal flags synchronized across the diff, thread dialogs, and other tabs. */
-export function useFollowUps(endpoint?: string) {
-  const ref = endpoint ? reviewRef(endpoint) : undefined;
+export function useFollowUps(review?: ReviewRef) {
+  const alias = review && reviewAlias(review);
   const resource = useResource<FollowUp[]>(
-    ref
+    review
       ? {
-          key: `${endpoint}/follow-ups`,
-          label: resourceLabel("Load follow-ups", ref),
-          load: (signal) => trpc.review.followUps.query({ review: ref }, { signal }),
+          key: `${alias}/follow-ups`,
+          label: resourceLabel("Load follow-ups", review),
+          load: (signal) => trpc.review.followUps.query({ review }, { signal }),
         }
       : null,
   );
   const saved = resource.data;
-  const scope = `follow-up:${endpoint}`;
+  const scope = `follow-up:${alias}`;
   const { busy, setBusy, setError } = useSaveFeedback(scope, "Save follow-up", retry);
   const writing = useRef(false);
   const lastWrite = useRef<FollowUpWrite>(undefined);
-  useResourceEvents(resource.refreshQuiet, endpoint ? "biff-follow-ups" : undefined);
+  useResourceEvents(resource.refreshQuiet, review ? "biff-follow-ups" : undefined);
 
   /** Publish only after the server has committed the follow-up and any accompanying completion. */
   async function save(write: FollowUpWrite): Promise<boolean> {
-    if (!ref || writing.current) return false;
+    if (!review || writing.current) return false;
     writing.current = true;
     lastWrite.current = write;
     setBusy(true);
     setError("");
     try {
-      resource.setData(await trpc.review.setFollowUp.mutate({ review: ref, ...write }));
+      resource.setData(await trpc.review.setFollowUp.mutate({ review, ...write }));
       notifyResource("biff-follow-ups");
       notifyResource("biff-progress");
       return true;

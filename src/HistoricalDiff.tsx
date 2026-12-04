@@ -14,35 +14,31 @@ import { findDiffLine } from "./diffViewport";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "./useStableCallback";
 import { textSelectionShortcuts } from "./shortcutDefinitions";
-import { reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Show previously seen hunks without assigning ancestors to today's hunks. */
 export function HistoricalDiff(props: {
-  endpoint: string;
+  review: ReviewRef;
   comparisonQuery: string;
   path: string;
   location?: ReviewLine;
   onSelectHunk(line: ReviewLine): void;
   onClose(): void;
 }) {
-  const ref = reviewRef(props.endpoint);
+  const review = props.review;
   const comparison = new URLSearchParams(props.comparisonQuery);
   const head = comparison.get("head");
   const historical = {
     path: props.path,
     ...(head ? { comparison: { head, base: comparison.get("base") ?? "" } } : {}),
   };
-  const history = useResource<HunkHistory>(
-    ref
-      ? {
-          key: `${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`,
-          label: resourceLabel("Load historical hunks", ref),
-          load: (signal) =>
-            trpc.review.historicalHunks.query({ review: ref, ...historical }, { signal }),
-        }
-      : null,
-  );
+  const history = useResource<HunkHistory>({
+    key: `${reviewAlias(review)}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`,
+    label: resourceLabel("Load historical hunks", review),
+    load: (signal) => trpc.review.historicalHunks.query({ review, ...historical }, { signal }),
+  });
   const groups = useMemo(
     () => groupHunkHistory(history.data?.observations ?? []),
     [history.data?.observations],

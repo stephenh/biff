@@ -11,8 +11,10 @@ export function PullRequestStatusIndicators(props: {
   repository: string;
   number: string | number;
 }) {
-  const endpoint = `/api/github/pr/${props.repository}/${props.number}`;
-  const status = useReviewChanges(endpoint, props.status).status;
+  const status = useReviewChanges(
+    { repo: props.repository, number: Number(props.number) },
+    props.status,
+  ).status;
   if (!status) return null;
   const approved =
     status.viewerHasApproved ||

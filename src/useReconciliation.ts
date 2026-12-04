@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReconciliationStatus } from "../shared/reconciliation";
 import { useActivity } from "./activity";
-import { requireReviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /**
@@ -10,34 +11,34 @@ import { trpc } from "./trpc";
  * Files never wait for this job. Only `stale` blocks the viewer: the server is reconciling a newer comparison than the one displayed.
  */
 export function useReconciliation(
-  endpoint: string | undefined,
+  review: ReviewRef | undefined,
   head: string | undefined,
   base: string | null,
   file: string,
 ) {
-  const [result, setResult] = useState<{ endpoint: string; status: ReconciliationStatus }>();
+  const alias = review && reviewAlias(review);
+  const [result, setResult] = useState<{ alias: string; status: ReconciliationStatus }>();
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const status =
-    result &&
-    result.endpoint === endpoint &&
-    result.status.head === head &&
-    result.status.base === base
+    result && result.alias === alias && result.status.head === head && result.status.base === base
       ? result.status
       : undefined;
   useActivity({
-    scope: endpoint ? `reconciliation:${endpoint}` : undefined,
+    scope: alias ? `reconciliation:${alias}` : undefined,
     label: status
       ? `Prepare review files · ${Object.values(status.files).filter((state) => state === "ready").length}/${Object.keys(status.files).length} ready`
       : "Prepare review files",
-    loading: Boolean(endpoint) && !error && (!status || status.state === "running"),
+    loading: Boolean(review) && !error && (!status || status.state === "running"),
     error: error || status?.error,
     retry: () => void retry(),
   });
 
   useEffect(() => {
-    if (!endpoint || status?.state === "ready") return;
+    if (!review || status?.state === "ready") return;
+    const target = review;
+    const key = reviewAlias(review);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let busy = false;
@@ -53,7 +54,7 @@ export function useReconciliation(
       busy = true;
       try {
         const next = await trpc.review.reconciliation.query(
-          { review: requireReviewRef(endpoint!) },
+          { review: target },
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
@@ -63,7 +64,7 @@ export function useReconciliation(
           finished = true;
           return;
         }
-        setResult({ endpoint: endpoint!, status: next });
+        setResult({ alias: key, status: next });
         finished = next.state === "ready" || next.state === "failed";
         if (!finished)
           timer = setTimeout(() => void poll(), next.files[file] === "ready" ? 2000 : 500);
@@ -84,14 +85,14 @@ export function useReconciliation(
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [endpoint, head, base, file, attempt]);
+  }, [alias, head, base, file, attempt]);
 
   /** Retry the same comparison without remounting the diff or discarding pending user work. */
   async function retry() {
-    if (!endpoint) return;
+    if (!review) return;
     try {
-      await trpc.review.retryReconciliation.mutate({ review: requireReviewRef(endpoint) });
-      window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: endpoint }));
+      await trpc.review.retryReconciliation.mutate({ review });
+      window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: alias }));
       setAttempt((value) => value + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -101,7 +102,7 @@ export function useReconciliation(
   return {
     status,
     stale,
-    complete: !endpoint || status?.state === "ready",
+    complete: !review || status?.state === "ready",
     error: error || status?.error,
     retry,
   };

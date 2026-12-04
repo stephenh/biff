@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
 import { findReview, reviewIdentity, type ReviewId } from "../reviewStore";
+import { reviewAlias } from "../../shared/reviewAlias";
 import type { ApiContext, ProcedureContext } from "./init";
 
 /** A GitHub PR, named as `owner/name` plus its number. */
@@ -43,18 +44,20 @@ export type DurableReviewRef = typeof DurableReviewRef.infer;
  * Aliases map to a `reviews.id` through `review_aliases`. Reconciliation jobs and discussion edits stay keyed by
  * alias, because a merge can move it to another lifetime while they wait on GitHub.
  */
-export async function reviewAlias(ctx: ApiContext, ref: ReviewRef): Promise<string> {
-  if ("repo" in ref) return `${ref.repo.toLowerCase()}/${ref.number}`;
+export async function requestAlias(ctx: ApiContext, ref: ReviewRef): Promise<string> {
   // Local routes only serve registered working copies, never an arbitrary path the browser names.
-  if (!(await ctx.services.workspaces.list()).some((workspace) => workspace.id === ref.workspace)) {
+  if (
+    !("repo" in ref) &&
+    !(await ctx.services.workspaces.list()).some((workspace) => workspace.id === ref.workspace)
+  ) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Working copy not found" });
   }
-  return `jj/${ref.workspace}/${ref.id}`;
+  return reviewAlias(ref);
 }
 
 /** The lifetime a request names, created on first use. Writes use this. */
 export async function ensureReviewId(ctx: ProcedureContext, ref: ReviewRef): Promise<ReviewId> {
-  return ensureAliasReviewId(ctx, await reviewAlias(ctx, ref));
+  return ensureAliasReviewId(ctx, await requestAlias(ctx, ref));
 }
 
 /** The lifetime a request names, if it has one. Reads use this, so looking never creates a lifetime. */
@@ -62,7 +65,7 @@ export async function findReviewId(
   ctx: ProcedureContext,
   ref: ReviewRef,
 ): Promise<ReviewId | undefined> {
-  return findAliasReviewId(ctx, await reviewAlias(ctx, ref));
+  return findAliasReviewId(ctx, await requestAlias(ctx, ref));
 }
 
 /** `ensureReviewId` for an alias the procedure already holds, such as an agent session's discussion. */

@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { commentReads } from "../reviewStore";
 import { waitForReviewState } from "../reviewReconciliation";
 import { procedure } from "./init";
-import { ensureReviewId, findReviewId, reviewAlias, ReviewRef } from "./refs";
+import { ensureReviewId, findReviewId, requestAlias, ReviewRef } from "./refs";
 import { ReadKeys } from "./schemas";
 
 /** Procedures that read and acknowledge comments; they work for PRs and local reviews alike. */
@@ -13,7 +13,7 @@ export const reviewCommentProcedures = {
     .query(async (options): Promise<string[]> => {
       const storage = options.ctx.services.storage;
       if (!("repo" in options.input.review))
-        await waitForReviewState(storage, await reviewAlias(options.ctx, options.input.review));
+        await waitForReviewState(storage, await requestAlias(options.ctx, options.input.review));
       const reviewId = await findReviewId(options.ctx, options.input.review);
       return reviewId ? commentReads(storage, reviewId) : [];
     }),

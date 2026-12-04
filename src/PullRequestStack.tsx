@@ -5,6 +5,7 @@ import { ModalHeader } from "./ModalHeader";
 import { ProgressRing } from "./ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import { useResource, resourceLabel } from "./api";
+import { reviewAlias } from "../shared/reviewAlias";
 import { matchesShortcut, type Shortcut } from "./shortcuts";
 import { trpc } from "./trpc";
 
@@ -164,23 +165,15 @@ function StackStatus(props: {
   current: boolean;
   status?: PullRequestStatus;
 }) {
+  const pr = { repo: props.repository, number: props.number };
   // Neighbors read their saved status once while the stack is open; nothing saved yet shows no indicators.
   const status = useResource<PullRequestStatus | undefined>(
     props.current
       ? null
       : {
-          key: `/api/github/pr/${props.repository}/${props.number}/status`,
-          label: resourceLabel("Refresh PR status", {
-            repo: props.repository,
-            number: props.number,
-          }),
-          load: async (signal) =>
-            (
-              await trpc.pr.status.query(
-                { pr: { repo: props.repository, number: props.number } },
-                { signal },
-              )
-            ).data,
+          key: `${reviewAlias(pr)}/status`,
+          label: resourceLabel("Refresh PR status", pr),
+          load: async (signal) => (await trpc.pr.status.query({ pr }, { signal })).data,
         },
   );
   return (

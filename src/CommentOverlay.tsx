@@ -13,11 +13,12 @@ import type { useCommentReads } from "./useCommentReads";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { commentPublications, publicationPending } from "./commentPublications";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 interface Props {
-  endpoint: string;
+  pr: PullRequestRef;
   selection: CommentSelection;
   thread?: LineThread;
   reads: ReturnType<typeof useCommentReads>;
@@ -42,7 +43,8 @@ interface Props {
  */
 export function CommentOverlay(props: Props) {
   const composer = useRef<HTMLTextAreaElement>(null);
-  const scope = `local-comment:${props.endpoint}:${JSON.stringify(props.selection.line)}`;
+  const alias = reviewAlias(props.pr);
+  const scope = `local-comment:${alias}:${JSON.stringify(props.selection.line)}`;
   const { busy, setBusy, setError } = useSaveFeedback(
     scope,
     `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
@@ -117,13 +119,13 @@ export function CommentOverlay(props: Props) {
                   </>
                 ) : (
                   <EditableComment
-                    scope={`${props.endpoint}:${kind ?? "inline"}:${comment.id}`}
+                    scope={`${alias}:${kind ?? "inline"}:${comment.id}`}
                     own={Boolean(comment.own)}
                     header={<strong>{comment.user.login}</strong>}
                     body={comment.body}
                     onEdit={async (body) => {
                       await trpc.pr.changeComment.mutate({
-                        pr: requirePullRequestRef(props.endpoint),
+                        pr: props.pr,
                         id: comment.id,
                         kind: kind ?? "inline",
                         action: "edit",
@@ -133,16 +135,12 @@ export function CommentOverlay(props: Props) {
                     }}
                     onDelete={async () => {
                       await trpc.pr.changeComment.mutate({
-                        pr: requirePullRequestRef(props.endpoint),
+                        pr: props.pr,
                         id: comment.id,
                         kind: kind ?? "inline",
                         action: "delete",
                       });
-                      commentPublications.remove(
-                        props.endpoint,
-                        kind ? "comments" : "inline",
-                        comment.id,
-                      );
+                      commentPublications.remove(alias, kind ? "comments" : "inline", comment.id);
                       props.onCommentChanged();
                       props.onClose();
                     }}
@@ -152,7 +150,7 @@ export function CommentOverlay(props: Props) {
             ))}
           </CommentMessages>
         )}
-        <ActivityScope scope={`load:${props.endpoint}/review-draft`} />
+        <ActivityScope scope={`load:${alias}/review-draft`} />
         <ActivityScope scope={scope} />
         {props.thread?.needsReanchoring && (
           <p className="error">
@@ -160,8 +158,8 @@ export function CommentOverlay(props: Props) {
             kept; choose a new line to place it.
           </p>
         )}
-        <BackgroundSaveStatus scope={`github-comments:${props.endpoint}`} />
-        <BackgroundSaveStatus scope={`review-draft:${props.endpoint}`} />
+        <BackgroundSaveStatus scope={`github-comments:${alias}`} />
+        <BackgroundSaveStatus scope={`review-draft:${alias}`} />
         {props.stale && !published && (
           <p className="error" role="alert">
             This review draft belongs to an older PR head. Start a fresh draft in PR overview before
@@ -171,7 +169,7 @@ export function CommentOverlay(props: Props) {
         <label className="comment-composer">
           {kind ? "Comment on PR" : published ? "Reply" : "Comment"}
           <MentionTextarea
-            endpoint={props.endpoint}
+            pr={props.pr}
             textareaRef={composer}
             label={kind ? "Discussion comment" : published ? "Thread reply" : "Inline comment"}
             placeholder={published && !kind ? "Write a reply…" : "Write a comment…"}
@@ -201,7 +199,7 @@ export function CommentOverlay(props: Props) {
           </button>
           {published && !pending && !props.selection.embedded && (
             <ThreadResolution
-              endpoint={props.endpoint}
+              pr={props.pr}
               thread={props.thread?.comments[0]?.reviewThread}
               keys={
                 props.thread?.comments
@@ -212,10 +210,7 @@ export function CommentOverlay(props: Props) {
             />
           )}
           {published && !pending && !kind && props.thread && (
-            <FollowUpButton
-              endpoint={props.endpoint}
-              thread={`github:${props.thread.comments[0].id}`}
-            />
+            <FollowUpButton review={props.pr} thread={`github:${props.thread.comments[0].id}`} />
           )}
           {!published && props.onSaveReviewComment && (
             <button

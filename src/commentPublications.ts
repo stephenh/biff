@@ -31,16 +31,16 @@ export class CommentPublications {
 
   /** Capture one immutable append; retrying the same submission must not append it twice. */
   add(
-    endpoint: string,
+    alias: string,
     id: string,
     kind: Publication["kind"],
     comment: Omit<DiscussionComment, "id">,
     draftId?: string,
   ) {
-    let entries = this.entries.get(endpoint);
+    let entries = this.entries.get(alias);
     if (!entries) {
       entries = new Map();
-      this.entries.set(endpoint, entries);
+      this.entries.set(alias, entries);
     }
     if (entries.has(id)) return;
 
@@ -57,8 +57,8 @@ export class CommentPublications {
   }
 
   /** Install GitHub's receipt before clearing the draft, without waiting for a cached refresh. */
-  acknowledge(endpoint: string, id: string, comment: DiscussionComment) {
-    const entry = this.entries.get(endpoint)?.get(id);
+  acknowledge(alias: string, id: string, comment: DiscussionComment) {
+    const entry = this.entries.get(alias)?.get(id);
     if (!entry) return;
     entry.comment = { ...entry.comment, ...comment };
     entry.acknowledged = true;
@@ -66,8 +66,8 @@ export class CommentPublications {
   }
 
   /** A successful deletion can precede the first cached read that contains the publication. */
-  remove(endpoint: string, kind: Publication["kind"], id: number) {
-    const entries = this.entries.get(endpoint);
+  remove(alias: string, kind: Publication["kind"], id: number) {
+    const entries = this.entries.get(alias);
     if (!entries) return;
     for (const entry of entries.values()) {
       if (entry.kind === kind && entry.acknowledged && entry.comment.id === id)
@@ -83,11 +83,11 @@ export class CommentPublications {
    * must not disappear when its temporary ID becomes a GitHub ID, even after remounting.
    */
   project(
-    endpoint: string,
+    alias: string,
     conversation: Conversation | undefined,
     saves: BackgroundSave[],
   ): Conversation | undefined {
-    const entries = this.entries.get(endpoint);
+    const entries = this.entries.get(alias);
     if (!entries?.size) return conversation;
 
     const result = {
@@ -105,7 +105,7 @@ export class CommentPublications {
       if (index >= 0) entry.observed = true;
       else if (entry.observed) continue;
 
-      const receipt = saves.find((save) => save.id === `github-comments:${endpoint}:${entry.id}`);
+      const receipt = saves.find((save) => save.id === `github-comments:${alias}:${entry.id}`);
       const publication = {
         localId: entry.localId,
         draftId: entry.draftId,

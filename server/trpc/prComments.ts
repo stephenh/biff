@@ -14,7 +14,7 @@ import { updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
 import { procedure } from "./init";
-import { ensureReviewId, PullRequestRef, reviewAlias } from "./refs";
+import { ensureReviewId, PullRequestRef, requestAlias } from "./refs";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
 /** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
@@ -30,7 +30,7 @@ export const prCommentProcedures = {
     .input(type({ pr: PullRequestRef, id: "number.integer > 0", resolved: "boolean" }))
     .mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
       const storage = options.ctx.services.storage;
-      const pr = await reviewAlias(options.ctx, options.input.pr);
+      const pr = await requestAlias(options.ctx, options.input.pr);
       const conversation = await options.ctx.services.github.conversation(
         options.input.pr.repo,
         String(options.input.pr.number),
@@ -67,7 +67,7 @@ export const prCommentProcedures = {
       const github = options.ctx.services.github;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
-      const pr = await reviewAlias(options.ctx, input.pr);
+      const pr = await requestAlias(options.ctx, input.pr);
       if (!input.complete && input.resolved === undefined)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
 
@@ -214,7 +214,7 @@ export const prCommentProcedures = {
       if (input.kind === "inline") {
         await updateDiscussion(
           storage,
-          await reviewAlias(options.ctx, input.pr),
+          await requestAlias(options.ctx, input.pr),
           async (discussion) => {
             const linked = discussion.threads.find((thread) =>
               thread.messages.some((entry) => entry.published?.id === input.id),

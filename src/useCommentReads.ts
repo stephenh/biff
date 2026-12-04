@@ -3,8 +3,12 @@ import { useResource, resourceLabel } from "./api";
 import type { LineThread } from "./lineComments";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
-import { agentReviewId, reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
+
+/** Whose receipts to read: a PR or local review, or an agent review session, which keeps its own. */
+export type CommentReadsOwner = ReviewRef | { session: string };
 
 /**
  * Explicit message receipts share one durable source across dashboard and thread views.
@@ -12,26 +16,31 @@ import { trpc } from "./trpc";
  * Queue snapshots per thread, retaining optimistic intent across modal dismissal and navigation.
  */
 export function useCommentReads(
-  endpoint: string | undefined,
+  owner: CommentReadsOwner | undefined,
   threads: LineThread[],
   receipts?: string[],
 ) {
-  const receiptsApi = endpoint ? commentReadsApi(endpoint) : undefined;
+  const receiptsApi = owner && commentReadsApi(owner);
   const resource = useResource<string[]>(
     !receiptsApi
       ? null
-      : { key: `${endpoint}/comment-reads`, label: receiptsApi.label, load: receiptsApi.load },
+      : {
+          key: `${receiptsApi.key}/comment-reads`,
+          label: receiptsApi.label,
+          load: receiptsApi.load,
+        },
   );
-  const [saved, setSaved] = useState<{ endpoint: string; keys: string[] }>();
-  const scope = `comment-reads:${endpoint}`;
+  const key = receiptsApi?.key;
+  const [saved, setSaved] = useState<{ key: string; keys: string[] }>();
+  const scope = `comment-reads:${key}`;
   const known = useMemo(
     () =>
       new Set([
         ...(resource.data ?? []),
         ...(receipts ?? []),
-        ...(saved && saved.endpoint === endpoint ? saved.keys : []),
+        ...(saved && saved.key === key ? saved.keys : []),
       ]),
-    [resource.data, receipts, saved, endpoint],
+    [resource.data, receipts, saved, key],
   );
   const values = useMemo(
     () =>
@@ -46,19 +55,14 @@ export function useCommentReads(
   const queue = useOptimisticSave(scope, values);
 
   useEffect(() => {
-    if (endpoint && resource.data)
+    if (key && resource.data)
       setSaved((previous) => ({
-        endpoint,
-        keys: [
-          ...new Set([
-            ...(previous?.endpoint === endpoint ? previous.keys : []),
-            ...resource.data!,
-          ]),
-        ],
+        key,
+        keys: [...new Set([...(previous?.key === key ? previous.keys : []), ...resource.data!])],
       }));
-  }, [endpoint, resource.data]);
+  }, [key, resource.data]);
 
-  useResourceEvents(resource.refreshQuiet, endpoint ? "biff-comment-reads" : undefined, 15000);
+  useResourceEvents(resource.refreshQuiet, key ? "biff-comment-reads" : undefined, 15000);
 
   /** Snapshot exact displayed IDs: a reply arriving during this save remains unread. */
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
@@ -99,23 +103,22 @@ export function useCommentReads(
   };
 }
 
-/** Agent review sessions keep receipts per session; PRs and local reviews keep them per review. Other endpoints have none. */
-function commentReadsApi(endpoint: string) {
-  const session = agentReviewId(endpoint);
-  if (session) {
+/** Agent review sessions keep receipts per session; PRs and local reviews keep them per review. */
+function commentReadsApi(owner: CommentReadsOwner) {
+  if ("session" in owner) {
+    const id = owner.session;
     return {
+      key: `agent-session/${id}`,
       label: "Load comment read state",
-      load: (signal: AbortSignal) =>
-        trpc.agentReview.commentReads.query({ id: session }, { signal }),
-      save: (keys: string[]) => trpc.agentReview.saveCommentReads.mutate({ id: session, keys }),
+      load: (signal: AbortSignal) => trpc.agentReview.commentReads.query({ id }, { signal }),
+      save: (keys: string[]) => trpc.agentReview.saveCommentReads.mutate({ id, keys }),
     };
   }
-  const ref = reviewRef(endpoint);
-  if (!ref) return undefined;
   return {
-    label: resourceLabel("Load comment read state", ref),
-    load: (signal: AbortSignal) => trpc.review.commentReads.query({ review: ref }, { signal }),
-    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ review: ref, keys }),
+    key: reviewAlias(owner),
+    label: resourceLabel("Load comment read state", owner),
+    load: (signal: AbortSignal) => trpc.review.commentReads.query({ review: owner }, { signal }),
+    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ review: owner, keys }),
   };
 }
 

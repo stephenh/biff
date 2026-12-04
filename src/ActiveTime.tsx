@@ -8,7 +8,8 @@ import {
 } from "./activeTimeTracker";
 import { useResource, resourceLabel } from "./api";
 import { useResourceEvents } from "./resourceEvents";
-import { reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Heartbeats are also flush points; the tracker computes exact ends from the last input. */
@@ -16,19 +17,15 @@ const heartbeatMs = 30_000;
 const inputEvents = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
 
 /** Record attention on this review and show the lifetime's total active time. */
-export function ActiveTime(props: { endpoint: string; head: string | null }) {
-  const ref = reviewRef(props.endpoint);
-  const summary = useResource<ActiveTimeSummary>(
-    ref
-      ? {
-          key: `${props.endpoint}/active-time`,
-          label: resourceLabel("Load review time", ref),
-          load: (signal) => trpc.review.activeTime.query({ review: ref }, { signal }),
-        }
-      : null,
-  );
+export function ActiveTime(props: { review: ReviewRef; head: string | null }) {
+  const review = props.review;
+  const summary = useResource<ActiveTimeSummary>({
+    key: `${reviewAlias(review)}/active-time`,
+    label: resourceLabel("Load review time", review),
+    load: (signal) => trpc.review.activeTime.query({ review }, { signal }),
+  });
   useResourceEvents(summary.refreshQuiet, activeTimeChannel);
-  useActiveTimeTracking(props.endpoint, props.head);
+  useActiveTimeTracking(review, props.head);
 
   const totalMs = summary.data?.totalMs ?? 0;
   if (!totalMs) return null;
@@ -43,9 +40,10 @@ export function ActiveTime(props: { endpoint: string; head: string | null }) {
  * Count time only while this tab is visible, focused, and receiving recent input.
  *
  * Requiring focus means two reviews visible side by side cannot both earn time.
- * A changed endpoint or head ends the current segment through effect cleanup.
+ * A changed review or head ends the current segment through effect cleanup.
  */
-function useActiveTimeTracking(endpoint: string, head: string | null) {
+function useActiveTimeTracking(review: ReviewRef, head: string | null) {
+  const alias = reviewAlias(review);
   useEffect(() => {
     const tracker = new ActiveTimeTracker();
 
@@ -56,7 +54,7 @@ function useActiveTimeTracking(endpoint: string, head: string | null) {
       if (attentive()) tracker.input(Date.now(), head);
     }
     function persist() {
-      saveActiveTime(endpoint, tracker.take());
+      saveActiveTime(review, tracker.take());
     }
     function heartbeat() {
       tracker.tick(Date.now());
@@ -99,7 +97,7 @@ function useActiveTimeTracking(endpoint: string, head: string | null) {
       window.clearInterval(timer);
       pause();
     };
-  }, [endpoint, head]);
+  }, [alias, head]);
 }
 
 /** I.e. "Active review time · a1b2c3d4: 30m · e5f6a7b8: 12m". */

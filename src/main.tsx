@@ -9,6 +9,7 @@ import { WorkspaceCollaboration } from "./WorkspaceCollaboration";
 import { useNavigationShortcuts } from "./useNavigationShortcuts";
 import { NavigationTarget, ShellNavigation } from "./ShellNavigation";
 import { pullRequestRoute, workspaceRoute } from "./fileRoute";
+import { migrateBrowserStorage } from "./migrateBrowserStorage";
 import "./style.css";
 
 /** A plain SPA shell: every review has a normal URL and browser history. */
@@ -102,4 +103,10 @@ function WorkspaceRoute(props: { id: string }) {
   );
 }
 
+// Before any draft store reads its saved copy.
+try {
+  migrateBrowserStorage();
+} catch {
+  // Unavailable storage leaves nothing to migrate; the stores report their own failures.
+}
 createRoot(document.getElementById("root")!).render(<App />);

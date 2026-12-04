@@ -9,7 +9,7 @@ import { trpc } from "./trpc";
 /** Persistent entry points to stable local repository directories. */
 export function WorkingCopies() {
   const resource = useResource<WorkingCopy[]>({
-    key: "/api/workspaces",
+    key: "working-copies",
     label: "Load working copies",
     load: () => trpc.workspaces.list.query(),
   });

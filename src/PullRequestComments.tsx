@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DraftComment, PullRequest } from "../shared/types";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import type { CodeLocation } from "./navigation";
 import type { CommentSelection } from "./lineComments";
 import type { useConversation } from "./useConversation";
@@ -17,8 +19,8 @@ import { GitHubCommentThread } from "./GitHubCommentThread";
 
 /** Feed PR discussions into the same list, keyboard navigation, and thread detail as file comments. */
 export function PullRequestComments(props: {
-  endpoint: string;
-  pr: PullRequest;
+  pr: PullRequestRef;
+  pullRequest: PullRequest;
   conversation: ReturnType<typeof useConversation>;
   local?: ReturnType<typeof useLocalDiscussion>;
   unreadOnly?: boolean;
@@ -30,21 +32,22 @@ export function PullRequestComments(props: {
   onReanchorDraft?(id: string): void;
 }) {
   const [active, setActive] = useState<CommentSelection>();
+  const alias = reviewAlias(props.pr);
   const threads = useMemo(
     () =>
       buildDiscussionThreads(
         props.conversation.data,
         buildThreads(props.conversation.data, props.drafts ?? []),
-        props.pr.user.login,
+        props.pullRequest.user.login,
       ),
-    [props.conversation.data, props.pr.user.login, props.drafts],
+    [props.conversation.data, props.pullRequest.user.login, props.drafts],
   );
-  const reads = useCommentReads(props.endpoint, threads, props.conversation.data?.commentReads);
+  const reads = useCommentReads(props.pr, threads, props.conversation.data?.commentReads);
   const allThreads = useMemo(
     () => [...reads.threads, ...(props.local?.allThreads ?? [])],
     [reads.threads, props.local?.allThreads],
   );
-  const saveScope = `thread-resolution:${props.endpoint}`;
+  const saveScope = `thread-resolution:${alias}`;
   const resolutions = useThreadResolutions(saveScope, allThreads, resolve);
   const files = useMemo(
     () =>
@@ -62,8 +65,7 @@ export function PullRequestComments(props: {
   /** Local and GitHub threads retain their own permission and persistence contracts. */
   async function resolve(id: string, resolved: boolean, keys?: string[], complete = false) {
     if (id.startsWith("local:") && props.local) await props.local.resolveThread(id, resolved, keys);
-    else
-      await saveThreadResolution(props.endpoint, props.conversation, id, resolved, keys, complete);
+    else await saveThreadResolution(props.pr, props.conversation, id, resolved, keys, complete);
   }
 
   /** Opening a conversation does not acknowledge its unread messages. */
@@ -80,7 +82,7 @@ export function PullRequestComments(props: {
     active && thread ? (
       <GitHubCommentThread
         key={thread.id}
-        endpoint={props.endpoint}
+        pr={props.pr}
         thread={thread}
         selection={active}
         reads={reads}
@@ -102,19 +104,19 @@ export function PullRequestComments(props: {
       path=""
       threads={resolutions.threads}
       saveScope={saveScope}
-      publicationScope={`github-comments:${props.endpoint}`}
+      publicationScope={`github-comments:${alias}`}
       reviewOnly
       unreadOnly={props.unreadOnly}
       threadContent={content}
       activeThreadId={active?.threadId ?? props.local?.activeThreadId}
-      activityScope={`load:${props.endpoint}/conversation`}
+      activityScope={`load:${alias}/conversation`}
       loading={!props.conversation.data && props.conversation.loading}
       error={props.conversation.error || reads.error}
       onRetry={props.conversation.refresh}
       onGoToCode={props.onGoToCode}
       context={
         <>
-          <strong>{props.pr.title}</strong>
+          <strong>{props.pullRequest.title}</strong>
           {props.drafts
             ?.filter((draft) => draft.needsReanchoring && draft.id)
             .map((draft) => (

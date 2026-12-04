@@ -1,9 +1,10 @@
+import type { ReviewRef } from "../server/trpc/refs";
 import { useFollowUps } from "./useFollowUps";
 import { ActivityScope } from "./ActivityStatus";
 
 /** Follow-up belongs to the thread; resolving it or editing a reply does not clear this choice. */
-export function FollowUpButton(props: { endpoint: string; thread: string }) {
-  const followUps = useFollowUps(props.endpoint);
+export function FollowUpButton(props: { review: ReviewRef; thread: string }) {
+  const followUps = useFollowUps(props.review);
   const flagged = followUps.hasThread(props.thread);
   return (
     <>

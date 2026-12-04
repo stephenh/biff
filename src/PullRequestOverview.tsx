@@ -1,7 +1,8 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { PullRequest, PullRequestStatus, ReviewSubmission } from "../shared/types";
 import type { ReviewDraft, ReviewDraftState } from "./reviewDraft";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import { MentionTextarea } from "./MentionTextarea";
 import { OverviewDialog } from "./OverviewDialog";
@@ -23,8 +24,8 @@ const reviewIntents = new Map<string, ReviewIntent>();
 
 /** PR metadata and review submission stay separate from browsing comment threads. */
 export function PullRequestOverview(props: {
-  endpoint: string;
-  pr: PullRequest;
+  pr: PullRequestRef;
+  pullRequest: PullRequest;
   status?: PullRequestStatus;
   draftState: ReviewDraftState;
   onClose(): void;
@@ -35,7 +36,8 @@ export function PullRequestOverview(props: {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const submitting = useRef(false);
-  const scope = `github-review:${props.endpoint}`;
+  const alias = reviewAlias(props.pr);
+  const scope = `github-review:${alias}`;
   const receipts = useSyncExternalStore(
     (listener) => backgroundSaves.subscribe(listener),
     () => backgroundSaves.getSnapshot(),
@@ -50,7 +52,7 @@ export function PullRequestOverview(props: {
   );
   const stale = !props.draftState.loaded;
   const included = draft.comments.filter((comment) => !comment.needsReanchoring);
-  const changes = useReviewChanges(props.endpoint, props.status);
+  const changes = useReviewChanges(props.pr, props.status);
 
   /** Each review action submits the same draft with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
@@ -61,22 +63,22 @@ export function PullRequestOverview(props: {
     try {
       const sent = structuredClone({
         ...draft,
-        commitId: props.pr.head.sha,
-        baseCommitId: props.pr.base.sha,
+        commitId: props.pullRequest.head.sha,
+        baseCommitId: props.pullRequest.base.sha,
         comments: included,
       });
-      const submission = await submissionId(props.endpoint, event, sent);
+      const submission = await submissionId(alias, event, sent);
       const id = submission.id;
       reviewIntents.set(`${scope}:${id}`, { id, scope, event, draft: sent });
       backgroundSaves.submit(
         scope,
-        props.endpoint,
+        alias,
         id,
-        `Submit review ${props.pr.number}`,
+        `Submit review ${props.pullRequest.number}`,
         async () => {
           await props.draftState.flush();
           const result = await trpc.pr.submitReview.mutate({
-            pr: requirePullRequestRef(props.endpoint),
+            pr: props.pr,
             ...sent,
             event,
             submissionId: id,
@@ -90,9 +92,7 @@ export function PullRequestOverview(props: {
             /* Publication is acknowledged even if browser cleanup fails. */
           }
           props.onSubmitted?.();
-          window.dispatchEvent(
-            new CustomEvent("biff-review-submitted", { detail: props.endpoint }),
-          );
+          window.dispatchEvent(new CustomEvent("biff-review-submitted", { detail: alias }));
         },
       );
       props.onClose();
@@ -105,21 +105,22 @@ export function PullRequestOverview(props: {
   }
 
   return (
-    <OverviewDialog title={props.pr.title} busy={starting} onClose={props.onClose}>
+    <OverviewDialog title={props.pullRequest.title} busy={starting} onClose={props.onClose}>
       <ReReviewNotice status={props.status} />
       <p className="muted">
-        {props.pr.user.login} · {props.pr.state} · {props.pr.head.ref} → {props.pr.base.ref}
+        {props.pullRequest.user.login} · {props.pullRequest.state} · {props.pullRequest.head.ref} →{" "}
+        {props.pullRequest.base.ref}
       </p>
-      <Markdown className="pr-description" body={props.pr.body || "No description."} />
+      <Markdown className="pr-description" body={props.pullRequest.body || "No description."} />
       <ActivityStatus
-        scope={`load:${props.endpoint}/review-draft`}
+        scope={`load:${alias}/review-draft`}
         label="Load review draft"
         loading={!props.draftState.loaded}
         error={storageError}
         retry={() => void props.draftState.retryLoad()}
       />
       <ActivityStatus
-        label={`Submit review #${props.pr.number}`}
+        label={`Submit review #${props.pullRequest.number}`}
         kind="saving"
         loading={starting}
         error={error}
@@ -170,7 +171,7 @@ export function PullRequestOverview(props: {
         <label>
           Summary
           <MentionTextarea
-            endpoint={props.endpoint}
+            pr={props.pr}
             label="Review summary"
             value={draft.body}
             onValueChange={(body) => setDraft((current) => ({ ...current, body }))}
@@ -198,7 +199,7 @@ export function PullRequestOverview(props: {
               </button>
             </div>
             <MentionTextarea
-              endpoint={props.endpoint}
+              pr={props.pr}
               label={`Draft comment ${index + 1}`}
               value={entry.body}
               onValueChange={(body) =>
@@ -252,7 +253,7 @@ export function PullRequestOverview(props: {
               <button
                 aria-label="Mark Reviewed"
                 title="Acknowledge new changes in Biff without submitting to GitHub"
-                onClick={() => changes.markReviewed(props.pr.head.sha, props.onSubmitted)}
+                onClick={() => changes.markReviewed(props.pullRequest.head.sha, props.onSubmitted)}
               >
                 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path d="m4 8 2.5 2.5L12 5" />
@@ -294,7 +295,7 @@ function acknowledgeCoveredReviews(published: ReviewIntent) {
 
 /** Recover the same publication after a lost response, including after a browser or service restart. */
 async function submissionId(
-  endpoint: string,
+  alias: string,
   event: ReviewSubmission["event"],
   draft: ReviewDraft,
 ): Promise<{ id: string; key: string }> {
@@ -311,7 +312,7 @@ async function submissionId(
   const hash = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join(
     "",
   );
-  const key = `biff:review-submission:${endpoint}:${hash}`;
+  const key = `biff:review-submission:${alias}:${hash}`;
   const existing = localStorage.getItem(key);
   if (existing) return { id: existing, key };
   const id = crypto.randomUUID();

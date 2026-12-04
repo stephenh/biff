@@ -14,7 +14,7 @@ import { FollowUpButton } from "./FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
 import { subscribeDiscussion } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
-import { reviewRef } from "./reviewRefs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 interface Snapshot {
@@ -28,18 +28,18 @@ interface Snapshot {
  * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
  */
 export function useLocalDiscussion(
-  endpoint: string | undefined,
+  review: ReviewRef | undefined,
   snapshot: Snapshot,
   onChanged?: () => void,
   onOpenFromList?: (selection: CommentSelection) => void,
 ) {
-  const ref = endpoint ? reviewRef(endpoint) : undefined;
+  const alias = review && reviewAlias(review);
   const resource = useResource<Discussion>(
-    ref
+    review
       ? {
-          key: `${endpoint}/discussion`,
-          label: resourceLabel("Load local comments", ref),
-          load: (signal) => trpc.review.discussion.query({ review: ref }, { signal }),
+          key: `${alias}/discussion`,
+          label: resourceLabel("Load local comments", review),
+          load: (signal) => trpc.review.discussion.query({ review }, { signal }),
         }
       : null,
     { reconcile: latestDiscussion },
@@ -61,21 +61,21 @@ export function useLocalDiscussion(
 
   useEffect(() => {
     setActive(undefined);
-  }, [endpoint, snapshot.commitId, snapshot.baseCommitId]);
+  }, [alias, snapshot.commitId, snapshot.baseCommitId]);
   useEffect(() => {
-    if (!ref) return;
-    const unsubscribe = subscribeDiscussion(ref, resource.setData);
+    if (!review) return;
+    const unsubscribe = subscribeDiscussion(review, resource.setData);
     window.addEventListener("focus", resource.refresh);
     return () => {
       unsubscribe();
       window.removeEventListener("focus", resource.refresh);
     };
-  }, [endpoint]);
+  }, [alias]);
 
   /** A comment remains local until a separate publish request succeeds. */
   async function mutate(change: (ref: ReviewRef) => Promise<Discussion>): Promise<void> {
-    if (!ref) throw new Error("Open All changes to comment on this review.");
-    const result = await change(ref);
+    if (!review) throw new Error("Open All changes to comment on this review.");
+    const result = await change(review);
     resource.setData(result);
     onChanged?.();
     if (result.publicationError) throw new Error(result.publicationError);
@@ -150,7 +150,7 @@ export function useLocalDiscussion(
       })),
     [data?.threads, snapshot.commitId, snapshot.baseCommitId],
   );
-  const reads = useCommentReads(endpoint, threads, data?.commentReads);
+  const reads = useCommentReads(review, threads, data?.commentReads);
   const visibleThreads = useMemo(() => {
     const visible = new Set(
       data?.threads
@@ -160,12 +160,12 @@ export function useLocalDiscussion(
     return reads.threads.filter((entry) => visible.has(entry.id));
   }, [reads.threads, data?.threads, snapshot.commitId, snapshot.baseCommitId]);
 
-  const controls = endpoint && (
+  const controls = review && (
     <button onClick={() => setPanelOpen((open) => !open)}>
       Local comments ({data?.threads.length ?? 0})
     </button>
   );
-  const discussion = endpoint && (
+  const discussion = review && (
     <section>
       <h3>Local comments ({data?.threads.length ?? 0})</h3>
       <ActivityScope scope={resource.activity} />
@@ -181,7 +181,7 @@ export function useLocalDiscussion(
             {isOutdated(entry, snapshot) ? " · Outdated snapshot" : ""}
           </button>
           <ThreadPublication thread={entry} />
-          <FollowUpButton endpoint={endpoint!} thread={`local:${entry.id}`} />
+          <FollowUpButton review={review} thread={`local:${entry.id}`} />
           <button className="comment-preview" onClick={() => openFromList(entry)}>
             <Markdown body={entry.messages[0].body} preview />
           </button>
@@ -189,12 +189,12 @@ export function useLocalDiscussion(
       ))}
     </section>
   );
-  const composer = endpoint && active && (
+  const composer = review && active && (
     <LocalThreadDialog
       reads={reads}
-      key={`${endpoint}:${active.threadId ?? JSON.stringify(active.line)}`}
-      endpoint={endpoint}
-      reviewId={data?.identity.id ?? endpoint}
+      key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
+      review={review}
+      reviewId={data?.identity.id ?? reviewAlias(review)}
       selection={active}
       thread={thread}
       outdated={Boolean(thread && isOutdated(thread, snapshot))}
@@ -246,7 +246,7 @@ export function useLocalDiscussion(
       }
     />
   );
-  const content = endpoint && (
+  const content = review && (
     <>
       {panelOpen && (
         <aside
@@ -298,7 +298,7 @@ export function useLocalDiscussion(
  */
 function LocalThreadDialog(props: {
   reads: ReturnType<typeof useCommentReads>;
-  endpoint: string;
+  review: ReviewRef;
   reviewId: string;
   selection: CommentSelection;
   thread?: ReviewThread;
@@ -399,7 +399,7 @@ function LocalThreadDialog(props: {
           {props.thread?.messages.map((message) => (
             <article className="discussion-comment" key={message.id}>
               <EditableComment
-                scope={`${props.endpoint}:${message.id}`}
+                scope={`${reviewAlias(props.review)}:${message.id}`}
                 own={message.author === "user"}
                 header={
                   <>
@@ -450,7 +450,7 @@ function LocalThreadDialog(props: {
             </button>
           )}
           {props.thread && (
-            <FollowUpButton endpoint={props.endpoint} thread={`local:${props.thread.id}`} />
+            <FollowUpButton review={props.review} thread={`local:${props.thread.id}`} />
           )}
         </div>
         {props.thread && pending > 0 && (

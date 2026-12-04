@@ -1,14 +1,20 @@
 import { useMemo } from "react";
 import type { PullRequestStatus } from "../shared/types";
 import { useOptimisticSave } from "./useOptimisticSave";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
+/**
+ * One save queue for every PR's acknowledgment, keyed by PR alias.
+ *
+ * Acknowledging newer changes during an older save serializes behind it rather than racing it.
+ */
 export const reviewChangesScope = "review-changes";
 
 /** Share explicit acknowledgment across headers, dialogs, and inbox rows without treating browsing as review. */
-export function useReviewChanges(endpoint: string, status?: PullRequestStatus) {
-  const key = reviewChangesKey(endpoint);
+export function useReviewChanges(pr: PullRequestRef, status?: PullRequestStatus) {
+  const key = reviewAlias(pr);
   const saved = useMemo(
     () => new Map([[key, reviewChangesValue(status)]]),
     [key, status?.viewerNewChanges, status?.newChangesVersion],
@@ -34,23 +40,18 @@ export function useReviewChanges(endpoint: string, status?: PullRequestStatus) {
       reviewChangesValue(status),
       async () => {
         await trpc.inbox.acknowledgeChanges.mutate({
-          pr: requirePullRequestRef(endpoint),
+          pr,
           head,
           version,
         });
         // Refresh failures cannot undo the acknowledged write.
         onSaved?.();
       },
-      `Mark changes reviewed · ${endpoint.replace("/api/github/pr/", "")}`,
+      `Mark changes reviewed · ${pr.repo} #${pr.number}`,
     );
   }
 
   return { status: current, markReviewed };
-}
-
-/** Serialize acknowledgments per PR, including an acknowledgment of newer changes during an older save. */
-export function reviewChangesKey(endpoint: string): string {
-  return endpoint.toLowerCase();
 }
 
 /** An optimistic acknowledgment covers its version, never a newer comparison. */

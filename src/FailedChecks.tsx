@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { FailedCheck } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
+import { reviewAlias } from "../shared/reviewAlias";
 import { ModalHeader } from "./ModalHeader";
 import { ActivityScope } from "./ActivityStatus";
 import { trpc } from "./trpc";
@@ -13,19 +14,13 @@ import { trpc } from "./trpc";
 export function FailedChecks(props: { repository: string; number: string | number }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const pr = { repo: props.repository, number: Number(props.number) };
   const checks = useResource<FailedCheck[]>(
     open
       ? {
-          key: `/api/github/pr/${props.repository}/${props.number}/failed-checks`,
-          label: resourceLabel("Load failed CI checks", {
-            repo: props.repository,
-            number: Number(props.number),
-          }),
-          load: (signal) =>
-            trpc.pr.failedChecks.query(
-              { pr: { repo: props.repository, number: Number(props.number) } },
-              { signal },
-            ),
+          key: `${reviewAlias(pr)}/failed-checks`,
+          label: resourceLabel("Load failed CI checks", pr),
+          load: (signal) => trpc.pr.failedChecks.query({ pr }, { signal }),
         }
       : null,
   );

@@ -4,7 +4,8 @@ import type { LocalReview } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
-import { reviewRef } from "./reviewRefs";
+import type { PullRequestRef, ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /**
@@ -12,9 +13,9 @@ import { trpc } from "./trpc";
  *
  * Opening either review discovers associations from recorded immutable commit IDs.
  */
-export function ReviewLifetime(props: { snapshot: LocalReview; endpoint: string }) {
-  const resource = useReviewIdentity(props.endpoint);
-  const scope = `new-review:${props.endpoint}`;
+export function ReviewLifetime(props: { snapshot: LocalReview; review: ReviewRef }) {
+  const resource = useReviewIdentity(props.review);
+  const scope = `new-review:${reviewAlias(props.review)}`;
   const { busy, setBusy, setError } = useSaveFeedback(
     scope,
     "Start new review",
@@ -69,8 +70,8 @@ export function ReviewLifetime(props: { snapshot: LocalReview; endpoint: string 
 }
 
 /** Show the discovered local association without inferring it from branch names. */
-export function LinkedLocalReview(props: { endpoint: string }) {
-  const resource = useReviewIdentity(props.endpoint);
+export function LinkedLocalReview(props: { pr: PullRequestRef }) {
+  const resource = useReviewIdentity(props.pr);
   const identity = resource.data;
   if (!identity?.local || identity.closed) return null;
   // The server derives the comparison base from the durable PR association.
@@ -121,20 +122,16 @@ function ReviewOptions(props: { children: ReactNode }) {
 }
 
 /** Returning from the other view should reveal an association discovered in that tab. */
-function useReviewIdentity(endpoint: string) {
-  const ref = reviewRef(endpoint);
-  const resource = useResource<ReviewIdentity>(
-    ref
-      ? {
-          key: `${endpoint}/identity`,
-          label: resourceLabel("Find linked review", ref),
-          load: (signal) => trpc.review.identity.query({ review: ref }, { signal }),
-        }
-      : null,
-  );
+function useReviewIdentity(review: ReviewRef) {
+  const alias = reviewAlias(review);
+  const resource = useResource<ReviewIdentity>({
+    key: `${alias}/identity`,
+    label: resourceLabel("Find linked review", review),
+    load: (signal) => trpc.review.identity.query({ review }, { signal }),
+  });
   useEffect(() => {
     window.addEventListener("focus", resource.refresh);
     return () => window.removeEventListener("focus", resource.refresh);
-  }, [endpoint]);
+  }, [alias]);
   return resource;
 }

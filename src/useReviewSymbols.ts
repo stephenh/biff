@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { SymbolIndex } from "../shared/symbols";
-import { requireReviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
-/** The review to index, by its endpoint such as `/api/github/pr/acme/app/12`, and the comparison it shows. */
+/** The review to index and the comparison it shows. */
 export interface ReviewSymbolSource {
-  endpoint: string;
+  review: ReviewRef;
   head: string;
   base?: string;
   single?: boolean;
@@ -47,13 +48,14 @@ export function useReviewSymbols(
       }),
     [source?.head, source?.base, source?.single, manifest],
   );
-  const endpoint = source?.endpoint;
+  const alias = source && reviewAlias(source.review);
   const [result, setResult] = useState<{ key: string; index: SymbolIndex }>();
   const [attempt, setAttempt] = useState(0);
-  const key = useMemo(() => `${endpoint}:${body}`, [endpoint, body]);
+  const key = useMemo(() => `${alias}:${body}`, [alias, body]);
 
   useEffect(() => {
-    if (!endpoint || !painted) return;
+    if (!source || !painted) return;
+    const review = source.review;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let retry = attempt > 0;
@@ -73,7 +75,7 @@ export function useReviewSymbols(
           files: { path: string; oldPath: string }[];
         };
         const index: unknown = await trpc.review.symbols.mutate(
-          { review: requireReviewRef(endpoint!), ...query, retry },
+          { review, ...query, retry },
           { signal: controller.signal },
         );
         if (!isSymbolIndex(index)) throw new Error("Invalid symbol index response");
@@ -113,12 +115,12 @@ export function useReviewSymbols(
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [endpoint, body, painted, attempt, key]);
+  }, [alias, body, painted, attempt, key]);
 
   return {
     index: result?.key === key ? result.index : { ...emptyIndex, total: files.length },
     retry: () => setAttempt((value) => value + 1),
-    scope: `symbols:${endpoint}:${source?.head}:${source?.base}:${source?.single === true}`,
+    scope: `symbols:${alias}:${source?.head}:${source?.base}:${source?.single === true}`,
   };
 }
 

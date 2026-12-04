@@ -82,7 +82,8 @@ import { SymbolNavigationContext } from "./useDiffSymbols";
 import { symbolLookup } from "./diffSymbols";
 import type { ReviewSymbol } from "../shared/symbols";
 import { useReviewNavigation, type ReviewNavigationTarget } from "./useReviewNavigation";
-import { pullRequestRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Review pages host Find in their source toolbar; standalone viewers keep it in the diff toolbar. */
@@ -90,9 +91,10 @@ export const SearchControlTarget = createContext<HTMLElement | null>(null);
 
 export interface ViewerProps {
   symbolSource?: ReviewSymbolSource;
-  historicalEndpoint?: string;
-  sinceReviewEndpoint?: string;
-  progressEndpoint?: string;
+  /** The review whose progress, follow-ups, and comments this diff shows; absent for a plain diff. */
+  review?: ReviewRef;
+  /** Offer previously seen hunks, which only a review's full comparison can match. */
+  historical?: boolean;
   progressHead?: string;
   reconciliation?: boolean;
   comparisonBase?: string;
@@ -130,14 +132,9 @@ export interface ViewerProps {
 export function Viewer(props: ViewerProps) {
   const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
+  const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() =>
-    groupFiles(
-      parseInput(
-        props.patch,
-        props.whitespaceHidden,
-        props.source ?? props.progressEndpoint ?? "Imported patch",
-      ),
-    ),
+    groupFiles(parseInput(props.patch, props.whitespaceHidden, props.source ?? "Imported patch")),
   );
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);
@@ -151,7 +148,7 @@ export function Viewer(props: ViewerProps) {
     onNavigate: restoreNavigation,
   });
   const searchOrigin = useRef<ReviewNavigationTarget | undefined>(undefined);
-  const followUps = useFollowUps(props.progressEndpoint);
+  const followUps = useFollowUps(props.review);
   const [followUpsOpen, setFollowUpsOpen] = useState(false);
   const [selectedFollowUp, setSelectedFollowUp] = useState("");
   const initialFollowUp = useRef(false);
@@ -173,12 +170,12 @@ export function Viewer(props: ViewerProps) {
   );
   const index = position.fileIndex;
   const reconciliation = useReconciliation(
-    props.reconciliation ? props.progressEndpoint : undefined,
+    props.reconciliation ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? null,
     files[index]?.name ?? "",
   );
-  const progress = useChangeProgress(files, props.progressEndpoint, props.progressHead);
+  const progress = useChangeProgress(files, props.review, props.progressHead);
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{
@@ -187,19 +184,18 @@ export function Viewer(props: ViewerProps) {
     request: number;
   }>();
   const history = useHunkHistory(
-    props.historicalEndpoint,
+    props.historical ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? "",
     reconciliation.complete,
   );
-  const sinceReviewPr = props.sinceReviewEndpoint
-    ? pullRequestRef(props.sinceReviewEndpoint)
-    : undefined;
+  // Only GitHub records when the reader last submitted a review.
+  const sinceReviewPr = props.review && "repo" in props.review ? props.review : undefined;
   // The head and base only make the key unique per comparison; the server reads the latest review.
   const sinceReview = useResource<SinceReview>(
     sinceReviewPr && reconciliation.complete
       ? {
-          key: `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`,
+          key: `${alias}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`,
           label: resourceLabel("Load changes since your review", sinceReviewPr),
           load: (signal) => trpc.pr.sinceReview.query({ pr: sinceReviewPr }, { signal }),
         }
@@ -212,11 +208,10 @@ export function Viewer(props: ViewerProps) {
       ? sinceReview.data.hunks
       : [];
   useEffect(() => {
-    if (!props.sinceReviewEndpoint) return;
+    if (!sinceReviewPr) return;
     /** Submission receipts refresh history without moving the reader's current position. */
     function refreshHistory(event: Event) {
-      if ((event as CustomEvent<string>).detail === props.sinceReviewEndpoint)
-        sinceReview.refresh();
+      if ((event as CustomEvent<string>).detail === alias) sinceReview.refresh();
     }
     window.addEventListener("biff-review-submitted", refreshHistory);
     const timer = window.setInterval(sinceReview.refreshQuiet, 5000);
@@ -224,7 +219,7 @@ export function Viewer(props: ViewerProps) {
       window.clearInterval(timer);
       window.removeEventListener("biff-review-submitted", refreshHistory);
     };
-  }, [props.sinceReviewEndpoint, sinceReview.refresh, sinceReview.refreshQuiet]);
+  }, [sinceReviewPr && alias, sinceReview.refresh, sinceReview.refreshQuiet]);
   const [nearbyOpen, setNearbyOpen] = useState(false);
   const [deletionPeek, setDeletionPeek] = useState(false);
   const [unmodifiedOpen, setUnmodifiedOpen] = useState(false);
@@ -289,7 +284,7 @@ export function Viewer(props: ViewerProps) {
   const fileSearchOpen = fileSearch?.file === file;
   const fileSearchQuery = fileSearchOpen ? fileSearch.query : "";
   const sourceThreads = props.commentThreads ?? props.inlineThreads ?? [];
-  const resolutionScope = `thread-resolution:${props.progressEndpoint ?? props.source ?? "Example changes"}`;
+  const resolutionScope = `thread-resolution:${alias ?? props.source ?? "Example changes"}`;
   const resolutions = useThreadResolutions(resolutionScope, sourceThreads, props.onResolveComment);
   const commentThreads = resolutions.threads;
   const unreadThreadsByFile = useMemo(
@@ -407,7 +402,7 @@ export function Viewer(props: ViewerProps) {
   // Cursor movement must not reclassify every file in a large review.
   const reviewedFiles = useMemo<Record<string, FileViewedState>>(
     () =>
-      props.progressEndpoint
+      props.review
         ? Object.fromEntries(
             files.map((entry, fileIndex) => [
               entry.name,
@@ -422,7 +417,7 @@ export function Viewer(props: ViewerProps) {
       progress.blocks,
       progress.metadata,
       progress.reviewed,
-      props.progressEndpoint,
+      alias,
       props.viewedFiles,
     ],
   );
@@ -468,9 +463,7 @@ export function Viewer(props: ViewerProps) {
     (!needsImportSource ||
       sourceContents.current.has(file) ||
       (!props.reconciliation && sourceFailures.current.has(file))) &&
-    (!props.progressEndpoint ||
-      progress.ready ||
-      (!props.reconciliation && Boolean(progress.error)));
+    (!props.review || progress.ready || (!props.reconciliation && Boolean(progress.error)));
   const finishRender = useStableCallback(() => {
     scrollToHunk();
     finishImportPreparation();
@@ -870,7 +863,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Change navigation skips folded import stanzas instead of stopping inside them. */
   function moveChange(direction: 1 | -1) {
-    if (props.progressEndpoint && progress.ready) {
+    if (props.review && progress.ready) {
       nextUnreviewed(direction);
       return;
     }
@@ -1279,7 +1272,7 @@ export function Viewer(props: ViewerProps) {
 
   // Choose once after saved progress arrives; later saves and cross-tab updates must not steal focus.
   useEffect(() => {
-    if (initialReviewSelection.current || !props.progressEndpoint || !progress.ready) return;
+    if (initialReviewSelection.current || !props.review || !progress.ready) return;
     initialReviewSelection.current = true;
     if (navigationVersion.current > 0 || props.focus) return;
 
@@ -1313,11 +1306,11 @@ export function Viewer(props: ViewerProps) {
       pendingScroll.current = true;
       setPosition({ fileIndex, hunkIndex: block.hunkIndex, lineIndex: block.selected });
     }
-  }, [files, progress, props.progressEndpoint, props.viewedFiles, props.focus]);
+  }, [files, progress, alias, props.viewedFiles, props.focus]);
 
   /** Navigate immediately; saving the reviewed file must not block further navigation. */
   function markViewedAndMove(direction: 1 | -1) {
-    if (!props.progressEndpoint) return;
+    if (!props.review) return;
     const fileIndex = index;
     const next = index + direction;
     if (next >= 0 && next < files.length) selectFile(next);
@@ -1434,7 +1427,7 @@ export function Viewer(props: ViewerProps) {
     // Explicit comment/search targets win over resuming at an unreviewed hunk.
     if (
       !focusRequest.current &&
-      props.progressEndpoint &&
+      props.review &&
       progress.ready &&
       openAtFileStart.current &&
       lastScrolledFile.current !== file
@@ -1679,14 +1672,14 @@ export function Viewer(props: ViewerProps) {
   useEffect(() => {
     const shortcuts = [
       ...viewerShortcuts,
-      ...(props.progressEndpoint ? progressShortcuts : []),
+      ...(props.review ? progressShortcuts : []),
       ...(props.symbolSource
         ? [
             { keys: "Mod+o", description: "Find symbol" },
             { keys: "Mod+Click", description: "Go to declaration" },
           ]
         : []),
-      ...(props.historicalEndpoint && historicalHunkCount > 0
+      ...(props.historical && historicalHunkCount > 0
         ? [{ keys: "H", description: "Open historical hunks for this file" }]
         : []),
       ...(props.onOpenComments
@@ -1778,13 +1771,13 @@ export function Viewer(props: ViewerProps) {
       } else if (event.key === "y") {
         event.preventDefault();
         if (!event.repeat) void yankLine();
-      } else if (event.key === "!" && props.progressEndpoint) {
+      } else if (event.key === "!" && props.review) {
         event.preventDefault();
         if (!event.repeat) void followUpChange();
-      } else if ((event.key === "N" || event.key === "P") && props.progressEndpoint) {
+      } else if ((event.key === "N" || event.key === "P") && props.review) {
         event.preventDefault();
         if (!event.repeat) moveFollowUp(event.key === "N" ? 1 : -1);
-      } else if (event.key === " " && props.progressEndpoint) {
+      } else if (event.key === " " && props.review) {
         const origin = event.composedPath()[0];
         if (origin instanceof Element && origin.closest("button")) return;
         event.preventDefault();
@@ -1843,10 +1836,10 @@ export function Viewer(props: ViewerProps) {
       } else if (event.key === "j" || event.key === "k") {
         event.preventDefault();
         moveLine(event.key === "j" ? 1 : -1);
-      } else if (event.key === "H" && props.historicalEndpoint && historicalHunkCount > 0) {
+      } else if (event.key === "H" && props.historical && historicalHunkCount > 0) {
         event.preventDefault();
         if (!event.repeat) openHistorical();
-      } else if (event.key === "L" && props.progressEndpoint) {
+      } else if (event.key === "L" && props.review) {
         event.preventDefault();
         if (!event.repeat) void markViewedAndMove(1);
       } else if (event.key === "h" || event.key === "l") {
@@ -1894,7 +1887,7 @@ export function Viewer(props: ViewerProps) {
     frozen,
     historical,
     historicalHunkCount,
-    props.historicalEndpoint,
+    props.historical,
     searchOpen,
     fileSearch,
     fileSearchOpen,
@@ -1914,7 +1907,7 @@ export function Viewer(props: ViewerProps) {
     unmodifiedOpen,
     unmodifiedPeek,
     props.onOpenComments,
-    props.progressEndpoint,
+    alias,
     props.loadDiffFiles,
   ]);
 
@@ -1927,7 +1920,7 @@ export function Viewer(props: ViewerProps) {
         onDrop={(event) => event.preventDefault()}
       >
         <div className="reading-pane">
-          {props.progressEndpoint &&
+          {props.review &&
             reviewProgressTarget &&
             createPortal(
               <ReviewProgress
@@ -1980,7 +1973,7 @@ export function Viewer(props: ViewerProps) {
                   setFileCommentsOpen(true);
                 }}
                 currentReviewToggle={
-                  props.progressEndpoint && (
+                  props.review && (
                     <button
                       type="button"
                       className="file-review-toggle"
@@ -2022,7 +2015,7 @@ export function Viewer(props: ViewerProps) {
                   )
                 }
                 currentProgress={
-                  props.progressEndpoint &&
+                  props.review &&
                   (isAutoReviewedFile(file.name) ? (
                     // Generated files have no reviewable hunks; "0/0" would read like an unfinished file.
                     <span className="change-progress" title="Excluded from hunk totals">
@@ -2082,7 +2075,7 @@ export function Viewer(props: ViewerProps) {
                     Symbols
                   </button>
                 )}
-                {props.historicalEndpoint && historicalHunkCount > 0 && (
+                {props.historical && historicalHunkCount > 0 && (
                   <button
                     onClick={() => openHistorical()}
                     title="Show previously seen hunks that are no longer current in this file (H)"
@@ -2094,7 +2087,7 @@ export function Viewer(props: ViewerProps) {
                 <button onClick={freezeLine} title="Freeze current line in a reference pane (f)">
                   Freeze
                 </button>
-                {props.progressEndpoint && (
+                {props.review && (
                   <button
                     className={followUpTargets.length ? "follow-up-active" : ""}
                     onClick={() => setFollowUpsOpen((open) => !open)}
@@ -2138,16 +2131,16 @@ export function Viewer(props: ViewerProps) {
             />
           )}
 
-          {props.progressEndpoint && (
+          {props.review && (
             <ActivityStatus
-              scope={`load:${props.progressEndpoint}/progress`}
+              scope={`load:${alias}/progress`}
               label="Prepare review progress"
               error={progress.error}
               retry={progress.retry}
             />
           )}
-          {props.progressEndpoint && <BackgroundSaveStatus scope={progress.scope} />}
-          {props.historicalEndpoint && <BackgroundSaveStatus scope={history.scope} />}
+          {props.review && <BackgroundSaveStatus scope={progress.scope} />}
+          {props.historical && <BackgroundSaveStatus scope={history.scope} />}
           <ActivityScope scope={followUps.scope} />
           {followUpsOpen && (
             <aside
@@ -2237,11 +2230,11 @@ export function Viewer(props: ViewerProps) {
           )}
           <DiffPanes
             reference={
-              historical && props.historicalEndpoint ? (
+              historical && props.historical && props.review ? (
                 <SymbolNavigationContext.Provider value={undefined}>
                   <HistoricalDiff
                     key={`${historical.path}:${historical.request}:${sinceReview.data?.review?.id ?? ""}`}
-                    endpoint={props.historicalEndpoint}
+                    review={props.review}
                     comparisonQuery={history.query}
                     path={historical.path}
                     location={historical.location}
@@ -2333,8 +2326,8 @@ export function Viewer(props: ViewerProps) {
             files={files}
             index={index}
             viewedFiles={reviewedFiles}
-            hunkProgress={props.progressEndpoint ? fileHunkProgress : undefined}
-            progressReady={!props.progressEndpoint || progress.ready}
+            hunkProgress={props.review ? fileHunkProgress : undefined}
+            progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}
             onClose={() => setFilePickerOpen(false)}
           />
@@ -2354,9 +2347,7 @@ export function Viewer(props: ViewerProps) {
             path={file.name}
             threads={commentThreads}
             saveScope={resolutionScope}
-            publicationScope={
-              props.progressEndpoint ? `github-comments:${props.progressEndpoint}` : undefined
-            }
+            publicationScope={alias ? `github-comments:${alias}` : undefined}
             returnFocus={viewport.current}
             threadContent={props.commentContent}
             activeThreadId={props.activeCommentId}

@@ -4,12 +4,13 @@ import type { useCommentReads } from "./useCommentReads";
 import { useDiscussionDraft } from "./discussionDraft";
 import { backgroundSaves } from "./optimisticSave";
 import { commentPublications, publicationPending } from "./commentPublications";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** The inbox, review-wide browser, and inline viewer share one published-thread composer. */
 export function GitHubCommentThread(props: {
-  endpoint: string;
+  pr: PullRequestRef;
   thread: LineThread;
   selection: CommentSelection;
   reads: ReturnType<typeof useCommentReads>;
@@ -18,10 +19,8 @@ export function GitHubCommentThread(props: {
   onReanchor?(): void;
 }) {
   const replyTo = props.thread.kind ? undefined : props.thread.comments[0].id;
-  const draft = useDiscussionDraft(
-    props.endpoint,
-    props.thread.kind ? props.thread.id : String(replyTo),
-  );
+  const alias = reviewAlias(props.pr);
+  const draft = useDiscussionDraft(props.pr, props.thread.kind ? props.thread.id : String(replyTo));
 
   /** Save exact text with a stable retry ID; acknowledgement must not clear a newer draft. */
   function publish() {
@@ -33,25 +32,25 @@ export function GitHubCommentThread(props: {
     )
       return;
     const id = crypto.randomUUID();
-    commentPublications.add(props.endpoint, id, replyTo ? "inline" : "comments", {
+    commentPublications.add(alias, id, replyTo ? "inline" : "comments", {
       body: draft.comment,
       user: { login: "You" },
       html_url: "",
       ...(replyTo ? { in_reply_to_id: replyTo } : {}),
     });
     void backgroundSaves.submit(
-      `github-comments:${props.endpoint}`,
+      `github-comments:${alias}`,
       replyTo ? `thread:${replyTo}` : "general",
       id,
       `Comment ${props.thread.location.path}`,
       async () => {
         const comment = await trpc.pr.postComment.mutate({
-          pr: requirePullRequestRef(props.endpoint),
+          pr: props.pr,
           body: draft.comment,
           replyTo,
           submissionId: id,
         });
-        commentPublications.acknowledge(props.endpoint, id, comment);
+        commentPublications.acknowledge(alias, id, comment);
         // Use the submitted thread snapshot so replies arriving during publication stay unread.
         props.reads.markRead(props.thread);
         draft.acknowledge();
@@ -64,7 +63,7 @@ export function GitHubCommentThread(props: {
 
   return (
     <CommentOverlay
-      endpoint={props.endpoint}
+      pr={props.pr}
       thread={props.thread}
       selection={props.selection}
       reads={props.reads}

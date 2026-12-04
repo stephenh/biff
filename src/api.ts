@@ -10,8 +10,8 @@ interface ResourceOptions<T> {
 /**
  * A resource read through a typed tRPC procedure.
  *
- * `key` identifies the resource and matches reconciliation retries. It is the old endpoint path, such as
- * `/api/github/pr/acme/app/12/status`. `label` names the resource in Activity; see `resourceLabel`.
+ * `key` identifies the resource. A review's resources start with its alias, such as `acme/app/12/status`,
+ * so retrying that review's reconciliation can find them. `label` names the resource in Activity; see `resourceLabel`.
  *
  * `load` reads once. `cached` reads a saved PR projection: the resource polls it, and an explicit
  * Retry passes `refresh` so the server starts its shared background refresh.
@@ -31,21 +31,21 @@ export type ResourceSource<T> =
  * mutation receipts and stream events. A source change invalidates old callbacks as well as loads.
  */
 export function useResource<T>(source: ResourceSource<T> | null, options: ResourceOptions<T> = {}) {
-  const url = source === null ? null : source.key;
+  const key = source === null ? null : source.key;
   // Callers build the loader inline; the key, not the function's identity, decides when to reload.
   const procedure = useRef<ResourceSource<T>>(undefined);
   procedure.current = source ?? undefined;
   const cached = procedure.current !== undefined && "cached" in procedure.current;
   const [state, setState] = useState<{
-    url?: string | null;
+    key?: string | null;
     data?: T;
     error?: string;
     loading: boolean;
     sync?: PullRequestSync;
-  }>({ url, loading: Boolean(url) });
-  const visible: typeof state = state.url === url ? state : { loading: Boolean(url) };
+  }>({ key, loading: Boolean(key) });
+  const visible: typeof state = state.key === key ? state : { loading: Boolean(key) };
   const [version, setVersion] = useState(0);
-  const identity = useMemo(() => ({ url }), [url]);
+  const identity = useMemo(() => ({ key }), [key]);
   const active = useRef(identity);
   active.current = identity;
   const reconcile = useRef(options.reconcile);
@@ -60,7 +60,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       if (active.current !== identity) return;
       updates.current++;
       setState((current) => {
-        if (active.current !== identity || current.url !== url) return current;
+        if (active.current !== identity || current.key !== key) return current;
         const next =
           typeof update === "function"
             ? (update as (current: T | undefined) => T | undefined)(current.data)
@@ -96,27 +96,27 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
 
   useEffect(() => {
     quiet.current = false;
-  }, [url]);
+  }, [key]);
   const activity = useActivity({
-    scope: url ? `load:${url}` : undefined,
+    scope: key ? `load:${key}` : undefined,
     label: source?.label ?? "",
     loading: visible.loading && !quiet.current,
     error: visible.error,
     retry: refresh,
   });
   useEffect(() => {
-    if (!url) {
-      setState({ url, loading: false });
+    if (!key) {
+      setState({ key, loading: false });
       return;
     }
     const controller = new AbortController();
-    setState((current) => ({ ...(current.url === url ? current : {}), url, loading: true }));
+    setState((current) => ({ ...(current.key === key ? current : {}), key, loading: true }));
     let timer: ReturnType<typeof setTimeout>;
     const refreshRemote = cached && force.current;
     force.current = false;
     void load(refreshRemote);
 
-    /** Cached endpoints poll SQLite only; explicit Retry asks the shared backend refresh to run. */
+    /** Cached resources poll SQLite only; explicit Retry asks the shared backend refresh to run. */
     async function load(refresh = false) {
       if (cached && !refresh && document.visibilityState === "hidden") {
         timer = setTimeout(() => void load(), 3000);
@@ -138,7 +138,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
             else if (started === updates.current) snapshot = data;
           }
           return {
-            url,
+            key,
             data: snapshot,
             loading: status === 202 && Boolean(sync?.refreshing),
             error,
@@ -150,7 +150,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
         if (!controller.signal.aborted && active.current === identity) {
           setState((current) => ({
             ...current,
-            url,
+            key,
             error: cause instanceof Error ? cause.message : String(cause),
             loading: false,
           }));
@@ -183,15 +183,15 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, version, cached]);
+  }, [key, version, cached]);
   useEffect(() => {
     /** Failed state reads can resume after the shared reconciliation prerequisite is retried. */
     function retryReconciliation(event: Event) {
-      if (state.error && url?.startsWith(`${(event as CustomEvent<string>).detail}/`)) refresh();
+      if (state.error && key?.startsWith(`${(event as CustomEvent<string>).detail}/`)) refresh();
     }
     window.addEventListener("biff-reconciliation-retry", retryReconciliation);
     return () => window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
-  }, [url, state.error]);
+  }, [key, state.error]);
   return { ...visible, setData, refresh, refreshQuiet, activity, version };
 }
 
