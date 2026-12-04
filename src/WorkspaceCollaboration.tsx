@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReviewSession, ReviewThread } from "../shared/localReview";
-import { post, request } from "./api";
 import { WorkspaceReviewView } from "./Reviews";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MessagePublication } from "./LocalDiscussion";
@@ -15,11 +14,13 @@ import { CommentMessages } from "./CommentMessages";
 import { useActivity } from "./activity";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
-import { subscribeVisibleEvents } from "./resourceEvents";
+import { subscribeAgentReview } from "./resourceEvents";
+import { trpc } from "./trpc";
 
 /** Keep a review open while the agent edits code and replies to local threads. */
 export function WorkspaceCollaboration(props: { id: string; workspaceId: string }) {
   const [, navigate] = useLocation();
+  // Comment reads still key their cache by endpoint; useCommentReads maps this one to agentReview procedures.
   const endpoint = `/api/reviews/${props.id}`;
   const [review, setReview] = useState<ReviewSession>();
   const [error, setError] = useState("");
@@ -37,17 +38,17 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
 
   useEffect(() => {
     const controller = new AbortController();
-    const unsubscribe = subscribeVisibleEvents(`${endpoint}/events`, (event) => {
-      acceptReview(JSON.parse(event.data));
+    const unsubscribe = subscribeAgentReview(props.id, (next) => {
+      acceptReview(next);
       setError("");
     }, () => setError("Review connection interrupted. Reconnecting…"));
 
-    request<ReviewSession>(endpoint, { signal: controller.signal }).then(async (current) => {
+    trpc.agentReview.get.query({ id: props.id }, { signal: controller.signal }).then(async (current) => {
       // Show the saved diff without waiting for the stream or a fresh working-copy capture.
       acceptReview(current);
       // Reloading the workspace picks up edits; finished discussions keep their final snapshot.
       if (!current.finished && !controller.signal.aborted) {
-        acceptReview(await request<ReviewSession>(`${endpoint}/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: controller.signal }));
+        acceptReview(await trpc.agentReview.refresh.mutate({ id: props.id }, { signal: controller.signal }));
       }
     }).catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
     return () => { controller.abort(); unsubscribe(); };
@@ -58,12 +59,18 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       setReview((current) => !current || next.sequence >= current.sequence ? next : current);
       if (next.finished) unsubscribe();
     }
-  }, [endpoint, attempt]);
+  }, [props.id, attempt]);
 
-  /** Sequence checks prevent a slow POST response from replacing a newer stream event. */
-  async function mutate(action: string, body: unknown = {}) {
-    const next = await post<ReviewSession>(`${endpoint}/${action}`, body);
+  /** Sequence checks prevent a slow write's answer from replacing a newer stream event. */
+  async function accept(write: Promise<ReviewSession>) {
+    const next = await write;
     setReview((current) => !current || next.sequence >= current.sequence ? next : current);
+  }
+
+  /** Edit or delete one of the user's messages in the open thread. */
+  async function changeMessage(threadId: string | undefined, messageId: string, body?: string) {
+    if (!threadId) throw new Error("Thread not found");
+    await accept(trpc.agentReview.changeMessage.mutate({ id: props.id, threadId, messageId, action: body === undefined ? "delete" : "edit", body }));
   }
 
   if (!review) return <p className="muted">{error ? "Review unavailable. Open Activity to retry." : "Loading review…"}</p>;
@@ -76,13 +83,13 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
   const threads = reads.threads.filter((entry) => visible.has(entry.id));
   const followUpEndpoint = snapshot.identity ? `/api/workspaces/${snapshot.workspace.id}/changes/${snapshot.progressScope}` : undefined;
   const composer = active && <LocalCommentDialog key={`${active.threadId ?? `${active.line.path}:${active.line.side}:${active.line.line}`}:${active.commitId}:${active.baseCommitId}`} followUpEndpoint={followUpEndpoint} reviewId={review.id} selection={active} thread={thread} outdated={active.commitId !== commitId || active.baseCommitId !== baseCommitId} finished={review.finished} onClose={() => setActive(undefined)} onPost={async (body) => {
-    if (thread) await mutate("reply", { threadId: thread.id, body, author: "user" });
-    else await mutate("threads", { ...active.line, commitId: active.commitId, baseCommitId: active.baseCommitId, body });
-  }} onResolve={async () => { if (thread) await mutate("resolve", { threadId: thread.id, resolved: !thread.resolved, keys: thread.messages.map((message) => `local:${message.id}`) }); }}
-    reads={reads} onEdit={(messageId, body) => mutate("edit", { threadId: thread?.id, messageId, body })}
-    onDelete={async (messageId) => { await mutate("delete", { threadId: thread?.id, messageId }); if (thread?.messages.length === 1) setActive(undefined); }} />;
+    if (thread) await accept(trpc.agentReview.reply.mutate({ id: props.id, threadId: thread.id, body, author: "user" }));
+    else await accept(trpc.agentReview.createThread.mutate({ ...active.line, id: props.id, commitId: active.commitId, baseCommitId: active.baseCommitId, body }));
+  }} onResolve={async () => { if (thread) await accept(trpc.agentReview.resolve.mutate({ id: props.id, threadId: thread.id, resolved: !thread.resolved, keys: thread.messages.map((message) => `local:${message.id}`) })); }}
+    reads={reads} onEdit={(messageId, body) => changeMessage(thread?.id, messageId, body)}
+    onDelete={async (messageId) => { await changeMessage(thread?.id, messageId); if (thread?.messages.length === 1) setActive(undefined); }} />;
 
-  return <WorkspaceReviewView id={snapshot.workspace.id} revision={snapshot.selected.change_id} data={snapshot} error={error || reads.error} viewer={{ inlineThreads: threads, commentThreads: reads.threads.map((entry) => ({ ...entry, outdated: !visible.has(entry.id) })), commentContent: active?.embedded ? composer : undefined, activeCommentId: active?.embedded ? active.threadId : undefined, onReadComment: reads.markRead, onResolveComment: (id, resolved, keys) => mutate("resolve", { threadId: id, resolved, keys }), onOpenComments: (selection) => {
+  return <WorkspaceReviewView id={snapshot.workspace.id} revision={snapshot.selected.change_id} data={snapshot} error={error || reads.error} viewer={{ inlineThreads: threads, commentThreads: reads.threads.map((entry) => ({ ...entry, outdated: !visible.has(entry.id) })), commentContent: active?.embedded ? composer : undefined, activeCommentId: active?.embedded ? active.threadId : undefined, onReadComment: reads.markRead, onResolveComment: (id, resolved, keys) => accept(trpc.agentReview.resolve.mutate({ id: props.id, threadId: id, resolved, keys })), onOpenComments: (selection) => {
     const anchor = review.threads.find((entry) => entry.id === selection.threadId)?.anchor;
     setActive({ ...selection, commitId: anchor?.commitId ?? commitId, baseCommitId: anchor ? anchor.baseCommitId : baseCommitId });
   }, followUpThreadsReady: true, onOpenFollowUpThread: (id) => {

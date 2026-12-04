@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { Discussion } from "../shared/discussion";
+import type { ReviewSession } from "../shared/localReview";
 import type { ReviewRef } from "../server/trpc/refs";
 import { trpc } from "./trpc";
 
@@ -63,17 +64,19 @@ export function subscribeVisible(connect: () => () => void): () => void {
   };
 }
 
-/** Follow a plain server-sent event stream, such as an agent session's `/events`, while the tab is visible. */
-export function subscribeVisibleEvents(url: string, onMessage: (event: MessageEvent<string>) => void, onError?: () => void) {
+/**
+ * Follow an agent review session while the tab is visible, receiving the whole session after each change.
+ *
+ * `onError` reports a lost connection, which the client retries on its own, or a stream that failed outright.
+ */
+export function subscribeAgentReview(id: string, onData: (review: ReviewSession) => void, onError: () => void): () => void {
   return subscribeVisible(() => {
-    const source = new EventSource(url);
-    let open = true;
-    source.onmessage = (event) => { if (open) onMessage(event); };
-    source.onerror = () => { if (open) onError?.(); };
-    return () => {
-      open = false;
-      source.close();
-    };
+    const subscription = trpc.agentReview.updates.subscribe({ id }, {
+      onData,
+      onError,
+      onConnectionStateChange: (state) => { if (state.state === "connecting" && state.error) onError(); },
+    });
+    return () => subscription.unsubscribe();
   });
 }
 

@@ -46,7 +46,7 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 | --- | --- |
 | `server/api.ts` | Routing, origin checks, parsing, validation, response mapping, plus several domain workflows and thread serialization |
 | `server/discussionApi.ts` | Local thread commands, anchor validation, publication orchestration, GitHub edits/resolution, SSE |
-| `server/reviewApi.ts` | Agent-session protocol, session commands, local comment creation, and some duplicated thread rules |
+| `server/trpc/agentReview.ts` | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
 | `server/threadResolution.ts` | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts |
 | `server/progress.ts` (`Progress`) | Review lifetimes, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping |
 | `server/reviews.ts` (`Reviews`) | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling |
@@ -322,7 +322,8 @@ This is the API contract decision above, and it addresses debt B6. GraphQL stays
 - **What:** procedures live in `server/trpc/`, validate input with ArkType 3 through Standard Schema, and serve `/api/trpc/*` behind the same host and origin checks as every other route. The browser calls them through `src/trpc.ts`, which imports only the `AppRouter` type.
 - **Why now:** fixtures in browser tests stubbed URLs with untyped JSON. When endpoints changed shape, nothing failed until specs timed out weeks later. Router types now flow to the client and to `tests/fixtures/mockApi.ts`, so a changed procedure fails `tsc` instead.
 - **Migration:** endpoints moved one group per PR. Each PR moved the server route, its client call sites, the bun API tests (to `createCaller` or the typed `apiClient`), and the specs that stub it (to `mockApi`).
-- **What stays HTTP:** `server/api.ts` keeps only routes for clients other than the SPA: the `biff` CLI (`/api/health`, `POST /api/workspaces`), agent sessions (`/api/reviews/*`, including their own SSE stream), and `<img>` tags in rendered Markdown (`/api/github/attachment/*`). Those clients cannot use a tRPC client, and their URLs are their contract.
+- **Other clients:** the `biff` CLI and the OpenCode plugin use the same router through `bin/client.ts`. `biff` registers its working copy with `workspaces.add`, and `biff review` and the plugin call `agentReview.*`. The collaboration view follows a session with the `agentReview.updates` subscription.
+- **What stays HTTP:** `server/api.ts` keeps two routes. `/api/health` lets the CLI find a running Biff, and its `version` (2 since agent reviews moved) lets an older daemon fail clearly. `<img>` tags in rendered Markdown load `/api/github/attachment/*`.
 - **Live updates:** the local discussion streams over SSE as a tRPC subscription (`review.discussionUpdates`), through `httpSubscriptionLink`. Hidden tabs still close their streams, through `subscribeVisible` in `src/resourceEvents.ts`.
 - **Unchanged:** reads still go through `useResource`, and writes through the background-save conventions in `AGENTS.md`. tRPC replaces the transport, not Biff's caching, Activity, or optimistic-save behavior.
 

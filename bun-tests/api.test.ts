@@ -28,7 +28,7 @@ describe("api", () => {
     const response = await api(new Request(`http://${host}:4567/api/health`));
 
     // Then the CLI health protocol is available
-    expect(await response.json()).toEqual({ name: "biff", version: 1 });
+    expect(await response.json()).toEqual({ name: "biff", version: 2 });
   });
 
   test("accepts local CLI writes without browser headers", async () => {

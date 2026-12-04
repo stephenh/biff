@@ -2,7 +2,6 @@ import type { Storage } from "./storage";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
 import { Reviews } from "./reviews";
-import { reviewApi } from "./reviewApi";
 import type { Inbox } from "./inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
@@ -28,9 +27,9 @@ export type ServiceOptions = Omit<Services, "reviews" | "prReads" | "symbols"> &
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
  *
- * The browser calls typed tRPC procedures under `/api/trpc`. The few plain HTTP routes left serve
- * clients that are not the SPA: the `biff` CLI (`/api/health`, `POST /api/workspaces`), agent
- * sessions (`/api/reviews/*`), and `<img>` tags in rendered Markdown (`/api/github/attachment/*`).
+ * The browser, the `biff` CLI, and the OpenCode plugin call typed tRPC procedures under `/api/trpc`.
+ * Only two plain HTTP routes are left: `/api/health`, which the CLI probes before it knows a Biff
+ * is listening, and `/api/github/attachment/*`, which `<img>` tags in rendered Markdown load.
  *
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
@@ -56,14 +55,9 @@ export function createApi(options: ServiceOptions, publicOrigin?: string) {
       if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, services);
       const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
       const method = request.method;
-      if (path[1] === "reviews") return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
-      if (url.pathname === "/api/health" && method === "GET") return json({ name: "biff", version: 1 });
+      // Version 2 serves agent reviews and working-copy registration over tRPC; the CLI checks it.
+      if (url.pathname === "/api/health" && method === "GET") return json({ name: "biff", version: 2 });
       if (path[1] === "github" && path[2] === "attachment" && path.length === 4 && method === "GET") return await services.github.attachment(path[3]);
-      // The `biff` CLI registers its working copy here; the browser uses `workspaces.add`.
-      if (url.pathname === "/api/workspaces" && method === "POST") {
-        const body = await readBody(request);
-        return json(await services.workspaces.add(text(body.path, "path"), body.name === undefined ? undefined : text(body.name, "name")));
-      }
       return failure("API endpoint not found", 404);
     } catch (error) {
       return failure(error instanceof Error ? error.message : "Request failed", 400);
@@ -71,21 +65,6 @@ export function createApi(options: ServiceOptions, publicOrigin?: string) {
   };
 }
 
-/** Parse bounded JSON bodies before running any command. */
-async function readBody(request: Request): Promise<Record<string, unknown>> {
-  if (!request.headers.get("content-type")?.startsWith("application/json")) throw new Error("Expected application/json");
-  const raw = await request.text();
-  if (raw.length > 1_000_000) throw new Error("Request body is too large");
-  const body: unknown = JSON.parse(raw);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected a JSON object");
-  return body as Record<string, unknown>;
-}
-
-/** Reject empty or oversized text from the CLI before it reaches the working-copy registry. */
-function text(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim() || value.length > 65000) throw new Error(`Invalid ${label}`);
-  return value;
-}
 function json(value: unknown): Response { return Response.json(value, { headers: { "Cache-Control": "no-store" } }); }
 function failure(error: string, status: number): Response { return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } }); }
 

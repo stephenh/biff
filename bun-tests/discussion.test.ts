@@ -110,16 +110,8 @@ describe("discussion", () => {
     throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
   }
 
-  /** Exercise API validation, storage aliases, and publication boundaries together. */
   /** The typed client the browser uses, sending real HTTP requests into this fixture's API. */
   function client() { return apiClient(api); }
-
-  async function request<T>(path: string, body?: unknown): Promise<T> {
-    const response = await api(new Request(`http://127.0.0.1:4567${path}`, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
-    return result;
-  }
 
   /** Create a local ranged note on an immutable bookmark snapshot. */
   async function comment(): Promise<Discussion> {
@@ -253,11 +245,11 @@ describe("discussion", () => {
 
   test("an attached agent receives comments saved through the ordinary bookmark endpoint", async () => {
     // Given an agent attached to the same bookmark review
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
 
     // When a user saves a comment without an agent-session URL
     await comment();
-    const feedback = await request<ReviewSession>(`/api/reviews/${session.id}/wait`);
+    const feedback = await client().agentReview.wait.query({ id: session.id });
 
     // Then the agent receives that durable user message
     expect(feedback.threads[0].messages.map((message) => message.body)).toEqual(["Please explain these values."]);
@@ -266,10 +258,10 @@ describe("discussion", () => {
   test("agent replies are shared with the bookmark", async () => {
     // Given a shared comment and an attached agent
     const discussion = await comment();
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
 
     // When the agent replies through its existing protocol
-    await request(`/api/reviews/${session.id}/reply`, { threadId: discussion.threads[0].id, body: "These values cover the boundary.", author: "agent" });
+    await client().agentReview.reply.mutate({ id: session.id, threadId: discussion.threads[0].id, body: "These values cover the boundary.", author: "agent" });
     const result = await client().review.discussion.query(reviewRef(local)!);
 
     // Then the ordinary bookmark view receives the local agent reply
@@ -294,10 +286,10 @@ describe("discussion", () => {
     const discussion = await comment();
     await client().pr.review.query({ repo: "example/project", number: 12 });
     await client().review.publishThread.mutate({ ...reviewRef(local)!, threadId: discussion.threads[0].id });
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
 
     // When the agent replies to the published root
-    await request(`/api/reviews/${session.id}/reply`, { threadId: discussion.threads[0].id, body: "Fixed locally.", author: "agent" });
+    await client().agentReview.reply.mutate({ id: session.id, threadId: discussion.threads[0].id, body: "Fixed locally.", author: "agent" });
     const result = await client().review.discussion.query(reviewRef(local)!);
 
     // Then its new reply is still local
@@ -382,11 +374,11 @@ describe("discussion", () => {
     // Given an agent that has already seen a user comment
     const discussion = await comment();
     const thread = discussion.threads[0];
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
 
     // When that comment is edited
     await client().review.changeThreadMessage.mutate({ ...reviewRef(local)!, action: "edit", threadId: thread.id, messageId: thread.messages[0].id, body: "Changed request." });
-    const updated = await request<ReviewSession>(`/api/reviews/${session.id}`);
+    const updated = await client().agentReview.get.query({ id: session.id });
 
     // Then the revised message advances the agent's feedback cursor
     expect(updated.humanSequence).toBeGreaterThan(session.humanSequence);
@@ -396,11 +388,11 @@ describe("discussion", () => {
     // Given a local comment also visible to an agent
     const discussion = await comment();
     const thread = discussion.threads[0];
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
 
     // When the user deletes it and the agent updates its acknowledgment
     await client().review.changeThreadMessage.mutate({ ...reviewRef(local)!, action: "delete", threadId: thread.id, messageId: thread.messages[0].id });
-    await request(`/api/reviews/${session.id}/ack`, { sequence: session.sequence });
+    await client().agentReview.acknowledge.mutate({ id: session.id, sequence: session.sequence });
     const saved = await client().review.discussion.query(reviewRef(local)!);
 
     // Then the deleted thread is not resurrected by the session
@@ -481,8 +473,8 @@ describe("discussion", () => {
   test("local discussion rejects editing an agent message", async () => {
     // Given a shared thread with an agent reply
     const discussion = await comment();
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
-    await request(`/api/reviews/${session.id}/reply`, { threadId: discussion.threads[0].id, body: "Agent answer", author: "agent" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
+    await client().agentReview.reply.mutate({ id: session.id, threadId: discussion.threads[0].id, body: "Agent answer", author: "agent" });
     const current = await client().review.discussion.query(reviewRef(local)!);
 
     // When the user attempts to edit that reply
@@ -495,12 +487,12 @@ describe("discussion", () => {
   test("collaboration rejects deleting an agent message", async () => {
     // Given a shared thread with an agent reply
     const discussion = await comment();
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
-    await request(`/api/reviews/${session.id}/reply`, { threadId: discussion.threads[0].id, body: "Agent answer", author: "agent" });
+    const session = await client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
+    await client().agentReview.reply.mutate({ id: session.id, threadId: discussion.threads[0].id, body: "Agent answer", author: "agent" });
     const current = await client().review.discussion.query(reviewRef(local)!);
 
     // When the user attempts deletion through the collaboration API
-    const result = request(`/api/reviews/${session.id}/delete`, { threadId: current.threads[0].id, messageId: current.threads[0].messages[1].id });
+    const result = client().agentReview.changeMessage.mutate({ id: session.id, action: "delete", threadId: current.threads[0].id, messageId: current.threads[0].messages[1].id });
 
     // Then the linked discussion enforces ownership too
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -525,7 +517,7 @@ describe("discussion", () => {
     const session = await publishedSession();
 
     // When the agent resolves it through the session API
-    await request(`/api/reviews/${session.id}/resolve`, { threadId: session.threads[0].id, resolved: true, author: "agent" });
+    await client().agentReview.resolve.mutate({ id: session.id, threadId: session.threads[0].id, resolved: true, author: "agent" });
 
     // Then GitHub agrees with the requested resolution
     expect(threadResolved).toBe(true);
@@ -539,7 +531,7 @@ describe("discussion", () => {
 
     // When either entry point reopens that thread
     if (entry === "standalone") await client().review.resolveLocalThread.mutate({ ...reviewRef(local)!, threadId, resolved: false });
-    else await request(`/api/reviews/${session.id}/resolve`, { threadId, resolved: false, author: "user" });
+    else await client().agentReview.resolve.mutate({ id: session.id, threadId, resolved: false, author: "user" });
 
     // Then GitHub is reopened in either case
     expect(threadResolved).toBe(false);
@@ -551,7 +543,7 @@ describe("discussion", () => {
     const thread = session.threads[0];
 
     // When an agent resolves it, even with supplied read keys
-    await request(`/api/reviews/${session.id}/resolve`, { threadId: thread.id, resolved: true, author: "agent", keys: thread.messages.map((message) => `local:${message.id}`) });
+    await client().agentReview.resolve.mutate({ id: session.id, threadId: thread.id, resolved: true, author: "agent", keys: thread.messages.map((message) => `local:${message.id}`) });
 
     // Then no human read receipts are created
     expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual([]);
@@ -566,7 +558,7 @@ describe("discussion", () => {
     await client().review.replyToThread.mutate({ ...reviewRef(local)!, threadId: thread.id, body: "New reply" });
 
     // When the human resolves the earlier snapshot through the session API
-    await request(`/api/reviews/${session.id}/resolve`, { threadId: thread.id, resolved: true, author: "user", keys });
+    await client().agentReview.resolve.mutate({ id: session.id, threadId: thread.id, resolved: true, author: "user", keys });
 
     // Then the newer reply stays unread in the canonical discussion
     expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual(keys);
@@ -578,7 +570,7 @@ describe("discussion", () => {
     rejectResolution = true;
 
     // When the session attempts resolution
-    await request(`/api/reviews/${session.id}/resolve`, { threadId: session.threads[0].id, resolved: true, author: "user" }).catch(() => {});
+    await client().agentReview.resolve.mutate({ id: session.id, threadId: session.threads[0].id, resolved: true, author: "user" }).catch(() => {});
 
     // Then the durable discussion retains the last acknowledged resolution
     expect((await client().review.discussion.query(reviewRef(local)!)).threads[0].resolved).toBe(false);
@@ -590,7 +582,7 @@ describe("discussion", () => {
     rejectResolution = true;
 
     // When a human attempts to resolve and acknowledge its messages
-    await request(`/api/reviews/${session.id}/resolve`, { threadId: session.threads[0].id, resolved: true, author: "user" }).catch(() => {});
+    await client().agentReview.resolve.mutate({ id: session.id, threadId: session.threads[0].id, resolved: true, author: "user" }).catch(() => {});
 
     // Then no read receipts are committed
     expect(await apiClient(api).review.commentReads.query(reviewRef(local)!)).toEqual([]);
@@ -603,7 +595,7 @@ describe("discussion", () => {
     const message = thread.messages[0];
 
     // When the human edits it through the session endpoint
-    await request(`/api/reviews/${session.id}/edit`, { threadId: thread.id, messageId: message.id, body: "Updated through the session." });
+    await client().agentReview.changeMessage.mutate({ id: session.id, action: "edit", threadId: thread.id, messageId: message.id, body: "Updated through the session." });
 
     // Then GitHub receives the edit with its publication marker intact
     expect(published[0].body).toBe(`Updated through the session.\n\n<!-- biff:${thread.id}:${message.id} -->`);
@@ -615,7 +607,7 @@ describe("discussion", () => {
     const thread = session.threads[0];
 
     // When the human deletes that message through the session endpoint
-    await request(`/api/reviews/${session.id}/delete`, { threadId: thread.id, messageId: thread.messages[0].id });
+    await client().agentReview.changeMessage.mutate({ id: session.id, action: "delete", threadId: thread.id, messageId: thread.messages[0].id });
 
     // Then GitHub no longer contains the published message
     expect(published).toEqual([]);
@@ -628,7 +620,7 @@ describe("discussion", () => {
     rejectChanges = true;
 
     // When the human attempts an edit through the session endpoint
-    await request(`/api/reviews/${session.id}/edit`, { threadId: thread.id, messageId: thread.messages[0].id, body: "Rejected edit" }).catch(() => {});
+    await client().agentReview.changeMessage.mutate({ id: session.id, action: "edit", threadId: thread.id, messageId: thread.messages[0].id, body: "Rejected edit" }).catch(() => {});
 
     // Then the canonical message retains its original body
     expect((await client().review.discussion.query(reviewRef(local)!)).threads[0].messages[0].body).toBe(thread.messages[0].body);
@@ -644,8 +636,8 @@ describe("discussion", () => {
     const discussion = await comment();
 
     // When the agent opens and refreshes that review
-    const session = await request<ReviewSession>("/api/reviews", { path: directory, agentSession: "wip-agent" });
-    const refreshed = await request<ReviewSession>(`/api/reviews/${session.id}/refresh`, {});
+    const session = await client().agentReview.start.mutate({ path: directory, agentSession: "wip-agent" });
+    const refreshed = await client().agentReview.refresh.mutate({ id: session.id });
 
     // Then the browser's comment is available for delivery in the same discussion
     expect(refreshed).toMatchObject({
@@ -661,6 +653,6 @@ describe("discussion", () => {
     const discussion = await comment();
     await client().pr.review.query({ repo: "example/project", number: 12 });
     await client().review.publishThread.mutate({ ...reviewRef(local)!, threadId: discussion.threads[0].id });
-    return request("/api/reviews", { path: directory, bookmark: "feature", agentSession: "agent-session" });
+    return client().agentReview.start.mutate({ path: directory, bookmark: "feature", agentSession: "agent-session" });
   }
 });

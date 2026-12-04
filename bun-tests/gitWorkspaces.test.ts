@@ -6,10 +6,9 @@ import { Storage } from "../server/storage";
 import { runCommand } from "../server/commands";
 import { parseInput } from "../src/patches";
 import { localReview } from "../server/reviewStore";
-import { createApi, type ServiceOptions } from "../server/api";
+import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Reviews } from "../server/reviews";
-import type { ReviewSession } from "../shared/localReview";
 import { identifyChanges } from "../shared/changeProgress";
 import { createCaller } from "../server/trpc/router";
 import { apiClient } from "./apiClient";
@@ -336,10 +335,9 @@ describe("gitWorkspaces", () => {
   test("agent reviews include uncommitted edits by default", async () => {
     // Given uncommitted work in a Git-only repository
     await writeFile(join(repo, "example.ts"), "agent edit\n");
-    const api = createApi({ storage, workspaces, reviews: new Reviews(storage), github: new GitHub() });
+    const caller = createCaller({ services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() } });
     // When an agent starts its default review
-    const response = await api(new Request("http://localhost/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: repo, agentSession: "test" }) }));
-    const review = await response.json() as ReviewSession;
+    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // Then the agent's working-tree edit is present
     expect(parseInput(review.snapshot.patch)[0].additionLines).toEqual(["agent edit\n"]);
   });
@@ -408,16 +406,13 @@ describe("gitWorkspaces", () => {
   test("agent comments remain attached when a Git capture is refreshed", async () => {
     // Given an agent review with a comment on uncommitted work
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
-    const api = createApi({ storage, workspaces, reviews: new Reviews(storage), github: new GitHub() });
-    const started = await api(new Request("http://localhost/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: repo, agentSession: "test" }) }));
-    const review = await started.json() as ReviewSession;
-    const posted = await api(new Request(`http://localhost/api/reviews/${review.id}/threads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, baseCommitId: review.snapshot.base?.commit_id, body: "Explain this edit" }) }));
-    if (!posted.ok) throw new Error(await posted.text());
+    const caller = createCaller({ services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() } });
+    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    await caller.agentReview.createThread({ id: review.id, path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, baseCommitId: review.snapshot.base?.commit_id, body: "Explain this edit" });
     // And the working tree changes after that capture
     await writeFile(join(repo, "extra.ts"), "later edit\n");
     // When the agent refreshes its review
-    const refreshed = await api(new Request(`http://localhost/api/reviews/${review.id}/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
-    const current = await refreshed.json() as ReviewSession;
+    const current = await caller.agentReview.refresh({ id: review.id });
     // Then the comment survives with its immutable source excerpt
     expect(current.threads[0]).toMatchObject({ anchor: { excerpt: "reviewed edit\n" }, messages: [{ body: "Explain this edit" }] });
   });
@@ -502,15 +497,14 @@ describe("gitWorkspaces", () => {
   test("stale working-tree comments are rejected through the agent API", async () => {
     // Given an agent's live review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
-    const api = createApi({ storage, workspaces, reviews: new Reviews(storage), github: new GitHub() });
-    const started = await api(new Request("http://localhost/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: repo, agentSession: "test" }) }));
-    const review = await started.json() as ReviewSession;
+    const caller = createCaller({ services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() } });
+    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // And that file changes before a comment is submitted
     await writeFile(join(repo, "example.ts"), "different content\n");
     // When a comment is submitted against the old diff
-    const response = await api(new Request(`http://localhost/api/reviews/${review.id}/threads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, baseCommitId: review.snapshot.base?.commit_id, body: "Old line" }) }));
+    const result = caller.agentReview.createThread({ id: review.id, path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, baseCommitId: review.snapshot.base?.commit_id, body: "Old line" });
     // Then the API requests a refresh rather than anchoring to different code
-    expect(await response.json()).toEqual({ error: "The Git working copy changed. Refresh the review before loading context or commenting." });
+    await expect(result).rejects.toThrow("The Git working copy changed. Refresh the review before loading context or commenting.");
   });
 
   test("edits while the diff command is held are rejected before accepting the review", async () => {
@@ -579,17 +573,15 @@ describe("gitWorkspaces", () => {
   test("agent refreshes retain encountered working-tree hunks without committing", async () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
-    const services: ServiceOptions = { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() };
-    const api = createApi(services);
-    const caller = createCaller({ services });
-    const first = await apiRequest<ReviewSession>(api, "/api/reviews", { path: repo, agentSession: "history" });
+    const caller = createCaller({ services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() } });
+    const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
     const [identity] = await identifyChanges(parseInput(first.snapshot.patch));
     const review = { workspace: first.snapshot.workspace.id, review: first.snapshot.progressScope! };
     await caller.review.seeHunk({ ...review, identity, head: first.snapshot.selected.commit_id, base: first.snapshot.base?.commit_id ?? "" });
     // And the agent changes the working file again
     await writeFile(join(repo, "example.ts"), "second agent edit\n");
     // When the same agent review is refreshed
-    const second = await apiRequest<ReviewSession>(api, `/api/reviews/${first.id}/refresh`, {});
+    const second = await caller.agentReview.refresh({ id: first.id });
     const history = await caller.review.historicalHunks({ ...review, path: "example.ts", comparison: { head: second.snapshot.selected.commit_id, base: second.snapshot.base?.commit_id ?? "" } });
     // Then captured text remains readable even though the live working tree no longer has it
     expect(history).toMatchObject({ observations: [{ diffText: "-export const value = 1;\n+first agent edit\n" }], missing: 0 });
@@ -603,15 +595,5 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 2;\n");
     await git("add", ".");
     await git("commit", "-m", "Feature change");
-  }
-
-  /** Exercise local routing and fail at admission rather than reading an error as a snapshot. */
-  async function apiRequest<T>(api: ReturnType<typeof createApi>, path: string, body?: unknown): Promise<T> {
-    const response = await api(new Request(`http://localhost${path}`, body === undefined ? undefined : {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    }));
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error);
-    return value;
   }
 });
