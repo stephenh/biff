@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { GitHubViewedSync } from "../../server/githubViewedSync";
-import { Workspaces } from "../../server/workspaces";
 import {
   reviewReconciliation,
   settleReviewReconciliations,
@@ -20,6 +18,7 @@ import { matchesChange } from "../../shared/progress";
 import type { GitHubReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 describe("reviewReconciliation", () => {
   let storage: Storage;
@@ -54,13 +53,8 @@ describe("reviewReconciliation", () => {
         newFile: { name: path, contents: 'import { next } from "pkg";\nconst value = 2;\n' },
       };
     };
-    const sync = new GitHubViewedSync(storage, github);
-    const api = createApi({
-      storage,
-      github,
-      githubViewedSync: sync,
-      workspaces: new Workspaces(storage),
-    });
+    const services = testServices(storage, github);
+    const api = createApi(services);
 
     try {
       // When the review route returns before the slow source and the first file finishes
@@ -100,7 +94,7 @@ describe("reviewReconciliation", () => {
     } finally {
       release.resolve();
       await settleReviewReconciliations(storage);
-      await sync.stop();
+      await services.githubViewedSync.stop();
     }
   });
 
@@ -113,11 +107,7 @@ describe("reviewReconciliation", () => {
       reporter.ready("file.ts");
     });
     await settleReviewReconciliations(storage);
-    const api = createApi({
-      storage,
-      github: new GitHub(offlineGitHub, storage),
-      workspaces: new Workspaces(storage),
-    });
+    const api = createApi(testServices(storage));
 
     // When the user retries after GitHub recovers
     fail = false;
@@ -172,8 +162,9 @@ describe("reviewReconciliation", () => {
     // Given a prepared local comparison in an existing workspace
     const review = "d".repeat(64);
     const localScope = `jj/workspace/${review}`;
-    const workspaces = new Workspaces(storage);
-    workspaces.list = async () => [{ id: "workspace", name: "Fixture", path: "/fixture" }];
+    storage.db
+      .query("INSERT INTO workspaces (id,name,path) VALUES (?,?,?)")
+      .run("workspace", "Fixture", "/fixture");
     startReviewReconciliation(
       storage,
       localScope,
@@ -184,7 +175,7 @@ describe("reviewReconciliation", () => {
       },
     );
     await settleReviewReconciliations(storage);
-    const api = createApi({ storage, github: new GitHub(offlineGitHub, storage), workspaces });
+    const api = createApi(testServices(storage));
 
     // When the shared viewer polls through the workspace route
     const status = await apiClient(api, "http://localhost").review.reconciliation.query({

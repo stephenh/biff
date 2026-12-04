@@ -1,5 +1,5 @@
 import { initTRPC, TRPCError } from "@trpc/server";
-import type { Services } from "../api";
+import type { Services } from "../services";
 import type { ReviewId } from "../reviewStore";
 
 /** Each call sees the same services as the hand-written routes. */

@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { GitHub } from "../../server/github";
 import { createApi } from "../../server/api";
-import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { CommandOptions } from "../../server/commands";
 import type { DiscussionComment } from "../../shared/types";
 import { PrActivity } from "../../server/prActivity";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
+import { stopServices } from "../../server/services";
+import { testServices } from "./testServices";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -214,8 +215,7 @@ describe("github", () => {
 
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a request from an unrelated website
-    const storage = new Storage();
-    const api = createApi({ github, workspaces: new Workspaces(storage), storage });
+    const api = createApi(testServices(new Storage(), runFixture));
     const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
       method: "POST",
       headers: { Origin: "https://example.com", "Content-Type": "application/json" },
@@ -271,8 +271,7 @@ describe("github", () => {
       side: "LEFT" as const,
       body: "Keep this line.\n日本語",
     };
-    const storage = new Storage();
-    const api = createApi({ github, workspaces: new Workspaces(storage), storage });
+    const api = createApi(testServices(new Storage(), runFixture));
 
     // When the inline-comment procedure receives it
     await apiClient(api).pr.postInlineComment.mutate({
@@ -303,10 +302,7 @@ describe("github", () => {
 
   test("the mentions endpoint searches users within the PR repository", async () => {
     // Given a PR with repository-specific mentionable users
-    const storage = new Storage();
-    const caller = createCaller({
-      services: { github, workspaces: new Workspaces(storage), storage },
-    });
+    const caller = createCaller(testServices(new Storage(), runFixture));
 
     // When a username prefix is searched through the local API
     const users = await caller.pr.mentions({
@@ -702,9 +698,8 @@ describe("github", () => {
   test("the inline API forwards a stable submission receipt to GitHub", async () => {
     // Given a comment submitted with an idempotency key
     const fixture = publicationFixture();
-    const service = new GitHub(fixture.run, new Storage());
-    const storage = new Storage();
-    const api = createApi({ github: service, workspaces: new Workspaces(storage), storage });
+    const services = testServices(new Storage(), fixture.run);
+    const api = createApi(services);
     const id = "10000000-0000-4000-8000-000000000001";
     const body = {
       commitId: head,
@@ -726,7 +721,7 @@ describe("github", () => {
         `Publish only once\n\n<!-- biff:${id}:${id} -->`,
       ]);
     } finally {
-      await storage.close();
+      await stopServices(services);
     }
   });
 
@@ -1548,10 +1543,7 @@ describe("github", () => {
 
   test("a bare mention puts the PR author before repository users", async () => {
     // Given a PR author absent from GitHub's repository mention list
-    const storage = new Storage();
-    const caller = createCaller({
-      services: { github, workspaces: new Workspaces(storage), storage },
-    });
+    const caller = createCaller(testServices(new Storage(), runFixture));
     // When the composer requests suggestions for a bare @
     const users = await caller.pr.mentions({
       pr: { repo: "example/project", number: 12 },

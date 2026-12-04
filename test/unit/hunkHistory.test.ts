@@ -9,12 +9,12 @@ import { backfillHunkHistory, readHunkHistory, seeHunk } from "../../server/hunk
 import { captureSinceReview, recordSinceReview } from "../../server/sinceReview";
 import { registerReviewChanges } from "../../server/reviewChanges";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import type { GitHubReview } from "../../shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../shared/hunkText";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
+import { testServices } from "./testServices";
 
 describe("hunkHistory", () => {
   let storage: Storage;
@@ -238,9 +238,7 @@ describe("hunkHistory", () => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     }, storage);
-    const caller = createCaller({
-      services: { github, storage, workspaces: new Workspaces(storage) },
-    });
+    const caller = createCaller(testServices(storage, github, "me"));
     // When the file's historical pane loads
     const result = await caller.review.historicalHunks({
       review: { repo: "example/repo", number: 1 },
@@ -305,9 +303,7 @@ describe("hunkHistory", () => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     }, storage);
-    const caller = createCaller({
-      services: { github, storage, workspaces: new Workspaces(storage) },
-    });
+    const caller = createCaller(testServices(storage, github, "me"));
     // When the historical pane loads
     const history = await caller.review.historicalHunks({
       review: { repo: "example/repo", number: 1 },

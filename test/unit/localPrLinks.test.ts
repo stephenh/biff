@@ -16,6 +16,7 @@ import { parseInput } from "../../src/patches";
 import { matchesChange, type ChangeIdentity } from "../../shared/progress";
 import type { LocalReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 describe("localPrLinks", () => {
   let directory: string;
@@ -237,7 +238,8 @@ describe("localPrLinks", () => {
       if (args[2].includes("/compare/")) return snapshot.patch;
       throw new Error(`Unexpected GitHub fixture request: ${args.join(" ")}`);
     }, storage);
-    const api = createApi({ storage, workspaces, github, localPrLinks: links });
+    // This test's links hold the local lookup open.
+    const api = createApi({ ...testServices(storage, github), localPrLinks: links });
 
     try {
       // When the PR is opened before the local lookup finishes

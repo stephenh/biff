@@ -3,14 +3,17 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { Workspaces } from "../../server/workspaces";
 import { runCommand } from "../../server/commands";
 import { createCaller } from "../../server/trpc/router";
-import { GitHub } from "../../server/github";
 import { AgentSessions } from "../../server/agentSessions";
 import { Storage } from "../../server/storage";
+import { stopServices, type Services } from "../../server/services";
+import { testServices } from "./testServices";
+import { prepareLocalReview } from "../../server/prepareLocalReview";
 
 describe("bookmarkReview", () => {
   let directory: string;
   let workspaces: Workspaces;
   let storage: Storage;
+  let services: Services;
   let id: string;
 
   beforeEach(async () => {
@@ -25,11 +28,12 @@ describe("bookmarkReview", () => {
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 2;\n");
     await jj("bookmark", "create", "feature/test");
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    workspaces = new Workspaces(storage);
+    services = testServices(storage);
+    workspaces = services.workspaces;
     id = (await workspaces.add(directory)).id;
   });
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -202,14 +206,7 @@ describe("bookmarkReview", () => {
   test("starting an agent review selects @ instead of the parent bookmark", async () => {
     // Given the /biff startup API and an empty working commit above the feature
     await jj("new");
-    const caller = createCaller({
-      services: {
-        workspaces,
-        github: new GitHub(offlineGitHub, storage),
-        agentSessions: new AgentSessions(storage),
-        storage,
-      },
-    });
+    const caller = createCaller(services);
 
     // When /biff starts its review without an explicit revision
     const review = await caller.agentReview.start({
@@ -400,23 +397,14 @@ describe("bookmarkReview", () => {
   /** Preserve coverage for inferred sessions created before startup defaulted to @. */
   async function inferredSession() {
     const snapshot = await workspaces.bookmarkReview(id);
-    return new AgentSessions(storage).start(
-      await prepareLocalReview(storage, snapshot, new GitHub(offlineGitHub, storage), workspaces),
+    return services.agentSessions.start(
+      await prepareLocalReview(storage, snapshot, services.github, workspaces),
       "legacy-inferred-agent",
     );
   }
 
   /** Exercise startup, durable identity preparation, and refresh through the actual session procedures. */
   function collaborationCaller() {
-    return createCaller({
-      services: {
-        workspaces,
-        github: new GitHub(offlineGitHub, storage),
-        agentSessions: new AgentSessions(storage),
-        storage,
-      },
-    });
+    return createCaller(services);
   }
 });
-import { prepareLocalReview } from "../../server/prepareLocalReview";
-import { offlineGitHub } from "./offlineGitHub";

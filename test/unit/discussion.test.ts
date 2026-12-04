@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../server/api";
 import { runCommand, type RunCommand } from "../../server/commands";
-import { GitHub } from "../../server/github";
-import { AgentSessions } from "../../server/agentSessions";
-import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { Discussion } from "../../shared/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
@@ -13,10 +10,13 @@ import type { DiscussionComment, LocalReview } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "./apiClient";
 import type { WorkspaceReviewRef } from "../../server/trpc/refs";
+import { stopServices, type Services } from "../../server/services";
+import { testServices } from "./testServices";
 
 describe("discussion", () => {
   let directory: string;
   let storage: Storage;
+  let services: Services;
   let api: ReturnType<typeof createApi>;
   let snapshot: LocalReview;
   let local: WorkspaceReviewRef;
@@ -46,14 +46,9 @@ describe("discussion", () => {
     await writeFile(`${directory}/file.ts`, newText);
     await runCommand(["jj", "bookmark", "create", "feature"], { cwd: directory });
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    const workspaces = new Workspaces(storage);
-    const workspace = await workspaces.add(directory);
-    api = createApi({
-      workspaces,
-      github: new GitHub(githubFixture, storage),
-      storage,
-      agentSessions: new AgentSessions(storage),
-    });
+    services = testServices(storage, githubFixture);
+    const workspace = await services.workspaces.add(directory);
+    api = createApi(services);
     snapshot = await client().workspaces.review.query({ id: workspace.id, bookmark: "feature" });
     local = { workspace: workspace.id, id: snapshot.progressScope! };
     published = [];
@@ -69,7 +64,7 @@ describe("discussion", () => {
   });
 
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -82,6 +77,20 @@ describe("discussion", () => {
     if (path === "user") return JSON.stringify({ login: "reviewer" });
     if (path === "graphql") {
       const query = args.find((arg) => arg.startsWith("query="))!;
+      // Viewed sync reads GitHub's Viewed flags, which start unviewed, and may then mark files.
+      if (query.includes("viewerViewedState"))
+        return JSON.stringify([
+          {
+            data: {
+              repository: {
+                pullRequest: {
+                  files: { nodes: [{ path: "file.ts", viewerViewedState: "UNVIEWED" }] },
+                },
+              },
+            },
+          },
+        ]);
+      if (query.includes("FileAsViewed")) return JSON.stringify({ data: {} });
       if (query.includes("reviewThreads("))
         return JSON.stringify([
           {
@@ -177,8 +186,10 @@ describe("discussion", () => {
     }
     if (path === "repos/example/project/pulls/12")
       return JSON.stringify({
+        node_id: "PR_12",
         state: "open",
         number: 12,
+        changed_files: 1,
         head: { sha: remoteHead },
         base: { sha: remoteBase },
       });

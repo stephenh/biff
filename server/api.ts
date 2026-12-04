@@ -1,36 +1,5 @@
-import type { Storage } from "./storage";
-import { GitHub } from "./github";
-import { Workspaces } from "./workspaces";
-import { AgentSessions } from "./agentSessions";
-import type { Inbox } from "./inbox";
-import type { GitHubViewedSync } from "./githubViewedSync";
-import type { LocalPrLinks } from "./localPrLinks";
-import { PullRequestReads } from "./pullRequestReads";
-import { SymbolIndexes } from "./symbolIndexes";
+import type { Services } from "./services";
 import { handleTrpc } from "./trpc/router";
-
-/**
- * What every procedure can use. `server/index.ts` supplies all of it.
- *
- * The optional services are background work that tests leave out: `inbox` needs the viewer's
- * GitHub login, and without `githubViewedSync` a PR review syncs its threads inline instead of in
- * background reconciliation.
- */
-export interface Services {
-  workspaces: Workspaces;
-  github: GitHub;
-  storage: Storage;
-  agentSessions: AgentSessions;
-  prReads: PullRequestReads;
-  symbols: SymbolIndexes;
-  inbox?: Inbox;
-  githubViewedSync?: GitHubViewedSync;
-  localPrLinks?: LocalPrLinks;
-}
-
-/** Services a caller supplies. The ones that only wrap storage and GitHub default to new instances. */
-export type ServiceOptions = Omit<Services, "agentSessions" | "prReads" | "symbols"> &
-  Partial<Pick<Services, "agentSessions" | "prReads" | "symbols">>;
 
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
@@ -41,10 +10,8 @@ export type ServiceOptions = Omit<Services, "agentSessions" | "prReads" | "symbo
  *
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
-export function createApi(options: ServiceOptions, publicOrigin?: string) {
+export function createApi(services: Services, publicOrigin?: string) {
   const publicUrl = configuredPublicOrigin(publicOrigin);
-  const services = completeServices(options);
-  services.agentSessions.connectDiscussions();
   return async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -84,16 +51,6 @@ function json(value: unknown): Response {
 }
 function failure(error: string, status: number): Response {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
-}
-
-/** Fill in the storage-backed services a caller did not supply. */
-export function completeServices(options: ServiceOptions): Services {
-  return {
-    ...options,
-    agentSessions: options.agentSessions ?? new AgentSessions(options.storage),
-    prReads: options.prReads ?? new PullRequestReads(options.storage, options.github),
-    symbols: options.symbols ?? new SymbolIndexes(options.storage),
-  };
 }
 
 /** Fail startup rather than silently broadening an invalid public-origin setting. */

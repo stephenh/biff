@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../server/api";
 import { runCommand } from "../../server/commands";
-import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { LocalReview } from "../../shared/types";
@@ -19,11 +18,14 @@ import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
+import { stopServices, type Services } from "../../server/services";
+import { testServices } from "./testServices";
 
 describe("reviewIdentity", () => {
   let directory: string;
   let storage: Storage;
   let workspaces: Workspaces;
+  let services: Services;
   let api: ReturnType<typeof createApi>;
   let id: string;
   let remote: LocalReview;
@@ -41,27 +43,49 @@ describe("reviewIdentity", () => {
     await writeFile(`${directory}/file.ts`, "after();\n");
     await jj("bookmark", "create", "feature");
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    workspaces = new Workspaces(storage);
+    services = testServices(storage, githubFixture);
+    workspaces = services.workspaces;
     id = (await workspaces.add(directory)).id;
     remote = await workspaces.bookmarkReview(id, "feature");
     state = "open";
     targetTip = undefined;
-    api = createApi({ workspaces, storage, github: new GitHub(githubFixture, storage) });
+    api = createApi(services);
   });
 
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
     await rm(directory, { recursive: true, force: true });
   });
 
   /** Exercise real JJ snapshots while GitHub returns the pushed immutable snapshot. */
   async function githubFixture(args: string[]): Promise<string> {
+    const paths = [...remote.patch.matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)].map(
+      (match) => match[1],
+    );
     if (args[2] === "repos/example/project/pulls/12")
       return JSON.stringify({
+        node_id: "PR_12",
         state,
+        changed_files: paths.length,
         head: { sha: remote.selected.commit_id },
         base: { sha: targetTip ?? remote.base!.commit_id, ref: "main" },
       });
+    // Viewed sync reads GitHub's Viewed flags, which start unviewed, and may then mark files.
+    if (args[2] === "graphql" && args.some((arg) => arg.includes("viewerViewedState"))) {
+      const nodes = paths.map((path) => ({ path, viewerViewedState: "UNVIEWED" }));
+      return JSON.stringify([{ data: { repository: { pullRequest: { files: { nodes } } } } }]);
+    }
+    if (args[2] === "graphql" && args.some((arg) => arg.includes("FileAsViewed")))
+      return JSON.stringify({ data: {} });
+    // Serve file contents from the real repository, as GitHub would after a push.
+    const contents = args[2].match(/^repos\/example\/project\/contents\/(.+)\?ref=(\w+)$/);
+    if (contents) {
+      const shown = await runCommand(["jj", "file", "show", "-r", contents[2], contents[1]], {
+        cwd: directory,
+      }).catch(() => undefined);
+      if (shown === undefined) throw new Error("gh: Not Found (HTTP 404)");
+      return shown;
+    }
     if (args[2].startsWith("repos/example/project/pulls/12/commits"))
       return JSON.stringify([remote.revisions.map((revision) => ({ sha: revision.commit_id }))]);
     if (args[2].startsWith("repos/example/project/compare/"))
@@ -87,9 +111,7 @@ describe("reviewIdentity", () => {
     return apiClient(api);
   }
   function caller() {
-    return createCaller({
-      services: { workspaces, storage, github: new GitHub(githubFixture, storage) },
-    });
+    return createCaller(services);
   }
 
   /** Name a snapshot's local review for typed procedures. */
@@ -132,8 +154,9 @@ describe("reviewIdentity", () => {
       head: snapshot.selected.commit_id,
       changes: [{ identity: block, reviewed: false }],
     });
-    await storage.close();
+    await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
+    services = testServices(storage, githubFixture);
     await recordPullRequest(storage, "example/project/12", [snapshot.selected.commit_id]);
 
     // Then no legacy copy restores the mark
@@ -381,8 +404,9 @@ describe("reviewIdentity", () => {
     });
 
     // When the durable store is reopened
-    await storage.close();
+    await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
+    services = testServices(storage, githubFixture);
 
     // Then the message retains its read receipt
     expect(

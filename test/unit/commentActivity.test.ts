@@ -11,9 +11,9 @@ import { autoReadComments } from "../../server/commentReadsApi";
 import { Storage } from "../../server/storage";
 import type { Conversation } from "../../shared/types";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
-import { PullRequestReads } from "../../server/pullRequestReads";
 import { createCaller } from "../../server/trpc/router";
+import { stopServices } from "../../server/services";
+import { testServices } from "./testServices";
 
 describe("commentActivity", () => {
   it("persists bot receipts alongside existing human receipts", async () => {
@@ -95,15 +95,13 @@ describe("commentActivity", () => {
         });
       return JSON.stringify([args[2].includes("/issues/") ? discussion().comments : []]);
     }, storage);
-    const prReads = new PullRequestReads(storage, github);
-    const caller = createCaller({
-      services: { github, workspaces: new Workspaces(storage), storage, prReads },
-    });
+    const services = testServices(storage, github);
+    const caller = createCaller(services);
 
     try {
       // When the background refresh admitted by the cold read imports the bot messages
       await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });
-      await prReads.drain();
+      await services.prReads.drain();
       const reads = await caller.review.commentReads({
         review: { repo: "example/repo", number: 1 },
       });
@@ -111,7 +109,7 @@ describe("commentActivity", () => {
       // Then consumers receive ordinary persisted read receipts
       expect(reads).toEqual(["general:1", "general:3", "general:4"]);
     } finally {
-      await storage.close();
+      await stopServices(services);
     }
   });
 

@@ -18,13 +18,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
-import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import type { ChangeIdentity } from "../../shared/progress";
 import type { LocalReview } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussion";
 import { createCaller } from "../../server/trpc/router";
-import { offlineGitHub } from "./offlineGitHub";
+import { stopServices } from "../../server/services";
+import { testServices } from "./testServices";
 
 const patch =
   "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
@@ -33,14 +32,9 @@ describe("followUps", () => {
   test("the API durably flags and completes a hunk together", async () => {
     // Given a PR hunk and the real persistence API
     const storage = new Storage();
+    const services = testServices(storage);
     try {
-      const caller = createCaller({
-        services: {
-          github: new GitHub(offlineGitHub, storage),
-          workspaces: new Workspaces(storage),
-          storage,
-        },
-      });
+      const caller = createCaller(services);
       const [block] = await identifyChanges(parseInput(patch));
       // When the user flags the hunk
       await caller.review.setFollowUp({
@@ -56,7 +50,7 @@ describe("followUps", () => {
         await hunkApprovals(storage, reviewIdFor(storage, "example/project/12")),
       ).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);
     } finally {
-      await storage.close();
+      await stopServices(services);
     }
   });
 

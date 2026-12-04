@@ -3,13 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../../server/pullRequestReads";
 import { PrActivity } from "../../server/prActivity";
 import { Storage } from "../../server/storage";
-import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import { startReviewReconciliation } from "../../server/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../../shared/types";
 import { reviewWaitingStatus } from "../../server/reviewChanges";
 import { createCaller } from "../../server/trpc/router";
-import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 describe("pullRequestReads", () => {
   let storage: Storage;
@@ -42,14 +40,8 @@ describe("pullRequestReads", () => {
       return conversation();
     };
     now += 120_001;
-    const caller = createCaller({
-      services: {
-        storage,
-        github: new GitHub(offlineGitHub, storage),
-        workspaces: new Workspaces(storage),
-        prReads: reads,
-      },
-    });
+    // This test's reads use a held source and a controllable clock.
+    const caller = createCaller({ ...testServices(storage), prReads: reads });
     try {
       // When the browser requests its saved conversation
       const response = await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });

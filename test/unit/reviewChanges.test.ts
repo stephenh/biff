@@ -14,8 +14,8 @@ import { inboxMatches } from "../../shared/inbox";
 import type { DiscussionComment, GitHubReview, PullRequestSummary } from "../../shared/types";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 describe("reviewChanges", () => {
   let storage: Storage;
@@ -456,7 +456,7 @@ describe("reviewChanges", () => {
         html_url: current.pr.html_url,
       });
     }, storage);
-    const api = createApi({ github, storage, inbox, workspaces: new Workspaces(storage) });
+    const api = createApi({ ...testServices(storage, github, "me"), inbox });
     const submitted = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
       event: "COMMENT",

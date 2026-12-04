@@ -23,13 +23,10 @@ const refreshes = new WeakMap<Storage, Map<string, number>>();
 /** Persist independent agent sessions with per-session ordering and shared canonical discussions. */
 export class AgentSessions {
   private listeners = new Set<() => void>();
-  private unsubscribe?: () => void;
-
-  constructor(private storage: Storage) {}
 
   /** Agent sessions subscribe to durable bookmark comments without owning them. */
-  connectDiscussions() {
-    this.unsubscribe ??= subscribeDiscussion(this.storage, () => {
+  constructor(private storage: Storage) {
+    subscribeDiscussion(storage, () => {
       for (const wake of this.listeners) wake();
     });
   }

@@ -113,7 +113,7 @@ export const prDraftProcedures = {
       };
 
       // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
-      const changesReceipt = services.inbox?.reviewChangesReceipt(alias, submission.commitId);
+      const changesReceipt = services.inbox.reviewChangesReceipt(alias, submission.commitId);
       let sent: ReviewDraft = submission;
       const receipt = input.submissionId
         ? await github.submittedReview(repo, number, input.submissionId, submission)
@@ -157,7 +157,7 @@ export const prDraftProcedures = {
         sent,
         review.id,
       );
-      services.inbox?.recordReview(alias, review, changesReceipt);
+      services.inbox.recordReview(alias, review, changesReceipt);
       if (captured)
         await storage.serialize("review", async () =>
           storage.db.transaction(() => {

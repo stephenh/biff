@@ -1,5 +1,5 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
-import { completeServices, type ServiceOptions, type Services } from "../api";
+import type { Services } from "../services";
 import { agentReviewRouter } from "./agentReview";
 import { createCallerFactory, router } from "./init";
 import { inboxRouter } from "./inbox";
@@ -24,9 +24,9 @@ export type AppRouter = typeof appRouter;
 
 const callerFactory = createCallerFactory(appRouter);
 
-/** Call procedures directly in tests, with validation but without HTTP. Omitted services get createApi's defaults. */
-export function createCaller(context: { services: ServiceOptions }) {
-  return callerFactory({ services: completeServices(context.services) });
+/** Call procedures directly in tests, with validation but without HTTP. */
+export function createCaller(services: Services) {
+  return callerFactory({ services });
 }
 
 /** Serve `/api/trpc/*` after createApi has already rejected cross-site and non-local requests. */

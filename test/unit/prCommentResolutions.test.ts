@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import { PrActivity } from "../../server/prActivity";
 import { isCommentResolved } from "../../shared/commentActivity";
 import type { DiscussionComment } from "../../shared/types";
-import { PullRequestReads } from "../../server/pullRequestReads";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 describe("prCommentResolutions", () => {
   let storage: Storage;
@@ -42,12 +41,10 @@ describe("prCommentResolutions", () => {
         ]);
       return JSON.stringify([args[2].includes("/issues/1/comments") ? comments : []]);
     }, storage);
-    const prReads = new PullRequestReads(storage, github);
-    api = createApi({ github, storage, workspaces: new Workspaces(storage), prReads });
+    const services = testServices(storage, github, "me");
+    api = createApi(services);
     // Resolution writes still go over HTTP; the saved conversation is read through its procedure.
-    caller = createCaller({
-      services: { github, storage, workspaces: new Workspaces(storage), prReads },
-    });
+    caller = createCaller(services);
   });
   afterEach(async () => {
     await storage.close();

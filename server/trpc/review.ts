@@ -117,7 +117,7 @@ export const reviewRouter = router({
         changes,
         options.input.head,
       );
-      if ("repo" in options.input.review) options.ctx.services.githubViewedSync?.wake();
+      if ("repo" in options.input.review) options.ctx.services.githubViewedSync.wake();
       return approvals;
     }),
 

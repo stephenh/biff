@@ -12,15 +12,13 @@ import {
   mergeLogicalHunks,
 } from "../../server/logicalHunks";
 import { readHunkHistory, readSeenHunks, seeHunk } from "../../server/hunkHistory";
-import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import {
   settleReviewReconciliations,
   startReviewReconciliation,
 } from "../../server/reviewReconciliation";
 import type { HunkComparison } from "../../shared/hunkHistory";
 import { createCaller } from "../../server/trpc/router";
-import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 describe("seenHunks", () => {
   let storage: Storage;
@@ -178,13 +176,7 @@ describe("seenHunks", () => {
       await held.promise;
       await reconcile("first", comparison);
     });
-    const caller = createCaller({
-      services: {
-        storage,
-        workspaces: new Workspaces(storage),
-        github: new GitHub(offlineGitHub, storage),
-      },
-    });
+    const caller = createCaller(testServices(storage));
     const pending = caller.review.seeHunk({
       review: { repo: "example/repo", number: 1 },
       identity: unit,
