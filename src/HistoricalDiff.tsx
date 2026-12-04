@@ -23,7 +23,7 @@ export function HistoricalDiff(props: { endpoint: string; comparisonQuery: strin
   const comparison = new URLSearchParams(props.comparisonQuery);
   const head = comparison.get("head");
   const historical = { path: props.path, ...(head ? { comparison: { head, base: comparison.get("base") ?? "" } } : {}) };
-  const history = useResource<HunkHistory>(ref ? { key: `${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`, load: (signal) => trpc.review.historicalHunks.query({ ...ref, ...historical }, { signal }) } : null);
+  const history = useResource<HunkHistory>(ref ? { key: `${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`, load: (signal) => trpc.review.historicalHunks.query({ review: ref, ...historical }, { signal }) } : null);
   const groups = useMemo(() => groupHunkHistory(history.data?.observations ?? []), [history.data?.observations]);
   const nearest = groups.reduce((best, group, index) => {
     const line = props.location?.line ?? 1;

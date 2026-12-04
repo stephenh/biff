@@ -47,13 +47,13 @@ export async function saveThreadResolution(endpoint: string, conversation: Retur
   if (id.startsWith("general:")) {
     const comment = conversation.data?.comments.find((comment) => publicationThreadId(comment, "general") === id);
     if (!comment) throw new Error("This PR comment is no longer available.");
-    const result = await trpc.pr.resolveComment.mutate({ ...requirePullRequestRef(endpoint), id: comment.id, resolved });
+    const result = await trpc.pr.resolveComment.mutate({ pr: requirePullRequestRef(endpoint), id: comment.id, resolved });
     conversation.setData((current) => current && { ...current, version: result.version ?? current.version, comments: current.comments.map((entry) => entry.id === comment.id ? { ...entry, biffResolved: result.resolved } : entry) });
     return;
   }
   const target = conversation.data?.inline.find((comment) => publicationThreadId(comment, "inline") === id)?.reviewThread;
   if (!target) throw new Error("This GitHub thread cannot be resolved.");
-  const result = await trpc.pr.resolveThread.mutate({ ...requirePullRequestRef(endpoint), id: target.id, resolved, keys, ...(complete ? { complete: true } : {}) });
+  const result = await trpc.pr.resolveThread.mutate({ pr: requirePullRequestRef(endpoint), id: target.id, resolved, keys, ...(complete ? { complete: true } : {}) });
   conversation.setData((current) => {
     if (!current) return result;
     // Different threads save independently; one response must not undo another acknowledgement.

@@ -42,10 +42,10 @@ describe("reviewReconciliation", () => {
 
     try {
       // When the review route returns before the slow source and the first file finishes
-      const loaded = await apiClient(api, "http://localhost").pr.review.query({ repo: "example/repo", number: 1 });
+      const loaded = await apiClient(api, "http://localhost").pr.review.query({ pr: { repo: "example/repo", number: 1 } });
       expect(loaded.reconciliation).toEqual(true);
       await until(() => reviewReconciliation(storage, scope)?.files["first.ts"] === "ready");
-      const status = await apiClient(api, "http://localhost").review.reconciliation.query({ repo: "example/repo", number: 1 });
+      const status = await apiClient(api, "http://localhost").review.reconciliation.query({ review: { repo: "example/repo", number: 1 } });
 
       // Then the first file is usable while the complete comparison is still running
       expect(status).toEqual({ head, base, state: "running", files: { "first.ts": "ready", "second.ts": "running" } });
@@ -72,7 +72,7 @@ describe("reviewReconciliation", () => {
 
     // When the user retries after GitHub recovers
     fail = false;
-    await apiClient(api, "http://localhost").review.retryReconciliation.mutate({ repo: "example/repo", number: 1 });
+    await apiClient(api, "http://localhost").review.retryReconciliation.mutate({ review: { repo: "example/repo", number: 1 } });
     await waitForReviewState(storage, scope);
     await settleReviewReconciliations(storage);
 
@@ -106,7 +106,7 @@ describe("reviewReconciliation", () => {
     const api = createApi({ storage, github: new GitHub(), workspaces });
 
     // When the shared viewer polls through the workspace route
-    const status = await apiClient(api, "http://localhost").review.reconciliation.query({ workspace: "workspace", review });
+    const status = await apiClient(api, "http://localhost").review.reconciliation.query({ review: { workspace: "workspace", id: review } });
 
     // Then its payload has the same shape as a ready GitHub comparison
     expect(status).toEqual({ head, base, state: "ready", files: { "file.ts": "ready" } });

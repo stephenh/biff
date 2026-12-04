@@ -169,7 +169,7 @@ describe("github", () => {
     const api = createApi({ github, workspaces: new Workspaces(storage), storage });
 
     // When the inline-comment procedure receives it
-    await apiClient(api).pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: head, comment });
+    await apiClient(api).pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, commitId: head, comment });
 
     // Then GitHub receives the exact reviewed commit, side, and text
     expect(written).toEqual([{ commit_id: head, ...comment }]);
@@ -192,7 +192,7 @@ describe("github", () => {
     const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
 
     // When a username prefix is searched through the local API
-    const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "review" });
+    const users = await caller.pr.mentions({ pr: { repo: "example/project", number: 12 }, query: "review" });
 
     // Then matching GitHub usernames and display names are returned
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
@@ -486,7 +486,7 @@ describe("github", () => {
     try {
       // When the same submission is sent twice
       for (let attempt = 0; attempt < 2; attempt++) {
-        await apiClient(api).pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: id });
+        await apiClient(api).pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, ...body, submissionId: id });
       }
 
       // Then GitHub receives one comment with a recoverable receipt
@@ -1044,7 +1044,7 @@ describe("github", () => {
     const storage = new Storage();
     const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
     // When the composer requests suggestions for a bare @
-    const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "" });
+    const users = await caller.pr.mentions({ pr: { repo: "example/project", number: 12 }, query: "" });
     // Then the PR author is the first selectable mention
     expect(users).toEqual([{ login: "author", name: null }, { login: "reviewer-hb", name: "Repository Reviewer" }]);
   });

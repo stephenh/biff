@@ -27,8 +27,8 @@ test.describe("PR stack navigation", () => {
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     statuses = new Map();
     api = await fakeApi(page, {
-      "pr.review": (input) => prReviewFixture({ pr: { ...(forked ? forkedPulls : linearPulls).find((pr) => pr.number === input.number), user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "" }),
-      "pr.status": (input) => cachedRead(statuses.get(input.number) ?? neutralStatus), "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
+      "pr.review": (input) => prReviewFixture({ pr: { ...(forked ? forkedPulls : linearPulls).find((pr) => pr.number === input.pr.number), user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "" }),
+      "pr.status": (input) => cachedRead(statuses.get(input.pr.number) ?? neutralStatus), "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.pr.number) });
   });
 
   test("one click reveals every PR title", async () => {
@@ -273,7 +273,7 @@ test.describe("PR stack navigation", () => {
     // Given a closed stack and observable neighbor status requests
     const requests: number[] = [];
     api["pr.status"] = (input) => {
-      requests.push(input.number);
+      requests.push(input.pr.number);
       return cachedRead(neutralStatus);
     };
 
@@ -290,7 +290,7 @@ test.describe("PR stack navigation", () => {
   test("failed checks are actionable without navigating away from the current PR", async () => {
     // Given failing CI on a neighboring PR
     statuses.set(11, { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" });
-    api["pr.failedChecks"] = (input) => input.number === 11 ? [{ name: "Tests", url: "https://ci.example/tests" }] : [];
+    api["pr.failedChecks"] = (input) => input.pr.number === 11 ? [{ name: "Tests", url: "https://ci.example/tests" }] : [];
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
@@ -363,7 +363,7 @@ test.describe("PR stack navigation", () => {
     // Given a neighboring PR whose status request is held
     const release = Promise.withResolvers<void>();
     api["pr.status"] = async (input) => {
-      if (input.number !== 11) return cachedRead(neutralStatus);
+      if (input.pr.number !== 11) return cachedRead(neutralStatus);
       await release.promise;
       return cachedRead({ reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" });
     };

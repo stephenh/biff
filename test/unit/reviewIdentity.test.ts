@@ -75,7 +75,7 @@ describe("reviewIdentity", () => {
   function caller() { return createCaller({ services: { workspaces, storage, github: new GitHub(githubFixture) } }); }
 
   /** Name a snapshot's local review lifetime for typed procedures. */
-  function localRef(snapshot: LocalReview) { return { workspace: id, review: snapshot.progressScope! }; }
+  function localRef(snapshot: LocalReview) { return { workspace: id, id: snapshot.progressScope! }; }
 
   /** Keep old snapshot URLs pinned to their original review lifetime. */
   function endpoint(snapshot: LocalReview) { return `/api/workspaces/${id}/changes/${snapshot.progressScope}`; }
@@ -84,11 +84,11 @@ describe("reviewIdentity", () => {
     // Given a locally reviewed edit before the PR is linked
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
 
     // When its exact pushed commit is opened as a PR
-    await client().pr.review.query({ repo: "example/project", number: 12 });
-    const records = await caller().review.approvals(pullRequest);
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    const records = await caller().review.approvals({ review: pullRequest });
 
     // Then the PR sees the local approval
     expect(records.map((record) => record.hash)).toEqual([block.hash]);
@@ -98,11 +98,11 @@ describe("reviewIdentity", () => {
     // Given shared progress
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the PR removes the approval and the daemon restarts
-    await caller().review.saveApprovals({ ...pullRequest, head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: false }] });
+    await caller().review.saveApprovals({ review: pullRequest, head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: false }] });
     await storage.close();
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
     await recordPullRequest(storage, "example/project/12", [snapshot.selected.commit_id]);
@@ -115,14 +115,14 @@ describe("reviewIdentity", () => {
     // Given a recorded local snapshot with identical content but a different commit version
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
     remote = { ...remote, selected: { ...remote.selected, commit_id: "a".repeat(40) }, revisions: remote.revisions.map((revision) => ({ ...revision, commit_id: "a".repeat(40) })) };
 
     // When opening a PR with the same patch and no shared commit identity
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then exact identity is required even though the patch is identical
-    expect(await caller().review.approvals(pullRequest)).toEqual([]);
+    expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
   });
 
   test("historical recorded commit IDs can establish a link after a local amendment", async () => {
@@ -132,8 +132,8 @@ describe("reviewIdentity", () => {
     await local();
 
     // When opening the PR that still contains the older snapshot
-    await client().pr.review.query({ repo: "example/project", number: 12 });
-    const identity = await caller().review.identity(pullRequest);
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    const identity = await caller().review.identity({ review: pullRequest });
 
     // Then the stable JJ change keeps the same logical review
     expect(identity.id).toBe(snapshot.identity!.id);
@@ -143,8 +143,8 @@ describe("reviewIdentity", () => {
     // Given a linked and reviewed bookmark
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     // And its PR has closed
     state = "closed";
 
@@ -152,31 +152,31 @@ describe("reviewIdentity", () => {
     const next = await local();
 
     // Then it starts with fresh progress rather than inheriting the completed lifetime
-    expect(await caller().review.approvals(localRef(next))).toEqual([]);
+    expect(await caller().review.approvals({ review: localRef(next) })).toEqual([]);
   });
 
   test("starting a new review keeps the previous PR's records intact", async () => {
     // Given a linked review with an approved edit
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the bookmark starts another lifetime and its file is unmarked
     await client().workspaces.startReview.mutate({ id: id, bookmark: "feature" });
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const next = await local();
-    await caller().review.saveApprovals({ ...localRef(next), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: false }] });
+    await caller().review.saveApprovals({ review: localRef(next), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: false }] });
 
     // Then the old PR still has its own approval
-    expect((await caller().review.approvals(pullRequest)).map((record) => record.hash)).toEqual([block.hash]);
+    expect((await caller().review.approvals({ review: pullRequest })).map((record) => record.hash)).toEqual([block.hash]);
   });
 
   test("reusing a bookmark for unrelated JJ changes starts fresh without a PR", async () => {
     // Given a reviewed bookmark
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
 
     // When the same bookmark name moves to unrelated work with identical content
     await jj("new", "main");
@@ -185,65 +185,65 @@ describe("reviewIdentity", () => {
     const next = await local();
 
     // Then content similarity does not reuse the old review
-    expect(await caller().review.approvals(localRef(next))).toEqual([]);
+    expect(await caller().review.approvals({ review: localRef(next) })).toEqual([]);
   });
 
   test("file review through the PR approves its local blocks in the same transaction", async () => {
     // Given a linked local and PR review
     const snapshot = await local();
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const files = parseInput(snapshot.patch);
     const blocks = await identifyChanges(files);
     const [file] = await identifyFiles(files, blocks);
 
     // When marking the entire file reviewed in the PR
-    await caller().review.saveApprovals({ ...pullRequest, head: snapshot.selected.commit_id, changes: blocks.map((identity) => ({ identity, reviewed: true })) });
+    await caller().review.saveApprovals({ review: pullRequest, head: snapshot.selected.commit_id, changes: blocks.map((identity) => ({ identity, reviewed: true })) });
 
     // Then the local view sees only the file's hunk approvals
-    expect((await caller().review.approvals(localRef(snapshot))).map((record) => record.hash)).toEqual(blocks.map((block) => block.hash));
+    expect((await caller().review.approvals({ review: localRef(snapshot) })).map((record) => record.hash)).toEqual(blocks.map((block) => block.hash));
   });
 
   test("multiple matching local reviews are left independent", async () => {
     // Given a local approval whose exact commit is already in the PR
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
 
     // And another bookmark review contains the same exact commit
     await jj("bookmark", "create", "other-feature");
     await client().workspaces.review.query({ id: id, bookmark: "other-feature" });
 
     // When opening the PR with ambiguous identity evidence
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then it does not guess which review to adopt
-    expect(await caller().review.approvals(pullRequest)).toEqual([]);
+    expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
   });
 
   test("linking retains approvals already saved in the PR", async () => {
     // Given PR progress saved before its local view is linked
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...pullRequest, head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: pullRequest, head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
 
     // When opening the PR with an existing local review
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local view inherits the PR approval
-    expect((await caller().review.approvals(localRef(snapshot))).map((record) => record.hash)).toEqual([block.hash]);
+    expect((await caller().review.approvals({ review: localRef(snapshot) })).map((record) => record.hash)).toEqual([block.hash]);
   });
 
   test("opening the local review after the PR also discovers shared progress", async () => {
     // Given a reviewed PR before Biff has recorded its local snapshot
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const [block] = await identifyChanges(parseInput(remote.patch));
-    await caller().review.saveApprovals({ ...pullRequest, head: remote.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: pullRequest, head: remote.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
 
     // When its local bookmark is opened
     const snapshot = await local();
 
     // Then the existing PR approval is shared automatically
-    expect((await caller().review.approvals(localRef(snapshot))).map((record) => record.hash)).toEqual([block.hash]);
+    expect((await caller().review.approvals({ review: localRef(snapshot) })).map((record) => record.hash)).toEqual([block.hash]);
   });
 
   test("multiple recorded PRs matching one new local review stay independent", async () => {
@@ -262,20 +262,20 @@ describe("reviewIdentity", () => {
     // Given a reviewed local snapshot and a closed PR with the same commit
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
-    await caller().review.saveApprovals({ ...localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
+    await caller().review.saveApprovals({ review: localRef(snapshot), head: snapshot.selected.commit_id, changes: [{ identity: block, reviewed: true }] });
     state = "closed";
 
     // When the closed PR is opened
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local lifetime is not adopted by that ended review
-    expect(await caller().review.approvals(pullRequest)).toEqual([]);
+    expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
   });
 
   test("comment reads survive a daemon restart", async () => {
     // Given a local review with an opened comment
     const snapshot = await local();
-    await caller().review.saveCommentReads({ ...localRef(snapshot), keys: ["local:message-one"] });
+    await caller().review.saveCommentReads({ review: localRef(snapshot), keys: ["local:message-one"] });
 
     // When the durable store is reopened
     await storage.close();
@@ -288,15 +288,15 @@ describe("reviewIdentity", () => {
   test("linking reviews merges comment read receipts from both views", async () => {
     // Given separately recorded local and PR receipts before association
     const snapshot = await local();
-    await caller().review.saveCommentReads({ ...localRef(snapshot), keys: ["local:message-one"] });
+    await caller().review.saveCommentReads({ review: localRef(snapshot), keys: ["local:message-one"] });
     // And a comment read through the PR URL
-    await caller().review.saveCommentReads({ ...pullRequest, keys: ["github:42"] });
+    await caller().review.saveCommentReads({ review: pullRequest, keys: ["github:42"] });
 
     // When the shared commit links the reviews
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then both receipts are available through the local review
-    expect(await caller().review.commentReads(localRef(snapshot))).toEqual(["local:message-one", "github:42"]);
+    expect(await caller().review.commentReads({ review: localRef(snapshot) })).toEqual(["local:message-one", "github:42"]);
   });
 
   test("concurrent read acknowledgements retain every message", async () => {
@@ -305,10 +305,10 @@ describe("reviewIdentity", () => {
     const ref = localRef(snapshot);
 
     // When both tabs acknowledge different messages
-    await Promise.all([caller().review.saveCommentReads({ ...ref, keys: ["local:first"] }), caller().review.saveCommentReads({ ...ref, keys: ["local:second"] })]);
+    await Promise.all([caller().review.saveCommentReads({ review: ref, keys: ["local:first"] }), caller().review.saveCommentReads({ review: ref, keys: ["local:second"] })]);
 
     // Then neither acknowledgement replaces the other
-    expect((await caller().review.commentReads(ref)).sort()).toEqual(["local:first", "local:second"]);
+    expect((await caller().review.commentReads({ review: ref })).sort()).toEqual(["local:first", "local:second"]);
   });
 
   test("a recorded child range does not adopt its parent's PR", async () => {
@@ -320,7 +320,7 @@ describe("reviewIdentity", () => {
     const identity = await localReview(storage, child);
 
     // When the parent PR is opened
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then ancestor overlap does not associate the child with the parent PR
     expect((await reviewIdentity(storage, identity.id)).pr).toBeUndefined();
@@ -328,7 +328,7 @@ describe("reviewIdentity", () => {
 
   test("a parent PR recorded first does not adopt a later child range", async () => {
     // Given the parent PR was opened before any local review
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     // And the child range includes the parent's commits
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
@@ -349,7 +349,7 @@ describe("reviewIdentity", () => {
     const identity = await localReview(storage, snapshot);
 
     // When the PR for the bookmark is opened
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the bookmark tip, not the unpushed working tip, links the review
     expect((await reviewIdentity(storage, identity.id)).pr).toBe("example/project/12");
@@ -363,7 +363,7 @@ describe("reviewIdentity", () => {
     await jj("bookmark", "set", "feature");
     remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the linked bookmark is loaded with no base parameter
     const snapshot = await local();
@@ -381,7 +381,7 @@ describe("reviewIdentity", () => {
     await jj("bookmark", "set", "feature");
     remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the parent commit is selected from the PR-derived range
     const selected = await client().workspaces.review.query({ id: id, bookmark: "feature", changes: parent });
@@ -393,7 +393,7 @@ describe("reviewIdentity", () => {
   test("a linked target tip need not have been fetched locally", async () => {
     // Given a linked review whose GitHub target advanced beyond the local repository
     await local();
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     targetTip = "b".repeat(40);
 
     // When the local review is reloaded
@@ -411,7 +411,7 @@ describe("reviewIdentity", () => {
     await jj("bookmark", "set", "feature");
     remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const before = await local();
     // And the PR now targets its parent feature
     remote = await workspaces.bookmarkReview(id, "feature", "all", "parent");
@@ -433,7 +433,7 @@ describe("reviewIdentity", () => {
     remote = await workspaces.bookmarkReview(id, "child", "all", "main");
 
     // When the child PR is opened
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then only a PR head, not an arbitrary PR commit, can establish the association
     expect((await reviewIdentity(storage, parent.identity!.id)).pr).toBeUndefined();
@@ -443,12 +443,12 @@ describe("reviewIdentity", () => {
     // Given a locally encountered hunk in the current working commit
     const first = await local();
     const [identity] = await identifyChanges(parseInput(first.patch));
-    await caller().review.seeHunk({ ...localRef(first), identity, head: first.selected.commit_id, base: first.base?.commit_id ?? "" });
+    await caller().review.seeHunk({ review: localRef(first), identity, head: first.selected.commit_id, base: first.base?.commit_id ?? "" });
     // And another local iteration rewrites that working commit
     await writeFile(`${directory}/file.ts`, "newer();\n");
     // When the combined local review is refreshed
     const second = await local();
-    const history = await caller().review.historicalHunks({ ...localRef(second), path: "file.ts", comparison: { head: second.selected.commit_id, base: second.base?.commit_id ?? "" } });
+    const history = await caller().review.historicalHunks({ review: localRef(second), path: "file.ts", comparison: { head: second.selected.commit_id, base: second.base?.commit_id ?? "" } });
     // Then its previous encountered text is retained without submission or pushing
     expect(history).toMatchObject({ observations: [{ diffText: "-before();\n+after();\n" }], missing: 0 });
   });
@@ -457,14 +457,14 @@ describe("reviewIdentity", () => {
     // Given a minute of active time on the local review
     const snapshot = await local();
     const now = Date.now();
-    await caller().review.recordActiveTime({ ...localRef(snapshot), segments: [{ id: "local", head: null, startedAt: now - 180_000, endedAt: now - 120_000 }] });
+    await caller().review.recordActiveTime({ review: localRef(snapshot), segments: [{ id: "local", head: null, startedAt: now - 180_000, endedAt: now - 120_000 }] });
     // And a minute of active time through the PR URL
-    await caller().review.recordActiveTime({ ...pullRequest, segments: [{ id: "remote", head: null, startedAt: now - 60_000, endedAt: now }] });
+    await caller().review.recordActiveTime({ review: pullRequest, segments: [{ id: "remote", head: null, startedAt: now - 60_000, endedAt: now }] });
 
     // When the shared commit links the reviews
-    await client().pr.review.query({ repo: "example/project", number: 12 });
+    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local review reports both minutes
-    expect((await caller().review.activeTime(localRef(snapshot))).totalMs).toBe(120_000);
+    expect((await caller().review.activeTime({ review: localRef(snapshot) })).totalMs).toBe(120_000);
   });
 });

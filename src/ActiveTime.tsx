@@ -13,7 +13,7 @@ const inputEvents = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
 /** Record attention on this review and show the lifetime's total active time. */
 export function ActiveTime(props: { endpoint: string; head: string | null }) {
   const ref = reviewRef(props.endpoint);
-  const summary = useResource<ActiveTimeSummary>(ref ? { key: `${props.endpoint}/active-time`, load: (signal) => trpc.review.activeTime.query(ref, { signal }) } : null);
+  const summary = useResource<ActiveTimeSummary>(ref ? { key: `${props.endpoint}/active-time`, load: (signal) => trpc.review.activeTime.query({ review: ref }, { signal }) } : null);
   useResourceEvents(summary.refreshQuiet, activeTimeChannel);
   useActiveTimeTracking(props.endpoint, props.head);
 

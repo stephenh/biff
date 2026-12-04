@@ -11,7 +11,7 @@ import { trpc } from "./trpc";
 /** Preview per-file batches immediately; shared queues retain writes and retry across navigation. */
 export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, head?: string) {
   const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<ReviewedChange[]>(ref ? { key: `${endpoint}/progress`, load: (signal) => trpc.review.approvals.query(ref, { signal }) } : null);
+  const resource = useResource<ReviewedChange[]>(ref ? { key: `${endpoint}/progress`, load: (signal) => trpc.review.approvals.query({ review: ref }, { signal }) } : null);
   const [blocks, setBlocks] = useState<ChangeBlock[]>([]);
   const [metadata, setMetadata] = useState<ChangeIdentity[]>([]);
   const [identified, setIdentified] = useState(false);
@@ -85,7 +85,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
         const key = changeKey(identity);
         return desired.get(key) !== previous.get(key) || desired.get(key) !== uncertain.get(key);
       }).map((identity) => ({ identity, reviewed: desired.get(changeKey(identity)) ?? false }));
-      const records = await trpc.review.saveApprovals.mutate({ ...ref, head, changes });
+      const records = await trpc.review.saveApprovals.mutate({ review: ref, head, changes });
       // Different files save independently; a full response must not undo another file's acknowledgement.
       resource.setData((previous) => [...(previous ?? []).filter((record) => record.path !== path), ...records.filter((record) => record.path === path)]);
       notifyResource("biff-progress");

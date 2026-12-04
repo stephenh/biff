@@ -49,7 +49,7 @@ test.describe("integration", () => {
       "review.saveApprovals": async (input) => {
         const approvals = await saveApprovals(input);
         // GitHub's Viewed flag follows a PR file's saved approvals, as the server's background sync does.
-        if (input.changes.length && "repo" in input) {
+        if (input.changes.length && "repo" in input.review) {
           const path = input.changes[0].identity.path;
           if (state.rejectViewed) state.syncErrors = [{ path, error: "GitHub rejected this Viewed update" }];
           else state.viewedFiles[path] = input.changes.every((change) => change.reviewed) ? "VIEWED" : "UNVIEWED";

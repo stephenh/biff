@@ -349,7 +349,7 @@ describe("gitWorkspaces", () => {
     const review = await workspaces.review(workspace.id, "HEAD");
     const caller = createCaller({ services: { storage, workspaces, github: new GitHub() } });
     // When its progress is read
-    const approvals = caller.review.approvals({ workspace: workspace.id, review: review.progressScope! });
+    const approvals = caller.review.approvals({ review: { workspace: workspace.id, id: review.progressScope! } });
     // Then the API accepts the Git review scope
     await expect(approvals).resolves.toEqual([]);
   });
@@ -552,7 +552,7 @@ describe("gitWorkspaces", () => {
     const api = createApi({ storage, workspaces, github: new GitHub() });
     const review = await apiClient(api, "http://localhost").workspaces.review.query({ id: workspace.id });
     // When a local comment is saved on its initial work
-    const saved = await apiClient(api, "http://localhost").review.createThread.mutate({ workspace: workspace.id, review: review.progressScope!, path: "new.ts", side: "RIGHT", line: 1, commitId: review.selected.commit_id, body: "Explain this" });
+    const saved = await apiClient(api, "http://localhost").review.createThread.mutate({ review: { workspace: workspace.id, id: review.progressScope! }, path: "new.ts", side: "RIGHT", line: 1, commitId: review.selected.commit_id, body: "Explain this" });
     // Then it succeeds without manufacturing an empty Git commit
     expect(saved.threads).toHaveLength(1);
   });
@@ -576,13 +576,13 @@ describe("gitWorkspaces", () => {
     const caller = createCaller({ services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() } });
     const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
     const [identity] = await identifyChanges(parseInput(first.snapshot.patch));
-    const review = { workspace: first.snapshot.workspace.id, review: first.snapshot.progressScope! };
-    await caller.review.seeHunk({ ...review, identity, head: first.snapshot.selected.commit_id, base: first.snapshot.base?.commit_id ?? "" });
+    const review = { workspace: first.snapshot.workspace.id, id: first.snapshot.progressScope! };
+    await caller.review.seeHunk({ review, identity, head: first.snapshot.selected.commit_id, base: first.snapshot.base?.commit_id ?? "" });
     // And the agent changes the working file again
     await writeFile(join(repo, "example.ts"), "second agent edit\n");
     // When the same agent review is refreshed
     const second = await caller.agentReview.refresh({ id: first.id });
-    const history = await caller.review.historicalHunks({ ...review, path: "example.ts", comparison: { head: second.snapshot.selected.commit_id, base: second.snapshot.base?.commit_id ?? "" } });
+    const history = await caller.review.historicalHunks({ review, path: "example.ts", comparison: { head: second.snapshot.selected.commit_id, base: second.snapshot.base?.commit_id ?? "" } });
     // Then captured text remains readable even though the live working tree no longer has it
     expect(history).toMatchObject({ observations: [{ diffText: "-export const value = 1;\n+first agent edit\n" }], missing: 0 });
   });

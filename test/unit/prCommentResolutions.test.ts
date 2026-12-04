@@ -51,9 +51,9 @@ describe("prCommentResolutions", () => {
   it("retains an explicit bot reopen when the conversation is fetched again", async () => {
     // Given an automatically resolved bot comment
     // When reopening it through Biff's API
-    await apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 1, resolved: false });
+    await apiClient(api).pr.resolveComment.mutate({ pr: { repo: "example/repo", number: 1 }, id: 1, resolved: false });
     new PrActivity(storage.db).conversation("example/repo/1", { comments, inline: [], reviews: [] });
-    const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
+    const conversation = (await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } })).data!;
 
     // Then the saved reopen overrides its automatic default
     expect(conversation.comments.map(isCommentResolved)).toEqual([false, true, true, false]);
@@ -62,8 +62,8 @@ describe("prCommentResolutions", () => {
   it("persists a human comment's resolution", async () => {
     // Given an unresolved human comment
     // When resolving it through Biff's API
-    await apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 4, resolved: true });
-    const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
+    await apiClient(api).pr.resolveComment.mutate({ pr: { repo: "example/repo", number: 1 }, id: 4, resolved: true });
+    const conversation = (await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } })).data!;
 
     // Then fetching the conversation returns the durable choice
     expect(conversation.comments.find((comment) => comment.id === 4)?.biffResolved).toBe(true);
@@ -72,7 +72,7 @@ describe("prCommentResolutions", () => {
   it("rejects comments outside the requested PR", async () => {
     // Given no comment with this ID in the PR
     // When a caller tries to resolve it
-    const resolving = apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 999, resolved: true });
+    const resolving = apiClient(api).pr.resolveComment.mutate({ pr: { repo: "example/repo", number: 1 }, id: 999, resolved: true });
 
     // Then the API rejects the unrelated comment
     await expect(resolving).rejects.toThrow("Comment not found in this PR");

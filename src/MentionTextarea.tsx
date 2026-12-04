@@ -38,7 +38,7 @@ export function MentionTextarea(props: Props) {
   const open = Boolean(token && key !== dismissed);
   // Only PRs have repository users to mention; local reviews never ask.
   const pr = pullRequestRef(props.endpoint);
-  const resource = useResource<MentionUser[]>(open && search !== null && pr ? { key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`, load: (signal) => trpc.pr.mentions.query({ ...pr, query: search }, { signal }) } : null);
+  const resource = useResource<MentionUser[]>(open && search !== null && pr ? { key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`, load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }) } : null);
   const users = open && search === token?.query ? resource.data ?? [] : [];
   const activeIndex = Math.min(index, Math.max(0, users.length - 1));
 

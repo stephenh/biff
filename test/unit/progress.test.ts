@@ -90,11 +90,11 @@ describe("progress", () => {
       const caller = createCaller({ services: { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage } });
       const [identity] = await identifyChanges(parseInput(patch(1)));
       const pr = { repo: "example/project", number: 12 };
-      await caller.review.saveApprovals({ ...pr, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
+      await caller.review.saveApprovals({ review: pr, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
       // When the same change is unmarked through the API
-      await caller.review.saveApprovals({ ...pr, head: "a".repeat(40), changes: [{ identity, reviewed: false }] });
+      await caller.review.saveApprovals({ review: pr, head: "a".repeat(40), changes: [{ identity, reviewed: false }] });
       // Then a later read sees no completion
-      expect(await caller.review.approvals(pr)).toEqual([]);
+      expect(await caller.review.approvals({ review: pr })).toEqual([]);
     } finally { await storage.close(); await rm(directory, { recursive: true }); }
   });
   test.each([
@@ -109,11 +109,11 @@ describe("progress", () => {
       for (const id of ["first", "second"]) storage.db.query("INSERT INTO workspaces VALUES (?, ?, ?)").run(id, id, `${directory}/${id}`);
       const services = { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage };
       const [identity] = await identifyChanges(parseInput(patch(1)));
-      await createCaller({ services }).review.saveApprovals({ workspace: "first", review: "k".repeat(32), head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
+      await createCaller({ services }).review.saveApprovals({ review: { workspace: "first", id: "k".repeat(32) }, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
 
       // When a new server instance loads progress without using the old commit ID
       const restarted = createCaller({ services: { ...services, storage } });
-      const loaded = await restarted.review.approvals({ workspace: scenario.workspace, review: scenario.change });
+      const loaded = await restarted.review.approvals({ review: { workspace: scenario.workspace, id: scenario.change } });
 
       // Then only the same workspace and stable JJ change retain completion
       expect(loaded).toHaveLength(scenario.expected);

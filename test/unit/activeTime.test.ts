@@ -69,9 +69,9 @@ describe("activeTime", () => {
   it("extends a resent segment instead of adding another", async () => {
     // Given a recorded segment
     const now = Date.now();
-    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now - 30_000)] });
+    await caller.review.recordActiveTime({ review: ref, segments: [segment("a", now - 60_000, now - 30_000)] });
     // When a heartbeat resends it with a later end
-    const summary = await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now)] });
+    const summary = await caller.review.recordActiveTime({ review: ref, segments: [segment("a", now - 60_000, now)] });
     // Then the one segment covers the whole minute
     expect(summary.totalMs).toBe(60_000);
   });
@@ -79,17 +79,17 @@ describe("activeTime", () => {
   it("does not let a stale resend shrink a segment", async () => {
     // Given a segment already extended to a minute
     const now = Date.now();
-    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now)] });
+    await caller.review.recordActiveTime({ review: ref, segments: [segment("a", now - 60_000, now)] });
     // When an older request for the same segment arrives late
-    await caller.review.recordActiveTime({ ...ref, segments: [segment("a", now - 60_000, now - 30_000)] });
+    await caller.review.recordActiveTime({ review: ref, segments: [segment("a", now - 60_000, now - 30_000)] });
     // Then the later end is kept
-    expect((await caller.review.activeTime(ref)).totalMs).toBe(60_000);
+    expect((await caller.review.activeTime({ review: ref })).totalMs).toBe(60_000);
   });
 
   it("reads time for an unseen PR without allocating a review", async () => {
     // Given a PR that was never opened
     // When its active time is read
-    await caller.review.activeTime(ref);
+    await caller.review.activeTime({ review: ref });
     // Then no review lifetime exists
     expect(storage.db.query("SELECT count(*) AS count FROM reviews").get()).toEqual({ count: 0 });
   });
@@ -98,7 +98,7 @@ describe("activeTime", () => {
     // Given a malformed segment
     const now = Date.now();
     // When it is posted
-    const posting = caller.review.recordActiveTime({ ...ref, segments: [segment("a", now, now - 1)] });
+    const posting = caller.review.recordActiveTime({ review: ref, segments: [segment("a", now, now - 1)] });
     // Then the server refuses it
     await expect(posting).rejects.toThrow("Invalid active time range");
   });
@@ -131,7 +131,7 @@ describe("activeTime", () => {
       // When the outbox is flushed
       await flushActiveTime(outbox, now);
       // Then the review has that minute of active time
-      expect((await caller.review.activeTime(ref)).totalMs).toBe(60_000);
+      expect((await caller.review.activeTime({ review: ref })).totalMs).toBe(60_000);
     } finally { restore(); }
   });
 });

@@ -22,7 +22,7 @@ export function GitHubCommentThread(props: {
     const id = crypto.randomUUID();
     commentPublications.add(props.endpoint, id, replyTo ? "inline" : "comments", { body: draft.comment, user: { login: "You" }, html_url: "", ...(replyTo ? { in_reply_to_id: replyTo } : {}) });
     void backgroundSaves.submit(`github-comments:${props.endpoint}`, replyTo ? `thread:${replyTo}` : "general", id, `Comment ${props.thread.location.path}`, async () => {
-      const comment = await trpc.pr.postComment.mutate({ ...requirePullRequestRef(props.endpoint), body: draft.comment, replyTo, submissionId: id });
+      const comment = await trpc.pr.postComment.mutate({ pr: requirePullRequestRef(props.endpoint), body: draft.comment, replyTo, submissionId: id });
       commentPublications.acknowledge(props.endpoint, id, comment);
       // Use the submitted thread snapshot so replies arriving during publication stay unread.
       props.reads.markRead(props.thread);

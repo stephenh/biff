@@ -15,7 +15,7 @@ import { trpc } from "./trpc";
 /** Load PR metadata without fetching or mounting the diff viewer behind the inbox. */
 export function InboxDiscussion(props: { pr: InboxPR; view: "overview" | "comments"; unreadOnly: boolean; onClose(): void }) {
   const endpoint = `/api/github/pr/${props.pr.repository.nameWithOwner}/${props.pr.number}`;
-  const metadata = useResource<PullRequest>({ key: `${endpoint}/metadata`, cached: (signal, refresh) => trpc.pr.metadata.query({ repo: props.pr.repository.nameWithOwner, number: props.pr.number, refresh }, { signal }) });
+  const metadata = useResource<PullRequest>({ key: `${endpoint}/metadata`, cached: (signal, refresh) => trpc.pr.metadata.query({ pr: { repo: props.pr.repository.nameWithOwner, number: props.pr.number }, refresh }, { signal }) });
 
   if (!metadata.data) {
     if (props.view === "comments") return <FileComments files={[]} path="" threads={[]} saveScope={`thread-resolution:${endpoint}`} activityScope={metadata.activity} reviewOnly loading={metadata.loading} error={metadata.error} onRetry={metadata.refresh} context={<strong>{props.pr.title}</strong>} onReply={() => {}} onClose={props.onClose} />;

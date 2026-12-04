@@ -17,15 +17,15 @@ const SymbolQuery = type({ head: "string", "base?": "string", "single?": "boolea
 /** Procedures that prepare a review's files, for PRs and local reviews alike. */
 export const reviewFileProcedures = {
   /** Progress of the shared job that classifies files and moves saved state to this comparison. */
-  reconciliation: procedure.input(DurableReviewRef).query(async (options): Promise<ReconciliationStatus> => {
-    const status = reviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input));
+  reconciliation: procedure.input(type({ review: DurableReviewRef })).query(async (options): Promise<ReconciliationStatus> => {
+    const status = reviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input.review));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
 
   /** Retry a failed reconciliation of the same comparison. */
-  retryReconciliation: procedure.input(DurableReviewRef).mutation(async (options): Promise<ReconciliationStatus> => {
-    const status = retryReviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input));
+  retryReconciliation: procedure.input(type({ review: DurableReviewRef })).mutation(async (options): Promise<ReconciliationStatus> => {
+    const status = retryReviewReconciliation(options.ctx.services.storage, await reviewAlias(options.ctx, options.input.review));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
@@ -35,18 +35,19 @@ export const reviewFileProcedures = {
    *
    * The server reads source itself, from the working copy or GitHub, so browsers never send file text.
    */
-  symbols: procedure.input(ReviewRef.and(SymbolQuery)).mutation(async (options): Promise<SymbolIndex> => {
+  symbols: procedure.input(type({ review: ReviewRef }).and(SymbolQuery)).mutation(async (options): Promise<SymbolIndex> => {
     const input = options.input;
+    const review = input.review;
     const symbols = options.ctx.services.symbols;
-    const alias = await reviewAlias(options.ctx, input);
+    const alias = await reviewAlias(options.ctx, review);
     const query = symbolRequest(input);
-    if (!("repo" in input)) {
-      const workspace = input.workspace;
+    if (!("repo" in review)) {
+      const workspace = review.workspace;
       return symbols.read(symbolSource(alias, query, (file) => options.ctx.services.workspaces.contents(workspace, query.head, file.path, query.base)), query.retry);
     }
     const base = query.base;
     if (!base || !/^[a-f0-9]{40}$/.test(query.head) || !/^[a-f0-9]{40}$/.test(base)) throw new Error("Invalid PR symbol comparison");
     const github = options.ctx.services.github;
-    return symbols.read(symbolSource(alias, query, (file) => github.contents(input.repo, String(input.number), query.head, base, file.path, file.oldPath, query.single)), query.retry);
+    return symbols.read(symbolSource(alias, query, (file) => github.contents(review.repo, String(review.number), query.head, base, file.path, file.oldPath, query.single)), query.retry);
   }),
 };

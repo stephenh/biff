@@ -203,7 +203,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage });
 
     // When the browser archives the PR through its normal procedures
-    await apiClient(api).inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "archive" } });
+    await apiClient(api).inbox.triage.mutate({ pr: { repo: "example/repo", number: 1 }, change: { action: "archive" } });
     const queue = await apiClient(api).inbox.queue.query({ view: "authored" });
 
     // Then the snapshot remains available for the Archived filter
@@ -350,7 +350,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage), storage });
 
     // When the URL box registers it before opening the review
-    await apiClient(api).inbox.track.mutate({ repo: "example/repo", number: 1 });
+    await apiClient(api).inbox.track.mutate({ pr: { repo: "example/repo", number: 1 } });
     await inbox.refresh("requested");
 
     // Then the recovered review survives the next discovery search
@@ -598,7 +598,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, storage, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage) });
 
     // When the reader acknowledges its exact displayed message
-    await apiClient(api).review.saveCommentReads.mutate({ repo: "example/repo", number: 1, keys: ["github:1"] });
+    await apiClient(api).review.saveCommentReads.mutate({ review: { repo: "example/repo", number: 1 }, keys: ["github:1"] });
 
     // Then the dashboard uses that same persisted receipt immediately
     expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(0);
@@ -782,7 +782,7 @@ describe("Inbox", () => {
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
       });
       const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
-      const response = apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event, commitId: activity.head, body: "My review", comments: [] });
+      const response = apiClient(api, "http://localhost").pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event, commitId: activity.head, body: "My review", comments: [] });
       await started.promise;
       const before = inbox.act(id, { action: "set", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }).item;
 
@@ -810,7 +810,7 @@ describe("Inbox", () => {
     const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
 
     // When the user submits an approval
-    await apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: activity.head, body: "", comments: [] }).catch(() => undefined);
+    await apiClient(api, "http://localhost").pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "APPROVE", commitId: activity.head, body: "", comments: [] }).catch(() => undefined);
 
     // Then local review state is unchanged
     expect(inbox.queue("requested").items[0].activity).toEqual({ ...activity, approvers: [], changeRequesters: [], viewerHasApproved: false, viewerRequestedChanges: false, viewerReReviewRequested: false });
@@ -941,7 +941,7 @@ describe("Inbox", () => {
     const api = createApi({ inbox, github: new GitHub(), workspaces: new Workspaces(storage), storage });
 
     // When the browser saves its optimistic archived state
-    const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({ repo: "example/repo", number: 1, change: { action: "set", personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 } } });
+    const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({ pr: { repo: "example/repo", number: 1 }, change: { action: "set", personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 } } });
 
     // Then the receipt confirms both the archive and the cleared review request
     expect(receipt).toMatchObject({ item: { personal: { archived: true }, needsReview: false, activity: { reviewRequested: false } } });

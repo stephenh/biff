@@ -36,7 +36,7 @@ describe("pullRequestReads", () => {
     const caller = createCaller({ services: { storage, github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), prReads: reads } });
     try {
       // When the browser requests its saved conversation
-      const response = await caller.pr.conversation({ repo: "example/repo", number: 1 });
+      const response = await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });
       // Then it receives real content without waiting for either remote work or reconciliation
       expect(response).toMatchObject({ data: { comments: [{ body: "Saved feedback" }] }, sync: { refreshing: true } });
     } finally { held.resolve(); }

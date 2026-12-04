@@ -36,7 +36,7 @@ export function useReviewSymbols(source: ReviewSymbolSource | undefined, files: 
       busy = true;
       try {
         const query = JSON.parse(body) as { head: string; base?: string; single?: boolean; files: { path: string; oldPath: string }[] };
-        const index: unknown = await trpc.review.symbols.mutate({ ...requireReviewRef(endpoint!), ...query, retry }, { signal: controller.signal });
+        const index: unknown = await trpc.review.symbols.mutate({ review: requireReviewRef(endpoint!), ...query, retry }, { signal: controller.signal });
         if (!isSymbolIndex(index)) throw new Error("Invalid symbol index response");
         if (controller.signal.aborted) return;
         setResult((previous) => previous?.key === key && previous.index.completed === index.completed

@@ -354,7 +354,7 @@ describe("reviewChanges", () => {
       return JSON.stringify({ id: 2, state: "COMMENTED", body: "Reviewed", user: { login: "me" }, commit_id: nextHead, html_url: current.pr.html_url });
     }, storage);
     const api = createApi({ github, storage, inbox, workspaces: new Workspaces(storage) });
-    const submitted = apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "COMMENT", commitId: nextHead, body: "Reviewed", comments: [] });
+    const submitted = apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "COMMENT", commitId: nextHead, body: "Reviewed", comments: [] });
     await started.promise;
 
     // When new reviewable edits appear at the same head after a base update, before publication completes

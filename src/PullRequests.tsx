@@ -160,7 +160,7 @@ function InboxView() {
     setBusy("open");
     setError("");
     try {
-      await trpc.inbox.track.mutate({ repo: `${match[1]}/${match[2]}`, number: Number(match[3]) });
+      await trpc.inbox.track.mutate({ pr: { repo: `${match[1]}/${match[2]}`, number: Number(match[3]) } });
       navigate(path);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(undefined); }
@@ -177,7 +177,7 @@ function InboxView() {
     list.current?.querySelectorAll("details[open]").forEach((menu) => menu.removeAttribute("open"));
     list.current?.querySelector<HTMLAnchorElement>(`[data-pr-id="${pr.id}"] .card-title`)?.focus({ preventScroll: true });
     saves.save(pr.id, JSON.stringify(personal), JSON.stringify(pr.personal), async (value) => {
-      const result = await trpc.inbox.triage.mutate({ ...inboxPullRequestRef(pr.id), change: { action: "set", personal: JSON.parse(value) } });
+      const result = await trpc.inbox.triage.mutate({ pr: inboxPullRequestRef(pr.id), change: { action: "set", personal: JSON.parse(value) } });
       // Every triage command except undo returns its own undo token.
       if (result.undo && result.previous) setUndo({ id: pr.id, token: result.undo, label: actionLabel(action), previous: result.previous });
       void resource.reload();
@@ -190,7 +190,7 @@ function InboxView() {
     const current = items.find((pr) => pr.id === undo.id);
     if (!current) return;
     saves.save(undo.id, JSON.stringify(undo.previous), JSON.stringify(current.personal), async () => {
-      await trpc.inbox.triage.mutate({ ...inboxPullRequestRef(undo.id), change: { action: "undo", token: undo.token } });
+      await trpc.inbox.triage.mutate({ pr: inboxPullRequestRef(undo.id), change: { action: "undo", token: undo.token } });
       void resource.reload();
     }, `Undo ${undo.label}`);
     setUndo(undefined);

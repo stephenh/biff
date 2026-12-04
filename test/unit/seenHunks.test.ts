@@ -142,7 +142,7 @@ describe("seenHunks", () => {
       await reconcile("first", comparison);
     });
     const caller = createCaller({ services: { storage, workspaces: new Workspaces(storage), github: new GitHub() } });
-    const pending = caller.review.seeHunk({ repo: "example/repo", number: 1, identity: unit, ...comparison });
+    const pending = caller.review.seeHunk({ review: { repo: "example/repo", number: 1 }, identity: unit, ...comparison });
     await hunkApprovals(storage, reviewIdFor(storage, scope));
     // When finalization commits the server-observed comparison
     held.resolve();

@@ -76,7 +76,7 @@ function ReviewOptions(props: { children: ReactNode }) {
 /** Returning from the other view should reveal an association discovered in that tab. */
 function useReviewIdentity(endpoint: string) {
   const ref = reviewRef(endpoint);
-  const resource = useResource<ReviewIdentity>(ref ? { key: `${endpoint}/identity`, load: (signal) => trpc.review.identity.query(ref, { signal }) } : null);
+  const resource = useResource<ReviewIdentity>(ref ? { key: `${endpoint}/identity`, load: (signal) => trpc.review.identity.query({ review: ref }, { signal }) } : null);
   useEffect(() => {
     window.addEventListener("focus", resource.refresh);
     return () => window.removeEventListener("focus", resource.refresh);

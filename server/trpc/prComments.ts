@@ -21,10 +21,10 @@ export type ResolvedThread = Conversation & { version?: number; commentReads?: s
 /** Procedures that write PR comments and threads to GitHub. */
 export const prCommentProcedures = {
   /** Resolve or reopen a general PR comment; this is Biff's personal state and never changes GitHub. */
-  resolveComment: procedure.input(PullRequestRef.and({ id: "number.integer > 0", resolved: "boolean" })).mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
+  resolveComment: procedure.input(type({ pr: PullRequestRef, id: "number.integer > 0", resolved: "boolean" })).mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
     const storage = options.ctx.services.storage;
-    const pr = await reviewAlias(options.ctx, options.input);
-    const conversation = await options.ctx.services.github.conversation(options.input.repo, String(options.input.number));
+    const pr = await reviewAlias(options.ctx, options.input.pr);
+    const conversation = await options.ctx.services.github.conversation(options.input.pr.repo, String(options.input.pr.number));
     const comment = conversation.comments.find((entry) => entry.id === options.input.id);
     if (!comment) throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found in this PR" });
     const activities = new PrActivity(storage.db);
@@ -41,12 +41,12 @@ export const prCommentProcedures = {
    * Completing resolves only a thread the reader started and may resolve, then marks its displayed
    * messages read. Answers the conversation with the thread's new state for optimistic reconciliation.
    */
-  resolveThread: procedure.input(PullRequestRef.and({ id: CommentText, "resolved?": "boolean", "complete?": "boolean", "keys?": ReadKeys })).mutation(async (options): Promise<ResolvedThread> => {
+  resolveThread: procedure.input(type({ pr: PullRequestRef, id: CommentText, "resolved?": "boolean", "complete?": "boolean", "keys?": ReadKeys })).mutation(async (options): Promise<ResolvedThread> => {
     const input = options.input;
     const github = options.ctx.services.github;
-    const repo = input.repo;
-    const number = String(input.number);
-    const pr = await reviewAlias(options.ctx, input);
+    const repo = input.pr.repo;
+    const number = String(input.pr.number);
+    const pr = await reviewAlias(options.ctx, input.pr);
     if (!input.complete && input.resolved === undefined) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
 
     // Resolve and reopen one GitHub thread one request at a time, in the order the server received them. Each reads the
@@ -77,9 +77,9 @@ export const prCommentProcedures = {
   }),
 
   /** Post a general PR comment, or a reply to a review thread's root comment. */
-  postComment: procedure.input(PullRequestRef.and({ body: CommentText, "replyTo?": "number.integer > 0", ...SubmissionId })).mutation((options): Promise<DiscussionComment> => {
+  postComment: procedure.input(type({ pr: PullRequestRef, body: CommentText, "replyTo?": "number.integer > 0", ...SubmissionId })).mutation((options): Promise<DiscussionComment> => {
     const input = options.input;
-    return options.ctx.services.github.comment(input.repo, String(input.number), input.body, input.replyTo, input.submissionId);
+    return options.ctx.services.github.comment(input.pr.repo, String(input.pr.number), input.body, input.replyTo, input.submissionId);
   }),
 
   /**
@@ -88,11 +88,11 @@ export const prCommentProcedures = {
    * A comment with a Biff draft ID is saved before publication and follows its hunk to the PR's current
    * head, so a failed publication never loses it. A retried submission ID recovers an earlier success.
    */
-  postInlineComment: procedure.input(PullRequestRef.and({ commitId: CommitSha, comment: DraftCommentInput, ...SubmissionId })).mutation(async (options): Promise<PublishedComment> => {
+  postInlineComment: procedure.input(type({ pr: PullRequestRef, commitId: CommitSha, comment: DraftCommentInput, ...SubmissionId })).mutation(async (options): Promise<PublishedComment> => {
     const input = options.input;
     const github = options.ctx.services.github;
-    const repo = input.repo;
-    const number = String(input.number);
+    const repo = input.pr.repo;
+    const number = String(input.pr.number);
     const submission: ReviewSubmission = { event: "COMMENT", commitId: input.commitId, body: "", comments: [input.comment] };
     let comment: DraftComment = input.comment;
     let head = input.commitId;
@@ -109,20 +109,20 @@ export const prCommentProcedures = {
     const posted = receipt ?? await github.inlineComment(repo, number, head, comment, input.submissionId);
     await github.threadSync?.observe(repo, number, [posted], comment.id);
     const storage = options.ctx.services.storage;
-    return { ...posted, biffDraft: await readReviewDraft(storage, await ensureReviewId(options.ctx, input)) };
+    return { ...posted, biffDraft: await readReviewDraft(storage, await ensureReviewId(options.ctx, input.pr)) };
   }),
 
   /** Edit or delete one of the reader's published comments, keeping linked local threads in step. */
-  changeComment: procedure.input(PullRequestRef.and({ id: "number.integer > 0", kind: "'inline' | 'general'", action: "'edit' | 'delete'", "body?": CommentText })).mutation(async (options): Promise<{ saved: true }> => {
+  changeComment: procedure.input(type({ pr: PullRequestRef, id: "number.integer > 0", kind: "'inline' | 'general'", action: "'edit' | 'delete'", "body?": CommentText })).mutation(async (options): Promise<{ saved: true }> => {
     const input = options.input;
     const github = options.ctx.services.github;
-    const repo = input.repo;
-    const number = String(input.number);
+    const repo = input.pr.repo;
+    const number = String(input.pr.number);
     if (input.action === "edit" && input.body === undefined) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid comment" });
     const value = input.action === "edit" ? input.body : undefined;
     const storage = options.ctx.services.storage;
     if (input.kind === "inline") {
-      await updateDiscussion(storage, await reviewAlias(options.ctx, input), async (discussion) => {
+      await updateDiscussion(storage, await reviewAlias(options.ctx, input.pr), async (discussion) => {
         const linked = discussion.threads.find((thread) => thread.messages.some((entry) => entry.published?.id === input.id));
         if (linked?.messages.some((entry) => entry.publicationPending)) throw new Error("Finish the pending publication before changing this thread.");
         await github.changeComment(repo, number, input.id, "inline", value);
@@ -140,14 +140,12 @@ export const prCommentProcedures = {
    *
    * `expected` is the attachment the browser last saw, so a concurrent move is rejected rather than overwritten.
    */
-  reanchorThread: procedure.input(PullRequestRef.and({
-    githubId: "number.integer > 0", path: CommentText, line: "number.integer > 0", side: "'LEFT' | 'RIGHT'", commitId: CommitSha, baseCommitId: CommitSha,
-    expected: { path: CommentText, line: "number.integer > 0", side: "'LEFT' | 'RIGHT'", commitId: CommentText, baseCommitId: CommentText, matched: "boolean" },
-  })).mutation((options): Promise<CommentAttachment> => {
+  reanchorThread: procedure.input(type({ pr: PullRequestRef, githubId: "number.integer > 0", path: CommentText, line: "number.integer > 0", side: "'LEFT' | 'RIGHT'", commitId: CommitSha, baseCommitId: CommitSha,
+    expected: { path: CommentText, line: "number.integer > 0", side: "'LEFT' | 'RIGHT'", commitId: CommentText, baseCommitId: CommentText, matched: "boolean" }, })).mutation((options): Promise<CommentAttachment> => {
     const input = options.input;
     const threadSync = options.ctx.services.github.threadSync;
     if (!threadSync) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Thread attachments are unavailable" });
-    return threadSync.reanchor(input.repo, String(input.number), input.githubId, { path: input.path, line: input.line, side: input.side }, input.commitId, input.baseCommitId, input.expected);
+    return threadSync.reanchor(input.pr.repo, String(input.pr.number), input.githubId, { path: input.path, line: input.line, side: input.side }, input.commitId, input.baseCommitId, input.expected);
   }),
 };
 

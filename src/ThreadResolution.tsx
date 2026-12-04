@@ -16,7 +16,7 @@ export function ThreadResolution(props: { endpoint: string; thread: DiscussionCo
     if (!thread) return;
     setBusy(true); setError("");
     try {
-      await trpc.pr.resolveThread.mutate({ ...requirePullRequestRef(props.endpoint), id: thread.id, resolved: !thread.resolved, keys: props.keys });
+      await trpc.pr.resolveThread.mutate({ pr: requirePullRequestRef(props.endpoint), id: thread.id, resolved: !thread.resolved, keys: props.keys });
       props.onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }

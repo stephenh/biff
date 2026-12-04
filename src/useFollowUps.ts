@@ -12,7 +12,7 @@ import type { FollowUpTarget } from "../server/trpc/review";
 /** Keep personal flags synchronized across the diff, thread dialogs, and other tabs. */
 export function useFollowUps(endpoint?: string) {
   const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<FollowUp[]>(ref ? { key: `${endpoint}/follow-ups`, load: (signal) => trpc.review.followUps.query(ref, { signal }) } : null);
+  const resource = useResource<FollowUp[]>(ref ? { key: `${endpoint}/follow-ups`, load: (signal) => trpc.review.followUps.query({ review: ref }, { signal }) } : null);
   const saved = resource.data;
   const scope = `follow-up:${endpoint}`;
   const { busy, setBusy, setError } = useSaveFeedback(scope, "Save follow-up", retry);
@@ -27,7 +27,7 @@ export function useFollowUps(endpoint?: string) {
     lastWrite.current = write;
     setBusy(true); setError("");
     try {
-      resource.setData(await trpc.review.setFollowUp.mutate({ ...ref, ...write }));
+      resource.setData(await trpc.review.setFollowUp.mutate({ review: ref, ...write }));
       notifyResource("biff-follow-ups");
       notifyResource("biff-progress");
       return true;

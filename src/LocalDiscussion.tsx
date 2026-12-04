@@ -26,7 +26,7 @@ interface Snapshot { commitId?: string; baseCommitId?: string }
  */
 export function useLocalDiscussion(endpoint: string | undefined, snapshot: Snapshot, onChanged?: () => void, onOpenFromList?: (selection: CommentSelection) => void) {
   const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<Discussion>(ref ? { key: `${endpoint}/discussion`, load: (signal) => trpc.review.discussion.query(ref, { signal }) } : null, { reconcile: latestDiscussion });
+  const resource = useResource<Discussion>(ref ? { key: `${endpoint}/discussion`, load: (signal) => trpc.review.discussion.query({ review: ref }, { signal }) } : null, { reconcile: latestDiscussion });
   const [active, setActive] = useState<CommentSelection>();
   const [panelOpen, setPanelOpen] = useState(false);
   const allData = resource.data;
@@ -54,7 +54,7 @@ export function useLocalDiscussion(endpoint: string | undefined, snapshot: Snaps
   async function create(selection: CommentSelection, body: string): Promise<void> {
     const commitId = snapshot.commitId;
     if (!commitId) throw new Error("Open All changes to comment on this review.");
-    await mutate((ref) => trpc.review.createThread.mutate({ ...ref, ...selection.line, commitId, baseCommitId: snapshot.baseCommitId, body }));
+    await mutate((ref) => trpc.review.createThread.mutate({ review: ref, ...selection.line, commitId, baseCommitId: snapshot.baseCommitId, body }));
   }
 
   /** The composer offers thread actions only once its thread exists; a thread removed meanwhile fails the action. */
@@ -70,7 +70,7 @@ export function useLocalDiscussion(endpoint: string | undefined, snapshot: Snaps
   async function resolveThread(id: string, resolved: boolean, keys?: string[]) {
     const entry = data?.threads.find((thread) => `local:${thread.id}` === id);
     if (!entry) throw new Error("This local thread is no longer available.");
-    await mutate((ref) => trpc.review.resolveLocalThread.mutate({ ...ref, threadId: entry.id, resolved, keys }));
+    await mutate((ref) => trpc.review.resolveLocalThread.mutate({ review: ref, threadId: entry.id, resolved, keys }));
   }
 
   /** Outdated anchors remain readable without focusing an unrelated line in the current snapshot. */
@@ -105,11 +105,11 @@ export function useLocalDiscussion(endpoint: string | undefined, snapshot: Snaps
       </section>)}
     </section>;
   const composer = endpoint && active && <LocalThreadDialog reads={reads} key={`${endpoint}:${active.threadId ?? JSON.stringify(active.line)}`} endpoint={endpoint} reviewId={data?.identity.id ?? endpoint} selection={active} thread={thread} outdated={Boolean(thread && isOutdated(thread, snapshot))} pr={data?.identity.pr} onClose={() => setActive(undefined)}
-    onSave={(body) => thread ? mutate((ref) => trpc.review.replyToThread.mutate({ ...ref, threadId: thread.id, body })) : create(active, body)}
-    onResolve={() => mutate((ref) => trpc.review.resolveLocalThread.mutate({ ...ref, threadId: openThread().id, resolved: !openThread().resolved, keys: openThread().messages.map((message) => `local:${message.id}`) }))}
-    onEdit={(messageId, body) => mutate((ref) => trpc.review.changeThreadMessage.mutate({ ...ref, threadId: openThread().id, messageId, action: "edit", body }))}
-    onDelete={async (messageId) => { await mutate((ref) => trpc.review.changeThreadMessage.mutate({ ...ref, threadId: openThread().id, messageId, action: "delete" })); if (thread?.messages.length === 1) setActive(undefined); }}
-    onPublish={() => mutate((ref) => trpc.review.publishThread.mutate({ ...ref, threadId: openThread().id }))} />;
+    onSave={(body) => thread ? mutate((ref) => trpc.review.replyToThread.mutate({ review: ref, threadId: thread.id, body })) : create(active, body)}
+    onResolve={() => mutate((ref) => trpc.review.resolveLocalThread.mutate({ review: ref, threadId: openThread().id, resolved: !openThread().resolved, keys: openThread().messages.map((message) => `local:${message.id}`) }))}
+    onEdit={(messageId, body) => mutate((ref) => trpc.review.changeThreadMessage.mutate({ review: ref, threadId: openThread().id, messageId, action: "edit", body }))}
+    onDelete={async (messageId) => { await mutate((ref) => trpc.review.changeThreadMessage.mutate({ review: ref, threadId: openThread().id, messageId, action: "delete" })); if (thread?.messages.length === 1) setActive(undefined); }}
+    onPublish={() => mutate((ref) => trpc.review.publishThread.mutate({ review: ref, threadId: openThread().id }))} />;
   const content = endpoint && <>
     {panelOpen && <aside className="review-panel" data-modal-scope aria-label="Local review discussion" onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) setPanelOpen(false); }}>
       <ModalHeader title="Local comments" closeLabel="Close local comments" onClose={() => setPanelOpen(false)} />

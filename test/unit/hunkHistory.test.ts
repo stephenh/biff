@@ -139,7 +139,7 @@ describe("hunkHistory", () => {
     }, storage);
     const caller = createCaller({ services: { github, storage, workspaces: new Workspaces(storage) } });
     // When the file's historical pane loads
-    const result = await caller.review.historicalHunks({ repo: "example/repo", number: 1, path: "example.ts" });
+    const result = await caller.review.historicalHunks({ review: { repo: "example/repo", number: 1 }, path: "example.ts" });
     // Then it receives the retained hunk without a historical GitHub fetch
     expect(result.observations).toMatchObject([{ path: "example.ts", diffText: "-before\n+first\n" }]);
   });
@@ -180,7 +180,7 @@ describe("hunkHistory", () => {
     }, storage);
     const caller = createCaller({ services: { github, storage, workspaces: new Workspaces(storage) } });
     // When the historical pane loads
-    const history = await caller.review.historicalHunks({ repo: "example/repo", number: 1, path: "example.ts" });
+    const history = await caller.review.historicalHunks({ review: { repo: "example/repo", number: 1 }, path: "example.ts" });
     // Then the retained version is still usable alongside the recoverable error
     expect(history).toMatchObject({ observations: [{ diffText: "-before\n+second\n" }], backfillError: `Read GitHub repos/example/repo/compare/${base}...${head}: Historical commit unavailable` });
   });

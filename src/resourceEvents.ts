@@ -83,7 +83,7 @@ export function subscribeAgentReview(id: string, onData: (review: ReviewSession)
 /** Follow a review's local discussion while the tab is visible, receiving the whole discussion after each change. */
 export function subscribeDiscussion(ref: ReviewRef, onData: (discussion: Discussion) => void): () => void {
   return subscribeVisible(() => {
-    const subscription = trpc.review.discussionUpdates.subscribe(ref, { onData });
+    const subscription = trpc.review.discussionUpdates.subscribe({ review: ref }, { onData });
     return () => subscription.unsubscribe();
   });
 }

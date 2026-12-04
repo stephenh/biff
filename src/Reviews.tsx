@@ -110,9 +110,9 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const endpoint = `/api/github/pr/${repository}/${props.number}`;
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
-  const resource = useResource<GitHubReview>({ key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`, load: (signal) => trpc.pr.review.query({ repo: repository, number: Number(props.number), commit }, { signal }) });
-  const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ repo: repository, number: Number(props.number) }, { signal }) });
-  const status = useResource<PullRequestStatus>({ key: `${endpoint}/status`, cached: (signal, refresh) => trpc.pr.status.query({ repo: repository, number: Number(props.number), refresh }, { signal }) });
+  const resource = useResource<GitHubReview>({ key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`, load: (signal) => trpc.pr.review.query({ pr: { repo: repository, number: Number(props.number) }, commit }, { signal }) });
+  const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ pr: { repo: repository, number: Number(props.number) } }, { signal }) });
+  const status = useResource<PullRequestStatus>({ key: `${endpoint}/status`, cached: (signal, refresh) => trpc.pr.status.query({ pr: { repo: repository, number: Number(props.number) }, refresh }, { signal }) });
   const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined);
   const [updateTarget, setUpdateTarget] = useState<HTMLSpanElement | null>(null);
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);
@@ -226,7 +226,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
 
   /** Load context against the SHAs shown by this review, even after a new push. */
   function loadContents(file: Parameters<FileDiffContentsLoader>[0]) {
-    return trpc.pr.contents.mutate({ ...requirePullRequestRef(props.endpoint), head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all", path: file.name, oldPath: file.prevName ?? file.name });
+    return trpc.pr.contents.mutate({ pr: requirePullRequestRef(props.endpoint), head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all", path: file.name, oldPath: file.prevName ?? file.name });
   }
 
   /** Close the overview so it cannot cover a line's floating composer. */
@@ -286,7 +286,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     if (!confirmed) return;
     const location = { ...active.line, commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha, matched: true };
     attachments.save(String(id), location, confirmed, async (next, previous) => {
-      await trpc.pr.reanchorThread.mutate({ ...requirePullRequestRef(props.endpoint), path: next.path, line: next.line, side: next.side, commitId: next.commitId, baseCommitId: next.baseCommitId, githubId: id, expected: previous });
+      await trpc.pr.reanchorThread.mutate({ pr: requirePullRequestRef(props.endpoint), path: next.path, line: next.line, side: next.side, commitId: next.commitId, baseCommitId: next.baseCommitId, githubId: id, expected: previous });
       conversation.refresh();
     }, `Thread ${id} · ${location.path}:${location.line}`);
     setReanchorGitHub(undefined);
@@ -321,7 +321,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
 
     backgroundSaves.submit(`github-comments:${props.endpoint}`, `${head}:${line.path}:${line.side}:${line.line}`, requestId, `Comment ${line.path}:${line.line}`, async () => {
       await draftState.flush();
-      const result = await trpc.pr.postInlineComment.mutate({ ...requirePullRequestRef(props.endpoint), commitId: head, comment: reviewComment, submissionId: requestId });
+      const result = await trpc.pr.postInlineComment.mutate({ pr: requirePullRequestRef(props.endpoint), commitId: head, comment: reviewComment, submissionId: requestId });
       commentPublications.acknowledge(props.endpoint, requestId, result);
       draftState.acknowledge({ commitId: head, body: "", comments: [reviewComment] }, result.biffDraft);
       setBodies((current) => {

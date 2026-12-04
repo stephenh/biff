@@ -23,7 +23,7 @@ test.describe("Personal PR inbox", () => {
       "inbox.queue": () => ({ ...inboxQueue(items), error: refreshError }),
       "inbox.refresh": () => ({ ...inboxQueue(items), error: refreshError }),
       "inbox.triage": (input) => {
-        const pr = items.find((entry) => entry.number === input.number)!;
+        const pr = items.find((entry) => entry.number === input.pr.number)!;
         const change = input.change;
         const previous = structuredClone(pr.personal);
         const token = crypto.randomUUID();
@@ -413,7 +413,7 @@ test.describe("Personal PR inbox", () => {
   test("a list-row CI cross opens that PR's failed build links", async () => {
     // Given the first PR has a failing check
     items[0].activity = { ...items[0].activity!, checks: "Failing" };
-    api["pr.failedChecks"] = (input) => input.number === 1 ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }] : [];
+    api["pr.failedChecks"] = (input) => input.pr.number === 1 ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }] : [];
     await page.goto("/prs");
 
     // When its failure indicator is clicked
