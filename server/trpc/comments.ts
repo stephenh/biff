@@ -10,7 +10,7 @@ import { readReviewDraft } from "../reviewDrafts";
 import { commentReads } from "../reviewStore";
 import { waitForReviewState } from "../reviewReconciliation";
 import { procedure } from "./init";
-import { PullRequestRef, requireStorage, reviewScope, ReviewRef } from "./refs";
+import { PullRequestRef, reviewScope, ReviewRef } from "./refs";
 
 /** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
 export type PublishedComment = DiscussionComment & { biffDraft?: ReviewDraft };
@@ -55,7 +55,7 @@ const threadWrites = new WeakMap<GitHub, Map<string, Promise<unknown>>>();
 export const commentReadProcedures = {
   /** Message read receipts. Local reads wait for shared reconciliation, as their route always did. */
   commentReads: procedure.input(ReviewRef).query(async (options): Promise<string[]> => {
-    const storage = requireStorage(options.ctx);
+    const storage = options.ctx.services.storage;
     const scope = await reviewScope(options.ctx, options.input);
     if (!("repo" in options.input)) await waitForReviewState(storage, scope);
     return commentReads(storage, scope);
@@ -63,7 +63,7 @@ export const commentReadProcedures = {
 
   /** Mark displayed messages read; replies that arrive later stay unread. */
   saveCommentReads: procedure.input(ReviewRef.and({ keys: ReadKeys })).mutation(async (options): Promise<string[]> => {
-    return commentReads(requireStorage(options.ctx), await reviewScope(options.ctx, options.input), options.input.keys);
+    return commentReads(options.ctx.services.storage, await reviewScope(options.ctx, options.input), options.input.keys);
   }),
 };
 
@@ -71,7 +71,7 @@ export const commentReadProcedures = {
 export const prCommentProcedures = {
   /** Resolve or reopen a general PR comment; this is Biff's personal state and never changes GitHub. */
   resolveComment: procedure.input(PullRequestRef.and({ id: "number.integer > 0", resolved: "boolean" })).mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
-    const storage = requireStorage(options.ctx);
+    const storage = options.ctx.services.storage;
     const scope = await reviewScope(options.ctx, options.input);
     const conversation = await options.ctx.services.github.conversation(options.input.repo, String(options.input.number));
     const comment = conversation.comments.find((entry) => entry.id === options.input.id);
@@ -114,12 +114,12 @@ export const prCommentProcedures = {
 
       // Keep linked local threads and read receipts in step with GitHub.
       const storage = options.ctx.services.storage;
-      if (storage) await updateDiscussion(storage, scope, (discussion) => {
+      await updateDiscussion(storage, scope, (discussion) => {
         for (const thread of discussion.threads) if (thread.messages.some((message) => message.published?.id === root.id)) thread.resolved = resolution.resolved;
         if (input.complete || resolution.resolved) discussion.commentReads = [...new Set([...(discussion.commentReads ?? []), ...keys])];
       });
       for (const comment of comments) comment.reviewThread = resolution;
-      return { ...conversation, version: storage ? new PrActivity(storage.db).version(scope) : undefined, commentReads: storage ? await commentReads(storage, scope) : undefined };
+      return { ...conversation, version: new PrActivity(storage.db).version(scope), commentReads: await commentReads(storage, scope) };
     });
   }),
 
@@ -156,7 +156,7 @@ export const prCommentProcedures = {
     const posted = receipt ?? await github.inlineComment(repo, number, head, comment, input.submissionId);
     await github.threadSync?.observe(repo, number, [posted], comment.id);
     const storage = options.ctx.services.storage;
-    return { ...posted, ...(storage ? { biffDraft: await readReviewDraft(storage, await reviewScope(options.ctx, input)) } : {}) };
+    return { ...posted, biffDraft: await readReviewDraft(storage, await reviewScope(options.ctx, input)) };
   }),
 
   /** Edit or delete one of the reader's published comments, keeping linked local threads in step. */
@@ -168,7 +168,7 @@ export const prCommentProcedures = {
     if (input.action === "edit" && input.body === undefined) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid comment" });
     const value = input.action === "edit" ? input.body : undefined;
     const storage = options.ctx.services.storage;
-    if (storage && input.kind === "inline") {
+    if (input.kind === "inline") {
       await updateDiscussion(storage, await reviewScope(options.ctx, input), async (discussion) => {
         const linked = discussion.threads.find((thread) => thread.messages.some((entry) => entry.published?.id === input.id));
         if (linked?.messages.some((entry) => entry.publicationPending)) throw new Error("Finish the pending publication before changing this thread.");

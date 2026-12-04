@@ -13,7 +13,7 @@ describe("trpc", () => {
 
   beforeEach(() => {
     storage = new Storage();
-    api = createApi({ workspaces: new Workspaces(storage), github: new GitHub(githubFixture) });
+    api = createApi({ workspaces: new Workspaces(storage), github: new GitHub(githubFixture), storage });
   });
   afterEach(async () => { await storage.close(); });
 

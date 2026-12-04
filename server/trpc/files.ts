@@ -2,9 +2,8 @@ import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
 import { retryReviewReconciliation, reviewReconciliation } from "../reviewReconciliation";
 import { symbolRequest, symbolSource } from "../symbolApi";
-import type { SymbolIndexes } from "../symbolIndexes";
-import { procedure, type ApiContext } from "./init";
-import { DurableReviewRef, PullRequestRef, requireStorage, reviewScope, ReviewRef } from "./refs";
+import { procedure } from "./init";
+import { DurableReviewRef, PullRequestRef, reviewScope, ReviewRef } from "./refs";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
@@ -24,14 +23,14 @@ const SymbolQuery = type({ head: "string", "base?": "string", "single?": "boolea
 export const reviewFileProcedures = {
   /** Progress of the shared job that classifies files and moves saved state to this comparison. */
   reconciliation: procedure.input(DurableReviewRef).query(async (options): Promise<ReconciliationStatus> => {
-    const status = reviewReconciliation(requireStorage(options.ctx), await reviewScope(options.ctx, options.input));
+    const status = reviewReconciliation(options.ctx.services.storage, await reviewScope(options.ctx, options.input));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
 
   /** Retry a failed reconciliation of the same comparison. */
   retryReconciliation: procedure.input(DurableReviewRef).mutation(async (options): Promise<ReconciliationStatus> => {
-    const status = retryReviewReconciliation(requireStorage(options.ctx), await reviewScope(options.ctx, options.input));
+    const status = retryReviewReconciliation(options.ctx.services.storage, await reviewScope(options.ctx, options.input));
     if (!status) throw new TRPCError({ code: "NOT_FOUND", message: "Reopen the review to start reconciliation" });
     return status;
   }),
@@ -43,7 +42,7 @@ export const reviewFileProcedures = {
    */
   symbols: procedure.input(ReviewRef.and(SymbolQuery)).mutation(async (options): Promise<SymbolIndex> => {
     const input = options.input;
-    const symbols = requireSymbols(options.ctx);
+    const symbols = options.ctx.services.symbols;
     const scope = await reviewScope(options.ctx, input);
     const query = symbolRequest(input);
     if (!("repo" in input)) {
@@ -86,9 +85,3 @@ export const workspaceContents = procedure.input(type({ id: "0 < string <= 200",
   const input = options.input;
   return options.ctx.services.workspaces.contents(input.id, input.commit, input.path, input.base);
 });
-
-/** Symbol indexing needs review storage; procedures that index fail clearly without it. */
-function requireSymbols(ctx: ApiContext): SymbolIndexes {
-  if (!ctx.services.symbols) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Symbol indexing is unavailable" });
-  return ctx.services.symbols;
-}

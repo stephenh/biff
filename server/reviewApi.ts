@@ -11,12 +11,12 @@ import { commentReadsResponse } from "./commentReadsApi";
 import { resolveDiscussionThread } from "./threadResolution";
 
 /** Serve the same review protocol to the browser, portable CLI, and host adapters. */
-export async function reviewApi(request: Request, reviews: Reviews, workspaces: Workspaces, storage?: Storage, github?: GitHub): Promise<Response> {
+export async function reviewApi(request: Request, reviews: Reviews, workspaces: Workspaces, storage: Storage, github: GitHub): Promise<Response> {
   const url = new URL(request.url);
   const parts = url.pathname.split("/");
   const id = parts[3];
   const action = parts[4];
-  if (action === "comment-reads" && storage) {
+  if (action === "comment-reads") {
     const review = await reviews.get(id);
     return commentReadsResponse(request, storage, review.discussionScope ?? `collaboration/${id}`);
   }
@@ -48,14 +48,14 @@ export async function reviewApi(request: Request, reviews: Reviews, workspaces: 
     const snapshot = body.revision === undefined || body.revision === "@"
       ? await workspaces.bookmarkReview(workspace.id, body.bookmark === undefined ? "" : text(body.bookmark))
       : await workspaces.review(workspace.id, text(body.revision));
-    return json(await reviews.start(storage && github ? await prepareLocalReview(storage, snapshot, github, workspaces) : snapshot, body.agentSession === undefined ? "" : text(body.agentSession)));
+    return json(await reviews.start(await prepareLocalReview(storage, snapshot, github, workspaces), body.agentSession === undefined ? "" : text(body.agentSession)));
   }
   if (action === "refresh") {
     return json(await reviews.refresh(id, async (previous) => {
       // Older agent sessions did not record inference, but their bookmark ranges were
       // always selected automatically at startup. Let those sessions follow edits too.
       const loaded = previous.tip ? await workspaces.bookmarkReview(previous.workspace.id, previous.bookmark, previous.changes, undefined, previous.followWorkingCopy ?? true) : await workspaces.review(previous.workspace.id, "@");
-      return storage && github ? prepareLocalReview(storage, loaded, github, workspaces) : loaded;
+      return prepareLocalReview(storage, loaded, github, workspaces);
     }));
   }
   if (action === "ack") return json(await reviews.update(id, false, (review) => {
@@ -95,7 +95,7 @@ export async function reviewApi(request: Request, reviews: Reviews, workspaces: 
     const threadId = text(body.threadId);
     const messageId = text(body.messageId);
     const value = action === "edit" ? text(body.body) : undefined;
-    if (current.discussionScope && storage && github) {
+    if (current.discussionScope) {
       await updateDiscussion(storage, current.discussionScope, async (discussion) => {
         await changeDiscussionMessage(discussion.threads, threadId, messageId, value, github);
       });

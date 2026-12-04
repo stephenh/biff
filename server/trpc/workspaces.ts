@@ -4,7 +4,6 @@ import { acceptSnapshot } from "../reviewSnapshots";
 import { localReview } from "../reviewStore";
 import { workspaceContents } from "./files";
 import { procedure, router } from "./init";
-import { requireStorage } from "./refs";
 import type { LocalReview, WorkingCopy } from "../../shared/types";
 import type { ReviewIdentity } from "../../shared/progress";
 
@@ -34,18 +33,18 @@ export const workspacesRouter = router({
     const input = options.input;
     const services = options.ctx.services;
     const snapshot = input.rev ? await services.workspaces.review(input.id, input.rev) : await services.workspaces.bookmarkReview(input.id, input.bookmark, "all", undefined, input.follow ? true : undefined);
-    const prepared = services.storage ? await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces) : snapshot;
+    const prepared = await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces);
     const changes = input.changes || "all";
     if (input.rev || changes === "all") return prepared;
     const selected = await services.workspaces.bookmarkReview(input.id, prepared.bookmark, changes, prepared.base?.commit_id, prepared.followWorkingCopy);
     const narrowed = { ...selected, baseLabel: prepared.baseLabel, baseOverride: undefined };
-    return services.storage ? acceptSnapshot(services.storage.db, narrowed) : narrowed;
+    return acceptSnapshot(services.storage.db, narrowed);
   }),
 
   /** Start a new review lifetime for a bookmark, even before its previous PR closes. */
   startReview: procedure.input(type({ id: "0 < string <= 200", bookmark: "string <= 1000" })).mutation(async (options): Promise<ReviewIdentity> => {
     const snapshot = await options.ctx.services.workspaces.bookmarkReview(options.input.id, options.input.bookmark);
-    return localReview(requireStorage(options.ctx), snapshot, true);
+    return localReview(options.ctx.services.storage, snapshot, true);
   }),
 
   /** Forget a working copy by removing its registration; its files stay on disk. */

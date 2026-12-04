@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createApi, type Services } from "../server/api";
+import { createApi, type ServiceOptions } from "../server/api";
 import { GitHub } from "../server/github";
 import { Inbox } from "../server/inbox";
 import { Storage } from "../server/storage";
@@ -9,14 +9,14 @@ const publicOrigin = "https://biff.draconian.app";
 
 describe("api", () => {
   let storage: Storage;
-  let services: Services;
+  let services: ServiceOptions;
   let inbox: Inbox;
 
   beforeEach(() => {
     storage = new Storage();
     const github = new GitHub(undefined, storage);
     inbox = new Inbox(storage, "me", github);
-    services = { github, inbox, workspaces: new Workspaces(storage) };
+    services = { github, inbox, workspaces: new Workspaces(storage), storage };
   });
   afterEach(async () => { await storage.close(); });
 

@@ -1,7 +1,7 @@
 import type { Storage } from "./storage";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
-import type { Reviews } from "./reviews";
+import { Reviews } from "./reviews";
 import { reviewApi } from "./reviewApi";
 import type { Inbox } from "./inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
@@ -10,7 +10,20 @@ import { PullRequestReads } from "./pullRequestReads";
 import { SymbolIndexes } from "./symbolIndexes";
 import { handleTrpc } from "./trpc/router";
 
-export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Reviews; storage?: Storage; inbox?: Inbox; githubViewedSync?: GitHubViewedSync; localPrLinks?: LocalPrLinks; prReads?: PullRequestReads; symbols?: SymbolIndexes }
+/**
+ * What every procedure can use. `server/index.ts` supplies all of it.
+ *
+ * The optional services are background work that tests leave out: `inbox` needs the viewer's
+ * GitHub login, and without `githubViewedSync` a PR review syncs its threads inline instead of in
+ * background reconciliation.
+ */
+export interface Services {
+  workspaces: Workspaces; github: GitHub; storage: Storage; reviews: Reviews; prReads: PullRequestReads; symbols: SymbolIndexes;
+  inbox?: Inbox; githubViewedSync?: GitHubViewedSync; localPrLinks?: LocalPrLinks;
+}
+
+/** Services a caller supplies. The ones that only wrap storage and GitHub default to new instances. */
+export type ServiceOptions = Omit<Services, "reviews" | "prReads" | "symbols"> & Partial<Pick<Services, "reviews" | "prReads" | "symbols">>;
 
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
@@ -21,11 +34,10 @@ export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Re
  *
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
-export function createApi(services: Services, publicOrigin?: string) {
+export function createApi(options: ServiceOptions, publicOrigin?: string) {
   const publicUrl = configuredPublicOrigin(publicOrigin);
-  const prReads = services.prReads ?? (services.storage ? new PullRequestReads(services.storage, services.github) : undefined);
-  const symbols = services.symbols ?? (services.storage ? new SymbolIndexes(services.storage) : undefined);
-  if (services.reviews && services.storage) services.reviews.connectDiscussions();
+  const services = completeServices(options);
+  services.reviews.connectDiscussions();
   return async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -41,10 +53,10 @@ export function createApi(services: Services, publicOrigin?: string) {
       if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Cross-site requests are not allowed", 403);
 
       // Typed procedures share the host and origin checks above.
-      if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, { ...services, prReads, symbols });
+      if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, services);
       const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
       const method = request.method;
-      if (path[1] === "reviews" && services.reviews) return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
+      if (path[1] === "reviews") return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
       if (url.pathname === "/api/health" && method === "GET") return json({ name: "biff", version: 1 });
       if (path[1] === "github" && path[2] === "attachment" && path.length === 4 && method === "GET") return await services.github.attachment(path[3]);
       // The `biff` CLI registers its working copy here; the browser uses `workspaces.add`.
@@ -76,6 +88,16 @@ function text(value: unknown, label: string): string {
 }
 function json(value: unknown): Response { return Response.json(value, { headers: { "Cache-Control": "no-store" } }); }
 function failure(error: string, status: number): Response { return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } }); }
+
+/** Fill in the storage-backed services a caller did not supply. */
+export function completeServices(options: ServiceOptions): Services {
+  return {
+    ...options,
+    reviews: options.reviews ?? new Reviews(options.storage),
+    prReads: options.prReads ?? new PullRequestReads(options.storage, options.github),
+    symbols: options.symbols ?? new SymbolIndexes(options.storage),
+  };
+}
 
 /** Fail startup rather than silently broadening an invalid public-origin setting. */
 function configuredPublicOrigin(value?: string): URL | undefined {

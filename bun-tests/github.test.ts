@@ -119,7 +119,8 @@ describe("github", () => {
 
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a request from an unrelated website
-    const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
+    const storage = new Storage();
+    const api = createApi({ github, workspaces: new Workspaces(storage), storage });
     const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
       method: "POST", headers: { Origin: "https://example.com", "Content-Type": "application/json" }, body: JSON.stringify({ repo: "example/project", number: 12, body: "Should not be sent" }),
     });
@@ -164,7 +165,8 @@ describe("github", () => {
   test("immediate inline comments preserve old-side line coordinates", async () => {
     // Given a line comment composed against the current head
     const comment = { path: "src/a file.ts", line: 12, side: "LEFT" as const, body: "Keep this line.\n日本語" };
-    const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
+    const storage = new Storage();
+    const api = createApi({ github, workspaces: new Workspaces(storage), storage });
 
     // When the inline-comment procedure receives it
     await apiClient(api).pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: head, comment });
@@ -186,7 +188,8 @@ describe("github", () => {
 
   test("the mentions endpoint searches users within the PR repository", async () => {
     // Given a PR with repository-specific mentionable users
-    const caller = createCaller({ services: { github, workspaces: new Workspaces(new Storage()) } });
+    const storage = new Storage();
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
 
     // When a username prefix is searched through the local API
     const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "review" });
@@ -476,7 +479,7 @@ describe("github", () => {
     const fixture = publicationFixture();
     const service = new GitHub(fixture.run);
     const storage = new Storage();
-    const api = createApi({ github: service, workspaces: new Workspaces(storage) });
+    const api = createApi({ github: service, workspaces: new Workspaces(storage), storage });
     const id = "10000000-0000-4000-8000-000000000001";
     const body = { commitId: head, comment: { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Publish only once" } };
 
@@ -1038,7 +1041,8 @@ describe("github", () => {
 
   test("a bare mention puts the PR author before repository users", async () => {
     // Given a PR author absent from GitHub's repository mention list
-    const caller = createCaller({ services: { github, workspaces: new Workspaces(new Storage()) } });
+    const storage = new Storage();
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
     // When the composer requests suggestions for a bare @
     const users = await caller.pr.mentions({ repo: "example/project", number: 12, query: "" });
     // Then the PR author is the first selectable mention
