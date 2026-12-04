@@ -3,7 +3,7 @@ import type { WorkingCopy, LocalReview } from "../shared/types";
 import { runCommand, type RunCommand } from "./commands";
 import { LocalWorkspaceProvider, type LocalGitRepository } from "./localWorkspaceProvider";
 import type { WorkspaceProvider } from "./workspaceProvider";
-import { acceptSnapshot, readSnapshot, readWorkingTree } from "./reviewSnapshots";
+import { acceptSnapshot, readWorkingTree } from "./reviewSnapshots";
 
 /** Own registrations centrally and route source operations through a working-copy provider. */
 export class Workspaces {
@@ -85,14 +85,6 @@ export class Workspaces {
       ? readWorkingTree(this.storage.db, id, commit)
       : undefined;
     return this.provider.contents(this.workspace(id), commit, path, base, workingTree);
-  }
-
-  /** Accepted captures remain readable after a provider disconnects or a registration is removed. */
-  snapshot(workspace: string, id: string): LocalReview {
-    const snapshot = readSnapshot(this.storage.db, id);
-    if (snapshot.workspace.id !== workspace)
-      throw new Error("Snapshot belongs to another workspace.");
-    return snapshot;
   }
 
   /** Group shared workspaces so background linking reads each Git object database only once. */
