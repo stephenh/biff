@@ -32,29 +32,6 @@ test.describe("Seen hunks", () => {
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname;
-      if (path.endsWith("/seen")) {
-        const body = route.request().postDataJSON() as { identity: ChangeIdentity; head: string; base: string };
-        const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-        const blocks = await identifyChanges(files);
-        const texts = captureHunkTexts(files, blocks);
-        const block = blocks.find((block) => matchesChange(block, body.identity))!;
-        const text = texts.get(block)!;
-        if (body.identity.path === "first.ts") await held;
-        if (reject) return route.fulfill({ status: 503, json: { error: "History save unavailable" } });
-        const seenAt = "2026-11-07T12:00:00Z";
-        if (!seen.some((unit) => matchesChange(unit, body.identity))) {
-          seen.push({ ...body.identity, seenAt, present: true });
-          observations.push({ ...text, path: block.path, kind: "", id: observations.length + 1, hunkId: block.hash, head: body.head, base: body.base, observedAt: seenAt });
-        }
-        return route.fulfill({ json: { seenAt } });
-      }
-      if (path.endsWith("/history") || path.endsWith("/historical")) {
-        const units = await identifyChanges(parsePatchFiles(patch).flatMap((entry) => entry.files));
-        const hunks = seen.map((unit) => ({ ...unit, present: units.some((current) => matchesChange(unit, current)) }));
-        if (path.endsWith("/history")) return route.fulfill({ json: { head, base, hunks } });
-        return route.fulfill({ json: { observations: observations.filter((old) => old.path === url.searchParams.get("path") && hunks.some((unit) => unit.hash === old.hunkId && !unit.present)), missing: 0 } });
-      }
-      if (path.endsWith("/since-review")) return route.fulfill({ json: { head, base, hunks: [] } });
       if (path.endsWith("/review") && path.startsWith("/api/github")) return route.fulfill({ json: {
         pr: { number: 1, title: "Encounter history", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch,
       } });
@@ -68,7 +45,35 @@ test.describe("Seen hunks", () => {
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    await mockApi(page, {
+      "review.seeHunk": async (input) => {
+        const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
+        const blocks = await identifyChanges(files);
+        const texts = captureHunkTexts(files, blocks);
+        const block = blocks.find((block) => matchesChange(block, input.identity))!;
+        const text = texts.get(block)!;
+        if (input.identity.path === "first.ts") await held;
+        if (reject) throw new Error("History save unavailable");
+        const seenAt = "2026-11-07T12:00:00Z";
+        if (!seen.some((unit) => matchesChange(unit, input.identity))) {
+          seen.push({ ...input.identity, seenAt, present: true });
+          observations.push({ ...text, path: block.path, kind: "", id: observations.length + 1, hunkId: block.hash, head: input.head, base: input.base, observedAt: seenAt });
+        }
+        return { seenAt };
+      },
+      "review.seenHunks": async () => ({ head, base, hunks: await presentSeenHunks() }),
+      "review.historicalHunks": async (input) => {
+        const hunks = await presentSeenHunks();
+        return { observations: observations.filter((old) => old.path === input.path && hunks.some((unit) => unit.hash === old.hunkId && !unit.present)), missing: 0 };
+      },
+      "pr.sinceReview": () => ({ head, base, hunks: [] }),
+    });
+
+    /** Mark each seen hunk present only while the current patch still contains it. */
+    async function presentSeenHunks() {
+      const units = await identifyChanges(parsePatchFiles(patch).flatMap((entry) => entry.files));
+      return seen.map((unit) => ({ ...unit, present: units.some((current) => matchesChange(unit, current)) }));
+    }
   });
 
   test("opening a PR retains only the focused hunk", async () => {

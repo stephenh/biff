@@ -14,12 +14,20 @@ export type ApiHandlers = {
  * Neutral answers for every procedure, so a spec only describes what it is about.
  *
  * This object is deliberately not Partial: adding a procedure to the router fails `tsc`
- * until it has a default here, instead of failing specs at runtime.
+ * until it has a default here, instead of failing specs at runtime. TypeScript checks each
+ * answer's required fields and their types, but not extra fields, because a handler may return
+ * a value or a promise.
  */
 export const defaultApi: ApiHandlers = {
   "pr.stack": () => null,
   "pr.failedChecks": () => [],
   "pr.mentions": () => [],
+  "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
+  "review.activeTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
+  "review.recordActiveTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
+  "review.seenHunks": (input) => ({ head: input.head, base: input.base, hunks: [] }),
+  "review.seeHunk": () => ({ seenAt: new Date().toISOString() }),
+  "review.historicalHunks": () => ({ observations: [], missing: 0 }),
   // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
   "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
 };

@@ -1,4 +1,4 @@
-import { initTRPC } from "@trpc/server";
+import { initTRPC, TRPCError } from "@trpc/server";
 import type { Services } from "../api";
 
 /** Each call sees the same services as the hand-written routes. */
@@ -17,8 +17,22 @@ const t = initTRPC.context<ApiContext>().create({
   },
 });
 
+/**
+ * Domain code rejects requests by throwing plain Errors, such as "Invalid active time range".
+ *
+ * tRPC would report those as 500s. Report them as 400s with their message instead, as the
+ * hand-written routes always did, so a status code never depends on which router served it.
+ */
+const domainErrors = t.middleware(async (options) => {
+  const result = await options.next();
+  if (!result.ok && result.error.code === "INTERNAL_SERVER_ERROR" && result.error.cause instanceof Error) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: result.error.message, cause: result.error.cause });
+  }
+  return result;
+});
+
 export const router = t.router;
-export const procedure = t.procedure;
+export const procedure = t.procedure.use(domainErrors);
 export const createCallerFactory = t.createCallerFactory;
 
 /** Join Standard Schema issue messages, which ArkType already writes as whole lines naming their path, or return undefined for other errors. */

@@ -59,6 +59,8 @@ import { SymbolNavigationContext } from "./useDiffSymbols";
 import { symbolLookup } from "./diffSymbols";
 import type { ReviewSymbol } from "../shared/symbols";
 import { useReviewNavigation, type ReviewNavigationTarget } from "./useReviewNavigation";
+import { pullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Review pages host Find in their source toolbar; standalone viewers keep it in the diff toolbar. */
 export const SearchControlTarget = createContext<HTMLElement | null>(null);
@@ -129,8 +131,10 @@ export function Viewer(props: ViewerProps) {
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{ path: string; oldPath?: string; location?: ReviewLine; request: number }>();
   const history = useHunkHistory(props.historicalEndpoint, props.progressHead, props.comparisonBase ?? "", reconciliation.complete);
-  const sinceReview = useResource<SinceReview>(props.sinceReviewEndpoint && reconciliation.complete
-    ? `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}` : null);
+  const sinceReviewPr = props.sinceReviewEndpoint ? pullRequestRef(props.sinceReviewEndpoint) : undefined;
+  // The head and base only make the key unique per comparison; the server reads the latest review.
+  const sinceReview = useResource<SinceReview>(sinceReviewPr && reconciliation.complete
+    ? { key: `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`, load: (signal) => trpc.pr.sinceReview.query(sinceReviewPr, { signal }) } : null);
   const historicalHunks = sinceReview.data && sinceReview.data.head === props.progressHead && sinceReview.data.base === props.comparisonBase ? sinceReview.data.hunks : [];
   useEffect(() => {
     if (!props.sinceReviewEndpoint) return;

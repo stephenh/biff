@@ -8,3 +8,6 @@ import type { AppRouter } from "../server/trpc/router";
  * abort signal and failure, and tests can stub one procedure at a time.
  */
 export const trpc = createTRPCClient<AppRouter>({ links: [httpLink({ url: "/api/trpc" })] });
+
+/** The same client for small writes that must finish after the page hides or unloads, such as active-time segments. */
+export const trpcKeepalive = createTRPCClient<AppRouter>({ links: [httpLink({ url: "/api/trpc", fetch: (url, init) => fetch(url, { ...init as RequestInit, keepalive: true }) })] });

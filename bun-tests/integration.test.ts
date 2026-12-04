@@ -3016,10 +3016,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     };
   }
   // Reads that every review makes; empty answers keep unrelated failures out of Activity.
-  else if (url.pathname.endsWith("/active-time")) body = { totalMs: 0, lastActiveAt: null, byHead: [] };
-  else if (url.pathname.endsWith("/history")) body = { head, base: previous, hunks: [] };
-  else if (url.pathname.endsWith("/since-review")) body = { head: null, base: null, hunks: [] };
-  else if (url.pathname.endsWith("/seen")) body = { seenAt: new Date().toISOString() };
   else if (url.pathname.endsWith("/status")) body = { reviewDecision: "REVIEW_REQUIRED", checks: "SUCCESS" };
   else if (url.pathname.endsWith("/symbols") && route.request().method() === "POST") {
     const files = (route.request().postDataJSON() as { files: unknown[] }).files.length;

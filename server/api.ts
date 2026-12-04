@@ -1,7 +1,7 @@
 import type { Storage } from "./storage";
 import { acceptSnapshot } from "./reviewSnapshots";
 import { prepareLocalReview } from "./localReview";
-import { localReview, reviewIdentity, recordPullRequest, commentReads } from "./reviewStore";
+import { localReview, recordPullRequest, commentReads } from "./reviewStore";
 import { readReviewDraft, acknowledgeReview } from "./reviewDrafts";
 import { reconcileFollowUpThreads, followUps, followUpHunk, followUpThread } from "./followUps";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
@@ -15,20 +15,17 @@ import type { ChangeIdentity } from "../shared/progress";
 import { discussionApi } from "./discussionApi";
 import { changeMessage } from "./commentEdits";
 import { autoReadComments, commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
-import { activeTimeSummary, parseActiveTimeSegments, recordActiveTime } from "./activeTime";
 import { conversationActivity } from "../shared/commentActivity";
 import type { Inbox } from "./inbox";
 import { queueView, type InboxAction } from "../shared/inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
-import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation, waitForReviewState, waitForReviewComparison } from "./reviewReconciliation";
+import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation, waitForReviewState } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { PrActivity } from "./prActivity";
 import { PullRequestReads } from "./pullRequestReads";
-import { captureSinceReview, readSinceReview, recordSinceReview } from "./sinceReview";
+import { captureSinceReview, recordSinceReview } from "./sinceReview";
 import { registerReviewChanges } from "./reviewChanges";
-import { backfillHunkHistory, readHunkHistory, readSeenHunks, seeHunk } from "./hunkHistory";
-import type { HunkComparison } from "../shared/hunkHistory";
 import { SymbolIndexes } from "./symbolIndexes";
 import { symbolRequest, symbolSource } from "./symbolApi";
 import { handleTrpc } from "./trpc/router";
@@ -119,13 +116,10 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && ["progress", "comment-reads", "follow-ups", "history", "historical", "seen", "active-time"].includes(path[5]) && path.length === 6 && services.storage) {
+      if (path[1] === "workspaces" && path[3] === "changes" && ["progress", "comment-reads", "follow-ups"].includes(path[5]) && path.length === 6 && services.storage) {
         if (!/^(?:[k-z]{32}|[a-f0-9]{64})$/.test(path[4])) throw new Error("Invalid review progress scope");
         if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        // Time totals do not depend on reconciled hunks, so they never wait for reconciliation.
-        if (path[5] === "active-time") return await activeTimeResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
         if (method === "GET") await waitForReviewState(services.storage, `jj/${path[2]}/${path[4]}`);
-        if (["history", "historical", "seen"].includes(path[5])) return await historyResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
         return await (path[5] === "follow-ups" ? followUpsResponse : path[5] === "comment-reads" ? commentReadsResponse : progressResponse)(request, services.storage, `jj/${path[2]}/${path[4]}`);
       }
       if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "discussion" && path.length === 6 && services.storage) {
@@ -181,23 +175,12 @@ export function createApi(services: Services, publicOrigin?: string) {
           await services.inbox.acknowledgeChanges(`${repo.toLowerCase()}/${number}`, { head: text(body.head, "head"), version: Number(body.version) });
           return json({ ok: true });
         }
-        if (action === "active-time" && services.storage) return await activeTimeResponse(request, services.storage, scope);
         if (action === "comment-reads" && services.storage) return await commentReadsResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
         if (action === "discussion" && services.storage) return await discussionApi(request, { scope: `${repo.toLowerCase()}/${number}`, repo, number }, services.storage, services.workspaces, services.github);
         if (action === "progress" && services.storage) {
           const response = await progressResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
           if (method === "POST") services.githubViewedSync?.wake();
           return response;
-        }
-        if (["history", "historical", "seen"].includes(action) && services.storage) {
-          if (method === "GET") await waitForReviewState(services.storage, scope);
-          return await historyResponse(request, services.storage, scope, services.github, repo, number);
-        }
-        if (action === "since-review" && method === "GET" && services.storage) {
-          await waitForReviewState(services.storage, scope);
-          const viewer = await services.github.viewerLogin();
-          registerReviewChanges(services.storage.db, scope, viewer);
-          return json(readSinceReview(services.storage.db, scope, viewer));
         }
         if (action === "status" && method === "GET") return json(await services.github.status(repo, number));
         if (action === "metadata" && method === "GET") return json(await services.github.pullRequest(repo, number));
@@ -375,50 +358,6 @@ export function createApi(services: Services, publicOrigin?: string) {
   };
 }
 
-/**
- * Share encounter retention and history reads without requiring GitHub review publication.
- *
- * Only missing legacy text needs GitHub; retained local bodies remain readable offline.
- */
-async function historyResponse(request: Request, storage: Storage, scope: string, github?: GitHub, repo?: string, number?: string): Promise<Response> {
-  const url = new URL(request.url);
-  const action = url.pathname.split("/").at(-1);
-  if (action === "seen" && request.method === "POST") {
-    const body = await readBody(request);
-    const identity = changeIdentity(body.identity);
-    if (identity.kind === "file") throw new Error("Expected a hunk or metadata unit");
-    await waitForReviewComparison(storage, scope);
-    return json(await seeHunk(storage, scope, identity, hunkComparison(body.head, body.base)));
-  }
-  if (request.method !== "GET" || action === "seen") return failure("Method not allowed", 405);
-  const comparison = action === "history" || url.searchParams.has("head")
-    ? hunkComparison(url.searchParams.get("head"), url.searchParams.get("base")) : undefined;
-  if (action === "history") return json(readSeenHunks(storage.db, scope, comparison!));
-  const path = text(url.searchParams.get("path"), "historical file path");
-  let retained = readHunkHistory(storage.db, scope, path, comparison);
-  if (retained.missing && github && repo && number) {
-    try {
-      const viewer = await github.viewerLogin();
-      const history = readSinceReview(storage.db, scope, viewer);
-      if (history.review) {
-        const patch = await github.patch(repo, history.review.base, history.review.head);
-        await backfillHunkHistory(storage.db, scope, patch, history.review.head, history.review.base, history.review.submittedAt);
-        retained = readHunkHistory(storage.db, scope, path, comparison);
-      }
-    } catch (cause) {
-      // Unavailable legacy evidence must not hide versions already retained locally.
-      retained.backfillError = cause instanceof Error ? cause.message : "Could not recover older hunk text";
-    }
-  }
-  return json(retained);
-}
-
-/** Git working-tree captures use content hashes; an empty base represents a root comparison. */
-function hunkComparison(head: unknown, base: unknown): HunkComparison {
-  if (typeof head !== "string" || !/^(?:[a-f0-9]{40,64}|worktree:[a-f0-9]{64})$/.test(head) || typeof base !== "string" || base !== "" && !/^[a-f0-9]{40,64}$/.test(base)) throw new Error("Invalid hunk comparison");
-  return { head, base };
-}
-
 /** Preserve server admission order across tabs, including idempotent retries after remote success. */
 function serializeThread(writes: Map<string, Promise<Response>>, key: string, operation: () => Promise<Response>): Promise<Response> {
   const previous = writes.get(key);
@@ -436,14 +375,6 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   const body: unknown = JSON.parse(raw);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected a JSON object");
   return body as Record<string, unknown>;
-}
-
-/** Share active review time between PR and workspace routes for the same lifetime. */
-async function activeTimeResponse(request: Request, storage: Storage, scope: string): Promise<Response> {
-  if (request.method === "GET") return Response.json(activeTimeSummary(storage, scope));
-  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
-  const body = await readBody(request);
-  return Response.json(await recordActiveTime(storage, scope, parseActiveTimeSegments(body.segments)));
 }
 
 /** Use the same durable change matching for PRs and JJ changes. */

@@ -1,6 +1,7 @@
 import type { ActiveTimeSegment } from "../shared/activeTime";
-import { post } from "./api";
 import { notifyResource } from "./resourceEvents";
+import { reviewRef } from "./reviewRefs";
+import { trpcKeepalive } from "./trpc";
 
 /** Reading a long hunk without touching anything is normal; this long without input is not. */
 export const idleMs = 120_000;
@@ -92,7 +93,9 @@ export async function flushActiveTime(storage: Storage = localStorage, now = Dat
 
   // Failures stay in the outbox; the next heartbeat or page load retries them.
   const sent = await Promise.allSettled([...groups].map(async ([endpoint, entries]) => {
-    await post(`${endpoint}/active-time`, { segments: entries.map((entry) => entry.segment) }, {}, { keepalive: true });
+    const ref = reviewRef(endpoint);
+    if (!ref) throw new Error(`Unknown review endpoint ${endpoint}`);
+    await trpcKeepalive.review.recordActiveTime.mutate({ ...ref, segments: entries.map((entry) => entry.segment) });
     for (const entry of entries) {
       if (readEntry(storage, outboxPrefix + entry.segment.id)?.segment.endedAt === entry.segment.endedAt) storage.removeItem(outboxPrefix + entry.segment.id);
     }

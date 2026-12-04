@@ -1,8 +1,10 @@
 import { useEffect, useMemo } from "react";
 import { changeKey, matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { SeenHunks } from "../shared/hunkHistory";
-import { post, useResource } from "./api";
+import { useResource } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
+import { reviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /**
  * Retain encountered identities without coupling cursor movement to saves or review completion.
@@ -11,7 +13,8 @@ import { useOptimisticSave } from "./useOptimisticSave";
  */
 export function useHunkHistory(endpoint: string | undefined, head: string | undefined, base: string, complete: boolean) {
   const query = new URLSearchParams({ head: head ?? "", base }).toString();
-  const resource = useResource<SeenHunks>(endpoint && head && complete ? `${endpoint}/history?${query}` : null);
+  const ref = endpoint ? reviewRef(endpoint) : undefined;
+  const resource = useResource<SeenHunks>(ref && head && complete ? { key: `${endpoint}/history?${query}`, load: (signal) => trpc.review.seenHunks.query({ ...ref, head, base }, { signal }) } : null);
   const scope = `seen:${endpoint}`;
   const saved = useMemo(() => new Map((resource.data?.hunks ?? []).map((unit) => [changeKey(unit), true])), [resource.data]);
   const queue = useOptimisticSave(scope, saved);
@@ -29,14 +32,14 @@ export function useHunkHistory(endpoint: string | undefined, head: string | unde
 
   /** Failed encounters keep their retry receipt instead of retrying on every renderer callback. */
   function see(identity: ChangeIdentity) {
-    if (!endpoint || !head) return;
+    if (!ref || !head) return;
     const key = changeKey(identity);
     const confirmed = (resource.data?.hunks ?? []).some((unit) => matchesChange(unit, identity));
     if (queue.intent(key, confirmed)) return;
     queue.save(key, true, confirmed, async () => {
       // The queue retains this acknowledgement until polling catches up. A focus save
       // must not replace an in-flight summary containing other historical hunks.
-      await post(`${endpoint}/seen`, { identity, head, base });
+      await trpc.review.seeHunk.mutate({ ...ref, identity, head, base });
     }, `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`);
   }
 
