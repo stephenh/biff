@@ -7,7 +7,6 @@ import { Workspaces } from "./workspaces";
 import type { Reviews } from "./reviews";
 import { reviewApi } from "./reviewApi";
 import type { Inbox } from "./inbox";
-import { queueView, type InboxAction } from "../shared/inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
 import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation } from "./reviewReconciliation";
@@ -50,31 +49,10 @@ export function createApi(services: Services, publicOrigin?: string) {
       if (path[1] === "reviews" && services.reviews) return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
       if (url.pathname === "/api/health" && method === "GET") return json({ name: "biff", version: 1 });
       if (path[1] === "github" && path[2] === "attachment" && path.length === 4 && method === "GET") return await services.github.attachment(path[3]);
-      if (url.pathname === "/api/inbox/preferences" && method === "POST" && services.inbox) {
-        const body = await readBody(request);
-        if (typeof body.repository !== "string" || body.repository.length > 200) throw new Error("Invalid queue preferences");
-        return json(services.inbox.preferences(queueView(url.searchParams.get("view")), { repository: body.repository }));
-      }
-      if (url.pathname === "/api/inbox" && services.inbox) {
-        const view = queueView(url.searchParams.get("view"));
-        if (method === "POST") void services.inbox.refresh(view, url.searchParams.get("archived") === "1");
-        if (method === "GET" || method === "POST") return json(services.inbox.queue(view));
-      }
-      if (url.pathname === "/api/workspaces" && method === "GET") return json(await services.workspaces.list());
+      // The `biff` CLI registers its working copy here; the browser uses `workspaces.add`.
       if (url.pathname === "/api/workspaces" && method === "POST") {
         const body = await readBody(request);
         return json(await services.workspaces.add(text(body.path, "path"), body.name === undefined ? undefined : text(body.name, "name")));
-      }
-      if (url.pathname === "/api/workspaces/discover" && method === "POST") {
-        const body = await readBody(request);
-        return json(await services.workspaces.discover(text(body.path, "path")));
-      }
-      if (path[1] === "workspaces" && path.length === 3 && method === "DELETE") {
-        await services.workspaces.remove(path[2]);
-        return json({ ok: true });
-      }
-      if (path[1] === "workspaces" && path[3] === "snapshots" && path.length === 5 && method === "GET") {
-        return json(services.workspaces.snapshot(path[2], path[4]));
       }
       if (path[1] === "workspaces" && path[3] === "review" && path.length === 4 && method === "GET") {
         const revision = url.searchParams.get("rev");
@@ -102,7 +80,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (url.pathname === "/api/github/prs" && method === "GET") return json(await services.github.dashboard(url.searchParams.get("view") || "authored"));
       if (path[1] === "workspaces" && path[3] === "contents" && path.length === 4 && method === "POST") {
         const body = await readBody(request);
         return json(await services.workspaces.contents(path[2], text(body.commit, "commit"), text(body.path, "path"), body.base === undefined ? undefined : text(body.base, "base")));
@@ -129,21 +106,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         if (action === "reconciliation" && services.storage && ["GET", "POST"].includes(method)) {
           const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
           return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
-        }
-        if (action === "track" && method === "POST" && services.inbox) {
-          if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
-          await services.inbox.track(repo, number);
-          return json({ ok: true });
-        }
-        if (action === "inbox" && method === "POST" && services.inbox) {
-          if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
-          return json(await services.inbox.save(`${repo.toLowerCase()}/${number}`, inboxAction(await readBody(request))));
-        }
-        if (action === "review-changes" && method === "POST" && services.inbox) {
-          const body = await readBody(request);
-          if (!Number.isSafeInteger(body.version) || Number(body.version) < 0) throw new Error("Invalid changes version");
-          await services.inbox.acknowledgeChanges(`${repo.toLowerCase()}/${number}`, { head: text(body.head, "head"), version: Number(body.version) });
-          return json({ ok: true });
         }
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
@@ -199,21 +161,6 @@ function text(value: unknown, label: string): string {
 }
 function json(value: unknown): Response { return Response.json(value, { headers: { "Cache-Control": "no-store" } }); }
 function failure(error: string, status: number): Response { return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } }); }
-
-/** Accept only bounded personal-state commands, never arbitrary database fields. */
-function inboxAction(body: Record<string, unknown>): InboxAction {
-  const action = body.action;
-  if (action === "set") {
-    const value = body.personal as Record<string, unknown> | undefined;
-    if (!value || typeof value.archived !== "boolean" ||
-      ![value.snoozeUntil, value.restoredUntil].every((timestamp) => typeof timestamp === "number" && Number.isSafeInteger(timestamp) && timestamp >= 0 && timestamp <= Date.now() + 8 * 86_400_000)) throw new Error("Invalid personal inbox state");
-    return { action, personal: { archived: value.archived, snoozeUntil: value.snoozeUntil as number, restoredUntil: value.restoredUntil as number } };
-  }
-  if (action === "archive" || action === "restore" || action === "unsnooze") return { action };
-  if (action === "snooze") return { action };
-  if (action === "undo" && typeof body.token === "string") return { action, token: body.token };
-  throw new Error("Invalid inbox action");
-}
 
 /** Fail startup rather than silently broadening an invalid public-origin setting. */
 function configuredPublicOrigin(value?: string): URL | undefined {

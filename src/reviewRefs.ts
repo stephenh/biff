@@ -17,6 +17,13 @@ export function pullRequestRef(endpoint: string): PullRequestRef | undefined {
   return match ? { repo: `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`, number: Number(match[3]) } : undefined;
 }
 
+/** The PR an inbox item ID names, such as `acme/app/12`. */
+export function inboxPullRequestRef(id: string): PullRequestRef {
+  const ref = pullRequestRef(`/api/github/pr/${id}`);
+  if (!ref) throw new Error(`Invalid PR ${id}`);
+  return ref;
+}
+
 /** The PR an endpoint names, for actions that only exist on GitHub PRs. */
 export function requirePullRequestRef(endpoint: string): PullRequestRef {
   const ref = pullRequestRef(endpoint);

@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxPR } from "./inbox-fixture";
+import { inboxPR, inboxQueue } from "./inbox-fixture";
 import { cachedRead, mockApi } from "./fixtures/mockApi";
 
 test.describe("PR comment resolution", () => {
@@ -21,10 +21,10 @@ test.describe("PR comment resolution", () => {
     fail = false;
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 1 }] } });
       return route.fulfill({ json: [] });
     });
     await mockApi(page, {
+      "inbox.queue": () => inboxQueue([{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 1 }]),
       "pr.resolveComment": async (input) => {
         await hold;
         if (fail) throw new Error("Resolution unavailable");

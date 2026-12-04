@@ -4,7 +4,7 @@ import type { DiscussionComment, DraftComment, FileViewedState, ReviewDraft, Rev
 import { matchesChange, type ReviewedChange } from "../shared/progress";
 import type { Discussion } from "../shared/discussion";
 import type { FollowUp } from "../shared/followUps";
-import type { PullActivity } from "../shared/inbox";
+import type { InboxQueue, PullActivity } from "../shared/inbox";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../src/diffMetrics";
@@ -62,6 +62,9 @@ describe("integration", () => {
         return state.progress;
       },
       "review.followUps": () => followUps,
+      "workspaces.list": () => [{ id: "project", name: "project", path: "/repositories/project" }],
+      "inbox.queue": () => inboxQueue(state),
+      "inbox.refresh": () => inboxQueue(state),
       "pr.reviewDraft": () => reviewDraft(state),
       "pr.saveReviewDraft": (input) => reviewDraft(state, input),
       "pr.submitReview": (input) => {
@@ -1128,7 +1131,7 @@ describe("integration", () => {
 
   test("failed URL recovery keeps the error available for retry", async () => {
     // Given a PR lookup that GitHub cannot complete
-    await page.route("**/track", (route) => route.fulfill({ status: 503, json: { error: "GitHub unavailable" } }));
+    rejectWith(api, "inbox.track", "GitHub unavailable");
     await page.goto(`${url}/prs`);
     await page.getByLabel("GitHub PR URL").fill("https://github.com/example/project/pull/12");
 
@@ -2981,6 +2984,11 @@ async function reviewDraft(state: FixtureState, update?: ReviewDraft & { importi
   return state.draft;
 }
 
+/** The reviewer's queue: one PR requesting their review, with the fixture's approval activity. */
+function inboxQueue(state: FixtureState): InboxQueue {
+  return { updatedAt: Date.now(), refreshing: false, truncated: false, items: [{ id: "example/project/12", number: 12, title: "Improve the viewer", url: "https://github.com/example/project/pull/12", repository: { nameWithOwner: "example/project" }, author: { login: "reviewer" }, isDraft: false, updatedAt: "2026-10-15T00:00:00Z", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 }, unread: false, needsReview: true, followUpCount: 0, activity: state.approvalActivity }] };
+}
+
 /** Serve deterministic API responses; browser tests never post to a real PR. */
 async function fixtureResponse(route: Route, state: FixtureState) {
   const url = new URL(route.request().url());
@@ -2988,11 +2996,7 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   const revision = { commit_id: head, change_id: "qwertyui", description: "Update project", author: { name: "Reviewer", email: "reviewer@example.com", timestamp: "2026-10-15T00:00:00Z" } };
   let body: unknown;
   let status = 200;
-  if (url.pathname === "/api/workspaces") body = [workspace];
-  else if (url.pathname === "/api/inbox") body = { updatedAt: Date.now(), refreshing: false, truncated: false, items: [{ id: "example/project/12", number: 12, title: "Improve the viewer", url: "https://github.com/example/project/pull/12", repository: { nameWithOwner: "example/project" }, author: { login: "reviewer" }, isDraft: false, updatedAt: "2026-10-15T00:00:00Z", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 }, unread: false, needsReview: true, followUpCount: 0, activity: state.approvalActivity }] };
-  else if (url.pathname.endsWith("/inbox")) body = {};
-  else if (url.pathname.endsWith("/track")) body = { ok: true };
-  else if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
+  if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
   else if (url.pathname.endsWith("/viewed") && route.request().method() === "POST") {
     const update = route.request().postDataJSON() as { path: string; viewed: boolean };
     if (state.rejectViewed) { status = 400; body = { error: "GitHub rejected this Viewed update" }; }

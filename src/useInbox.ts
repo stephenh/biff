@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxQueue, QueueView } from "../shared/inbox";
-import { request } from "./api";
 import { useActivity } from "./activity";
 import { useResourceEvents } from "./resourceEvents";
+import { trpc } from "./trpc";
 
 /**
  * Poll the local snapshot without clearing the currently displayed queue.
@@ -27,7 +27,7 @@ export function useInbox(view: QueueView, archived = false) {
     async function load(force = false) {
       const current = ++sequence;
       try {
-        const queue = await request<InboxQueue>(`/api/inbox?view=${view}${archived ? "&archived=1" : ""}`, { method: force ? "POST" : "GET", signal: controller.signal });
+        const queue = force ? await trpc.inbox.refresh.mutate({ view, archived }, { signal: controller.signal }) : await trpc.inbox.queue.query({ view }, { signal: controller.signal });
         if (!cancelled && current === sequence) {
           setSaved({ key, queue });
         }

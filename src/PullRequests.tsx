@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { inboxMatches, type InboxAction, type InboxFilter, type InboxPR, type PersonalState } from "../shared/inbox";
-import { post } from "./api";
 import { useInbox } from "./useInbox";
 import { matchesShortcut, registerShortcuts } from "./shortcuts";
 import { authorShortcuts, inboxShortcuts } from "./shortcutDefinitions";
@@ -12,6 +11,8 @@ import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
 import { PullRequestStatusIndicators, reviewLabel } from "./PullRequestStatusIndicators";
 import { reviewChangesKey, reviewChangesScope, reviewChangesValue } from "./useReviewChanges";
+import { inboxPullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 const filters: InboxFilter[] = ["todo", "waiting", "follow-ups", "snoozed", "archived", "all"];
 const inboxSaveScope = "inbox-personal";
@@ -148,7 +149,7 @@ function InboxView() {
   async function savePreferences(nextRepository: string) {
     preferencesView.current = view;
     preferences.save("repository", nextRepository, storedRepository, async (value) => {
-      await post(`/api/inbox/preferences?view=${view}`, { repository: value });
+      await trpc.inbox.savePreferences.mutate({ view, repository: value });
       setRepository(value);
     }, "Save inbox repository filter");
   }
@@ -159,7 +160,7 @@ function InboxView() {
     setBusy("open");
     setError("");
     try {
-      await post(`/api/github/pr/${match[1]}/${match[2]}/${match[3]}/track`, {});
+      await trpc.inbox.track.mutate({ repo: `${match[1]}/${match[2]}`, number: Number(match[3]) });
       navigate(path);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(undefined); }
@@ -176,8 +177,9 @@ function InboxView() {
     list.current?.querySelectorAll("details[open]").forEach((menu) => menu.removeAttribute("open"));
     list.current?.querySelector<HTMLAnchorElement>(`[data-pr-id="${pr.id}"] .card-title`)?.focus({ preventScroll: true });
     saves.save(pr.id, JSON.stringify(personal), JSON.stringify(pr.personal), async (value) => {
-      const result = await post<{ undo: string; previous: PersonalState }>(`/api/github/pr/${pr.id}/inbox`, { action: "set", personal: JSON.parse(value) });
-      setUndo({ id: pr.id, token: result.undo, label: actionLabel(action), previous: result.previous });
+      const result = await trpc.inbox.triage.mutate({ ...inboxPullRequestRef(pr.id), change: { action: "set", personal: JSON.parse(value) } });
+      // Every triage command except undo returns its own undo token.
+      if (result.undo && result.previous) setUndo({ id: pr.id, token: result.undo, label: actionLabel(action), previous: result.previous });
       void resource.reload();
     }, `${actionLabel(action)} · ${pr.repository.nameWithOwner} #${pr.number}`);
   }
@@ -188,7 +190,7 @@ function InboxView() {
     const current = items.find((pr) => pr.id === undo.id);
     if (!current) return;
     saves.save(undo.id, JSON.stringify(undo.previous), JSON.stringify(current.personal), async () => {
-      await post(`/api/github/pr/${undo.id}/inbox`, { action: "undo", token: undo.token });
+      await trpc.inbox.triage.mutate({ ...inboxPullRequestRef(undo.id), change: { action: "undo", token: undo.token } });
       void resource.reload();
     }, `Undo ${undo.label}`);
     setUndo(undefined);

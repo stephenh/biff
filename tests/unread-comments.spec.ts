@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
-import { inboxPR } from "./inbox-fixture";
+import { inboxPR, inboxQueue } from "./inbox-fixture";
 import { cachedRead, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unread comment inbox", () => {
@@ -21,12 +21,15 @@ test.describe("Unread comment inbox", () => {
     };
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }] } });
       if (path.endsWith("/review")) return route.fulfill({ json: { pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
+    // The inbox counts a thread unread until all its messages have read receipts.
+    const queue = () => inboxQueue([{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }]);
     api = await mockApi(page, {
+      "inbox.queue": queue,
+      "inbox.refresh": queue,
       "pr.metadata": () => cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
       "pr.conversation": () => cachedRead(conversation),
       "pr.resolveThread": (input) => {
@@ -206,7 +209,7 @@ test.describe("Unread comment inbox", () => {
   test("the list retains its scroll position while comments are open", async () => {
     // Given a PR below the fold in a long inbox
     const items = Array.from({ length: 30 }, (_, index) => ({ ...inboxPR(index + 1, `Change ${index + 1}`), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 3 }));
-    await page.route("**/api/inbox?**", (route) => route.fulfill({ json: { updatedAt: Date.now(), items } }));
+    api["inbox.queue"] = () => inboxQueue(items);
     await page.goto("/prs");
     const badge = page.getByRole("button", { name: "3 unread threads on PR 20", exact: true });
     await badge.scrollIntoViewIfNeeded();
@@ -308,7 +311,7 @@ test.describe("Unread comment inbox", () => {
     // Given a PR with requests to its personal-state endpoint recorded
     const writes: string[] = [];
     page.on("request", (request) => {
-      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/inbox")) writes.push(request.postData() ?? "");
+      if (request.url().includes("/api/trpc/inbox.triage")) writes.push(request.postData() ?? "");
     });
 
     // When the visible full diff loads and a thread is opened

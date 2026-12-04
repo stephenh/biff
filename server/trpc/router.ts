@@ -1,8 +1,10 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { Services } from "../api";
 import { createCallerFactory, router } from "./init";
+import { inboxRouter } from "./inbox";
 import { prRouter } from "./pr";
 import { reviewRouter } from "./review";
+import { workspacesRouter } from "./workspaces";
 
 /**
  * Every typed procedure. Endpoints move here from the hand-written routes in server/api.ts one group at a time.
@@ -10,8 +12,10 @@ import { reviewRouter } from "./review";
  * The browser imports only `AppRouter` as a type, so server code never reaches the bundle.
  */
 export const appRouter = router({
+  inbox: inboxRouter,
   pr: prRouter,
   review: reviewRouter,
+  workspaces: workspacesRouter,
 });
 
 export type AppRouter = typeof appRouter;

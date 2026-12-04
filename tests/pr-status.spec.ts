@@ -366,12 +366,11 @@ test.describe("PR header status", () => {
     status = { ...status, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review-changes", async (route) => {
+    api["inbox.acknowledgeChanges"] = async () => {
       started.resolve();
       await held.promise;
       status = { ...status, viewerNewChanges: false };
-      await route.fulfill({ json: { ok: true } });
-    });
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
@@ -389,11 +388,10 @@ test.describe("PR header status", () => {
     // Given an acknowledgment that initially fails
     status = { ...status, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
     let attempts = 0;
-    await page.route("**/review-changes", async (route) => {
-      if (++attempts === 1) return route.fulfill({ status: 500, json: { error: "Save unavailable" } });
+    api["inbox.acknowledgeChanges"] = () => {
+      if (++attempts === 1) throw new Error("Save unavailable");
       status = { ...status, viewerNewChanges: false };
-      await route.fulfill({ json: { ok: true } });
-    });
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
@@ -414,11 +412,11 @@ test.describe("PR header status", () => {
     status = { ...status, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/review-changes", async (route) => {
+    api["inbox.acknowledgeChanges"] = async () => {
       started.resolve();
       await held.promise;
-      await route.fulfill({ status: 409, json: { error: "The PR changed" } });
-    });
+      throw new Error("The PR changed");
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
