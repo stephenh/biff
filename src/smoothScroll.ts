@@ -46,7 +46,10 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
 
   /** Let j/k move within the middle 20% of the viewport without dragging the text along. */
   function follow(center: number, smooth: boolean) {
-    if (!smooth) { to(center, false); return; }
+    if (!smooth) {
+      to(center, false);
+      return;
+    }
     const margin = element.clientHeight * 0.1;
     // Use the destination during motion, not today's lagging scroll position. Otherwise
     // key repeat can pull an in-flight destination backward as the viewport catches up.
@@ -85,7 +88,9 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
       // Biff handles Space on window during bubbling. Wait until that handler has
       // prevented native scrolling before deciding whether to stop our spring.
-      queueMicrotask(() => { if (!event.defaultPrevented) cancel(); });
+      queueMicrotask(() => {
+        if (!event.defaultPrevented) cancel();
+      });
     }
   }
 

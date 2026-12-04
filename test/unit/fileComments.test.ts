@@ -23,7 +23,10 @@ describe("fileComments", () => {
     const groups = groupFileComments([{ name: "current.ts" }], "current.ts", [thread]);
 
     // Then the missing file keeps its own orphaned group
-    expect(groups).toEqual([{ path: "current.ts", threads: [] }, { path: "missing.ts", threads: [{ ...thread, outdated: true }] }]);
+    expect(groups).toEqual([
+      { path: "current.ts", threads: [] },
+      { path: "missing.ts", threads: [{ ...thread, outdated: true }] },
+    ]);
   });
 
   it("shows current threads before outdated coordinates within a file", () => {
@@ -35,7 +38,10 @@ describe("fileComments", () => {
     const groups = groupFileComments([{ name: "file.ts" }], "file.ts", [old, current]);
 
     // Then current discussions precede orphaned ones
-    expect(groups.flatMap((group) => group.threads.map((thread) => thread.id))).toEqual(["current", "old"]);
+    expect(groups.flatMap((group) => group.threads.map((thread) => thread.id))).toEqual([
+      "current",
+      "old",
+    ]);
   });
 
   it("opens at the selected file rather than the first file in the diff", () => {
@@ -44,7 +50,10 @@ describe("fileComments", () => {
     const second = makeThread("second", "second.ts");
 
     // When comments opens from the second file
-    const groups = groupFileComments([{ name: "first.ts" }, { name: "second.ts" }], "second.ts", [first, second]);
+    const groups = groupFileComments([{ name: "first.ts" }, { name: "second.ts" }], "second.ts", [
+      first,
+      second,
+    ]);
 
     // Then the selected file is the first group
     expect(groups.map((group) => group.path)).toEqual(["second.ts", "first.ts"]);
@@ -58,14 +67,26 @@ describe("fileComments", () => {
     const missing = makeThread("missing", "missing.ts");
 
     // When comments are ordered across files
-    const groups = groupFileComments([{ name: "selected.ts" }, { name: "other.ts" }], "selected.ts", [orphaned, missing, current]);
+    const groups = groupFileComments(
+      [{ name: "selected.ts" }, { name: "other.ts" }],
+      "selected.ts",
+      [orphaned, missing, current],
+    );
 
     // Then all current threads appear before the orphaned section
-    expect(groups.flatMap((group) => group.threads.map((thread) => thread.id))).toEqual(["current", "orphaned", "missing"]);
+    expect(groups.flatMap((group) => group.threads.map((thread) => thread.id))).toEqual([
+      "current",
+      "orphaned",
+      "missing",
+    ]);
   });
 });
 
 /** Keep grouping fixtures focused on identity and file coordinates. */
 function makeThread(id: string, path: string, line = 1): LineThread {
-  return { id, location: { path, line, side: "RIGHT" }, comments: [{ id: 1, body: id, user: { login: "alice" }, html_url: "" }] };
+  return {
+    id,
+    location: { path, line, side: "RIGHT" },
+    comments: [{ id: 1, body: id, user: { login: "alice" }, html_url: "" }],
+  };
 }

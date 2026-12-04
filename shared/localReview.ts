@@ -16,9 +16,21 @@ export interface ReviewThread {
   kind?: "review" | "github";
   discarded?: boolean;
   forkedFrom?: string;
-  anchor: ReviewLine & { endLine: number; commitId: string; baseCommitId?: string; excerpt: string; fileHash?: string; oldPath?: string };
+  anchor: ReviewLine & {
+    endLine: number;
+    commitId: string;
+    baseCommitId?: string;
+    excerpt: string;
+    fileHash?: string;
+    oldPath?: string;
+  };
   hunk?: CommentHunkAnchor;
-  attachment?: ReviewLine & { endLine: number; commitId: string; baseCommitId: string; matched: boolean };
+  attachment?: ReviewLine & {
+    endLine: number;
+    commitId: string;
+    baseCommitId: string;
+    matched: boolean;
+  };
   resolved: boolean;
   humanSequence: number;
   messages: ReviewMessage[];

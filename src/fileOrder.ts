@@ -1,4 +1,7 @@
-export interface FileEntry<T> { file: T; child: boolean }
+export interface FileEntry<T> {
+  file: T;
+  child: boolean;
+}
 
 /**
  * Keep source files in patch order, placing their companions immediately afterward.
@@ -13,7 +16,9 @@ export function groupFiles<T extends { name: string }>(files: T[]): FileEntry<T>
   for (const file of files) {
     const stem = companionStem(file.name);
     if (!stem) continue;
-    const parent = ["ts", "tsx", "js", "jsx"].map((extension) => `${stem}.${extension}`).find((name) => names.has(name) && !companionStem(name));
+    const parent = ["ts", "tsx", "js", "jsx"]
+      .map((extension) => `${stem}.${extension}`)
+      .find((name) => names.has(name) && !companionStem(name));
     if (!parent) continue;
     parents.set(file, parent);
     const siblings = children.get(parent) ?? [];
@@ -26,7 +31,9 @@ export function groupFiles<T extends { name: string }>(files: T[]): FileEntry<T>
     if (parents.has(file)) continue;
     entries.push({ file, child: false });
     const siblings = children.get(file.name) ?? [];
-    siblings.sort((a, b) => companionRank(a.name) - companionRank(b.name) || a.name.localeCompare(b.name));
+    siblings.sort(
+      (a, b) => companionRank(a.name) - companionRank(b.name) || a.name.localeCompare(b.name),
+    );
     entries.push(...siblings.map((child) => ({ file: child, child: true })));
   }
   return entries;

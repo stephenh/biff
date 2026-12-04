@@ -1,7 +1,14 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import type { ReviewSymbol, SymbolIndex } from "../../shared/symbols";
-import { beforeContents, isContents, localReviewFixture, fakeApi, serveContents, type ApiHandlers } from "./fixtures/fakeApi";
+import {
+  beforeContents,
+  isContents,
+  localReviewFixture,
+  fakeApi,
+  serveContents,
+  type ApiHandlers,
+} from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
 test.describe("Review symbols", () => {
@@ -18,20 +25,45 @@ test.describe("Review symbols", () => {
   const head = "a".repeat(40);
   const base = "b".repeat(40);
   const reviewId = "c".repeat(64);
-  const oldMain = "saveReview(); // previous call\n// saveReview helps reviewers.\nconst example = \"saveReview\";\n";
-  const newMain = "saveReview(); // current call\n// saveReview helps reviewers.\nconst example = \"saveReview\";\n";
-  const oldDefinitions = ['const label = "before";', ...Array.from({ length: 43 }, (_, index) => `// context ${index}`), "export function saveReview() {}", ""].join("\n");
-  const newDefinitions = ['const label = "after";', "", ...Array.from({ length: 43 }, (_, index) => `// context ${index}`), "export function saveReview() {}", ""].join("\n");
+  const oldMain =
+    'saveReview(); // previous call\n// saveReview helps reviewers.\nconst example = "saveReview";\n';
+  const newMain =
+    'saveReview(); // current call\n// saveReview helps reviewers.\nconst example = "saveReview";\n';
+  const oldDefinitions = [
+    'const label = "before";',
+    ...Array.from({ length: 43 }, (_, index) => `// context ${index}`),
+    "export function saveReview() {}",
+    "",
+  ].join("\n");
+  const newDefinitions = [
+    'const label = "after";',
+    "",
+    ...Array.from({ length: 43 }, (_, index) => `// context ${index}`),
+    "export function saveReview() {}",
+    "",
+  ].join("\n");
   const declarations: ReviewSymbol[] = [
     { name: "saveReview", kind: "function", path: "definitions.ts", side: "RIGHT", line: 46 },
     { name: "saveReview", kind: "function", path: "definitions.ts", side: "LEFT", line: 45 },
   ];
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
     hold = undefined;
     ambiguous = false;
     failed = false;
@@ -43,27 +75,96 @@ test.describe("Review symbols", () => {
     api = await fakeApi(page, {
       // An ambiguous review adds a second declaration of saveReview to main.ts.
       "workspaces.review": () => {
-        const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
-        const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, mainSource(), "", "", { context: 2 })
-          + createTwoFilesPatch("definitions.ts", "definitions.ts", oldDefinitions, newDefinitions, "", "", { context: 2 });
-        return localReviewFixture({ selected: revision, base: { ...revision, commit_id: base }, patch, changes: "all", identity: { id: reviewId, closed: false }, progressScope: reviewId });
+        const revision = {
+          commit_id: head,
+          change_id: "k".repeat(32),
+          description: "Symbol fixture",
+        };
+        const patch =
+          createTwoFilesPatch("main.ts", "main.ts", oldMain, mainSource(), "", "", { context: 2 }) +
+          createTwoFilesPatch(
+            "definitions.ts",
+            "definitions.ts",
+            oldDefinitions,
+            newDefinitions,
+            "",
+            "",
+            { context: 2 },
+          );
+        return localReviewFixture({
+          selected: revision,
+          base: { ...revision, commit_id: base },
+          patch,
+          changes: "all",
+          identity: { id: reviewId, closed: false },
+          progressScope: reviewId,
+        });
       },
       "review.identity": () => ({ id: reviewId, closed: false }),
       "review.symbols": async () => {
-        paintedAtRequest = await page.locator('[data-content] > [data-line]').filter({ hasText: "current call" }).isVisible();
+        paintedAtRequest = await page
+          .locator("[data-content] > [data-line]")
+          .filter({ hasText: "current call" })
+          .isVisible();
         started.resolve();
         await hold;
-        if (failed) return { symbols: [], completed: 1, total: 2, state: "failed", errors: ["Source unavailable"] } satisfies SymbolIndex;
-        const symbols = [...declarations, ...(ambiguous ? [{ name: "saveReview", kind: "function", path: "main.ts", side: "RIGHT" as const, line: 4 }] : []),
-          ...(advanced ? [{ name: "example", kind: "constant", path: "main.ts", side: "RIGHT" as const, line: 3 }] : [])];
-        return { symbols, completed: progressive && !advanced ? 1 : 2, total: 2, state: progressive && !advanced ? "indexing" : "complete", errors: [] } satisfies SymbolIndex;
+        if (failed)
+          return {
+            symbols: [],
+            completed: 1,
+            total: 2,
+            state: "failed",
+            errors: ["Source unavailable"],
+          } satisfies SymbolIndex;
+        const symbols = [
+          ...declarations,
+          ...(ambiguous
+            ? [
+                {
+                  name: "saveReview",
+                  kind: "function",
+                  path: "main.ts",
+                  side: "RIGHT" as const,
+                  line: 4,
+                },
+              ]
+            : []),
+          ...(advanced
+            ? [
+                {
+                  name: "example",
+                  kind: "constant",
+                  path: "main.ts",
+                  side: "RIGHT" as const,
+                  line: 3,
+                },
+              ]
+            : []),
+        ];
+        return {
+          symbols,
+          completed: progressive && !advanced ? 1 : 2,
+          total: 2,
+          state: progressive && !advanced ? "indexing" : "complete",
+          errors: [],
+        } satisfies SymbolIndex;
       },
     });
     /** The current main.ts, which an ambiguous review extends with a second saveReview declaration. */
-    function mainSource() { return ambiguous ? `${newMain}function saveReview() {}\n` : newMain; }
-    serveContents(api, (file) => file === "main.ts"
-      ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: mainSource() } }
-      : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } });
+    function mainSource() {
+      return ambiguous ? `${newMain}function saveReview() {}\n` : newMain;
+    }
+    serveContents(api, (file) =>
+      file === "main.ts"
+        ? {
+            oldFile: { name: file, contents: oldMain },
+            newFile: { name: file, contents: mainSource() },
+          }
+        : {
+            oldFile: { name: file, contents: oldDefinitions },
+            newFile: { name: file, contents: newDefinitions },
+          },
+    );
   });
 
   test("paints the first diff before starting symbol work", async () => {
@@ -76,7 +177,9 @@ test.describe("Review symbols", () => {
       await started.promise;
       // Then the initial source was already visible at admission
       expect(paintedAtRequest).toEqual(true);
-    } finally { latch.resolve(); }
+    } finally {
+      latch.resolve();
+    }
   });
 
   test("file navigation works while symbol indexing is held", async () => {
@@ -90,7 +193,9 @@ test.describe("Review symbols", () => {
       await page.keyboard.press("l");
       // Then source navigation finishes without waiting for indexing
       await expect(page.getByLabel("Current file")).toHaveAttribute("title", "definitions.ts");
-    } finally { latch.resolve(); }
+    } finally {
+      latch.resolve();
+    }
   });
 
   test("Ctrl+O can open while declarations are still indexing", async () => {
@@ -103,8 +208,14 @@ test.describe("Review symbols", () => {
       // When the reader opens symbol search
       await page.keyboard.press("Control+o");
       // Then the picker describes pending work instead of claiming no symbols exist
-      await expect(page.getByRole("dialog", { name: "Find symbol", exact: true }).getByText("Indexing declarations…")).toBeVisible();
-    } finally { latch.resolve(); }
+      await expect(
+        page
+          .getByRole("dialog", { name: "Find symbol", exact: true })
+          .getByText("Indexing declarations…"),
+      ).toBeVisible();
+    } finally {
+      latch.resolve();
+    }
   });
 
   test("Ctrl+O fuzzy search reveals a declaration outside diff context", async () => {
@@ -122,7 +233,11 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.keyboard.press("Escape");
     // When the whole identifier is Ctrl-clicked
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     // Then its declaration becomes the focused source line
     await expect(page.locator("[data-biff-focused]")).toHaveText("export function saveReview() {}");
   });
@@ -132,7 +247,13 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.keyboard.press("Escape");
     // When its name is Ctrl-clicked
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: 'const example = "saveReview"' }), "saveReview");
+    await clickWord(
+      page,
+      page
+        .locator("[data-content] > [data-line]")
+        .filter({ hasText: 'const example = "saveReview"' }),
+      "saveReview",
+    );
     // Then the matching declaration opens
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "definitions.ts");
   });
@@ -153,7 +274,11 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.keyboard.press("Escape");
     await page.keyboard.down("Control");
-    await page.waitForFunction(() => Array.from(CSS.highlights.entries()).some((entry) => entry[0].startsWith("biff-symbols-") && entry[1].size > 0));
+    await page.waitForFunction(() =>
+      Array.from(CSS.highlights.entries()).some(
+        (entry) => entry[0].startsWith("biff-symbols-") && entry[1].size > 0,
+      ),
+    );
     // When Control is released
     await page.keyboard.up("Control");
     // Then no modifier-only highlight remains
@@ -166,17 +291,30 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.keyboard.press("Escape");
     // When a matching name is Ctrl-clicked
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     // Then both candidates are offered without including the base snapshot
-    await expect(page.getByRole("dialog", { name: "Go to saveReview", exact: true }).getByRole("option")).toHaveCount(2);
+    await expect(
+      page.getByRole("dialog", { name: "Go to saveReview", exact: true }).getByRole("option"),
+    ).toHaveCount(2);
   });
 
   test("Back returns to the clicked comment rather than the nearest changed hunk", async () => {
     // Given a comment-to-definition jump
     await openSymbols(page);
     await page.keyboard.press("Escape");
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     // When the reader returns
     await page.keyboard.press("Alt+ArrowLeft");
     // Then the original comment is focused
@@ -190,7 +328,9 @@ test.describe("Review symbols", () => {
     await page.getByLabel("Symbol revision").selectOption("LEFT");
     await page.screenshot({ path: test.info().outputPath("symbol-picker.png") });
     // Then the option displays the base coordinate
-    await expect(page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option")).toHaveText("saveReviewdefinitions.ts:45function");
+    await expect(
+      page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option"),
+    ).toHaveText("saveReviewdefinitions.ts:45function");
   });
 
   test("an indexing failure remains retryable after closing the picker", async () => {
@@ -209,7 +349,9 @@ test.describe("Review symbols", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+o");
     // Then a usable declaration replaces the incomplete state
-    await expect(page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option")).toHaveCount(1);
+    await expect(
+      page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option"),
+    ).toHaveCount(1);
   });
 
   test("the symbol picker fits a narrow reading surface", async () => {
@@ -219,14 +361,19 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.screenshot({ path: test.info().outputPath("symbol-picker-mobile.png") });
     // Then the complete picker remains within the viewport
-    await expect(page.getByRole("dialog", { name: "Find symbol", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("dialog", { name: "Find symbol", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
   });
 
   test("moving within a known name does not repeatedly reset its hover feedback", async () => {
     // Given pointer feedback on a known name with Control held
     await openSymbols(page);
     await page.keyboard.press("Escape");
-    const point = await wordPoint(page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    const point = await wordPoint(
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     await page.keyboard.down("Control");
     await page.mouse.move(point.x, point.y);
     const feedback = page.locator('[title="Go to saveReview · definitions.ts:46"]');
@@ -235,7 +382,10 @@ test.describe("Review symbols", () => {
     await feedback.evaluate((element) => {
       element.setAttribute("data-symbol-hover-mutations", "0");
       new MutationObserver((records) => {
-        element.setAttribute("data-symbol-hover-mutations", String(Number(element.getAttribute("data-symbol-hover-mutations")) + records.length));
+        element.setAttribute(
+          "data-symbol-hover-mutations",
+          String(Number(element.getAttribute("data-symbol-hover-mutations")) + records.length),
+        );
       }).observe(element, { attributes: true, attributeFilter: ["title", "style"] });
     });
     // When the pointer moves inside the same identifier
@@ -248,7 +398,10 @@ test.describe("Review symbols", () => {
     // Given a pointer already resting on a known identifier
     await openSymbols(page);
     await page.keyboard.press("Escape");
-    const point = await wordPoint(page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    const point = await wordPoint(
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     await page.mouse.move(point.x, point.y);
     // When Control is pressed without another pointer event
     await page.keyboard.down("Control");
@@ -262,21 +415,47 @@ test.describe("Review symbols", () => {
     await openSymbols(page);
     await page.keyboard.press("Escape");
     await page.keyboard.down("Control");
-    await page.waitForFunction(() => Array.from(CSS.highlights.entries()).some((entry) => entry[0].startsWith("biff-symbols-") && entry[1].size > 0));
-    const original = await page.evaluateHandle(() => Array.from(CSS.highlights.entries()).find((entry) => entry[0].startsWith("biff-symbols-"))![1]);
+    await page.waitForFunction(() =>
+      Array.from(CSS.highlights.entries()).some(
+        (entry) => entry[0].startsWith("biff-symbols-") && entry[1].size > 0,
+      ),
+    );
+    const original = await page.evaluateHandle(
+      () =>
+        Array.from(CSS.highlights.entries()).find((entry) =>
+          entry[0].startsWith("biff-symbols-"),
+        )![1],
+    );
     // When another declaration arrives
     advanced = true;
-    await page.waitForFunction(() => Array.from(CSS.highlights.entries()).some((entry) => entry[0].startsWith("biff-symbols-") && Array.from(entry[1]).some((range) => range.toString() === "example")));
+    await page.waitForFunction(() =>
+      Array.from(CSS.highlights.entries()).some(
+        (entry) =>
+          entry[0].startsWith("biff-symbols-") &&
+          Array.from(entry[1]).some((range) => range.toString() === "example"),
+      ),
+    );
     // Then the active highlight layer is retained rather than removed and rebuilt from empty
-    expect(await original.evaluate((highlight) => Array.from(CSS.highlights.values()).includes(highlight))).toEqual(true);
+    expect(
+      await original.evaluate((highlight) =>
+        Array.from(CSS.highlights.values()).includes(highlight),
+      ),
+    ).toEqual(true);
   });
 
   test("Left returns to the exact Ctrl-click origin", async () => {
     // Given a jump from a comment while the keyboard cursor is on another row
     await openSymbols(page);
     await page.keyboard.press("Escape");
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     // When the reader goes back with Left
     await page.keyboard.press("ArrowLeft");
     // Then the clicked comment, not the keyboard cursor, is restored
@@ -287,7 +466,10 @@ test.describe("Review symbols", () => {
     // Given a declaration jump followed by ordinary reading
     await openSymbols(page);
     await page.keyboard.press("Enter");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     await page.keyboard.press("k");
     await page.locator("[data-biff-focused]").filter({ hasText: "// context 42" }).waitFor();
     // When the reader goes back and then forward
@@ -302,7 +484,10 @@ test.describe("Review symbols", () => {
     // Given a declaration jump followed by Back
     await openSymbols(page);
     await page.keyboard.press("Enter");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     await page.keyboard.press("ArrowLeft");
     await page.locator("[data-biff-focused]").filter({ hasText: "current call" }).waitFor();
     // When the reader moves locally before going forward
@@ -318,9 +503,16 @@ test.describe("Review symbols", () => {
     ambiguous = true;
     await openSymbols(page);
     await page.keyboard.press("Escape");
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     await page.getByRole("option").filter({ hasText: "main.ts:4" }).click();
-    await page.locator("[data-biff-focused]").filter({ hasText: "function saveReview() {}" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "function saveReview() {}" })
+      .waitFor();
     // When native browser Back and Forward traverse entries with the same pathname
     await page.goBack();
     await page.locator("[data-biff-focused]").filter({ hasText: "// saveReview helps" }).waitFor();
@@ -334,13 +526,23 @@ test.describe("Review symbols", () => {
     ambiguous = true;
     await openSymbols(page);
     await page.getByRole("option").filter({ hasText: "definitions.ts:46" }).click();
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     await page.keyboard.press("ArrowLeft");
     await page.locator("[data-biff-focused]").filter({ hasText: "current call" }).waitFor();
     // When the reader takes a new, same-file jump and tries Forward
-    await clickWord(page, page.locator('[data-content] > [data-line]').filter({ hasText: "// saveReview helps" }), "saveReview");
+    await clickWord(
+      page,
+      page.locator("[data-content] > [data-line]").filter({ hasText: "// saveReview helps" }),
+      "saveReview",
+    );
     await page.getByRole("option").filter({ hasText: "main.ts:4" }).click();
-    await page.locator("[data-biff-focused]").filter({ hasText: "function saveReview() {}" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "function saveReview() {}" })
+      .waitFor();
     await page.goForward();
     // Then the discarded cross-file destination cannot be revisited
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "main.ts");
@@ -360,7 +562,10 @@ test.describe("Review symbols", () => {
     // Given a saved reading cursor at the declaration
     await openSymbols(page);
     await page.keyboard.press("Enter");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     // When an explicit old-side source URL is opened
     await page.goto("/workspaces/fixture/f/definitions.ts#L1");
     // Then the old-side declaration is selected rather than the saved new-side row
@@ -383,19 +588,27 @@ test.describe("Review symbols", () => {
       await requested.promise;
       await page.keyboard.press("ArrowLeft");
       await page.locator("[data-biff-focused]").filter({ hasText: "current call" }).waitFor();
-      const response = page.waitForResponse((response) => isContents(response.url()) && response.request().postDataJSON().path === "definitions.ts");
+      const response = page.waitForResponse(
+        (response) =>
+          isContents(response.url()) && response.request().postDataJSON().path === "definitions.ts",
+      );
       release.resolve();
       await response;
       // Then late source hydration cannot steal focus back to the destination
       await expect(page.locator("[data-biff-focused]")).toHaveText("saveReview(); // current call");
-    } finally { release.resolve(); }
+    } finally {
+      release.resolve();
+    }
   });
 
   test("reading after a jump keeps the shareable anchor unchanged", async () => {
     // Given a declaration checkpoint
     await openSymbols(page);
     await page.keyboard.press("Enter");
-    await page.locator("[data-biff-focused]").filter({ hasText: "export function saveReview" }).waitFor();
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "export function saveReview" })
+      .waitFor();
     const url = page.url();
     // When the reader moves away from the declaration
     await page.keyboard.press("k");
@@ -437,11 +650,22 @@ test.describe("Review symbols", () => {
     // When the navigation modifier is held
     await page.keyboard.down("Control");
     // Then the prepared source range includes the hash, not just the public-name suffix
-    await expect.poll(() => page.evaluate(() => Array.from(CSS.highlights.entries())
-      .filter((entry) => entry[0].startsWith("biff-symbols-"))
-      .flatMap((entry) => Array.from(entry[1]))
-      .filter((range) => range.startContainer.parentElement?.closest("[data-line]")?.getAttribute("data-line") === "2")
-      .map((range) => range.toString()))).toEqual(["#foo"]);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Array.from(CSS.highlights.entries())
+            .filter((entry) => entry[0].startsWith("biff-symbols-"))
+            .flatMap((entry) => Array.from(entry[1]))
+            .filter(
+              (range) =>
+                range.startContainer.parentElement
+                  ?.closest("[data-line]")
+                  ?.getAttribute("data-line") === "2",
+            )
+            .map((range) => range.toString()),
+        ),
+      )
+      .toEqual(["#foo"]);
     await page.screenshot({ path: test.info().outputPath("private-symbol-links.png") });
   });
 
@@ -466,16 +690,50 @@ test.describe("Review symbols", () => {
 });
 
 /** Supply a real rendered JavaScript class and an index containing distinct public/private names. */
-async function openPrivateSymbols(page: Page, api: ApiHandlers, includePrivate = true): Promise<void> {
-  const source = "class Example {\n  run() { this.#foo(); }\n  publicCall() { this.foo(); }\n  #foo() { return 1; }\n  foo() { return 2; }\n}\n";
+async function openPrivateSymbols(
+  page: Page,
+  api: ApiHandlers,
+  includePrivate = true,
+): Promise<void> {
+  const source =
+    "class Example {\n  run() { this.#foo(); }\n  publicCall() { this.foo(); }\n  #foo() { return 1; }\n  foo() { return 2; }\n}\n";
   const symbols: ReviewSymbol[] = [
     { name: "foo", kind: "method", scope: "Example", path: "example.js", side: "RIGHT", line: 5 },
-    ...(includePrivate ? [{ name: "#foo", kind: "method", scope: "Example", path: "example.js", side: "RIGHT" as const, line: 4 }] : []),
+    ...(includePrivate
+      ? [
+          {
+            name: "#foo",
+            kind: "method",
+            scope: "Example",
+            path: "example.js",
+            side: "RIGHT" as const,
+            line: 4,
+          },
+        ]
+      : []),
   ];
-  api["workspaces.review"] = () => localReviewFixture({ selected: { commit_id: "a".repeat(40), change_id: "qwerty", description: "Private symbols fixture" },
-    identity: { id: "c".repeat(64), closed: false }, progressScope: "c".repeat(64), patch: createTwoFilesPatch("example.js", "example.js", "", source) });
-  api["review.symbols"] = () => ({ symbols, completed: 1, total: 1, state: "complete", errors: [] });
-  serveContents(api, () => ({ oldFile: { name: "example.js", contents: "" }, newFile: { name: "example.js", contents: source } }));
+  api["workspaces.review"] = () =>
+    localReviewFixture({
+      selected: {
+        commit_id: "a".repeat(40),
+        change_id: "qwerty",
+        description: "Private symbols fixture",
+      },
+      identity: { id: "c".repeat(64), closed: false },
+      progressScope: "c".repeat(64),
+      patch: createTwoFilesPatch("example.js", "example.js", "", source),
+    });
+  api["review.symbols"] = () => ({
+    symbols,
+    completed: 1,
+    total: 1,
+    state: "complete",
+    errors: [],
+  });
+  serveContents(api, () => ({
+    oldFile: { name: "example.js", contents: "" },
+    newFile: { name: "example.js", contents: source },
+  }));
   await openSymbols(page);
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.fonts.ready);
@@ -486,7 +744,11 @@ async function openSymbols(page: Page): Promise<void> {
   await page.goto("/workspaces/fixture");
   await page.getByRole("button", { name: "Symbols", exact: true }).waitFor();
   await page.keyboard.press("Control+o");
-  await page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option").first().waitFor();
+  await page
+    .getByRole("listbox", { name: "Symbols in this review" })
+    .getByRole("option")
+    .first()
+    .waitFor();
 }
 
 /**
@@ -517,7 +779,10 @@ async function wordPoint(row: Locator, word: string): Promise<{ x: number; y: nu
     while (walker.nextNode()) {
       const node = walker.currentNode as Text;
       if (start >= offset && start < offset + node.length) range.setStart(node, start - offset);
-      if (start + name.length > offset && start + name.length <= offset + node.length) { range.setEnd(node, start + name.length - offset); break; }
+      if (start + name.length > offset && start + name.length <= offset + node.length) {
+        range.setEnd(node, start + name.length - offset);
+        break;
+      }
       offset += node.length;
     }
     const bounds = range.getBoundingClientRect();
@@ -527,5 +792,9 @@ async function wordPoint(row: Locator, word: string): Promise<{ x: number; y: nu
 
 /** Count only active navigation ranges, not syntax or file-search highlights. */
 async function symbolHighlights(page: Page): Promise<number> {
-  return page.evaluate(() => Array.from(CSS.highlights.entries()).filter((entry) => entry[0].startsWith("biff-symbols-")).reduce((count, entry) => count + entry[1].size, 0));
+  return page.evaluate(() =>
+    Array.from(CSS.highlights.entries())
+      .filter((entry) => entry[0].startsWith("biff-symbols-"))
+      .reduce((count, entry) => count + entry[1].size, 0),
+  );
 }

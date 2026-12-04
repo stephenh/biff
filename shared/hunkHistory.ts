@@ -1,9 +1,17 @@
 import { hunkLineCounts, type HunkText } from "./hunkText";
 import type { ChangeIdentity } from "./progress";
 
-export interface HunkComparison { head: string; base: string }
-export interface SeenHunk extends ChangeIdentity { seenAt: string; present: boolean }
-export interface SeenHunks extends HunkComparison { hunks: SeenHunk[] }
+export interface HunkComparison {
+  head: string;
+  base: string;
+}
+export interface SeenHunk extends ChangeIdentity {
+  seenAt: string;
+  present: boolean;
+}
+export interface SeenHunks extends HunkComparison {
+  hunks: SeenHunk[];
+}
 
 export interface HunkObservation extends HunkText {
   id: number;
@@ -14,9 +22,22 @@ export interface HunkObservation extends HunkText {
   base: string;
   observedAt: string | null;
 }
-export interface HunkHistory { observations: HunkObservation[]; missing: number; backfillError?: string }
-export interface HunkHistoryVersion { head: string; base: string; observedAt: string | null; hunks: HunkObservation[] }
-export interface HunkHistoryGroup { start: number; end: number; versions: HunkHistoryVersion[] }
+export interface HunkHistory {
+  observations: HunkObservation[];
+  missing: number;
+  backfillError?: string;
+}
+export interface HunkHistoryVersion {
+  head: string;
+  base: string;
+  observedAt: string | null;
+  hunks: HunkObservation[];
+}
+export interface HunkHistoryGroup {
+  start: number;
+  end: number;
+  versions: HunkHistoryVersion[];
+}
 
 /**
  * Group intersecting source ranges, then collect each comparison's hunks into a version.
@@ -25,11 +46,13 @@ export interface HunkHistoryGroup { start: number; end: number; versions: HunkHi
  * become one group 10–30 even if the first and last hunks do not overlap directly.
  */
 export function groupHunkHistory(observations: HunkObservation[]): HunkHistoryGroup[] {
-  const regions = observations.map((hunk) => {
-    const counts = hunkLineCounts(hunk.diffText);
-    const start = counts.new ? hunk.newLine : hunk.oldLine;
-    return { hunk, start, end: start + Math.max(1, counts.new || counts.old) - 1 };
-  }).sort((a, b) => a.start - b.start || a.end - b.end || a.hunk.id - b.hunk.id);
+  const regions = observations
+    .map((hunk) => {
+      const counts = hunkLineCounts(hunk.diffText);
+      const start = counts.new ? hunk.newLine : hunk.oldLine;
+      return { hunk, start, end: start + Math.max(1, counts.new || counts.old) - 1 };
+    })
+    .sort((a, b) => a.start - b.start || a.end - b.end || a.hunk.id - b.hunk.id);
   const groups: (HunkHistoryGroup & { observations: HunkObservation[] })[] = [];
   for (const region of regions) {
     let group = groups.at(-1);
@@ -42,17 +65,26 @@ export function groupHunkHistory(observations: HunkObservation[]): HunkHistoryGr
   }
   for (const group of groups) {
     const versions = new Map<string, HunkHistoryVersion>();
-    for (const hunk of group.observations.sort((a, b) => (a.observedAt ?? "").localeCompare(b.observedAt ?? "") || a.id - b.id)) {
+    for (const hunk of group.observations.sort(
+      (a, b) => (a.observedAt ?? "").localeCompare(b.observedAt ?? "") || a.id - b.id,
+    )) {
       const key = `${hunk.head}:${hunk.base}`;
       let version = versions.get(key);
-      if (!version) { version = { head: hunk.head, base: hunk.base, observedAt: hunk.observedAt, hunks: [] }; versions.set(key, version); }
+      if (!version) {
+        version = { head: hunk.head, base: hunk.base, observedAt: hunk.observedAt, hunks: [] };
+        versions.set(key, version);
+      }
       version.hunks.push(hunk);
     }
     group.versions = [...versions.values()];
-    for (const version of group.versions) version.hunks.sort((a, b) => a.newLine - b.newLine || a.oldLine - b.oldLine || a.id - b.id);
+    for (const version of group.versions)
+      version.hunks.sort((a, b) => a.newLine - b.newLine || a.oldLine - b.oldLine || a.id - b.id);
     // Unrelated pushes can observe the same region repeatedly. Keep a returning version
     // after an intervening edit, but do not make readers page through unchanged content.
-    group.versions = group.versions.filter((version, index, all) => index === 0 || versionSignature(version) !== versionSignature(all[index - 1]));
+    group.versions = group.versions.filter(
+      (version, index, all) =>
+        index === 0 || versionSignature(version) !== versionSignature(all[index - 1]),
+    );
   }
   return groups.map((group) => ({ start: group.start, end: group.end, versions: group.versions }));
 }

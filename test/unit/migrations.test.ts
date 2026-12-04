@@ -19,21 +19,52 @@ describe("migrations", () => {
     directory = await mkdtemp("/tmp/opencode/biff-migrations-");
     storage = new Storage(`${directory}/state.sqlite`);
   });
-  afterEach(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterEach(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   test("fresh databases start at the consolidated baseline", () => {
     // Given a freshly initialized database
     // When its schema version is read
-    const versions = storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all();
+    const versions = storage.db
+      .query("SELECT version FROM schema_migrations ORDER BY version")
+      .all();
 
     // Then historical upgrade bodies are unnecessary
-    expect(versions).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }]);
+    expect(versions).toEqual([
+      { version: 19 },
+      { version: 20 },
+      { version: 21 },
+      { version: 22 },
+      { version: 23 },
+      { version: 24 },
+      { version: 25 },
+      { version: 26 },
+      { version: 27 },
+      { version: 28 },
+      { version: 29 },
+      { version: 30 },
+      { version: 31 },
+      { version: 32 },
+      { version: 33 },
+      { version: 34 },
+    ]);
   });
 
   test("future migrations run once across restarts", async () => {
     // Given existing data and a future column migration
     storage.db.exec("INSERT INTO inbox_preferences VALUES ('authored','example/repo')");
-    const migrations = [{ version: 999, apply: (db: Storage["db"]) => { db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT NOT NULL DEFAULT 'retained'"); } }];
+    const migrations = [
+      {
+        version: 999,
+        apply: (db: Storage["db"]) => {
+          db.exec(
+            "ALTER TABLE inbox_preferences ADD COLUMN extra TEXT NOT NULL DEFAULT 'retained'",
+          );
+        },
+      },
+    ];
     migrate(storage.db, migrations);
 
     // When the daemon reopens the database and encounters the same migration
@@ -42,34 +73,79 @@ describe("migrations", () => {
     migrate(storage.db, migrations);
 
     // Then the column was added once and existing data survived
-    expect(storage.db.query("SELECT * FROM inbox_preferences").all()).toEqual([{ queue_view: "authored", repository: "example/repo", extra: "retained" }]);
+    expect(storage.db.query("SELECT * FROM inbox_preferences").all()).toEqual([
+      { queue_view: "authored", repository: "example/repo", extra: "retained" },
+    ]);
   });
 
   test("failed migrations roll back their schema changes and can retry", () => {
     // Given a migration that fails after its first schema change
-    const migration = { version: 999, apply: (db: Storage["db"]) => {
-      db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT");
-      throw new Error("Interrupted upgrade");
-    } };
-    try { migrate(storage.db, [migration]); } catch { /* Retry the same version below. */ }
+    const migration = {
+      version: 999,
+      apply: (db: Storage["db"]) => {
+        db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT");
+        throw new Error("Interrupted upgrade");
+      },
+    };
+    try {
+      migrate(storage.db, [migration]);
+    } catch {
+      /* Retry the same version below. */
+    }
 
     // When a corrected migration retries the same column change
-    migrate(storage.db, [{ version: 999, apply: (db) => { db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT"); } }]);
+    migrate(storage.db, [
+      {
+        version: 999,
+        apply: (db) => {
+          db.exec("ALTER TABLE inbox_preferences ADD COLUMN extra TEXT");
+        },
+      },
+    ]);
 
     // Then only the completed upgrade is recorded
-    expect(storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual([{ version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 999 }]);
+    expect(
+      storage.db.query("SELECT version FROM schema_migrations ORDER BY version").all(),
+    ).toEqual([
+      { version: 19 },
+      { version: 20 },
+      { version: 21 },
+      { version: 22 },
+      { version: 23 },
+      { version: 24 },
+      { version: 25 },
+      { version: 26 },
+      { version: 27 },
+      { version: 28 },
+      { version: 29 },
+      { version: 30 },
+      { version: 31 },
+      { version: 32 },
+      { version: 33 },
+      { version: 34 },
+      { version: 999 },
+    ]);
   });
 
   test("startup does not recreate a table retired by a future migration", async () => {
     // Given a future migration retires a baseline table
-    migrate(storage.db, [{ version: 999, apply: (db) => { db.exec("DROP TABLE inbox_preferences"); } }]);
+    migrate(storage.db, [
+      {
+        version: 999,
+        apply: (db) => {
+          db.exec("DROP TABLE inbox_preferences");
+        },
+      },
+    ]);
 
     // When the daemon restarts
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
 
     // Then baseline creation does not undo that migration
-    expect(storage.db.query("SELECT name FROM sqlite_master WHERE name='inbox_preferences'").all()).toEqual([]);
+    expect(
+      storage.db.query("SELECT name FROM sqlite_master WHERE name='inbox_preferences'").all(),
+    ).toEqual([]);
   });
 
   test("the snapshot upgrade discards old agent sessions while retaining durable reviews", () => {
@@ -88,10 +164,14 @@ describe("migrations", () => {
 
       // Then durable ownership survives while old session URLs are intentionally retired
       expect(db.query("SELECT id FROM reviews").all()).toEqual([{ id: "review" }]);
-      expect(db.query("SELECT * FROM workspaces").all()).toEqual([{ id: "workspace", name: "Project", path: "/project" }]);
+      expect(db.query("SELECT * FROM workspaces").all()).toEqual([
+        { id: "workspace", name: "Project", path: "/project" },
+      ]);
       expect(db.query("SELECT id FROM agent_sessions").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("change-ID upgrades recover old bookmark-tip evidence from accepted snapshots", () => {
@@ -104,14 +184,24 @@ describe("migrations", () => {
         CREATE TABLE review_snapshots (id TEXT PRIMARY KEY,snapshot_json TEXT NOT NULL);
         INSERT INTO reviews (id,local_workspace) VALUES ('local','workspace');
         INSERT INTO review_commits (id,review_id,commit_sha,bookmark_tip_position) VALUES (42,'local','old-head',0);`);
-      db.query("INSERT INTO review_snapshots VALUES (?,?)").run("capture", JSON.stringify({ bookmarkTip: { commit_id: "old-head", change_id: "k".repeat(32) }, tip: { commit_id: "newer-head", change_id: "l".repeat(32) } }));
+      db.query("INSERT INTO review_snapshots VALUES (?,?)").run(
+        "capture",
+        JSON.stringify({
+          bookmarkTip: { commit_id: "old-head", change_id: "k".repeat(32) },
+          tip: { commit_id: "newer-head", change_id: "l".repeat(32) },
+        }),
+      );
 
       // When the upgrade runs without consulting the now-amended working copy
       migrate(db);
 
       // Then the original row gains the original tip's stable identity
-      expect(db.query("SELECT id,commit_sha,change_id FROM review_commits").all()).toEqual([{ id: 42, commit_sha: "old-head", change_id: "k".repeat(32) }]);
-    } finally { db.close(); }
+      expect(db.query("SELECT id,commit_sha,change_id FROM review_commits").all()).toEqual([
+        { id: 42, commit_sha: "old-head", change_id: "k".repeat(32) },
+      ]);
+    } finally {
+      db.close();
+    }
   });
 
   test("the waiting upgrade preserves old personal state without inventing a handoff", () => {
@@ -119,12 +209,18 @@ describe("migrations", () => {
     const db = new Database(":memory:");
     try {
       createSchema(db);
-      db.exec("INSERT INTO pr_user_state (id,archived,snooze_until) VALUES ('example/repo/1',1,123)");
+      db.exec(
+        "INSERT INTO pr_user_state (id,archived,snooze_until) VALUES ('example/repo/1',1,123)",
+      );
       // When all outstanding migrations run
       migrate(db);
       // Then Waiting defaults to false without changing the user's choices
-      expect(db.query("SELECT archived,snooze_until_ms,waiting_on_author FROM pr_user_state").get()).toEqual({ archived: 1, snooze_until_ms: 123, waiting_on_author: 0 });
-    } finally { db.close(); }
+      expect(
+        db.query("SELECT archived,snooze_until_ms,waiting_on_author FROM pr_user_state").get(),
+      ).toEqual({ archived: 1, snooze_until_ms: 123, waiting_on_author: 0 });
+    } finally {
+      db.close();
+    }
   });
 
   test("the seen upgrade preserves legacy history without retaining untouched local hunks", () => {
@@ -140,7 +236,8 @@ describe("migrations", () => {
     migrate(storage.db);
     // Then old history remains retained without inventing local encounters
     expect(storage.db.query("SELECT id,seen_at FROM logical_hunks ORDER BY id").all()).toEqual([
-      { id: "captured", seen_at: "2026-11-01T12:00:00Z" }, { id: "untouched", seen_at: null },
+      { id: "captured", seen_at: "2026-11-01T12:00:00Z" },
+      { id: "untouched", seen_at: null },
     ]);
   });
 
@@ -149,7 +246,8 @@ describe("migrations", () => {
     const scope = "example/repo/1";
     const review = ensureReview(storage.db, scope);
     const oldHash = legacyHash(["  before();\n"], ["  after();\n"]);
-    storage.db.query(`INSERT INTO logical_hunks
+    storage.db
+      .query(`INSERT INTO logical_hunks
       (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at,follow_up,seen_at,since_review)
       VALUES ('captured',?,'file.ts',?,1,1,0,?,'head','2026-11-01',1,'2026-10-31','existing')`)
       .run(review.id, oldHash, "-  before();\n+  after();\n");
@@ -158,8 +256,20 @@ describe("migrations", () => {
     const [current] = await identifyChanges(parseInput(migrationPatch("\t")));
     const id = logicalHunk(storage.db, review.id, current);
     // Then the existing entity and all its review evidence survive
-    expect(storage.db.query("SELECT id,reviewed_head,reviewed_at,follow_up,seen_at,since_review FROM logical_hunks WHERE id=?").get(id))
-      .toEqual({ id: "captured", reviewed_head: "head", reviewed_at: "2026-11-01", follow_up: 1, seen_at: "2026-10-31", since_review: "existing" });
+    expect(
+      storage.db
+        .query(
+          "SELECT id,reviewed_head,reviewed_at,follow_up,seen_at,since_review FROM logical_hunks WHERE id=?",
+        )
+        .get(id),
+    ).toEqual({
+      id: "captured",
+      reviewed_head: "head",
+      reviewed_at: "2026-11-01",
+      follow_up: 1,
+      seen_at: "2026-10-31",
+      since_review: "existing",
+    });
   });
 
   test("the indentation upgrade leaves legacy missing text and metadata alone", () => {
@@ -171,8 +281,10 @@ describe("migrations", () => {
     // When captured text fingerprints are upgraded
     rerunIndentationMigration(storage.db);
     // Then neither unsupported record is reinterpreted
-    expect(storage.db.query("SELECT id,hash FROM logical_hunks ORDER BY id").all())
-      .toEqual([{ id: "legacy", hash: "legacy-hash" }, { id: "metadata", hash: "metadata-hash" }]);
+    expect(storage.db.query("SELECT id,hash FROM logical_hunks ORDER BY id").all()).toEqual([
+      { id: "legacy", hash: "legacy-hash" },
+      { id: "metadata", hash: "metadata-hash" },
+    ]);
   });
 
   test("the indentation upgrade does not spread approvals across newly identical edits", async () => {
@@ -180,12 +292,20 @@ describe("migrations", () => {
     const scope = "example/repo/1";
     const review = ensureReview(storage.db, scope);
     for (const [index, indent] of ["  ", "\t"].entries()) {
-      storage.db.query(`INSERT INTO logical_hunks
+      storage.db
+        .query(`INSERT INTO logical_hunks
         (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
         VALUES (?,?, 'file.ts',?,?,?,0,?,?,?)`)
-        .run(`hunk-${index}`, review.id, legacyHash([`${indent}before();\n`], [`${indent}after();\n`]),
-          1 + index * 19, 1 + index * 19, `-${indent}before();\n+${indent}after();\n`,
-          index === 0 ? "head" : null, index === 0 ? "2026-11-01" : null);
+        .run(
+          `hunk-${index}`,
+          review.id,
+          legacyHash([`${indent}before();\n`], [`${indent}after();\n`]),
+          1 + index * 19,
+          1 + index * 19,
+          `-${indent}before();\n+${indent}after();\n`,
+          index === 0 ? "head" : null,
+          index === 0 ? "2026-11-01" : null,
+        );
     }
     // When normalization makes both occurrences share a fingerprint
     rerunIndentationMigration(storage.db);
@@ -193,51 +313,88 @@ describe("migrations", () => {
     const blocks = await identifyChanges(parseInput(patch));
     const ids = blocks.map((block) => logicalHunk(storage.db, review.id, block));
     // Then each occurrence still has its own entity and approval
-    expect(storage.db.query("SELECT id,duplicate,reviewed_at FROM logical_hunks ORDER BY old_line").all())
-      .toEqual([{ id: ids[0], duplicate: 1, reviewed_at: "2026-11-01" }, { id: ids[1], duplicate: 1, reviewed_at: null }]);
+    expect(
+      storage.db
+        .query("SELECT id,duplicate,reviewed_at FROM logical_hunks ORDER BY old_line")
+        .all(),
+    ).toEqual([
+      { id: ids[0], duplicate: 1, reviewed_at: "2026-11-01" },
+      { id: ids[1], duplicate: 1, reviewed_at: null },
+    ]);
   });
 
   test("the indentation upgrade merges same-position variants without dropping anchors or observations", async () => {
     // Given two historical indentation variants at the same coordinates
     const review = ensureReview(storage.db, "example/repo/1");
     for (const [index, indent] of ["  ", "\t"].entries()) {
-      storage.db.query(`INSERT INTO logical_hunks
+      storage.db
+        .query(`INSERT INTO logical_hunks
         (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
         VALUES (?,?, 'file.ts',?,1,1,0,?,?,?)`)
-        .run(`hunk-${index}`, review.id, legacyHash([`${indent}before();\n`], [`${indent}after();\n`]),
-          `-${indent}before();\n+${indent}after();\n`, index === 1 ? "head" : null, index === 1 ? "2026-11-01" : null);
-      storage.db.query(`INSERT INTO logical_hunk_observations
+        .run(
+          `hunk-${index}`,
+          review.id,
+          legacyHash([`${indent}before();\n`], [`${indent}after();\n`]),
+          `-${indent}before();\n+${indent}after();\n`,
+          index === 1 ? "head" : null,
+          index === 1 ? "2026-11-01" : null,
+        );
+      storage.db
+        .query(`INSERT INTO logical_hunk_observations
         (logical_hunk_id,comparison_head_sha,comparison_base_sha,old_line,new_line) VALUES (?,?,'base',1,1)`)
         .run(`hunk-${index}`, `head-${index}`);
     }
     // And a comment references the later variant
-    storage.db.query("INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,0)").run(review.id);
-    storage.db.exec(`INSERT INTO thread_anchors (thread_id,hunk_id,path,side,line,end_line,commit_id,excerpt)
+    storage.db
+      .query(
+        "INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,0)",
+      )
+      .run(review.id);
+    storage.db
+      .exec(`INSERT INTO thread_anchors (thread_id,hunk_id,path,side,line,end_line,commit_id,excerpt)
       VALUES ('thread','hunk-1','file.ts','RIGHT',1,1,'head','excerpt');`);
     // When the identities converge
     rerunIndentationMigration(storage.db);
     // Then the comment still references the canonical surviving hunk
-    expect(storage.db.query("SELECT hunk_id FROM thread_anchors").all()).toEqual([{ hunk_id: "hunk-0" }]);
-    expect(storage.db.query("SELECT logical_hunk_id,comparison_head_sha FROM logical_hunk_observations ORDER BY comparison_head_sha").all())
-      .toEqual([{ logical_hunk_id: "hunk-0", comparison_head_sha: "head-0" }, { logical_hunk_id: "hunk-0", comparison_head_sha: "head-1" }]);
-    expect(await hunkApprovals(storage, review.id)).toMatchObject([{ head: "head", reviewedAt: "2026-11-01" }]);
+    expect(storage.db.query("SELECT hunk_id FROM thread_anchors").all()).toEqual([
+      { hunk_id: "hunk-0" },
+    ]);
+    expect(
+      storage.db
+        .query(
+          "SELECT logical_hunk_id,comparison_head_sha FROM logical_hunk_observations ORDER BY comparison_head_sha",
+        )
+        .all(),
+    ).toEqual([
+      { logical_hunk_id: "hunk-0", comparison_head_sha: "head-0" },
+      { logical_hunk_id: "hunk-0", comparison_head_sha: "head-1" },
+    ]);
+    expect(await hunkApprovals(storage, review.id)).toMatchObject([
+      { head: "head", reviewedAt: "2026-11-01" },
+    ]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
   test("the indentation upgrade preserves absent-final-newline fingerprints", async () => {
     // Given a captured replacement without a final newline on either side
-    const files = parseInput(migrationPatch("  ").replace("-  before();\n", "-  before();\n\\ No newline at end of file\n")
-      .replace("+  after();\n", "+  after();\n\\ No newline at end of file\n"));
+    const files = parseInput(
+      migrationPatch("  ")
+        .replace("-  before();\n", "-  before();\n\\ No newline at end of file\n")
+        .replace("+  after();\n", "+  after();\n\\ No newline at end of file\n"),
+    );
     const blocks = await identifyChanges(files);
     const text = captureHunkTexts(files, blocks).get(blocks[0])!;
     storage.db.exec("INSERT INTO reviews (id) VALUES ('review')");
-    storage.db.query(`INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
+    storage.db
+      .query(`INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
       VALUES ('captured','review','file.ts',?,1,1,0,?)`)
       .run(legacyHash(["  before();"], ["  after();"]), text.diffText);
     // When stored source lines are reconstructed for the new fingerprint
     rerunIndentationMigration(storage.db);
     // Then migration and live hashing agree on the EOF evidence
-    expect(storage.db.query("SELECT hash FROM logical_hunks").get()).toEqual({ hash: blocks[0].hash });
+    expect(storage.db.query("SELECT hash FROM logical_hunks").get()).toEqual({
+      hash: blocks[0].hash,
+    });
   });
 
   test("the indentation upgrade preserves comparison and Viewed import receipts", () => {
@@ -249,9 +406,22 @@ describe("migrations", () => {
     // When fingerprint classification changes without a new PR head
     rerunIndentationMigration(storage.db);
     // Then historical PRs need no refetch and old remote Viewed state is not imported again
-    expect(storage.db.query("SELECT local_reconciled_head,pr_reconciled_head,pr_reconciled_base,viewed_sync_head,viewed_sync_base FROM reviews").get())
-      .toEqual({ local_reconciled_head: "local", pr_reconciled_head: "head", pr_reconciled_base: "base", viewed_sync_head: "head", viewed_sync_base: "base" });
-    expect(storage.db.query("SELECT * FROM thread_comparisons").all()).toEqual([{ review_id: "review", head: "head", base: "base" }]);
+    expect(
+      storage.db
+        .query(
+          "SELECT local_reconciled_head,pr_reconciled_head,pr_reconciled_base,viewed_sync_head,viewed_sync_base FROM reviews",
+        )
+        .get(),
+    ).toEqual({
+      local_reconciled_head: "local",
+      pr_reconciled_head: "head",
+      pr_reconciled_base: "base",
+      viewed_sync_head: "head",
+      viewed_sync_base: "base",
+    });
+    expect(storage.db.query("SELECT * FROM thread_comparisons").all()).toEqual([
+      { review_id: "review", head: "head", base: "base" },
+    ]);
   });
 
   test("the timestamp unit upgrade keeps existing values under the new column names", () => {
@@ -263,8 +433,12 @@ describe("migrations", () => {
       // When all outstanding migrations run
       migrate(db);
       // Then the refresh time survives as epoch milliseconds
-      expect(db.query("SELECT updated_at_ms FROM inbox_queues").get()).toEqual({ updated_at_ms: 1796079247198 });
-    } finally { db.close(); }
+      expect(db.query("SELECT updated_at_ms FROM inbox_queues").get()).toEqual({
+        updated_at_ms: 1796079247198,
+      });
+    } finally {
+      db.close();
+    }
   });
 
   test("the timestamp unit upgrade drops the pre-baseline tracked-PR restore window", () => {
@@ -276,9 +450,15 @@ describe("migrations", () => {
       // When all outstanding migrations run
       migrate(db);
       // Then the unused column is gone
-      expect(db.query("SELECT name FROM pragma_table_info('inbox_tracked_prs') ORDER BY cid").all().map((column) => (column as { name: string }).name))
-        .toEqual(["id", "view", "state", "closed_at_ms", "archived_at_ms", "checked_at_ms"]);
-    } finally { db.close(); }
+      expect(
+        db
+          .query("SELECT name FROM pragma_table_info('inbox_tracked_prs') ORDER BY cid")
+          .all()
+          .map((column) => (column as { name: string }).name),
+      ).toEqual(["id", "view", "state", "closed_at_ms", "archived_at_ms", "checked_at_ms"]);
+    } finally {
+      db.close();
+    }
   });
 });
 
@@ -290,7 +470,9 @@ function rerunIndentationMigration(db: Database): void {
 
 /** Reproduce the pre-upgrade hash without normalizing any characters. */
 function legacyHash(deleted: string[], added: string[]): string {
-  return createHash("sha256").update(JSON.stringify([deleted, added])).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify([deleted, added]))
+    .digest("hex");
 }
 
 /** Keep the changed-line grouping constant while varying indentation. */

@@ -2,33 +2,41 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { changeHashInput } from "../shared/changeText";
 
-interface Migration { version: number; apply: (db: Database) => void }
+interface Migration {
+  version: number;
+  apply: (db: Database) => void;
+}
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
-export function migrate(db: Database, migrations: Migration[] = [
-  { version: 20, apply: workspaceSnapshots },
-  { version: 21, apply: reviewChangeIds },
-  { version: 22, apply: reviewChanges },
-  { version: 23, apply: viewedSyncErrors },
-  { version: 24, apply: prCommentResolutions },
-  { version: 25, apply: sinceReview },
-  { version: 26, apply: hunkHistory },
-  { version: 27, apply: cachedPullRequests },
-  { version: 28, apply: waitingOnAuthor },
-  { version: 29, apply: seenHunks },
-  { version: 30, apply: symbolIndexes },
-  { version: 31, apply: indentationInsensitiveHunks },
-  { version: 32, apply: activeTime },
-  { version: 33, apply: timestampUnits },
-  { version: 34, apply: unreviewedHunks },
-]): void {
+export function migrate(
+  db: Database,
+  migrations: Migration[] = [
+    { version: 20, apply: workspaceSnapshots },
+    { version: 21, apply: reviewChangeIds },
+    { version: 22, apply: reviewChanges },
+    { version: 23, apply: viewedSyncErrors },
+    { version: 24, apply: prCommentResolutions },
+    { version: 25, apply: sinceReview },
+    { version: 26, apply: hunkHistory },
+    { version: 27, apply: cachedPullRequests },
+    { version: 28, apply: waitingOnAuthor },
+    { version: 29, apply: seenHunks },
+    { version: 30, apply: symbolIndexes },
+    { version: 31, apply: indentationInsensitiveHunks },
+    { version: 32, apply: activeTime },
+    { version: 33, apply: timestampUnits },
+    { version: 34, apply: unreviewedHunks },
+  ],
+): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO schema_migrations (version) VALUES (19);`);
-  for (const migration of migrations) db.transaction(() => {
-    if (db.query("SELECT version FROM schema_migrations WHERE version=?").get(migration.version)) return;
-    migration.apply(db);
-    db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
-  })();
+  for (const migration of migrations)
+    db.transaction(() => {
+      if (db.query("SELECT version FROM schema_migrations WHERE version=?").get(migration.version))
+        return;
+      migration.apply(db);
+      db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
+    })();
 }
 
 /**
@@ -65,11 +73,15 @@ function timestampUnits(db: Database): void {
     ["undo", "after_snooze_until", "after_snooze_until_ms"],
     ["undo", "expires", "expires_at_ms"],
   ];
-  for (const [table, from, to] of columns) db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
+  for (const [table, from, to] of columns)
+    db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
 
   // Databases older than the baseline kept a tracked-PR restore window that pr_user_state replaced; nothing reads it.
-  const tracked = db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('inbox_tracked_prs')").all();
-  if (tracked.some((column) => column.name === "restored_until")) db.exec("ALTER TABLE inbox_tracked_prs DROP COLUMN restored_until");
+  const tracked = db
+    .query<{ name: string }, []>("SELECT name FROM pragma_table_info('inbox_tracked_prs')")
+    .all();
+  if (tracked.some((column) => column.name === "restored_until"))
+    db.exec("ALTER TABLE inbox_tracked_prs DROP COLUMN restored_until");
 }
 
 /** Active time is personal review effort for a lifetime, recorded as idempotent browser segments. */
@@ -95,19 +107,26 @@ function activeTime(db: Database): void {
  * clearing them would refresh every historical PR and could reimport stale remote approvals.
  */
 function indentationInsensitiveHunks(db: Database): void {
-  const rows = db.query<{ id: string; diff_text: string }, []>(
-    "SELECT id,diff_text FROM logical_hunks WHERE kind='' AND diff_text IS NOT NULL").all();
+  const rows = db
+    .query<{ id: string; diff_text: string }, []>(
+      "SELECT id,diff_text FROM logical_hunks WHERE kind='' AND diff_text IS NOT NULL",
+    )
+    .all();
   const update = db.query("UPDATE logical_hunks SET hash=? WHERE id=?");
   for (const row of rows) {
     const hash = createHash("sha256").update(storedChangeHashInput(row.diff_text)).digest("hex");
     update.run(hash, row.id);
   }
 
-  const collisions = db.query<{ review_id: string; path: string; hash: string }, []>(`SELECT review_id,path,hash
-    FROM logical_hunks WHERE kind='' GROUP BY review_id,path,hash HAVING count(*)>1`).all();
+  const collisions = db
+    .query<{ review_id: string; path: string; hash: string }, []>(`SELECT review_id,path,hash
+    FROM logical_hunks WHERE kind='' GROUP BY review_id,path,hash HAVING count(*)>1`)
+    .all();
   for (const collision of collisions) {
-    const candidates = db.query<{ id: string; old_line: number; new_line: number }, [string, string, string]>(
-      "SELECT id,old_line,new_line FROM logical_hunks WHERE review_id=? AND path=? AND hash=? AND kind='' ORDER BY rowid")
+    const candidates = db
+      .query<{ id: string; old_line: number; new_line: number }, [string, string, string]>(
+        "SELECT id,old_line,new_line FROM logical_hunks WHERE review_id=? AND path=? AND hash=? AND kind='' ORDER BY rowid",
+      )
       .all(collision.review_id, collision.path, collision.hash);
     const positions = new Map<string, string>();
     for (const candidate of candidates) {
@@ -117,11 +136,15 @@ function indentationInsensitiveHunks(db: Database): void {
       else positions.set(position, candidate.id);
     }
     if (positions.size < 2) continue;
-    db.query("UPDATE logical_hunks SET duplicate=1 WHERE review_id=? AND path=? AND hash=? AND kind=''")
-      .run(collision.review_id, collision.path, collision.hash);
+    db.query(
+      "UPDATE logical_hunks SET duplicate=1 WHERE review_id=? AND path=? AND hash=? AND kind=''",
+    ).run(collision.review_id, collision.path, collision.hash);
     db.query(`UPDATE thread_anchors SET hunk_duplicate=1 WHERE hunk_id IN
-      (SELECT id FROM logical_hunks WHERE review_id=? AND path=? AND hash=? AND kind='')`)
-      .run(collision.review_id, collision.path, collision.hash);
+      (SELECT id FROM logical_hunks WHERE review_id=? AND path=? AND hash=? AND kind='')`).run(
+      collision.review_id,
+      collision.path,
+      collision.hash,
+    );
   }
 }
 
@@ -190,7 +213,9 @@ function seenHunks(db: Database): void {
 
 /** Waiting is a personal review cycle, not a property of the shared PR or its latest review. */
 function waitingOnAuthor(db: Database): void {
-  db.exec("ALTER TABLE pr_user_state ADD COLUMN waiting_on_author INTEGER NOT NULL DEFAULT 0 CHECK(waiting_on_author IN (0,1));");
+  db.exec(
+    "ALTER TABLE pr_user_state ADD COLUMN waiting_on_author INTEGER NOT NULL DEFAULT 0 CHECK(waiting_on_author IN (0,1));",
+  );
 }
 
 /** Keep refresh bookkeeping on PRs and missing GitHub coordinates on canonical messages. */
@@ -228,7 +253,9 @@ function sinceReview(db: Database): void {
 
 /** Keep personal resolution on canonical messages, separate from GitHub inline-thread state. */
 function prCommentResolutions(db: Database): void {
-  db.exec("ALTER TABLE review_messages ADD COLUMN biff_resolved INTEGER CHECK(biff_resolved IN (0,1));");
+  db.exec(
+    "ALTER TABLE review_messages ADD COLUMN biff_resolved INTEGER CHECK(biff_resolved IN (0,1));",
+  );
 }
 
 /** A comparison changing is pending work; PR-wide failures do not belong on every file. */

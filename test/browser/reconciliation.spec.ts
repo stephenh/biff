@@ -13,34 +13,78 @@ test.describe("Review reconciliation", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     polls = 0;
     viewed = { files: {}, syncErrors: [] };
-    status = { head, base, state: "running", files: { "first.txt": "ready", "second.txt": "running" } };
-    const patch = ["first.txt", "second.txt"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
+    status = {
+      head,
+      base,
+      state: "running",
+      files: { "first.txt": "ready", "second.txt": "running" },
+    };
+    const patch = ["first.txt", "second.txt"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`,
+      )
+      .join("");
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     const api = await fakeApi(page, {
       // Both kinds of review report that the server is still reconciling their files.
-      "pr.review": () => prReviewFixture({ reconciliation: true, pr: { number: 1, title: "Progressive fixture", user: { login: "author" }, head: { sha: head }, base: { sha: base } }, patch }),
-      "workspaces.review": () => localReviewFixture({ reconciliation: true, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" },
-        base: { commit_id: base, change_id: "base", description: "Base" }, revisions: [], patch, progressScope: "review" }),
+      "pr.review": () =>
+        prReviewFixture({
+          reconciliation: true,
+          pr: {
+            number: 1,
+            title: "Progressive fixture",
+            user: { login: "author" },
+            head: { sha: head },
+            base: { sha: base },
+          },
+          patch,
+        }),
+      "workspaces.review": () =>
+        localReviewFixture({
+          reconciliation: true,
+          selected: { commit_id: head, change_id: "qwerty", description: "Fixture" },
+          base: { commit_id: base, change_id: "base", description: "Base" },
+          revisions: [],
+          patch,
+          progressScope: "review",
+        }),
       "review.reconciliation": () => {
         polls++;
         return status;
       },
       "review.retryReconciliation": () => {
         polls++;
-        status = { ...status, state: "ready", files: { "first.txt": "ready", "second.txt": "ready" }, error: undefined };
+        status = {
+          ...status,
+          state: "ready",
+          files: { "first.txt": "ready", "second.txt": "ready" },
+          error: undefined,
+        };
         return status;
       },
       "pr.viewed": () => viewed,
       "pr.retryViewedSync": () => viewed,
     });
-    serveContents(api, (path) => ({ oldFile: { name: path, contents: "old\n" }, newFile: { name: path, contents: "new\n" } }));
+    serveContents(api, (path) => ({
+      oldFile: { name: path, contents: "old\n" },
+      newFile: { name: path, contents: "new\n" },
+    }));
   });
 
   for (const route of ["/workspaces/fixture", "/pr/example/repo/1"]) {
@@ -63,7 +107,11 @@ test.describe("Review reconciliation", () => {
       await expect(page.locator("[data-line]").first()).toBeVisible();
 
       // When the job finishes
-      status = { ...status, state: "ready", files: { "first.txt": "ready", "second.txt": "ready" } };
+      status = {
+        ...status,
+        state: "ready",
+        files: { "first.txt": "ready", "second.txt": "ready" },
+      };
       // The slowest poll interval is 2s, so one more poll has seen the finished job by now.
       await page.waitForTimeout(2300);
       const completedPolls = polls;
@@ -76,7 +124,12 @@ test.describe("Review reconciliation", () => {
 
   test("a failed server job still shows the diff", async () => {
     // Given a server job that failed on the current file
-    status = { ...status, state: "failed", error: "Source unavailable", files: { "first.txt": "failed", "second.txt": "ready" } };
+    status = {
+      ...status,
+      state: "failed",
+      error: "Source unavailable",
+      files: { "first.txt": "failed", "second.txt": "ready" },
+    };
 
     // When the reader opens the review
     await page.goto("/workspaces/fixture");
@@ -87,7 +140,12 @@ test.describe("Review reconciliation", () => {
 
   test("failed server jobs retry without reopening the review", async () => {
     // Given a server job that failed on the current file
-    status = { ...status, state: "failed", error: "Source unavailable", files: { "first.txt": "failed", "second.txt": "ready" } };
+    status = {
+      ...status,
+      state: "failed",
+      error: "Source unavailable",
+      files: { "first.txt": "failed", "second.txt": "ready" },
+    };
     await page.goto("/workspaces/fixture");
 
     // When the reader retries it from Activity
@@ -107,13 +165,21 @@ test.describe("Review reconciliation", () => {
 
     // Then the viewer asks for a refresh instead of treating the stale diff as ready
     await activity(page, /Activity: .*attention/).click();
-    await expect(page.locator(".activity-failure")).toHaveText("This review comparison changed. Refresh the page to load the latest diff.");
+    await expect(page.locator(".activity-failure")).toHaveText(
+      "This review comparison changed. Refresh the page to load the latest diff.",
+    );
     await expect(page.locator("[data-line]")).toHaveCount(0);
   });
 
   test("many Viewed failures occupy one collapsed notice instead of burying the diff", async () => {
     // Given forty files with failed remote Viewed writes
-    viewed = { files: {}, syncErrors: Array.from({ length: 40 }, (_, index) => ({ path: `file${index}.ts`, error: "GitHub unavailable" })) };
+    viewed = {
+      files: {},
+      syncErrors: Array.from({ length: 40 }, (_, index) => ({
+        path: `file${index}.ts`,
+        error: "GitHub unavailable",
+      })),
+    };
 
     // When the PR is opened
     await page.goto("/pr/example/repo/1");
@@ -130,7 +196,10 @@ test.describe("Review reconciliation", () => {
 
     // When the background worker is preparing its new comparison
     await page.goto("/pr/example/repo/1");
-    await expect(page.locator('.review-navigation > .activity-slot')).toHaveAttribute("data-activity-state", "saving");
+    await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute(
+      "data-activity-state",
+      "saving",
+    );
 
     // Then ordinary synchronization does not appear as a failure
     await expect(page.getByRole("alert")).toHaveCount(0);

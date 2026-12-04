@@ -26,9 +26,17 @@ export default Plugin.define({
           const session = await ctx.session.get({ sessionID: input.sessionID });
           const target = input.prompt.text.trim();
           const args = target && target !== "@" ? ["--bookmark", target] : [];
-          const output = await runCommand(["bun", cli, "review", "start", "--session", `opencode:${input.sessionID}`, ...args], { cwd: session.location.directory });
+          const output = await runCommand(
+            ["bun", cli, "review", "start", "--session", `opencode:${input.sessionID}`, ...args],
+            { cwd: session.location.directory },
+          );
           const review: ReviewSession = JSON.parse(output);
-          await ctx.session.prompt({ ...input.prompt, sessionID: input.sessionID, delivery: input.delivery, text: `Biff review ${review.id} is open at ${origin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}` });
+          await ctx.session.prompt({
+            ...input.prompt,
+            sessionID: input.sessionID,
+            delivery: input.delivery,
+            text: `Biff review ${review.id} is open at ${origin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
+          });
           watch(review);
         },
       });
@@ -37,7 +45,10 @@ export default Plugin.define({
     // The review JSON holds both the association and delivery cursor; no plugin database.
     const timer = setInterval(() => void restore(), 10_000);
     void restore();
-    return () => { clearInterval(timer); stop.abort(); };
+    return () => {
+      clearInterval(timer);
+      stop.abort();
+    };
 
     /** Reconnect to active reviews after a daemon or plugin restart. */
     async function restore() {
@@ -54,16 +65,25 @@ export default Plugin.define({
 
     /** Each review has one local subscriber; stable prompt IDs also deduplicate host reloads. */
     function watch(review: ReviewSession) {
-      if (watching.has(review.id) || !review.agentSession.startsWith("opencode:") || stop.signal.aborted) return;
+      if (
+        watching.has(review.id) ||
+        !review.agentSession.startsWith("opencode:") ||
+        stop.signal.aborted
+      )
+        return;
       watching.add(review.id);
       void forwardReview({
-        review, signal: stop.signal,
+        review,
+        signal: stop.signal,
         read: () => biff.wait.query({ id: review.id }, { signal: stop.signal }),
-        acknowledge: (sequence) => biff.acknowledge.mutate({ id: review.id, sequence }, { signal: stop.signal }),
+        acknowledge: (sequence) =>
+          biff.acknowledge.mutate({ id: review.id, sequence }, { signal: stop.signal }),
         deliver: (prompt) => ctx.session.prompt(prompt),
-      }).catch((error: unknown) => {
-        if (!stop.signal.aborted) console.error("Biff feedback delivery:", error);
-      }).finally(() => watching.delete(review.id));
+      })
+        .catch((error: unknown) => {
+          if (!stop.signal.aborted) console.error("Biff feedback delivery:", error);
+        })
+        .finally(() => watching.delete(review.id));
     }
   },
 });

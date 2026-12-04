@@ -1,13 +1,21 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { hydratePartialDiff, type FileDiffMetadata } from "@pierre/diffs";
-import { changeStarts, closestDiffLine, lineLocation, lineText, nextHunk } from "../../src/navigation";
+import {
+  changeStarts,
+  closestDiffLine,
+  lineLocation,
+  lineText,
+  nextHunk,
+} from "../../src/navigation";
 import { parseInput } from "../../src/patches";
 import { identifyChanges } from "../../shared/changeProgress";
 
 describe("navigation", () => {
   let files: FileDiffMetadata[];
   beforeAll(async () => {
-    files = parseInput(await Bun.file(new URL("../../fixtures/graphql-service-9658.diff", import.meta.url)).text());
+    files = parseInput(
+      await Bun.file(new URL("../../fixtures/graphql-service-9658.diff", import.meta.url)).text(),
+    );
   });
 
   test("stops at the start of a review", () => {
@@ -34,11 +42,17 @@ describe("navigation", () => {
 
   test("skips mode-only files when looking for a hunk", () => {
     // Given a mode-only change between two files with text hunks
-    const modeOnly = parseInput("diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n");
+    const modeOnly = parseInput(
+      "diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n",
+    );
     const review = [files[0], ...modeOnly, files[1]];
 
     // When advancing from the first file's last hunk
-    const next = nextHunk(review, { fileIndex: 0, hunkIndex: changeStarts(files[0]).length - 1 }, 1);
+    const next = nextHunk(
+      review,
+      { fileIndex: 0, hunkIndex: changeStarts(files[0]).length - 1 },
+      1,
+    );
 
     // Then the next file with a text hunk is selected
     expect(next).toEqual({ fileIndex: 2, hunkIndex: 0 });
@@ -46,7 +60,9 @@ describe("navigation", () => {
 
   test("separates edits inside one Git hunk and focuses their new code", async () => {
     // Given the demo's three separate edits within a single @@ hunk
-    const demo = parseInput(await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text());
+    const demo = parseInput(
+      await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
+    );
 
     // When navigation stops are calculated
     const starts = changeStarts(demo[0]);
@@ -57,7 +73,9 @@ describe("navigation", () => {
 
   test("removal-only changes focus the first deleted row", () => {
     // Given a patch containing only a removed line
-    const removed = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1 @@\n const keep = 1;\n-const remove = 2;\n");
+    const removed = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1 @@\n const keep = 1;\n-const remove = 2;\n",
+    );
 
     // When navigation stops are calculated
     const starts = changeStarts(removed[0]);
@@ -68,7 +86,9 @@ describe("navigation", () => {
 
   test("inline comments use new-file numbers after deleted rows", async () => {
     // Given the demo where unified row 10 is new line 8
-    const demo = parseInput(await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text());
+    const demo = parseInput(
+      await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
+    );
 
     // When the focused renderer row is mapped to a GitHub location
     const location = lineLocation(demo[0], 10);
@@ -79,7 +99,9 @@ describe("navigation", () => {
 
   test("deleted lines map to old-file comment coordinates", async () => {
     // Given a deleted row in the demo
-    const demo = parseInput(await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text());
+    const demo = parseInput(
+      await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
+    );
 
     // When its comment location is calculated
     const location = lineLocation(demo[0], 8);
@@ -90,8 +112,13 @@ describe("navigation", () => {
 
   test("expanded context retains its real new-file line number", () => {
     // Given omitted context before a changed line
-    const partial = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n")[0];
-    const full = hydratePartialDiff("clone", partial, { oldFile: { name: "a.ts", contents: "first\nsecond\nold\nlast\n" }, newFile: { name: "a.ts", contents: "first\nsecond\nnew\nlast\n" } });
+    const partial = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n",
+    )[0];
+    const full = hydratePartialDiff("clone", partial, {
+      oldFile: { name: "a.ts", contents: "first\nsecond\nold\nlast\n" },
+      newFile: { name: "a.ts", contents: "first\nsecond\nnew\nlast\n" },
+    });
 
     // When a newly revealed context row is selected
     const location = lineLocation(full, 1);
@@ -102,7 +129,9 @@ describe("navigation", () => {
 
   test("approximate navigation keeps a line included in a current hunk", () => {
     // Given an outdated coordinate that still falls inside the patch
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,3 +10,3 @@\n before\n-old\n+new\n after\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,3 +10,3 @@\n before\n-old\n+new\n after\n",
+    )[0];
 
     // When locating the closest current line
     const location = closestDiffLine(file, { path: "a.ts", line: 11, side: "RIGHT" });
@@ -113,7 +142,9 @@ describe("navigation", () => {
 
   test("approximate navigation chooses the nearest hunk across omitted context", () => {
     // Given an outdated line between two current hunks
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+new last\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+new last\n",
+    )[0];
 
     // When locating a nearby destination
     const location = closestDiffLine(file, { path: "a.ts", line: 42, side: "RIGHT" });
@@ -124,7 +155,9 @@ describe("navigation", () => {
 
   test("approximate navigation clamps beyond EOF on the original side", () => {
     // Given an outdated deletion coordinate beyond the current file's hunks
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,2 +20 @@\n-old first\n-old last\n+new\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,2 +20 @@\n-old first\n-old last\n+new\n",
+    )[0];
 
     // When locating its nearest old-side destination
     const location = closestDiffLine(file, { path: "a.ts", line: 100, side: "LEFT" });
@@ -135,7 +168,9 @@ describe("navigation", () => {
 
   test("approximate navigation falls back to the available side of a deleted file", () => {
     // Given a deleted file with no new-side lines
-    const file = parseInput("diff --git a/a.ts b/a.ts\ndeleted file mode 100644\n--- a/a.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-first\n-last\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\ndeleted file mode 100644\n--- a/a.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-first\n-last\n",
+    )[0];
 
     // When an outdated new-side coordinate is used
     const location = closestDiffLine(file, { path: "a.ts", line: 2, side: "RIGHT" });
@@ -146,7 +181,9 @@ describe("navigation", () => {
 
   test("approximate navigation leaves hunkless files without a line target", () => {
     // Given a mode-only file still present in the review
-    const file = parseInput("diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n")[0];
+    const file = parseInput(
+      "diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n",
+    )[0];
 
     // When resolving its outdated comment coordinate
     const location = closestDiffLine(file, { path: "script.sh", line: 50, side: "RIGHT" });
@@ -157,7 +194,9 @@ describe("navigation", () => {
 
   test("replacement navigation skips blank and whitespace-only additions", () => {
     // Given a replacement with two blank additions before its new code
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n-old();\n+\n+ \t\n+newCode();\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n-old();\n+\n+ \t\n+newCode();\n",
+    )[0];
 
     // When navigation stops are calculated
     const starts = changeStarts(file);
@@ -168,7 +207,9 @@ describe("navigation", () => {
 
   test("addition-only navigation skips leading blank lines", () => {
     // Given a new file whose code follows a blank line
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n",
+    )[0];
 
     // When navigation stops are calculated
     const starts = changeStarts(file);
@@ -179,7 +220,9 @@ describe("navigation", () => {
 
   test("removal-only navigation skips leading blank deletions", () => {
     // Given a removed file whose code follows whitespace-only lines
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-\n- \t\n-old();\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-\n- \t\n-old();\n",
+    )[0];
 
     // When navigation stops are calculated
     const starts = changeStarts(file);
@@ -190,7 +233,10 @@ describe("navigation", () => {
 
   test("blank-only blocks remain navigation stops", () => {
     // Given a blank-only addition retained by the caller's whitespace policy
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n keep();\n+\n+ \t\n", true)[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n keep();\n+\n+ \t\n",
+      true,
+    )[0];
 
     // When navigation stops are calculated
     const starts = changeStarts(file);
@@ -201,7 +247,9 @@ describe("navigation", () => {
 
   test("block boundaries retain leading blanks for line selection", () => {
     // Given an addition whose code follows a blank row
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n",
+    )[0];
 
     // When locating exact block boundaries rather than navigation targets
     const starts = changeStarts(file, false);
@@ -212,7 +260,9 @@ describe("navigation", () => {
 
   test("review progress resumes at the first non-blank change line", async () => {
     // Given a new file with leading whitespace
-    const files = parseInput("diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,3 @@\n+\n+ \t\n+newCode();\n");
+    const files = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,3 @@\n+\n+ \t\n+newCode();\n",
+    );
 
     // When review progress identifies the block's selected line
     const [block] = await identifyChanges(files);
@@ -223,7 +273,9 @@ describe("navigation", () => {
 
   test("source text uses compact patch offsets in later hunks", () => {
     // Given a partial patch with omitted source between its hunks
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+  new last  \n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+  new last  \n",
+    )[0];
     // When reading a line from the second hunk
     const text = lineText(file, { path: "a.ts", side: "RIGHT", line: 45 });
     // Then indentation and trailing spaces survive without a line ending
@@ -232,7 +284,9 @@ describe("navigation", () => {
 
   test("source text reads deletions from the old file", () => {
     // Given a replacement in a partial patch
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +20 @@\n-\told();\n+new();\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +20 @@\n-\told();\n+new();\n",
+    )[0];
     // When reading its old-side line
     const text = lineText(file, { path: "a.ts", side: "LEFT", line: 10 });
     // Then the deleted source is returned rather than its replacement
@@ -241,8 +295,13 @@ describe("navigation", () => {
 
   test("source text includes hydrated context outside the patch", () => {
     // Given full source loaded for a partial patch
-    const partial = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n")[0];
-    const full = hydratePartialDiff("clone", partial, { oldFile: { name: "a.ts", contents: "first\nsecond\nold\nlast\n" }, newFile: { name: "a.ts", contents: "first\nsecond\nnew\nlast\n" } });
+    const partial = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n",
+    )[0];
+    const full = hydratePartialDiff("clone", partial, {
+      oldFile: { name: "a.ts", contents: "first\nsecond\nold\nlast\n" },
+      newFile: { name: "a.ts", contents: "first\nsecond\nnew\nlast\n" },
+    });
     // When reading trailing context
     const text = lineText(full, { path: "a.ts", side: "RIGHT", line: 4 });
     // Then full-source offsets are used
@@ -251,7 +310,9 @@ describe("navigation", () => {
 
   test("source text leaves omitted partial-patch lines unavailable", () => {
     // Given a patch that starts at line ten
-    const file = parseInput("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old\n+new\n")[0];
+    const file = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old\n+new\n",
+    )[0];
     // When reading a line outside its included source
     const text = lineText(file, { path: "a.ts", side: "RIGHT", line: 1 });
     // Then no unrelated patch line is returned

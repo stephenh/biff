@@ -1,7 +1,16 @@
 import type { StackPosition } from "../shared/types";
 
-interface Branch { ref: string; sha?: string; repo: { full_name: string } | null }
-export interface StackPullRequest { number: number; title: string; base: Branch; head: Branch }
+interface Branch {
+  ref: string;
+  sha?: string;
+  repo: { full_name: string } | null;
+}
+export interface StackPullRequest {
+  number: number;
+  title: string;
+  base: Branch;
+  head: Branch;
+}
 
 /**
  * Find the selected PR's linear stack; fork repositories must match too.
@@ -40,10 +49,21 @@ export function stackPosition(pulls: StackPullRequest[], number: number): StackP
     ordered.push(current);
   }
 
-  return ordered.length > 1 ? { position, total: ordered.length, pulls: ordered.map((pr) => ({ number: pr.number, title: pr.title })) } : null;
+  return ordered.length > 1
+    ? {
+        position,
+        total: ordered.length,
+        pulls: ordered.map((pr) => ({ number: pr.number, title: pr.title })),
+      }
+    : null;
 }
 
 /** Deleted fork repositories cannot establish a reliable branch relationship. */
 function sameBranch(left: Branch, right: Branch): boolean {
-  return Boolean(left.repo && right.repo && left.repo.full_name.toLowerCase() === right.repo.full_name.toLowerCase() && left.ref === right.ref);
+  return Boolean(
+    left.repo &&
+    right.repo &&
+    left.repo.full_name.toLowerCase() === right.repo.full_name.toLowerCase() &&
+    left.ref === right.ref,
+  );
 }

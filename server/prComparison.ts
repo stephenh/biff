@@ -20,14 +20,24 @@ import { findReview } from "./reviewStore";
  * this succeeds; neither a partial diff nor an outdated fetch can establish current presence.
  * Returns false when the diff is incomplete, the PR moved, or a newer reconciliation superseded the token.
  */
-export async function recordPrHunks(storage: Storage, github: Pick<GitHub, "contents" | "pullRequest">, pr: string,
-  review: Pick<GitHubReview, "pr" | "patch" | "commit">, token: HunkReconciliation, reporter?: ReconciliationReporter): Promise<boolean> {
+export async function recordPrHunks(
+  storage: Storage,
+  github: Pick<GitHub, "contents" | "pullRequest">,
+  pr: string,
+  review: Pick<GitHubReview, "pr" | "patch" | "commit">,
+  token: HunkReconciliation,
+  reporter?: ReconciliationReporter,
+): Promise<boolean> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
   if (review.commit !== "all") return false;
   const reviewId = findReview(storage.db, pr)?.id;
   if (!reviewId) return false;
-  if (!needsPrComparison(storage, reviewId, head, base) && !needsHunkHistory(storage.db, reviewId, head, base)) return true;
+  if (
+    !needsPrComparison(storage, reviewId, head, base) &&
+    !needsHunkHistory(storage.db, reviewId, head, base)
+  )
+    return true;
   const hunks = await classifyPrHunks(github, pr, review, reporter);
   if (!hunks) return false;
 
@@ -45,12 +55,18 @@ export async function recordPrHunks(storage: Storage, github: Pick<GitHub, "cont
  * import. Returns undefined for a single-commit view or a diff GitHub truncated, because recording
  * either one would mark the missing hunks as gone.
  */
-export async function classifyPrHunks(github: Pick<GitHub, "contents">, pr: string,
-  review: Pick<GitHubReview, "pr" | "patch" | "commit">, reporter?: ReconciliationReporter): Promise<LatestHunk[] | undefined> {
+export async function classifyPrHunks(
+  github: Pick<GitHub, "contents">,
+  pr: string,
+  review: Pick<GitHubReview, "pr" | "patch" | "commit">,
+  reporter?: ReconciliationReporter,
+): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
   if (review.commit !== "all") return;
-  const files = splitSemanticChanges(parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files));
+  const files = splitSemanticChanges(
+    parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files),
+  );
   if (review.pr.changed_files === undefined || files.length !== review.pr.changed_files) return;
   const blocks = await identifyChanges(files);
   const metadata = await identifyMetadata(files, head);
@@ -62,15 +78,23 @@ export async function classifyPrHunks(github: Pick<GitHub, "contents">, pr: stri
 
   // Bound GitHub traffic while overlapping independent files. Keep results in
   // patch order so request completion order cannot change canonical hunk order.
-  const results = await Promise.allSettled(Array.from({ length: Math.min(3, files.length) }, () => classifyFiles()));
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(3, files.length) }, () => classifyFiles()),
+  );
   const failure = results.find((result) => result.status === "rejected");
   if (failure?.status === "rejected") throw failure.reason;
   const hunks: LatestHunk[] = [];
   for (const [index, file] of files.entries()) {
     const groups = groupsByFile[index];
     const auto = isAutoReviewedFile(file.name);
-    for (const block of blocks.filter((block) => block.fileIndex === index)) hunks.push({ ...block, text: texts.get(block), reviewable: !auto && !isImportOnly(block, groups) });
-    for (const unit of metadata.filter((unit) => unit.path === file.name)) hunks.push({ ...unit, text: texts.get(unit), reviewable: !auto });
+    for (const block of blocks.filter((block) => block.fileIndex === index))
+      hunks.push({
+        ...block,
+        text: texts.get(block),
+        reviewable: !auto && !isImportOnly(block, groups),
+      });
+    for (const unit of metadata.filter((unit) => unit.path === file.name))
+      hunks.push({ ...unit, text: texts.get(unit), reviewable: !auto });
   }
   return hunks;
 
@@ -80,7 +104,17 @@ export async function classifyPrHunks(github: Pick<GitHub, "contents">, pr: stri
       const index = cursor++;
       const file = files[index];
       reporter?.running(file.name);
-      const contents = importSourceMayHelp(file) ? await github.contents(repo, number, head, base, file.name, file.prevName ?? file.name, false) : undefined;
+      const contents = importSourceMayHelp(file)
+        ? await github.contents(
+            repo,
+            number,
+            head,
+            base,
+            file.name,
+            file.prevName ?? file.name,
+            false,
+          )
+        : undefined;
       groupsByFile[index] = findImportGroups(file, contents);
       reporter?.ready(file.name);
     }

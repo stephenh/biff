@@ -1,6 +1,10 @@
 import { diffArrays } from "diff";
 
-interface PatchLine { text: string; comparison: string; noNewline: boolean }
+interface PatchLine {
+  text: string;
+  comparison: string;
+  noNewline: boolean;
+}
 
 /**
  * Hide whitespace-only edits without changing old/new file coordinates.
@@ -10,7 +14,10 @@ interface PatchLine { text: string; comparison: string; noNewline: boolean }
  * GitHub comment line numbers remain valid. Keep metadata-only changes intact.
  */
 export function hideWhitespace(patch: string): string {
-  return patch.split(/(?=^diff --git )/m).map(filterFile).join("");
+  return patch
+    .split(/(?=^diff --git )/m)
+    .map(filterFile)
+    .join("");
 }
 
 /** Preserve file headers verbatim, including renames, modes, and blob IDs. */
@@ -19,7 +26,11 @@ function filterFile(file: string): string {
   if (sections.length === 1) return file;
   const header = sections.shift()!;
   const hunks = sections.map(filterHunk).filter(Boolean);
-  if (!hunks.length && !/^(?:old mode |new mode |rename |copy |new file mode |deleted file mode )/m.test(header)) return "";
+  if (
+    !hunks.length &&
+    !/^(?:old mode |new mode |rename |copy |new file mode |deleted file mode )/m.test(header)
+  )
+    return "";
   return header + hunks.join("");
 }
 
@@ -40,7 +51,11 @@ function filterHunk(hunk: string): string {
       const noNewline = lines[index] === "\\ No newline at end of file";
       if (noNewline) index++;
       const text = line.slice(1);
-      (line[0] === "-" ? oldLines : newLines).push({ text, comparison: text.replace(/[\t\v\f\r ]/g, ""), noNewline });
+      (line[0] === "-" ? oldLines : newLines).push({
+        text,
+        comparison: text.replace(/[\t\v\f\r ]/g, ""),
+        noNewline,
+      });
     }
     const edits = diffArrays(oldLines, newLines, { comparator: equivalent });
     for (const edit of edits) {

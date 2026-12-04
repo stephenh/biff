@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewSession, ReviewThread } from "../../shared/localReview";
-import { holdUntil, localReviewFixture, fakeApi, rejectWith, type ApiHandlers } from "./fixtures/fakeApi";
+import {
+  holdUntil,
+  localReviewFixture,
+  fakeApi,
+  rejectWith,
+  type ApiHandlers,
+} from "./fixtures/fakeApi";
 import type { Discussion } from "../../shared/discussion";
 import { activity } from "./fixtures/activity";
 
@@ -13,19 +19,56 @@ test.describe("Line comments", () => {
   let readKeys: string[];
   let discussionVersion: number;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterEach(async () => { await page.close(); });
-  test.afterAll(async () => { await browser.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
     const patch = await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Comment fixture",
+    };
     readKeys = [];
     discussionVersion = 0;
-    threads = [{ id: "thread", anchor: { path: "src/reviews.ts", line: 3, endLine: 3, side: "RIGHT", commitId: revision.commit_id, excerpt: "" }, resolved: false, humanSequence: 0, messages: [
-      { id: "first", sequence: 1, author: "agent", body: "Can we use a named constant here?", createdAt: "2026-10-17T12:00:00Z" },
-    ] }];
+    threads = [
+      {
+        id: "thread",
+        anchor: {
+          path: "src/reviews.ts",
+          line: 3,
+          endLine: 3,
+          side: "RIGHT",
+          commitId: revision.commit_id,
+          excerpt: "",
+        },
+        resolved: false,
+        humanSequence: 0,
+        messages: [
+          {
+            id: "first",
+            sequence: 1,
+            author: "agent",
+            body: "Can we use a named constant here?",
+            createdAt: "2026-10-17T12:00:00Z",
+          },
+        ],
+      },
+    ];
 
     /** Every change bumps the discussion version, but only resolving changes a thread; replies are not added. */
     function changed(): Discussion {
@@ -36,7 +79,13 @@ test.describe("Line comments", () => {
       return { identity: { id: "fixture", closed: false }, threads, version: discussionVersion };
     }
     api = await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch, identity: { id: "fixture", closed: false } }),
+      "workspaces.review": () =>
+        localReviewFixture({
+          workspace,
+          selected: revision,
+          patch,
+          identity: { id: "fixture", closed: false },
+        }),
       "review.discussion": () => discussion(),
       "review.createThread": () => changed(),
       "review.replyToThread": () => changed(),
@@ -101,7 +150,9 @@ test.describe("Line comments", () => {
     await page.reload();
 
     // Then its gutter displays the total instead of an unread count
-    await expect(page.getByRole("button", { name: "1 comment on line 3", exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "1 comment on line 3", exact: true }),
+    ).toHaveCount(1);
   });
 
   test("new replies count as unread without recounting older messages", async () => {
@@ -111,13 +162,21 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: "1 comment on line 3", exact: true }).waitFor();
 
     // And an agent adds a reply
-    threads[0].messages.push({ id: "reply", sequence: 2, author: "agent", body: "Updated the constant.", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "reply",
+      sequence: 2,
+      author: "agent",
+      body: "Updated the constant.",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
 
     // When the review loads the reply
     await page.reload();
 
     // Then only the new reply is counted as unread
-    await expect(page.getByRole("button", { name: "1 unread comment on line 3", exact: true })).toHaveAttribute("title", "1 unread · 2 comments");
+    await expect(
+      page.getByRole("button", { name: "1 unread comment on line 3", exact: true }),
+    ).toHaveAttribute("title", "1 unread · 2 comments");
   });
 
   test("c opens the selected line's existing thread", async () => {
@@ -129,7 +188,9 @@ test.describe("Line comments", () => {
     await page.keyboard.press("c");
 
     // Then the existing comment is shown instead of a new-thread composer
-    await expect(page.getByRole("dialog").getByText("Can we use a named constant here?", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByText("Can we use a named constant here?", { exact: true }),
+    ).toBeVisible();
   });
 
   test("file comments includes local threads from an old snapshot", async () => {
@@ -141,7 +202,9 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: /^Comments \(/ }).click();
 
     // Then the old thread is labeled as orphaned
-    await expect(page.locator(".file-comment-thread .comment-outdated").first()).toHaveText("Outdated");
+    await expect(page.locator(".file-comment-thread .comment-outdated").first()).toHaveText(
+      "Outdated",
+    );
   });
 
   test("file comments replies to the original local thread", async () => {
@@ -151,14 +214,21 @@ test.describe("Line comments", () => {
     // And its reply composer is opened from file comments
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Please keep this change");
+    await page
+      .getByRole("textbox", { name: "Thread reply", exact: true })
+      .fill("Please keep this change");
 
     // When the local reply is saved
-    const request = page.waitForRequest((request) => request.url().includes("/api/trpc/review.replyToThread"));
+    const request = page.waitForRequest((request) =>
+      request.url().includes("/api/trpc/review.replyToThread"),
+    );
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
 
     // Then it targets the original thread without creating a new anchor
-    expect((await request).postDataJSON()).toMatchObject({ threadId: "thread", body: "Please keep this change" });
+    expect((await request).postDataJSON()).toMatchObject({
+      threadId: "thread",
+      body: "Please keep this change",
+    });
   });
 
   test("local threads open within the existing file-comments modal", async () => {
@@ -177,14 +247,18 @@ test.describe("Line comments", () => {
     // Given a local reply entered from file comments
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Keep the local draft");
+    await page
+      .getByRole("textbox", { name: "Thread reply", exact: true })
+      .fill("Keep the local draft");
 
     // When the reader goes back and reopens the thread
     await page.getByRole("button", { name: "Back to file comments", exact: true }).click();
     await page.keyboard.press("Enter");
 
     // Then the local draft remains in the prefocused reply box
-    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue("Keep the local draft");
+    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep the local draft",
+    );
   });
 
   test("r resolves and collapses the selected local thread", async () => {
@@ -258,21 +332,27 @@ test.describe("Line comments", () => {
     // Given an unsent reply inside file comments
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Keep this draft after closing");
+    await page
+      .getByRole("textbox", { name: "Thread reply", exact: true })
+      .fill("Keep this draft after closing");
 
     // When the reader closes the whole dialog and reopens it
     await page.getByRole("button", { name: "Close file comments", exact: true }).click();
     await page.getByRole("button", { name: /^Comments \(/ }).click();
 
     // Then the embedded reply still has its draft
-    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue("Keep this draft after closing");
+    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this draft after closing",
+    );
   });
 
   test("the outer X respects an embedded composer's pending save", async () => {
     // Given an embedded reply whose save request is held
     let release: (() => void) | undefined;
     api["review.replyToThread"] = async () => {
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
       throw new Error("Save failed");
     };
     await page.getByRole("button", { name: /^Comments \(/ }).click();
@@ -283,8 +363,13 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
 
     // Then closing cannot unmount the pending save's error feedback
-    try { await expect(page.getByRole("button", { name: "Close file comments", exact: true })).toBeDisabled(); }
-    finally { release?.(); }
+    try {
+      await expect(
+        page.getByRole("button", { name: "Close file comments", exact: true }),
+      ).toBeDisabled();
+    } finally {
+      release?.();
+    }
   });
 
   test("c keeps a new comment's source line above the composer", async () => {
@@ -296,7 +381,9 @@ test.describe("Line comments", () => {
     await page.getByRole("dialog").waitFor();
 
     // Then the whole line is visible above the dialog, with a gap
-    const lineBottom = await page.locator("[data-biff-focused]").evaluate((element) => element.getBoundingClientRect().bottom);
+    const lineBottom = await page
+      .locator("[data-biff-focused]")
+      .evaluate((element) => element.getBoundingClientRect().bottom);
     const dialog = await page.getByRole("dialog").boundingBox();
     expect(dialog!.y - lineBottom).toBeGreaterThanOrEqual(7);
   });
@@ -313,7 +400,9 @@ test.describe("Line comments", () => {
 
     // Then the thread box leaves the entire source line visible
     await expect(page.locator("[data-biff-focused]")).toBeVisible();
-    const lineBottom = await page.locator("[data-biff-focused]").evaluate((element) => element.getBoundingClientRect().bottom);
+    const lineBottom = await page
+      .locator("[data-biff-focused]")
+      .evaluate((element) => element.getBoundingClientRect().bottom);
     const dialog = await page.getByRole("dialog").boundingBox();
     expect(dialog!.y - lineBottom).toBeGreaterThanOrEqual(7);
   });
@@ -339,7 +428,9 @@ test.describe("Line comments", () => {
     // Given a bottom-of-viewport line with normal animation preferences
     await positionBottomLine(page, api);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    const before = await page.locator("[data-biff-focused]").evaluate((element) => element.getBoundingClientRect().bottom);
+    const before = await page
+      .locator("[data-biff-focused]")
+      .evaluate((element) => element.getBoundingClientRect().bottom);
 
     // When a comment opens and the first few animation frames render
     await page.keyboard.press("c");
@@ -347,9 +438,14 @@ test.describe("Line comments", () => {
       const positions: { line: number; gap: number }[] = [];
       for (let frame = 0; frame < 6; frame++) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        const row = document.querySelector(".viewport diffs-container")!.shadowRoot!.querySelector("[data-biff-focused]")!;
+        const row = document
+          .querySelector(".viewport diffs-container")!
+          .shadowRoot!.querySelector("[data-biff-focused]")!;
         const line = row.getBoundingClientRect().bottom;
-        positions.push({ line, gap: document.querySelector("dialog[open]")!.getBoundingClientRect().top - line });
+        positions.push({
+          line,
+          gap: document.querySelector("dialog[open]")!.getBoundingClientRect().top - line,
+        });
       }
       return positions;
     });
@@ -383,8 +479,13 @@ test.describe("Line comments", () => {
     await page.keyboard.press("Escape");
 
     // Then the gutter updates without waiting for persistence
-    try { await expect(page.getByRole("button", { name: "1 comment on line 3", exact: true })).toBeVisible(); }
-    finally { pending.resolve(); }
+    try {
+      await expect(
+        page.getByRole("button", { name: "1 comment on line 3", exact: true }),
+      ).toBeVisible();
+    } finally {
+      pending.resolve();
+    }
   });
 
   test("a failed acknowledgement rolls back and can retry after closing", async () => {
@@ -427,7 +528,13 @@ test.describe("Line comments", () => {
     await started.promise;
 
     // When a new message arrives before the saved snapshot is acknowledged
-    threads[0].messages.push({ id: "later", sequence: 2, author: "agent", body: "Another question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "later",
+      sequence: 2,
+      author: "agent",
+      body: "Another question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     discussionVersion++;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.getByText("Another question", { exact: true }).waitFor();
@@ -435,8 +542,12 @@ test.describe("Line comments", () => {
     await expect.poll(() => readKeys).toEqual(["local:first"]);
 
     // Then the new message still needs an explicit acknowledgement
-    await expect(page.getByRole("button", { name: "1 unread comment on line 3", exact: true })).toHaveAttribute("title", "1 unread · 2 comments");
-    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue("Still composing");
+    await expect(
+      page.getByRole("button", { name: "1 unread comment on line 3", exact: true }),
+    ).toHaveAttribute("title", "1 unread · 2 comments");
+    await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Still composing",
+    );
   });
 
   test("a shared gutter previews both roots before opening a thread", async () => {
@@ -447,7 +558,10 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: "2 threads on line 3", exact: true }).click();
 
     // Then the chooser shows separate roots without mounting a composer
-    await expect(page.locator(".line-thread-preview")).toHaveText(["Can we use a named constant here?", "Should this return a boolean?"]);
+    await expect(page.locator(".line-thread-preview")).toHaveText([
+      "Can we use a named constant here?",
+      "Should this return a boolean?",
+    ]);
     await expect(page.locator(".comment-overlay, .comment-detail")).toHaveCount(0);
     expect(readKeys).toEqual([]);
   });
@@ -455,7 +569,10 @@ test.describe("Line comments", () => {
   test("c and j choose the second root before Enter opens its composer", async () => {
     // Given a focused source line with two separate threads
     await addSecondThread(page, threads);
-    await page.locator('[data-content] > [data-line]').filter({ hasText: "const PAGE_SIZE = 50;" }).click();
+    await page
+      .locator("[data-content] > [data-line]")
+      .filter({ hasText: "const PAGE_SIZE = 50;" })
+      .click();
 
     // When choosing the second root from the keyboard
     await page.keyboard.press("c");
@@ -464,7 +581,9 @@ test.describe("Line comments", () => {
     await page.keyboard.press("Enter");
 
     // Then only the chosen thread appears in the dialog
-    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText(["Should this return a boolean?"]);
+    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText([
+      "Should this return a boolean?",
+    ]);
     await expect(page.getByRole("dialog", { name: "Choose comment thread" })).toHaveCount(0);
   });
 
@@ -473,7 +592,12 @@ test.describe("Line comments", () => {
     await addSecondThread(page, threads);
     const gutter = page.getByRole("button", { name: "2 threads on line 3", exact: true });
     await gutter.click();
-    await expect(page.getByRole("dialog", { name: "Choose comment thread" }).locator(".line-thread-choice").first()).toBeFocused();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Choose comment thread" })
+        .locator(".line-thread-choice")
+        .first(),
+    ).toBeFocused();
 
     // When the chooser is dismissed without selecting a thread
     await page.keyboard.press("Escape");
@@ -490,15 +614,26 @@ test.describe("Line comments", () => {
     await expect(page.locator(".file-comment-thread")).toHaveCount(2);
 
     // When the second root is opened from the list
-    await page.locator(".file-comment-thread").filter({ hasText: "Should this return a boolean?" }).click();
+    await page
+      .locator(".file-comment-thread")
+      .filter({ hasText: "Should this return a boolean?" })
+      .click();
 
     // Then detail contains only that thread, with no sibling-thread buttons
-    await expect(page.locator(".comment-detail .markdown-text")).toHaveText(["Should this return a boolean?"]);
+    await expect(page.locator(".comment-detail .markdown-text")).toHaveText([
+      "Should this return a boolean?",
+    ]);
     await expect(page.getByRole("navigation", { name: "Threads on this line" })).toHaveCount(0);
   });
   test("rapid Space acknowledgements retain both messages while the first save is held", async () => {
     // Given two unread messages and a held receipt request
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
@@ -525,7 +660,13 @@ test.describe("Line comments", () => {
 
   test("j and k select comments without acknowledging them", async () => {
     // Given two unread messages
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
 
@@ -543,16 +684,37 @@ test.describe("Line comments", () => {
 
   test("own messages are read and only own messages expose editing", async () => {
     // Given an agent question and the user's reply
-    threads[0].messages.push({ id: "mine", sequence: 2, author: "user", body: "My answer", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "mine",
+      sequence: 2,
+      author: "user",
+      body: "My answer",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
 
     // When opening their thread
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
 
     // Then edit controls and read status respect ownership
-    await expect(page.locator("[data-comment-message]").first().getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-    await expect(page.locator("[data-comment-message]").nth(1).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-    await expect(page.locator("[data-comment-message]").nth(1).getByRole("button", { name: "Comment read", exact: true })).toHaveCount(0);
+    await expect(
+      page
+        .locator("[data-comment-message]")
+        .first()
+        .getByRole("button", { name: "Edit", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .locator("[data-comment-message]")
+        .nth(1)
+        .getByRole("button", { name: "Edit", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("[data-comment-message]")
+        .nth(1)
+        .getByRole("button", { name: "Comment read", exact: true }),
+    ).toHaveCount(0);
   });
 
   test("reading shortcuts leave a reply editor untouched", async () => {
@@ -570,7 +732,13 @@ test.describe("Line comments", () => {
   });
   test("reading another comment retains a failed earlier acknowledgement", async () => {
     // Given two unread messages and a first receipt that fails
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     let fail = true;
     const saveReads = api["review.saveCommentReads"];
@@ -592,7 +760,13 @@ test.describe("Line comments", () => {
   });
   test("Space in the list reads every message and advances before the save completes", async () => {
     // Given a multi-message thread followed by a second thread
-    threads[0].messages.push({ id: "reply", sequence: 2, author: "agent", body: "Another question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "reply",
+      sequence: 2,
+      author: "agent",
+      body: "Another question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await addSecondThread(page, threads);
     const held = Promise.withResolvers<void>();
     holdUntil(api, "review.saveCommentReads", held.promise);
@@ -604,18 +778,31 @@ test.describe("Line comments", () => {
     try {
       // Then focus advances and the row is read without opening detail or waiting for persistence
       await expect(page.locator(".file-comment-thread").nth(1)).toBeFocused();
-      await expect(page.locator(".file-comment-thread").first().getByText("Unread", { exact: true })).toHaveCount(0);
+      await expect(
+        page.locator(".file-comment-thread").first().getByText("Unread", { exact: true }),
+      ).toHaveCount(0);
       await expect(page.locator(".comment-detail")).toHaveCount(0);
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
     await expect.poll(() => readKeys).toEqual(["local:first", "local:reply"]);
   });
 
   test("message navigation resumes from the thread's help button", async () => {
     // Given a thread with two messages and focus on its header help
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .click();
 
     // When the reader presses j without unfocusing help
     await page.keyboard.press("j");
@@ -626,7 +813,13 @@ test.describe("Line comments", () => {
 
   test("message navigation resumes from a thread action button", async () => {
     // Given a thread with two messages and focus on its footer action
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
     await page.getByRole("button", { name: "Resolve thread", exact: true }).focus();
@@ -654,7 +847,13 @@ test.describe("Line comments", () => {
 
   test("a local reply reads its displayed messages but not a message arriving during the save", async () => {
     // Given two unread agent messages in the local thread
-    threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
+    threads[0].messages.push({
+      id: "second",
+      sequence: 2,
+      author: "agent",
+      body: "Second question",
+      createdAt: "2026-10-17T12:01:00Z",
+    });
     await page.reload();
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -671,7 +870,13 @@ test.describe("Line comments", () => {
     // When an agent message arrives while saving the reply
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
     await started.promise;
-    threads[0].messages.push({ id: "later", sequence: 3, author: "agent", body: "A later question", createdAt: "2026-10-17T12:02:00Z" });
+    threads[0].messages.push({
+      id: "later",
+      sequence: 3,
+      author: "agent",
+      body: "A later question",
+      createdAt: "2026-10-17T12:02:00Z",
+    });
     pending.resolve();
 
     // Then only the displayed messages have durable receipts
@@ -689,7 +894,9 @@ test.describe("Line comments", () => {
     await activity(page, /Activity: .*attention/).waitFor();
 
     // Then the original message still needs reading
-    await expect(page.getByRole("button", { name: "Mark comment read", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Mark comment read", exact: true }),
+    ).toBeVisible();
   });
 
   test("replying in a collaborative review reads earlier agent messages", async () => {
@@ -699,8 +906,18 @@ test.describe("Line comments", () => {
       selected: { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment fixture" },
       patch: await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
     });
-    const session: ReviewSession = { version: 1, id: "c0ffee00-0000-4000-8000-000000000001", agentSession: "fixture", snapshot, sequence: 1, humanSequence: 0, acknowledged: 0,
-      updatedAt: "2026-10-17T12:00:00Z", finished: false, threads };
+    const session: ReviewSession = {
+      version: 1,
+      id: "c0ffee00-0000-4000-8000-000000000001",
+      agentSession: "fixture",
+      snapshot,
+      sequence: 1,
+      humanSequence: 0,
+      acknowledged: 0,
+      updatedAt: "2026-10-17T12:00:00Z",
+      finished: false,
+      threads,
+    };
     api["agentReview.get"] = () => session;
     api["agentReview.refresh"] = () => session;
     api["agentReview.reply"] = () => session;
@@ -724,14 +941,19 @@ test.describe("Line comments", () => {
     // Given two local threads open in file comments
     await addSecondThread(page, threads);
     await page.getByRole("button", { name: /^Comments \(/ }).click();
-    await page.locator(".file-comment-thread").filter({ hasText: "Can we use a named constant here?" }).click();
+    await page
+      .locator(".file-comment-thread")
+      .filter({ hasText: "Can we use a named constant here?" })
+      .click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");
 
     // When the local reply is saved
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
 
     // Then the next thread is ready without reopening file comments
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Should this return a boolean?" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Should this return a boolean?" }),
+    ).toBeFocused();
   });
   test("resolved threads have no inline preview or extra row space", async () => {
     // Given an already resolved local thread
@@ -740,7 +962,9 @@ test.describe("Line comments", () => {
     await page.reload();
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).waitFor();
     // Then neither the preview nor its row padding remains
-    await expect(page.locator("[data-biff-comment-preview], [data-biff-comment-row]")).toHaveCount(0);
+    await expect(page.locator("[data-biff-comment-preview], [data-biff-comment-row]")).toHaveCount(
+      0,
+    );
   });
 
   test("resolved threads remain accessible from the gutter", async () => {
@@ -750,7 +974,9 @@ test.describe("Line comments", () => {
     // When its gutter marker is opened
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     // Then the resolved discussion can still be read
-    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText(["Can we use a named constant here?"]);
+    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText([
+      "Can we use a named constant here?",
+    ]);
   });
 
   test("a mixed line's preview opens the unresolved thread", async () => {
@@ -761,7 +987,9 @@ test.describe("Line comments", () => {
     // When the remaining inline preview is opened
     await page.locator("[data-biff-comment-preview]").click();
     // Then it opens the unresolved root directly
-    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText(["Should this return a boolean?"]);
+    await expect(page.locator(".comment-overlay .markdown-text")).toHaveText([
+      "Should this return a boolean?",
+    ]);
   });
 
   test("resolving a displayed thread removes its existing inline preview", async () => {
@@ -770,30 +998,57 @@ test.describe("Line comments", () => {
     // When the thread is resolved
     await page.getByRole("button", { name: "Resolve thread", exact: true }).click();
     // Then the preview and its padding are removed from the existing source rows
-    await expect(page.locator("[data-biff-comment-preview], [data-biff-comment-row]")).toHaveCount(0);
+    await expect(page.locator("[data-biff-comment-preview], [data-biff-comment-row]")).toHaveCount(
+      0,
+    );
   });
 });
 
 /** Reload two independent roots on one line without changing their source coordinates. */
 async function addSecondThread(page: Page, threads: ReviewThread[]) {
-  threads.push({ ...threads[0], id: "second-thread", messages: [{ id: "second", sequence: 2, author: "user", body: "Should this return a boolean?", createdAt: "2026-10-17T12:01:00Z" }] });
+  threads.push({
+    ...threads[0],
+    id: "second-thread",
+    messages: [
+      {
+        id: "second",
+        sequence: 2,
+        author: "user",
+        body: "Should this return a boolean?",
+        createdAt: "2026-10-17T12:01:00Z",
+      },
+    ],
+  });
   await page.reload();
   await page.getByRole("button", { name: "2 threads on line 3", exact: true }).waitFor();
 }
 
 /** Put a real virtualized source row at the bottom, rather than mocking its geometry. */
 async function positionBottomLine(page: Page, api: ApiHandlers) {
-  const lines = Array.from({ length: 100 }, (_, index) => `+const line${index + 1} = ${index + 1};`).join("\n");
+  const lines = Array.from(
+    { length: 100 },
+    (_, index) => `+const line${index + 1} = ${index + 1};`,
+  ).join("\n");
   const patch = `diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -0,0 +1,100 @@\n${lines}\n`;
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment placement" };
-  api["workspaces.review"] = () => localReviewFixture({ selected: revision, patch, identity: { id: "fixture", closed: false } });
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Comment placement",
+  };
+  api["workspaces.review"] = () =>
+    localReviewFixture({ selected: revision, patch, identity: { id: "fixture", closed: false } });
   await page.reload();
   await page.locator("[data-biff-focused]").waitFor();
-  await page.getByRole("main", { name: "Diff reading surface" }).evaluate((element) => { element.scrollTop = 57 * 35; });
-  const row = page.locator('[data-content] > [data-line]').filter({ hasText: "const line60 = 60;" });
+  await page.getByRole("main", { name: "Diff reading surface" }).evaluate((element) => {
+    element.scrollTop = 57 * 35;
+  });
+  const row = page
+    .locator("[data-content] > [data-line]")
+    .filter({ hasText: "const line60 = 60;" });
   await row.click();
   await row.evaluate((element) => {
     const viewport = (element.getRootNode() as ShadowRoot).host.closest<HTMLElement>(".viewport")!;
-    viewport.scrollTop += element.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom + 24;
+    viewport.scrollTop +=
+      element.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom + 24;
   });
 }

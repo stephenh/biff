@@ -2,8 +2,14 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { selectedSourceText, textPointIndex, type TextPoint } from "./selectedSourceText";
 import { lineLocation } from "./navigation";
 
-interface Word { start: TextPoint; end: TextPoint }
-interface TextPosition { node: Text; offset: number }
+interface Word {
+  start: TextPoint;
+  end: TextPoint;
+}
+interface TextPosition {
+  node: Text;
+  offset: number;
+}
 const controls = "button, a, input, textarea, select, [contenteditable]";
 
 /** Read inside the shadow root, rather than the host-retargeted document range. */
@@ -18,7 +24,11 @@ export function diffSelectionRange(root: ShadowRoot): StaticRange | Range | unde
 /** Hover-driven folds must not remove either endpoint of selected code. */
 export function hasDiffTextSelection(root: ShadowRoot): boolean {
   const range = diffSelectionRange(root);
-  return Boolean(range && !range.collapsed && (root.contains(range.startContainer) || root.contains(range.endContainer)));
+  return Boolean(
+    range &&
+    !range.collapsed &&
+    (root.contains(range.startContainer) || root.contains(range.endContainer)),
+  );
 }
 
 /**
@@ -28,7 +38,12 @@ export function hasDiffTextSelection(root: ShadowRoot): boolean {
  * the explicit word-range shortcut writes the clipboard automatically. Its anchor
  * uses source coordinates, so hydration cannot silently select a different line.
  */
-export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffMetadata, copy: (text: string) => void, fail: (message: string) => void): () => void {
+export function installDiffTextSelection(
+  root: ShadowRoot,
+  file: () => FileDiffMetadata,
+  copy: (text: string) => void,
+  fail: (message: string) => void,
+): () => void {
   const host = root.host as HTMLElement;
   const viewport = host.closest<HTMLElement>(".viewport, .historical-reading")!;
   let anchor: Word | undefined;
@@ -40,26 +55,45 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
   function onPointerDown(event: PointerEvent) {
     if (event.button !== 0 || !sourceRow(event.composedPath()[0], root)) return;
     host.setAttribute("data-biff-selecting", "");
-    if (!event.shiftKey) { anchor = undefined; copiedRange = undefined; expected = undefined; }
+    if (!event.shiftKey) {
+      anchor = undefined;
+      copiedRange = undefined;
+      expected = undefined;
+    }
   }
 
   /** Cancel the browser's partial-word Shift-click before its default action. */
   function onMouseDown(event: MouseEvent) {
     onSelectionChange();
-    if (event.button !== 0 || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || !anchor) return;
+    if (
+      event.button !== 0 ||
+      !event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      !anchor
+    )
+      return;
     const word = wordAtPoint(root, event, file(), anchor.start.side);
     if (!word) return;
     event.preventDefault();
     extending = true;
     try {
-      const before = textPointIndex(file(), word.start) < textPointIndex(file(), anchor.start)
-        || textPointIndex(file(), word.start) === textPointIndex(file(), anchor.start) && word.start.column < anchor.start.column;
-      const next = { start: before ? word.start : anchor.start, end: before ? anchor.end : word.end };
+      const before =
+        textPointIndex(file(), word.start) < textPointIndex(file(), anchor.start) ||
+        (textPointIndex(file(), word.start) === textPointIndex(file(), anchor.start) &&
+          word.start.column < anchor.start.column);
+      const next = {
+        start: before ? word.start : anchor.start,
+        end: before ? anchor.end : word.end,
+      };
       copiedRange = undefined;
       showRange(root, file(), next.start, next.end);
       copiedRange = next;
       expected = diffSelectionRange(root);
-    } catch (cause) { fail((cause as Error).message); }
+    } catch (cause) {
+      fail((cause as Error).message);
+    }
   }
 
   /** Clipboard writes stay inside the intentional click's user activation. */
@@ -73,7 +107,8 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
 
   /** Use complete code identifiers, including underscores, dollars, and Unicode. */
   function onDoubleClick(event: MouseEvent) {
-    if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)
+      return;
     const word = wordAtPoint(root, event, file());
     if (!word) return;
     anchor = word;
@@ -83,7 +118,9 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
   }
 
   /** A completed selection remains pinned until the reader clears it. */
-  function onPointerUp() { host.removeAttribute("data-biff-selecting"); }
+  function onPointerUp() {
+    host.removeAttribute("data-biff-selecting");
+  }
 
   /** A different click starts a new selection, never a stale word range. */
   function onOutsidePointerDown(event: PointerEvent) {
@@ -96,7 +133,12 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
 
   /** Escape clears code selection before closing an enclosing reference pane. */
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !hasDiffTextSelection(root) || event.composedPath().some((node) => node instanceof Element && node.matches(controls))) return;
+    if (
+      event.key !== "Escape" ||
+      !hasDiffTextSelection(root) ||
+      event.composedPath().some((node) => node instanceof Element && node.matches(controls))
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     document.getSelection()?.removeAllRanges();
@@ -109,8 +151,13 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
   function onSelectionChange() {
     if (!expected) return;
     const current = diffSelectionRange(root);
-    if (current?.startContainer === expected.startContainer && current.startOffset === expected.startOffset
-      && current.endContainer === expected.endContainer && current.endOffset === expected.endOffset) return;
+    if (
+      current?.startContainer === expected.startContainer &&
+      current.startOffset === expected.startOffset &&
+      current.endContainer === expected.endContainer &&
+      current.endOffset === expected.endOffset
+    )
+      return;
     anchor = undefined;
     copiedRange = undefined;
     expected = undefined;
@@ -124,13 +171,19 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
       const text = selectedSourceText(file(), copiedRange.start, copiedRange.end);
       event.clipboardData.setData("text/plain", text);
       event.preventDefault();
-    } catch (cause) { event.preventDefault(); fail((cause as Error).message); }
+    } catch (cause) {
+      event.preventDefault();
+      fail((cause as Error).message);
+    }
   }
 
   /** Keep failed selections intact so ordinary Copy or a second Shift-click can retry. */
   function copyRange() {
-    try { copy(selectedSourceText(file(), copiedRange!.start, copiedRange!.end)); }
-    catch (cause) { fail((cause as Error).message); }
+    try {
+      copy(selectedSourceText(file(), copiedRange!.start, copiedRange!.end));
+    } catch (cause) {
+      fail((cause as Error).message);
+    }
   }
 
   host.addEventListener("pointerdown", onPointerDown);
@@ -163,7 +216,8 @@ export function installDiffTextSelection(root: ShadowRoot, file: () => FileDiffM
 
 /** Ignore gutters and review controls even when the event crosses a shadow boundary. */
 function sourceRow(target: EventTarget | null, root: ShadowRoot): HTMLElement | undefined {
-  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  const element =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
   if (element?.closest(controls)) return;
   const row = element?.closest<HTMLElement>("[data-content] > [data-line]");
   return row && root.contains(row) ? row : undefined;
@@ -184,7 +238,9 @@ export function wordAtPoint(
 ): Word | undefined {
   const row = sourceRow(event.composedPath()[0], root);
   if (!row) return;
-  const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY, { shadowRoots: [root] });
+  const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY, {
+    shadowRoots: [root],
+  });
   if (!caret || !row.contains(caret.offsetNode)) return;
   const nodes = textNodes(row);
   let column = caret.offset;
@@ -194,8 +250,9 @@ export function wordAtPoint(
   }
   const text = nodes.map((node) => node.data).join("");
   const words = tokenize(text);
-  const word = words.find((range) => column >= range.start && column < range.end)
-    ?? words.find((range) => column === range.end);
+  const word =
+    words.find((range) => column >= range.start && column < range.end) ??
+    words.find((range) => column === range.end);
   if (!word) return;
   const point = lineLocation(file, Number(row.dataset.lineIndex!.split(",")[0]), contextSide);
   if (!point) return;
@@ -213,9 +270,15 @@ function showRange(root: ShadowRoot, file: FileDiffMetadata, start: TextPoint, e
 }
 
 /** Locate retained rows by source coordinates, not hydration-sensitive unified indexes. */
-function domPoint(root: ShadowRoot, file: FileDiffMetadata, point: TextPoint): TextPosition | undefined {
+function domPoint(
+  root: ShadowRoot,
+  file: FileDiffMetadata,
+  point: TextPoint,
+): TextPosition | undefined {
   const index = textPointIndex(file, point);
-  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")).find((row) => Number(row.dataset.lineIndex?.split(",")[0]) === index);
+  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")).find(
+    (row) => Number(row.dataset.lineIndex?.split(",")[0]) === index,
+  );
   if (!row) return;
   let offset = point.column;
   for (const node of textNodes(row)) {
@@ -226,7 +289,12 @@ function domPoint(root: ShadowRoot, file: FileDiffMetadata, point: TextPoint): T
 
 /** Comment previews must not shift source character offsets. */
 function textNodes(row: HTMLElement): Text[] {
-  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.parentElement?.closest("[data-biff-comment-preview]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest("[data-biff-comment-preview]")
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   return nodes;
@@ -234,5 +302,8 @@ function textNodes(row: HTMLElement): Text[] {
 
 /** Preserve ordinary selection's existing identifier, number, and punctuation boundaries. */
 function selectionWords(text: string): { start: number; end: number }[] {
-  return Array.from(text.matchAll(/[$_\p{ID_Continue}]+|[^\s]/gu), (match) => ({ start: match.index, end: match.index + match[0].length }));
+  return Array.from(text.matchAll(/[$_\p{ID_Continue}]+|[^\s]/gu), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
 }

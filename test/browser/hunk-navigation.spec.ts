@@ -5,17 +5,32 @@ test.describe("Hunk navigation", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Blank line navigation" };
-    const patch = "diff --git a/first.txt b/first.txt\n--- a/first.txt\n+++ b/first.txt\n@@ -1 +1,7 @@\n+\n+ \t\n+new first\n context\n+\n+ \t\n+new second\n"
-      + "diff --git a/second.txt b/second.txt\n--- a/second.txt\n+++ b/second.txt\n@@ -1 +1,3 @@\n context\n+\n+new third\n";
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Blank line navigation",
+    };
+    const patch =
+      "diff --git a/first.txt b/first.txt\n--- a/first.txt\n+++ b/first.txt\n@@ -1 +1,7 @@\n+\n+ \t\n+new first\n context\n+\n+ \t\n+new second\n" +
+      "diff --git a/second.txt b/second.txt\n--- a/second.txt\n+++ b/second.txt\n@@ -1 +1,3 @@\n context\n+\n+new third\n";
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
     await page.goto("/workspaces/fixture");
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
     await page.locator("[data-biff-focused]").waitFor();

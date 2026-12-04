@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { CommentSelection } from "./lineComments";
 import { commentOverlayStyle } from "./commentOverlayStyle";
 import { ModalBusyContext } from "./ModalHeader";
@@ -12,8 +20,12 @@ export const EmbeddedThreadActions = createContext<ReactNode>(null);
  * Embedded threads use the outer dialog's focus boundary and Back navigation, not a second modal.
  */
 export function CommentFrame(props: {
-  selection: CommentSelection; label: string; busy: boolean; composer: RefObject<HTMLTextAreaElement | null>;
-  children: ReactNode; onClose(): void;
+  selection: CommentSelection;
+  label: string;
+  busy: boolean;
+  composer: RefObject<HTMLTextAreaElement | null>;
+  children: ReactNode;
+  onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const setModalBusy = useContext(ModalBusyContext);
@@ -34,10 +46,18 @@ export function CommentFrame(props: {
     /** Update only dialog geometry; typing and comment rendering do not participate in scrolling. */
     function followLine() {
       // Virtualization can replace the original DOM row while the spring is moving.
-      const row = root instanceof ShadowRoot && index ? root.querySelector<HTMLElement>(`[data-content] > [data-line-index="${CSS.escape(index)}"]`) : anchor!.row;
+      const row =
+        root instanceof ShadowRoot && index
+          ? root.querySelector<HTMLElement>(
+              `[data-content] > [data-line-index="${CSS.escape(index)}"]`,
+            )
+          : anchor!.row;
       if (!row?.isConnected) return;
       const bounds = row.getBoundingClientRect();
-      const style = commentOverlayStyle({ ...props.selection, anchor: { ...anchor, top: bounds.top, bottom: bounds.bottom } });
+      const style = commentOverlayStyle({
+        ...props.selection,
+        anchor: { ...anchor, top: bounds.top, bottom: bounds.bottom },
+      });
       for (const key of ["top", "bottom", "maxHeight"] as const) {
         const value = style[key];
         element!.style[key] = typeof value === "number" ? `${value}px` : value;
@@ -58,7 +78,9 @@ export function CommentFrame(props: {
     element?.showModal();
     // Focus after opening so the native dialog does not select the close button instead.
     // Existing threads start in reading mode. Space acknowledges; typing in Reply stays native.
-    const reader = props.composer.current?.closest("[data-comment-overlay], .comment-detail")?.querySelector<HTMLElement>('[data-comment-message][data-selected="true"]');
+    const reader = props.composer.current
+      ?.closest("[data-comment-overlay], .comment-detail")
+      ?.querySelector<HTMLElement>('[data-comment-message][data-selected="true"]');
     (reader ?? props.composer.current)?.focus({ preventScroll: true });
     return () => {
       element?.close();
@@ -66,17 +88,49 @@ export function CommentFrame(props: {
     };
   }, []);
 
-  if (props.selection.embedded) return <section className="comment-detail" aria-label={props.label} aria-busy={props.busy} onKeyDown={(event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!props.busy) props.onClose();
-    }
-  }}>{props.children}{threadActions}</section>;
+  if (props.selection.embedded)
+    return (
+      <section
+        className="comment-detail"
+        aria-label={props.label}
+        aria-busy={props.busy}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!props.busy) props.onClose();
+          }
+        }}
+      >
+        {props.children}
+        {threadActions}
+      </section>
+    );
 
-  return <dialog ref={dialog} className="comment-overlay" data-comment-overlay aria-label={props.label} style={commentOverlayStyle(props.selection)} onCancel={(event) => { event.preventDefault(); if (!props.busy) props.onClose(); }} onClick={(event) => {
-    if (event.target !== event.currentTarget || props.busy) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) props.onClose();
-  }}>{props.children}</dialog>;
+  return (
+    <dialog
+      ref={dialog}
+      className="comment-overlay"
+      data-comment-overlay
+      aria-label={props.label}
+      style={commentOverlayStyle(props.selection)}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!props.busy) props.onClose();
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || props.busy) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        )
+          props.onClose();
+      }}
+    >
+      {props.children}
+    </dialog>
+  );
 }

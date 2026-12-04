@@ -9,11 +9,17 @@ import type { Locator, Page } from "@playwright/test";
  * happen to show the same state.
  */
 export function activity(page: Page, name: string | RegExp): Locator {
-  const reachable = page.locator("dialog:modal .activity-toggle, :root:not(:has(dialog:modal)) .activity-toggle");
-  return reachable.and(page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }));
+  const reachable = page.locator(
+    "dialog:modal .activity-toggle, :root:not(:has(dialog:modal)) .activity-toggle",
+  );
+  return reachable.and(
+    page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }),
+  );
 }
 
 /** The shell's Activity button, for state that belongs to the page behind an open modal dialog. */
 export function shellActivity(page: Page, name: string | RegExp): Locator {
-  return page.locator(".activity-toggle:not(dialog *)").and(page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }));
+  return page
+    .locator(".activity-toggle:not(dialog *)")
+    .and(page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }));
 }

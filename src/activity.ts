@@ -31,13 +31,27 @@ export class ActivityRegistry {
   private version = 0;
 
   /** Share stable subscription snapshots with React. */
-  subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
-  getSnapshot() { return this.version; }
-  all() { return [...this.entries.values()]; }
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  getSnapshot() {
+    return this.version;
+  }
+  all() {
+    return [...this.entries.values()];
+  }
 
   /** A loading operation can fail without being mistaken for an acknowledged save. */
-  update(entry: Activity) { this.entries.set(entry.id, entry); this.notify(); }
-  remove(id: string) { if (this.entries.delete(id)) this.notify(); }
+  update(entry: Activity) {
+    this.entries.set(entry.id, entry);
+    this.notify();
+  }
+  remove(id: string) {
+    if (this.entries.delete(id)) this.notify();
+  }
 
   /** Route sibling content to its existing native dialog header without changing DOM or focus ownership. */
   bind(scope: string, element: HTMLElement) {
@@ -62,13 +76,17 @@ export class ActivityRegistry {
     for (const binding of this.bindings.values()) {
       if (binding.scope !== scope) continue;
       const candidate = activityContainer(binding.element);
-      if (!candidate || candidate.matches("dialog:not([open]), [popover]:not(:popover-open)")) continue;
+      if (!candidate || candidate.matches("dialog:not([open]), [popover]:not(:popover-open)"))
+        continue;
       if (!owner || !candidate.contains(owner)) owner = candidate;
     }
     return owner;
   }
 
-  private notify() { this.version++; this.listeners.forEach((listener) => listener()); }
+  private notify() {
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
 }
 
 export const activities = new ActivityRegistry();
@@ -82,11 +100,31 @@ export function useActivity(state: ActivityState): string {
   const retryable = Boolean(state.retry);
 
   useEffect(() => {
-    if (state.loading || state.error || state.notice) activities.update({ id, scope, label: state.label, kind: state.kind ?? "loading", error: state.error || undefined,
-      notice: state.notice, actionLabel: state.actionLabel, actionDisabled: state.actionDisabled,
-      ...(retryable ? { retry: () => retry.current?.() } : {}) });
+    if (state.loading || state.error || state.notice)
+      activities.update({
+        id,
+        scope,
+        label: state.label,
+        kind: state.kind ?? "loading",
+        error: state.error || undefined,
+        notice: state.notice,
+        actionLabel: state.actionLabel,
+        actionDisabled: state.actionDisabled,
+        ...(retryable ? { retry: () => retry.current?.() } : {}),
+      });
     else activities.remove(id);
-  }, [id, scope, state.label, state.kind, state.loading, state.error, state.notice, state.actionLabel, state.actionDisabled, retryable]);
+  }, [
+    id,
+    scope,
+    state.label,
+    state.kind,
+    state.loading,
+    state.error,
+    state.notice,
+    state.actionLabel,
+    state.actionDisabled,
+    retryable,
+  ]);
   useEffect(() => () => activities.remove(id), [id]);
   return scope;
 }

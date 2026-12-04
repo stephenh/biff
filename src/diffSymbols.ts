@@ -29,7 +29,12 @@ export function symbolLookup(symbols: ReviewSymbol[]): SymbolLookup {
  * Preparation runs in idle-sized row batches. Modifier changes only expose prepared ranges;
  * comments and strings intentionally use the same whole-name lookup as executable code.
  */
-export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadata, initialLookup: SymbolLookup, navigate: (candidates: ReviewSymbol[], origin: ReviewSymbol) => void) {
+export function installDiffSymbols(
+  root: ShadowRoot,
+  file: () => FileDiffMetadata,
+  initialLookup: SymbolLookup,
+  navigate: (candidates: ReviewSymbol[], origin: ReviewSymbol) => void,
+) {
   controllers++;
   const name = `biff-symbols-${nextHighlight++}`;
   const style = document.createElement("style");
@@ -55,8 +60,10 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
   /** Clear temporary cursor/title state without disturbing a pre-existing tooltip. */
   function clearHover() {
     if (!hovered) return;
-    if (oldCursor) hovered.style.cursor = oldCursor; else hovered.style.removeProperty("cursor");
-    if (oldTitle === null) hovered.removeAttribute("title"); else hovered.title = oldTitle;
+    if (oldCursor) hovered.style.cursor = oldCursor;
+    else hovered.style.removeProperty("cursor");
+    if (oldTitle === null) hovered.removeAttribute("title");
+    else hovered.title = oldTitle;
     hovered = undefined;
   }
 
@@ -73,14 +80,31 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
       const text = selectedSourceText(file(), word.start, word.end);
       const candidates = lookup.get(`${word.start.side}:${text}`);
       if (!candidates?.length) return;
-      return { candidates, origin: { name: text, kind: "reference", path: file().name, side: word.start.side, line: word.start.line } satisfies ReviewSymbol };
-    } catch { return; }
+      return {
+        candidates,
+        origin: {
+          name: text,
+          kind: "reference",
+          path: file().name,
+          side: word.start.side,
+          line: word.start.line,
+        } satisfies ReviewSymbol,
+      };
+    } catch {
+      return;
+    }
   }
 
   /** Preserve hit-testing coordinates after dispatch, when the browser clears composedPath(). */
   function hover(event: MouseEvent) {
     const path = event.composedPath();
-    pointer = { clientX: event.clientX, clientY: event.clientY, composedPath() { return path; } };
+    pointer = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      composedPath() {
+        return path;
+      },
+    };
     updateHover(pointer);
   }
 
@@ -89,7 +113,10 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
     if (!held) return;
     const match = target(event);
     const node = event.composedPath()[0];
-    if (!match || !(node instanceof HTMLElement)) { clearHover(); return; }
+    if (!match || !(node instanceof HTMLElement)) {
+      clearHover();
+      return;
+    }
     if (hovered !== node) {
       clearHover();
       hovered = node;
@@ -97,12 +124,18 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
       oldCursor = node.style.cursor;
       if (node.style.cursor !== "pointer") node.style.cursor = "pointer";
     }
-    const title = match.candidates.length === 1 ? `Go to ${match.candidates[0].name} · ${match.candidates[0].path}:${match.candidates[0].line}` : `${match.candidates.length} matching declarations`;
+    const title =
+      match.candidates.length === 1
+        ? `Go to ${match.candidates[0].name} · ${match.candidates[0].path}:${match.candidates[0].line}`
+        : `${match.candidates.length} matching declarations`;
     if (node.title !== title) node.title = title;
   }
 
   /** Do not revive feedback at a stale pointer location after leaving this reading pane. */
-  function leave() { pointer = undefined; clearHover(); }
+  function leave() {
+    pointer = undefined;
+    clearHover();
+  }
 
   /** Expose prepared ranges immediately, and never rescan on key repeat. */
   function modifier(event: KeyboardEvent) {
@@ -110,14 +143,16 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
     modifierHeld = next;
     if (next === held) return;
     held = next;
-    if (held) CSS.highlights.set(name, highlight); else CSS.highlights.delete(name);
+    if (held) CSS.highlights.set(name, highlight);
+    else CSS.highlights.delete(name);
     if (!held) clearHover();
     else if (pointer) updateHover(pointer);
   }
 
   /** Stop modified navigation before normal row-selection handlers observe it. */
   function click(event: MouseEvent) {
-    if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
+      return;
     const match = target(event);
     if (!match) return;
     event.preventDefault();
@@ -126,10 +161,17 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
   }
 
   /** A lost keyup, hidden tab or native dialog must not leave link mode stuck on. */
-  function reset() { modifierHeld = false; hide(); }
+  function reset() {
+    modifierHeld = false;
+    hide();
+  }
 
   /** Replacing a controller must not forget a modifier still held for another pane. */
-  function hide() { held = false; CSS.highlights.delete(name); clearHover(); }
+  function hide() {
+    held = false;
+    CSS.highlights.delete(name);
+    clearHover();
+  }
 
   /** Keep batches short and discard detached row ranges after virtualization replaces the window. */
   function prepare() {
@@ -174,11 +216,19 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
     }
     for (const row of root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")) {
       if (prepared.get(row) === generation) continue;
-      if (count++ >= 24 || count > 1 && performance.now() - started > 4) { schedule(); return; }
+      if (count++ >= 24 || (count > 1 && performance.now() - started > 4)) {
+        schedule();
+        return;
+      }
       prepared.set(row, generation);
       const location = lineLocation(file(), Number(row.dataset.lineIndex?.split(",")[0]));
       if (!location) continue;
-      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.parentElement?.closest("[data-biff-comment-preview]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) =>
+          node.parentElement?.closest("[data-biff-comment-preview]")
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_ACCEPT,
+      });
       const nodes: Text[] = [];
       while (walker.nextNode()) nodes.push(walker.currentNode as Text);
       const text = nodes.map((node) => node.data).join("");
@@ -194,8 +244,12 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
         const range = document.createRange();
         let offset = 0;
         for (const node of nodes) {
-          if (word.start >= offset && word.start < offset + node.length) range.setStart(node, word.start - offset);
-          if (word.end > offset && word.end <= offset + node.length) { range.setEnd(node, word.end - offset); break; }
+          if (word.start >= offset && word.start < offset + node.length)
+            range.setStart(node, word.start - offset);
+          if (word.end > offset && word.end <= offset + node.length) {
+            range.setEnd(node, word.end - offset);
+            break;
+          }
           offset += node.length;
         }
         highlight.add(range);
@@ -215,21 +269,28 @@ export function installDiffSymbols(root: ShadowRoot, file: () => FileDiffMetadat
   document.addEventListener("visibilitychange", reset);
   if (held) CSS.highlights.set(name, highlight);
   prepare();
-  return { prepare, update, cleanup() {
-    disposed = true;
-    if (idle !== undefined) {
-      if (nativeIdle) window.cancelIdleCallback(idle);
-      else window.clearTimeout(idle);
-    }
-    hide(); style.remove();
-    controllers--;
-    queueMicrotask(() => { if (!controllers) modifierHeld = false; });
-    root.removeEventListener("pointermove", hover as EventListener);
-    root.removeEventListener("pointerleave", leave);
-    root.removeEventListener("click", click as EventListener, true);
-    window.removeEventListener("keydown", modifier);
-    window.removeEventListener("keyup", modifier);
-    window.removeEventListener("blur", reset);
-    document.removeEventListener("visibilitychange", reset);
-  } };
+  return {
+    prepare,
+    update,
+    cleanup() {
+      disposed = true;
+      if (idle !== undefined) {
+        if (nativeIdle) window.cancelIdleCallback(idle);
+        else window.clearTimeout(idle);
+      }
+      hide();
+      style.remove();
+      controllers--;
+      queueMicrotask(() => {
+        if (!controllers) modifierHeld = false;
+      });
+      root.removeEventListener("pointermove", hover as EventListener);
+      root.removeEventListener("pointerleave", leave);
+      root.removeEventListener("click", click as EventListener, true);
+      window.removeEventListener("keydown", modifier);
+      window.removeEventListener("keyup", modifier);
+      window.removeEventListener("blur", reset);
+      document.removeEventListener("visibilitychange", reset);
+    },
+  };
 }

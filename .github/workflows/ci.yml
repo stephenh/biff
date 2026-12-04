@@ -47,6 +47,10 @@ jobs:
           bunx playwright install --with-deps chromium
           echo "CHROMIUM_PATH=$(bun -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
 
+      # Formatting and lint are checked, never fixed, in CI; run `bun run fmt` locally.
+      - run: bun run fmt:check
+      - run: bun run lint
+
       # tsc --noEmit plus the production Vite build.
       - run: bun run build
 

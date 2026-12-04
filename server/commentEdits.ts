@@ -2,13 +2,20 @@ import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
 
 /** Apply ownership and publication rules before changing a local or published message. */
-export async function changeDiscussionMessage(threads: ReviewThread[], threadId: string, messageId: string, body: string | undefined, github?: Pick<GitHub, "changeComment">): Promise<ReviewThread> {
+export async function changeDiscussionMessage(
+  threads: ReviewThread[],
+  threadId: string,
+  messageId: string,
+  body: string | undefined,
+  github?: Pick<GitHub, "changeComment">,
+): Promise<ReviewThread> {
   const thread = threads.find((entry) => entry.id === threadId);
   if (!thread) throw new Error("Comment thread not found");
   const message = thread.messages.find((entry) => entry.id === messageId);
   if (!message) throw new Error("Comment not found");
   if (message.author !== "user") throw new Error("You can only change your own comments.");
-  if (thread.messages.some((entry) => entry.publicationPending)) throw new Error("Finish the pending publication before changing this thread.");
+  if (thread.messages.some((entry) => entry.publicationPending))
+    throw new Error("Finish the pending publication before changing this thread.");
 
   // Keep the local message intact unless GitHub acknowledges the published edit or deletion.
   if (message.published) {
@@ -21,7 +28,12 @@ export async function changeDiscussionMessage(threads: ReviewThread[], threadId:
 }
 
 /** Delete empty threads along with their last message; other replies keep their anchors. */
-export function changeMessage(threads: ReviewThread[], thread: ReviewThread, messageId: string, body?: string): void {
+export function changeMessage(
+  threads: ReviewThread[],
+  thread: ReviewThread,
+  messageId: string,
+  body?: string,
+): void {
   const message = thread.messages.find((entry) => entry.id === messageId);
   if (!message) throw new Error("Comment not found");
   if (body === undefined) {
@@ -29,7 +41,8 @@ export function changeMessage(threads: ReviewThread[], thread: ReviewThread, mes
     if (!thread.messages.length) threads.splice(threads.indexOf(thread), 1);
   } else {
     message.body = body;
-    message.sequence = Math.max(thread.humanSequence, ...thread.messages.map((entry) => entry.sequence)) + 1;
+    message.sequence =
+      Math.max(thread.humanSequence, ...thread.messages.map((entry) => entry.sequence)) + 1;
     if (message.author === "user") thread.humanSequence = message.sequence;
   }
 }

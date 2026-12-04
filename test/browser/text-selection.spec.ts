@@ -6,10 +6,26 @@ import { activity } from "./fixtures/activity";
 test.describe("Diff text selection", () => {
   let browser: Browser;
   let page: Page;
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium", ignoreDefaultArgs: ["--hide-scrollbars"] }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.beforeEach(async () => { page = await browser.newPage({ baseURL: process.env.BIFF_TEST_URL || "http://127.0.0.1:5173", viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] }); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.beforeEach(async () => {
+    page = await browser.newPage({
+      baseURL: process.env.BIFF_TEST_URL || "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 1000 },
+      reducedMotion: "reduce",
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
 
   test("ordinary partial-row dragging still selects exact text", async () => {
     // Given a stable code row
@@ -37,7 +53,7 @@ test.describe("Diff text selection", () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 10 });
     // When the held pointer stays on the hover strip beyond its expansion delay
-    const strip = await page.locator('[data-content] [data-deletion-fold]').first().boundingBox();
+    const strip = await page.locator("[data-content] [data-deletion-fold]").first().boundingBox();
     await page.mouse.move(strip!.x + 100, strip!.y + strip!.height / 2, { steps: 10 });
     await hoverDelay(page);
     await page.mouse.move(end.x, end.y, { steps: 10 });
@@ -56,7 +72,7 @@ test.describe("Diff text selection", () => {
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 10 });
     // When the drag crosses the strip and returns
-    const strip = await page.locator('[data-content] [data-deletion-fold]').first().boundingBox();
+    const strip = await page.locator("[data-content] [data-deletion-fold]").first().boundingBox();
     await page.mouse.move(strip!.x + 100, strip!.y + strip!.height / 2, { steps: 10 });
     await hoverDelay(page);
     await page.mouse.move(end.x, end.y, { steps: 10 });
@@ -68,7 +84,7 @@ test.describe("Diff text selection", () => {
   test("selected deleted code remains open after the pointer leaves it", async () => {
     // Given a hovered replacement deletion
     await openReview(page, "const removed = 1;\n", "const replacement = 2;\n");
-    await page.locator('[data-content] [data-deletion-fold]').first().hover();
+    await page.locator("[data-content] [data-deletion-fold]").first().hover();
     const row = sourceRow(page, "const removed = 1;");
     await row.waitFor();
     const word = await wordPoint(row, "removed");
@@ -90,14 +106,18 @@ test.describe("Diff text selection", () => {
     await page.mouse.down();
     await page.mouse.move(start.x + 40, start.y, { steps: 5 });
     // When scrolling mounts a distant native window during the held gesture
-    await page.getByLabel("Diff reading surface", { exact: true }).evaluate((element) => { element.scrollTop = 4000; });
+    await page.getByLabel("Diff reading surface", { exact: true }).evaluate((element) => {
+      element.scrollTop = 4000;
+    });
     const distant = sourceRow(page, lines[120]);
     await distant.waitFor();
     const end = await wordPoint(distant, "word120", "end");
     await page.mouse.move(end.x, end.y, { steps: 10 });
     await page.mouse.up();
     // Then the copied browser selection still starts at word1, not the new window
-    expect(await selectedText(page)).toEqual([lines[1].slice(6), ...lines.slice(2, 120), "const word120"].join("\n"));
+    expect(await selectedText(page)).toEqual(
+      [lines[1].slice(6), ...lines.slice(2, 120), "const word120"].join("\n"),
+    );
   });
 
   test("double-click then Shift-click copies complete words on one row", async () => {
@@ -122,11 +142,23 @@ test.describe("Diff text selection", () => {
 
   test("word copying across a replacement excludes deletion summaries and old code", async () => {
     // Given new-code endpoints separated by a collapsed replacement
-    await openReview(page, "const alpha = 1;\n  const removed = 2;\nconst omega = 3;\n", "const alpha = 1;\n  const replacement = 2;\nconst omega = 3;\n");
+    await openReview(
+      page,
+      "const alpha = 1;\n  const removed = 2;\nconst omega = 3;\n",
+      "const alpha = 1;\n  const replacement = 2;\nconst omega = 3;\n",
+    );
     // When a new-side range crosses the replacement
-    await selectWords(page, sourceRow(page, "const alpha = 1;"), "alpha", sourceRow(page, "const omega = 3;"), "omega");
+    await selectWords(
+      page,
+      sourceRow(page, "const alpha = 1;"),
+      "alpha",
+      sourceRow(page, "const omega = 3;"),
+      "omega",
+    );
     // Then only original new-source text, indentation, and line breaks are copied
-    await expect.poll(() => clipboard(page)).toEqual("alpha = 1;\n  const replacement = 2;\nconst omega");
+    await expect
+      .poll(() => clipboard(page))
+      .toEqual("alpha = 1;\n  const replacement = 2;\nconst omega");
   });
 
   test("word selection survives scrolling to a distant word", async () => {
@@ -136,7 +168,9 @@ test.describe("Diff text selection", () => {
     const first = await wordPoint(sourceRow(page, lines[1]), "word1");
     await page.mouse.dblclick(first.x, first.y);
     // When the reader scrolls past overscan and Shift-clicks a distant word
-    await page.getByLabel("Diff reading surface", { exact: true }).evaluate((element) => { element.scrollTop = 4000; });
+    await page.getByLabel("Diff reading surface", { exact: true }).evaluate((element) => {
+      element.scrollTop = 4000;
+    });
     const last = sourceRow(page, lines[120]);
     await last.waitFor();
     const end = await wordPoint(last, "word120");
@@ -144,7 +178,9 @@ test.describe("Diff text selection", () => {
     await page.mouse.click(end.x, end.y);
     await page.keyboard.up("Shift");
     // Then the clipboard includes every source line between both complete words
-    await expect.poll(() => clipboard(page)).toEqual([lines[1].slice(6), ...lines.slice(2, 120), "const word120"].join("\n"));
+    await expect
+      .poll(() => clipboard(page))
+      .toEqual([lines[1].slice(6), ...lines.slice(2, 120), "const word120"].join("\n"));
   });
 
   test("ordinary Shift-click does not unexpectedly overwrite the clipboard", async () => {
@@ -185,9 +221,13 @@ test.describe("Diff text selection", () => {
     await openReview(page, "", "const alpha = omega;\n");
     await page.keyboard.press("f");
     const frozen = page.getByLabel("Frozen diff reading surface", { exact: true });
-    const row = frozen.locator("[data-content] > [data-line]").filter({ hasText: "const alpha = omega;" });
+    const row = frozen
+      .locator("[data-content] > [data-line]")
+      .filter({ hasText: "const alpha = omega;" });
     await expect(frozen.locator("[data-biff-pinned]")).toBeInViewport();
-    await expect(async () => { await row.scrollIntoViewIfNeeded(); }).toPass();
+    await expect(async () => {
+      await row.scrollIntoViewIfNeeded();
+    }).toPass();
     // When word-to-word selection happens in the reference pane
     await selectWords(page, row, "alpha", row, "omega");
     // Then copying is independent of the main viewer's selection handlers
@@ -200,7 +240,13 @@ test.describe("Diff text selection", () => {
     await page.evaluate(() => {
       const write = navigator.clipboard.writeText.bind(navigator.clipboard);
       let fail = true;
-      navigator.clipboard.writeText = async (text) => { if (fail) { fail = false; throw new Error("Clipboard unavailable"); } await write(text); };
+      navigator.clipboard.writeText = async (text) => {
+        if (fail) {
+          fail = false;
+          throw new Error("Clipboard unavailable");
+        }
+        await write(text);
+      };
     });
     const row = sourceRow(page, "const alpha = omega;");
     await selectWords(page, row, "alpha", row, "omega");
@@ -218,19 +264,27 @@ test.describe("Diff text selection", () => {
     const first = await wordPoint(sourceRow(page, lines[1]), "word1");
     await page.mouse.dblclick(first.x, first.y);
     const viewport = page.getByLabel("Diff reading surface", { exact: true });
-    await viewport.evaluate((element) => { element.scrollTop = 15_000; });
+    await viewport.evaluate((element) => {
+      element.scrollTop = 15_000;
+    });
     await sourceRow(page, lines[430]).waitFor();
     // When selection is cleared and the window renders again
     await page.keyboard.press("Escape");
-    await viewport.evaluate((element) => { element.scrollTop += 100; });
+    await viewport.evaluate((element) => {
+      element.scrollTop += 100;
+    });
     // Then selection retention does not permanently disable virtualization
     await expect.poll(() => page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
   test("old-code word selection copies old context after an unequal replacement", async () => {
     // Given old code followed by context whose new line number differs
-    await openReview(page, "const removed = 1;\nconst omega = 2;\n", "const first = 1;\nconst second = 2;\nconst omega = 2;\n");
-    await page.locator('[data-content] [data-deletion-fold]').first().hover();
+    await openReview(
+      page,
+      "const removed = 1;\nconst omega = 2;\n",
+      "const first = 1;\nconst second = 2;\nconst omega = 2;\n",
+    );
+    await page.locator("[data-content] [data-deletion-fold]").first().hover();
     const old = sourceRow(page, "const removed = 1;");
     await old.waitFor();
     // When the range extends from the deletion into unchanged context
@@ -271,7 +325,9 @@ test.describe("Diff text selection", () => {
     await page.mouse.click(end.x, end.y);
     await page.keyboard.up("Shift");
     // Then scrolling does not silently downgrade the shortcut to ordinary Shift-click
-    await expect.poll(() => clipboard(page)).toEqual([lines[1].slice(6), ...lines.slice(2, 39), "const word39"].join("\n"));
+    await expect
+      .poll(() => clipboard(page))
+      .toEqual([lines[1].slice(6), ...lines.slice(2, 39), "const word39"].join("\n"));
   });
 });
 
@@ -279,13 +335,21 @@ test.describe("Diff text selection", () => {
 async function openReview(page: Page, oldSource: string, newSource: string) {
   const patch = createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Text selection fixture" };
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Text selection fixture",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+  await fakeApi(page, {
+    "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+  });
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
   await page.evaluate(() => document.fonts.ready);
-  await expect(async () => { await page.locator("[data-biff-focused]").scrollIntoViewIfNeeded(); }).toPass();
+  await expect(async () => {
+    await page.locator("[data-biff-focused]").scrollIntoViewIfNeeded();
+  }).toPass();
 }
 
 /** Keep test coordinates on source text rather than gutter or review controls. */
@@ -295,24 +359,41 @@ function sourceRow(page: Page, text: string): Locator {
 
 /** Locate actual glyph bounds after fonts and viewport positioning have settled. */
 async function wordPoint(row: Locator, word: string, edge: "start" | "end" | "middle" = "middle") {
-  return row.evaluate((element, options) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const start = node.textContent!.indexOf(options.word);
-      if (start < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, start);
-      range.setEnd(node, start + options.word.length);
-      const bounds = range.getBoundingClientRect();
-      return { x: options.edge === "start" ? bounds.left + 1 : options.edge === "end" ? bounds.right - 1 : bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
-    }
-    throw new Error(`Missing word ${options.word}`);
-  }, { word, edge });
+  return row.evaluate(
+    (element, options) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const start = node.textContent!.indexOf(options.word);
+        if (start < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + options.word.length);
+        const bounds = range.getBoundingClientRect();
+        return {
+          x:
+            options.edge === "start"
+              ? bounds.left + 1
+              : options.edge === "end"
+                ? bounds.right - 1
+                : bounds.left + bounds.width / 2,
+          y: bounds.top + bounds.height / 2,
+        };
+      }
+      throw new Error(`Missing word ${options.word}`);
+    },
+    { word, edge },
+  );
 }
 
 /** Use real browser events so native selection and clipboard activation both participate. */
-async function selectWords(page: Page, first: Locator, anchor: string, last: Locator, target: string) {
+async function selectWords(
+  page: Page,
+  first: Locator,
+  anchor: string,
+  last: Locator,
+  target: string,
+) {
   const start = await wordPoint(first, anchor);
   await page.mouse.dblclick(start.x, start.y);
   const end = await wordPoint(last, target);
@@ -322,13 +403,24 @@ async function selectWords(page: Page, first: Locator, anchor: string, last: Loc
 }
 
 /** Read native selection, not application-owned state. */
-async function selectedText(page: Page): Promise<string> { return page.evaluate(() => window.getSelection()!.toString()); }
+async function selectedText(page: Page): Promise<string> {
+  return page.evaluate(() => window.getSelection()!.toString());
+}
 
 /** Inspect the real browser clipboard after acknowledged writes. */
-async function clipboard(page: Page): Promise<string> { return page.evaluate(() => navigator.clipboard.readText()); }
+async function clipboard(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
 
 /** Include the actual hover timer rather than asserting before it could have fired. */
-async function hoverDelay(page: Page) { await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 120))); }
+async function hoverDelay(page: Page) {
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 120)));
+}
 
 /** Enough source to force window replacement while remaining easy to inspect. */
-function sourceLines(count: number): string[] { return Array.from({ length: count }, (_, index) => `const word${index} = "alpha beta gamma delta";`); }
+function sourceLines(count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_, index) => `const word${index} = "alpha beta gamma delta";`,
+  );
+}

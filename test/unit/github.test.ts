@@ -29,26 +29,84 @@ describe("github", () => {
     if (endpoint === "graphql") {
       const query = args.find((arg) => arg.startsWith("query="))!;
       if (query.includes("reviewThreads(")) {
-        if (!args.includes("--paginate") || !args.includes("--slurp")) throw new Error("Review threads must include all pages");
-        return JSON.stringify([1, 2].map((id) => ({ data: { repository: { pullRequest: { reviewThreads: { nodes: [{ id: `THREAD_${id}`, isResolved: resolved, viewerCanResolve: true, viewerCanUnresolve: true, comments: { nodes: [{ databaseId: id }] } }] } } } } })));
+        if (!args.includes("--paginate") || !args.includes("--slurp"))
+          throw new Error("Review threads must include all pages");
+        return JSON.stringify(
+          [1, 2].map((id) => ({
+            data: {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    nodes: [
+                      {
+                        id: `THREAD_${id}`,
+                        isResolved: resolved,
+                        viewerCanResolve: true,
+                        viewerCanUnresolve: true,
+                        comments: { nodes: [{ databaseId: id }] },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          })),
+        );
       }
       if (query.includes("resolveReviewThread(")) {
         if (!args.includes("threadId=THREAD_2")) throw new Error("Wrong thread ID");
         resolved = !query.includes("unresolveReviewThread(");
-        return JSON.stringify({ data: { [resolved ? "resolveReviewThread" : "unresolveReviewThread"]: { thread: { id: "THREAD_2", isResolved: resolved, viewerCanResolve: !resolved, viewerCanUnresolve: resolved } } } });
+        return JSON.stringify({
+          data: {
+            [resolved ? "resolveReviewThread" : "unresolveReviewThread"]: {
+              thread: {
+                id: "THREAD_2",
+                isResolved: resolved,
+                viewerCanResolve: !resolved,
+                viewerCanUnresolve: resolved,
+              },
+            },
+          },
+        });
       }
       if (query.includes("mentionableUsers")) {
-        if (!args.includes("owner=example") || !args.includes("name=project")) throw new Error("Unexpected mention repository");
+        if (!args.includes("owner=example") || !args.includes("name=project"))
+          throw new Error("Unexpected mention repository");
         const users = [{ login: "reviewer-hb", name: "Repository Reviewer" }];
         return JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]);
       }
       if (query.includes("mutation")) {
-        written.push({ viewed: query.includes("markFileAsViewed(") && !query.includes("unmarkFileAsViewed("), path: args.find((arg) => arg.startsWith("path="))?.slice(5), pullRequestId: args.find((arg) => arg.startsWith("pullRequestId="))?.slice(14) });
+        written.push({
+          viewed: query.includes("markFileAsViewed(") && !query.includes("unmarkFileAsViewed("),
+          path: args.find((arg) => arg.startsWith("path="))?.slice(5),
+          pullRequestId: args.find((arg) => arg.startsWith("pullRequestId="))?.slice(14),
+        });
         return JSON.stringify({ data: {} });
       }
       return JSON.stringify([
-        { data: { repository: { pullRequest: { files: { nodes: [{ path: "src/viewed.ts", viewerViewedState: "VIEWED" }, { path: "src/changed.ts", viewerViewedState: "DISMISSED" }] } } } } },
-        { data: { repository: { pullRequest: { files: { nodes: [{ path: "src/new.ts", viewerViewedState: "UNVIEWED" }] } } } } },
+        {
+          data: {
+            repository: {
+              pullRequest: {
+                files: {
+                  nodes: [
+                    { path: "src/viewed.ts", viewerViewedState: "VIEWED" },
+                    { path: "src/changed.ts", viewerViewedState: "DISMISSED" },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        {
+          data: {
+            repository: {
+              pullRequest: {
+                files: { nodes: [{ path: "src/new.ts", viewerViewedState: "UNVIEWED" }] },
+              },
+            },
+          },
+        },
       ]);
     }
     if (options?.input) {
@@ -56,12 +114,23 @@ describe("github", () => {
       written.push(body);
       return JSON.stringify({ id: 42, submitted: body });
     }
-    if (endpoint === "repos/example/project/pulls/12") return JSON.stringify({ node_id: "PR_example", user: { login: "author" }, head: { sha: head }, base: { sha: base } });
+    if (endpoint === "repos/example/project/pulls/12")
+      return JSON.stringify({
+        node_id: "PR_example",
+        user: { login: "author" },
+        head: { sha: head },
+        base: { sha: base },
+      });
     if (endpoint === "user") return JSON.stringify({ login: "me" });
-    if (endpoint === "repos/example/project/pulls/12/commits?per_page=100") return JSON.stringify([[{ sha: commit }], [{ sha: head }]]);
+    if (endpoint === "repos/example/project/pulls/12/commits?per_page=100")
+      return JSON.stringify([[{ sha: commit }], [{ sha: head }]]);
     if (endpoint === `repos/example/project/compare/${base}...${head}`) return "full PR diff";
     if (endpoint === `repos/example/project/commits/${commit}`) return "single commit diff";
-    if (endpoint.endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 1, body: "First comment" }], [{ id: 2, body: "Second comment" }]]);
+    if (endpoint.endsWith("/comments?per_page=100"))
+      return JSON.stringify([
+        [{ id: 1, body: "First comment" }],
+        [{ id: 2, body: "Second comment" }],
+      ]);
     if (endpoint.endsWith("/reviews?per_page=100")) return JSON.stringify([[{ id: 3 }]]);
     throw new Error(`Unexpected fixture endpoint: ${endpoint}`);
   }
@@ -96,13 +165,27 @@ describe("github", () => {
 
   test("reviews preserve inline coordinates and markdown in the posted body", async () => {
     // Given a review of the current head, including an old-side comment
-    const submission = { event: "COMMENT" as const, commitId: head, body: "Summary\n\n`code`", comments: [{ path: "src/file.ts", line: 12, side: "LEFT" as const, body: "Please retain this.\nThanks!" }] };
+    const submission = {
+      event: "COMMENT" as const,
+      commitId: head,
+      body: "Summary\n\n`code`",
+      comments: [
+        {
+          path: "src/file.ts",
+          line: 12,
+          side: "LEFT" as const,
+          body: "Please retain this.\nThanks!",
+        },
+      ],
+    };
 
     // When the review is submitted
     await github.submitReview("example/project", "12", submission);
 
     // Then GitHub receives the exact reviewed commit and line coordinates
-    expect(written).toEqual([{ event: "COMMENT", commit_id: head, body: submission.body, comments: submission.comments }]);
+    expect(written).toEqual([
+      { event: "COMMENT", commit_id: head, body: submission.body, comments: submission.comments },
+    ]);
   });
 
   test("a push after loading the diff prevents posting stale line comments", async () => {
@@ -122,7 +205,9 @@ describe("github", () => {
     const storage = new Storage();
     const api = createApi({ github, workspaces: new Workspaces(storage), storage });
     const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
-      method: "POST", headers: { Origin: "https://example.com", "Content-Type": "application/json" }, body: JSON.stringify({ repo: "example/project", number: 12, body: "Should not be sent" }),
+      method: "POST",
+      headers: { Origin: "https://example.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ repo: "example/project", number: 12, body: "Should not be sent" }),
     });
 
     // When the daemon handles it
@@ -139,7 +224,9 @@ describe("github", () => {
     const result = await github.viewedFiles("example/project", "12");
 
     // Then every file retains its GitHub state
-    expect(result).toEqual({ files: { "src/viewed.ts": "VIEWED", "src/changed.ts": "DISMISSED", "src/new.ts": "UNVIEWED" } });
+    expect(result).toEqual({
+      files: { "src/viewed.ts": "VIEWED", "src/changed.ts": "DISMISSED", "src/new.ts": "UNVIEWED" },
+    });
   });
 
   test("marking a file viewed uses its exact path and PR node ID", async () => {
@@ -159,17 +246,28 @@ describe("github", () => {
     await github.setFileViewed("example/project", "12", "src/viewed.ts", false);
 
     // Then GitHub receives the inverse mutation
-    expect(written).toEqual([{ viewed: false, path: "src/viewed.ts", pullRequestId: "PR_example" }]);
+    expect(written).toEqual([
+      { viewed: false, path: "src/viewed.ts", pullRequestId: "PR_example" },
+    ]);
   });
 
   test("immediate inline comments preserve old-side line coordinates", async () => {
     // Given a line comment composed against the current head
-    const comment = { path: "src/a file.ts", line: 12, side: "LEFT" as const, body: "Keep this line.\n日本語" };
+    const comment = {
+      path: "src/a file.ts",
+      line: 12,
+      side: "LEFT" as const,
+      body: "Keep this line.\n日本語",
+    };
     const storage = new Storage();
     const api = createApi({ github, workspaces: new Workspaces(storage), storage });
 
     // When the inline-comment procedure receives it
-    await apiClient(api).pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, commitId: head, comment });
+    await apiClient(api).pr.postInlineComment.mutate({
+      pr: { repo: "example/project", number: 12 },
+      commitId: head,
+      comment,
+    });
 
     // Then GitHub receives the exact reviewed commit, side, and text
     expect(written).toEqual([{ commit_id: head, ...comment }]);
@@ -177,7 +275,12 @@ describe("github", () => {
 
   test("a stale head prevents immediate line comments", async () => {
     // Given a line comment composed before a push
-    const comment = { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Old coordinate" };
+    const comment = {
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Old coordinate",
+    };
 
     // When it is submitted against the previous head
     const result = github.inlineComment("example/project", "12", commit, comment);
@@ -189,10 +292,15 @@ describe("github", () => {
   test("the mentions endpoint searches users within the PR repository", async () => {
     // Given a PR with repository-specific mentionable users
     const storage = new Storage();
-    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
+    const caller = createCaller({
+      services: { github, workspaces: new Workspaces(storage), storage },
+    });
 
     // When a username prefix is searched through the local API
-    const users = await caller.pr.mentions({ pr: { repo: "example/project", number: 12 }, query: "review" });
+    const users = await caller.pr.mentions({
+      pr: { repo: "example/project", number: 12 },
+      query: "review",
+    });
 
     // Then matching GitHub usernames and display names are returned
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
@@ -214,15 +322,27 @@ describe("github", () => {
     const service = new GitHub(contextFixture);
 
     // When a renamed file's omitted context is requested
-    const result = await service.contents("example/project", "12", head, base, "new file.ts", "old file.ts", false);
+    const result = await service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "new file.ts",
+      "old file.ts",
+      false,
+    );
 
     // Then each side uses its exact path and immutable comparison revision
-    expect(result).toEqual({ oldFile: { name: "old file.ts", contents: "before\n" }, newFile: { name: "new file.ts", contents: "after\n" } });
+    expect(result).toEqual({
+      oldFile: { name: "old file.ts", contents: "before\n" },
+      newFile: { name: "new file.ts", contents: "after\n" },
+    });
   });
 
   /** Reject any endpoint that uses the target branch instead of the merge base. */
   async function contextFixture(args: string[]): Promise<string> {
-    if (args[2] === `repos/example/project/compare/${base}...${head}`) return JSON.stringify({ merge_base_commit: { sha: commit } });
+    if (args[2] === `repos/example/project/compare/${base}...${head}`)
+      return JSON.stringify({ merge_base_commit: { sha: commit } });
     if (args[2] === `repos/example/project/contents/old%20file.ts?ref=${commit}`) return "before\n";
     if (args[2] === `repos/example/project/contents/new%20file.ts?ref=${head}`) return "after\n";
     throw new Error(`Unexpected context endpoint: ${args[2]}`);
@@ -234,7 +354,12 @@ describe("github", () => {
     const conversation = await github.conversation("example/project", "12");
 
     // Then the second page's root carries the actual thread ID and permissions
-    expect(conversation.inline[1].reviewThread).toEqual({ id: "THREAD_2", resolved: false, canResolve: true, canReopen: true });
+    expect(conversation.inline[1].reviewThread).toEqual({
+      id: "THREAD_2",
+      resolved: false,
+      canResolve: true,
+      canReopen: true,
+    });
   });
 
   test("resolving a thread updates GitHub's conversation state", async () => {
@@ -270,32 +395,68 @@ describe("github", () => {
 
   test("full source for an added file has an empty old side", async () => {
     // Given a file that exists only at the PR head
-    const service = new GitHub(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), "export const added = true;\n"));
+    const service = new GitHub(
+      fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), "export const added = true;\n"),
+    );
 
     // When its full source is loaded
-    const contents = await service.contents("example/project", "12", head, base, "file.ts", "file.ts", false);
+    const contents = await service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "file.ts",
+      "file.ts",
+      false,
+    );
 
     // Then the available source is retained with an empty old file
-    expect(contents).toEqual({ oldFile: { name: "file.ts", contents: "" }, newFile: { name: "file.ts", contents: "export const added = true;\n" } });
+    expect(contents).toEqual({
+      oldFile: { name: "file.ts", contents: "" },
+      newFile: { name: "file.ts", contents: "export const added = true;\n" },
+    });
   });
 
   test("full source for a deleted file has an empty new side", async () => {
     // Given a file that exists only at the merge base
-    const service = new GitHub(fileSourceFixture("export const removed = true;\n", new Error("gh: Not Found (HTTP 404)")));
+    const service = new GitHub(
+      fileSourceFixture("export const removed = true;\n", new Error("gh: Not Found (HTTP 404)")),
+    );
 
     // When its full source is loaded
-    const contents = await service.contents("example/project", "12", head, base, "file.ts", "file.ts", false);
+    const contents = await service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "file.ts",
+      "file.ts",
+      false,
+    );
 
     // Then the available source is retained with an empty new file
-    expect(contents).toEqual({ oldFile: { name: "file.ts", contents: "export const removed = true;\n" }, newFile: { name: "file.ts", contents: "" } });
+    expect(contents).toEqual({
+      oldFile: { name: "file.ts", contents: "export const removed = true;\n" },
+      newFile: { name: "file.ts", contents: "" },
+    });
   });
 
   test("source loading preserves GitHub errors other than missing paths", async () => {
     // Given a successful old-file read and a rate-limited new-file request
-    const service = new GitHub(fileSourceFixture("before\n", new Error("gh: API rate limit exceeded (HTTP 403)")));
+    const service = new GitHub(
+      fileSourceFixture("before\n", new Error("gh: API rate limit exceeded (HTTP 403)")),
+    );
 
     // When full source is requested
-    const result = service.contents("example/project", "12", head, base, "file.ts", "file.ts", false);
+    const result = service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "file.ts",
+      "file.ts",
+      false,
+    );
 
     // Then the failure is not treated as a deleted file
     await expect(result).rejects.toThrow("API rate limit exceeded");
@@ -303,10 +464,23 @@ describe("github", () => {
 
   test("missing source on both sides remains a failure", async () => {
     // Given a missing path or repository access denied with GitHub's 404 response
-    const service = new GitHub(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), new Error("gh: Not Found (HTTP 404)")));
+    const service = new GitHub(
+      fileSourceFixture(
+        new Error("gh: Not Found (HTTP 404)"),
+        new Error("gh: Not Found (HTTP 404)"),
+      ),
+    );
 
     // When full source is requested
-    const result = service.contents("example/project", "12", head, base, "file.ts", "file.ts", false);
+    const result = service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "file.ts",
+      "file.ts",
+      false,
+    );
 
     // Then search can report the failure instead of indexing fake empty source
     await expect(result).rejects.toThrow("File not found on either side of this diff");
@@ -317,10 +491,21 @@ describe("github", () => {
     const service = new GitHub(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""));
 
     // When source is loaded against that commit's parent
-    const contents = await service.contents("example/project", "12", head, base, "file.ts", "file.ts", true);
+    const contents = await service.contents(
+      "example/project",
+      "12",
+      head,
+      base,
+      "file.ts",
+      "file.ts",
+      true,
+    );
 
     // Then an empty successful response is distinct from missing source on both sides
-    expect(contents).toEqual({ oldFile: { name: "file.ts", contents: "" }, newFile: { name: "file.ts", contents: "" } });
+    expect(contents).toEqual({
+      oldFile: { name: "file.ts", contents: "" },
+      newFile: { name: "file.ts", contents: "" },
+    });
   });
   test("dashboard activity combines paginated replies with published reviews", async () => {
     // Given paginated discussion and a pending draft review
@@ -331,7 +516,12 @@ describe("github", () => {
     const activity = await service.dashboardActivity("example/project", "12");
 
     // Then distinct comment types retain their identities and draft reviews stay private
-    expect(activity.events.map((event) => event.key)).toEqual(["general:1", "general:2", "inline:1", "review:3"]);
+    expect(activity.events.map((event) => event.key)).toEqual([
+      "general:1",
+      "general:2",
+      "inline:1",
+      "review:3",
+    ]);
   });
 
   test("dashboard check failures use GitHub's combined check status", async () => {
@@ -356,9 +546,7 @@ describe("github", () => {
     // When an old dependency queue link loads
     await service.dashboard("dependabot");
     // Then discovery includes all review requests
-    expect(searches).toEqual([
-      "search=is:pr is:open review-requested:me sort:updated-desc",
-    ]);
+    expect(searches).toEqual(["search=is:pr is:open review-requested:me sort:updated-desc"]);
   });
 
   test("review requests include Dependabot at the search boundary", async () => {
@@ -371,30 +559,35 @@ describe("github", () => {
     // When the review queue loads
     await service.dashboard("requested");
     // Then discovery does not exclude dependency updates
-    expect(searches).toEqual([
-      "search=is:pr is:open review-requested:me sort:updated-desc",
-    ]);
+    expect(searches).toEqual(["search=is:pr is:open review-requested:me sort:updated-desc"]);
   });
 
   test("saved activity without thread membership reloads GitHub's reply relationships", async () => {
     // Given a saved snapshot from before activity included thread membership
     const service = new GitHub(async (args) => {
-      if (args[2].includes("/pulls/12/comments?")) return JSON.stringify([
-        [{ id: 1, user: { login: "me" }, created_at: "2026-10-18" }],
-        [{ id: 2, in_reply_to_id: 1, user: { login: "author" }, created_at: "2026-10-19" }],
-      ]);
+      if (args[2].includes("/pulls/12/comments?"))
+        return JSON.stringify([
+          [{ id: 1, user: { login: "me" }, created_at: "2026-10-18" }],
+          [{ id: 2, in_reply_to_id: 1, user: { login: "author" }, created_at: "2026-10-19" }],
+        ]);
       return dashboardFixture(args);
     });
     await service.dashboard("authored");
-    const previous = { head, headAuthor: "author", reviewDecision: "APPROVED", checks: "Failing", events: [
-      { key: "inline:1", actor: "me", at: "2026-10-18", kind: "reply" as const },
-    ] };
+    const previous = {
+      head,
+      headAuthor: "author",
+      reviewDecision: "APPROVED",
+      checks: "Failing",
+      events: [{ key: "inline:1", actor: "me", at: "2026-10-18", kind: "reply" as const }],
+    };
 
     // When unchanged activity is refreshed from the old cache
     const activity = await service.dashboardActivity("example/project", "12", previous);
 
     // Then paginated root comments and replies share the root's identity
-    expect(activity.events.filter((event) => event.key.startsWith("inline:") && event.thread)).toEqual([
+    expect(
+      activity.events.filter((event) => event.key.startsWith("inline:") && event.thread),
+    ).toEqual([
       { key: "inline:1", thread: "inline:1", actor: "me", at: "2026-10-18", kind: "reply" },
       { key: "inline:2", thread: "inline:1", actor: "author", at: "2026-10-19", kind: "reply" },
     ]);
@@ -409,7 +602,9 @@ describe("github", () => {
     });
 
     // When refreshing only their explicit repository/number identities
-    await service.trackedPullRequests(Array.from({ length: 51 }, (_, index) => `example/project/${index + 1}`));
+    await service.trackedPullRequests(
+      Array.from({ length: 51 }, (_, index) => `example/project/${index + 1}`),
+    );
 
     // Then bounded GraphQL batches replace individual lookups or history searches
     expect(batches).toEqual([25, 25, 1]);
@@ -418,7 +613,9 @@ describe("github", () => {
   test("missing tracked PR responses are not interpreted as closed", async () => {
     // Given an inaccessible repository in an otherwise successful GitHub response
     const service = new GitHub(async (args) => {
-      return args[2] === "graphql" ? JSON.stringify({ data: { p0: null } }) : dashboardFixture(args);
+      return args[2] === "graphql"
+        ? JSON.stringify({ data: { p0: null } })
+        : dashboardFixture(args);
     });
 
     // When checking the remembered review
@@ -445,7 +642,9 @@ describe("github", () => {
     const service = new GitHub(async (args) => {
       const response = await trackedFixture(args);
       if (args[2] !== "graphql") return response;
-      const result = JSON.parse(response) as { data: { p0: { pullRequest: { author: { login: string } } } } };
+      const result = JSON.parse(response) as {
+        data: { p0: { pullRequest: { author: { login: string } } } };
+      };
       result.data.p0.pullRequest.author.login = "dependabot";
       return JSON.stringify(result);
     });
@@ -462,8 +661,15 @@ describe("github", () => {
     const service = new GitHub(async (args) => {
       const response = await trackedFixture(args);
       if (args[2] !== "graphql") return response;
-      const result = JSON.parse(response) as { data: { p0: { pullRequest: Record<string, unknown> } } };
-      Object.assign(result.data.p0.pullRequest, { state: "MERGED", mergedAt: "2026-10-01T00:00:00Z", closedAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-20T00:00:00Z" });
+      const result = JSON.parse(response) as {
+        data: { p0: { pullRequest: Record<string, unknown> } };
+      };
+      Object.assign(result.data.p0.pullRequest, {
+        state: "MERGED",
+        mergedAt: "2026-10-01T00:00:00Z",
+        closedAt: "2026-10-01T00:00:00Z",
+        updatedAt: "2026-10-20T00:00:00Z",
+      });
       return JSON.stringify(result);
     });
 
@@ -481,17 +687,28 @@ describe("github", () => {
     const storage = new Storage();
     const api = createApi({ github: service, workspaces: new Workspaces(storage), storage });
     const id = "10000000-0000-4000-8000-000000000001";
-    const body = { commitId: head, comment: { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Publish only once" } };
+    const body = {
+      commitId: head,
+      comment: { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Publish only once" },
+    };
 
     try {
       // When the same submission is sent twice
       for (let attempt = 0; attempt < 2; attempt++) {
-        await apiClient(api).pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, ...body, submissionId: id });
+        await apiClient(api).pr.postInlineComment.mutate({
+          pr: { repo: "example/project", number: 12 },
+          ...body,
+          submissionId: id,
+        });
       }
 
       // Then GitHub receives one comment with a recoverable receipt
-      expect(fixture.state.comments.map((comment) => comment.body)).toEqual([`Publish only once\n\n<!-- biff:${id}:${id} -->`]);
-    } finally { await storage.close(); }
+      expect(fixture.state.comments.map((comment) => comment.body)).toEqual([
+        `Publish only once\n\n<!-- biff:${id}:${id} -->`,
+      ]);
+    } finally {
+      await storage.close();
+    }
   });
 
   test("a retry recovers a reply whose GitHub response was lost", async () => {
@@ -513,13 +730,24 @@ describe("github", () => {
     // Given an inline comment successfully published against the old head
     const fixture = publicationFixture();
     const id = "10000000-0000-4000-8000-000000000003";
-    const comment = { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Already published" };
+    const comment = {
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Already published",
+    };
     await new GitHub(fixture.run).inlineComment("example/project", "12", head, comment, id);
     // And the PR receives new commits before the server restarts
     fixture.state.head = base;
 
     // When a fresh service receives a retry of the old submission
-    const recovered = await new GitHub(fixture.run).inlineComment("example/project", "12", head, comment, id);
+    const recovered = await new GitHub(fixture.run).inlineComment(
+      "example/project",
+      "12",
+      head,
+      comment,
+      id,
+    );
 
     // Then it returns the already-published comment rather than posting stale coordinates
     expect(recovered.id).toBe(1);
@@ -532,7 +760,10 @@ describe("github", () => {
     const id = "10000000-0000-4000-8000-000000000004";
 
     // When both requests reach the service
-    await Promise.all([service.comment("example/project", "12", "One reply", 42, id), service.comment("example/project", "12", "One reply", 42, id)]);
+    await Promise.all([
+      service.comment("example/project", "12", "One reply", 42, id),
+      service.comment("example/project", "12", "One reply", 42, id),
+    ]);
 
     // Then only one remote comment exists
     expect(fixture.state.comments.length).toBe(1);
@@ -578,7 +809,14 @@ describe("github", () => {
     // Given an unchanged conversation with a stale approval list
     const service = new GitHub(dashboardFixture);
     await service.dashboard("requested");
-    const previous = { head, headAuthor: "author", reviewDecision: "APPROVED", checks: "Failing", events: [], approvers: ["dismissed"] };
+    const previous = {
+      head,
+      headAuthor: "author",
+      reviewDecision: "APPROVED",
+      checks: "Failing",
+      events: [],
+      approvers: ["dismissed"],
+    };
 
     // When the inbox reuses discussion events after refreshing current GitHub metadata
     const activity = await service.dashboardActivity("example/project", "12", previous);
@@ -600,14 +838,29 @@ describe("github", () => {
     // Given a retained PR whose review request has been cleared on GitHub
     const service = new GitHub(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
-      const response = JSON.parse(await trackedFixture(args)) as { data: { p0: { pullRequest: { reviewRequests: { nodes: { requestedReviewer: { login: string } }[] } } } } };
-      response.data.p0.pullRequest.reviewRequests = { nodes: [{ requestedReviewer: { login: "someone-else" } }] };
+      const response = JSON.parse(await trackedFixture(args)) as {
+        data: {
+          p0: {
+            pullRequest: { reviewRequests: { nodes: { requestedReviewer: { login: string } }[] } };
+          };
+        };
+      };
+      response.data.p0.pullRequest.reviewRequests = {
+        nodes: [{ requestedReviewer: { login: "someone-else" } }],
+      };
       return JSON.stringify(response);
     });
     await service.trackedPullRequests(["example/project/12"]);
 
     // When old conversation events are reused alongside fresh request metadata
-    const activity = await service.dashboardActivity("example/project", "12", { head, headAuthor: "author", reviewDecision: "APPROVED", checks: "Passing", events: [], reviewRequested: true });
+    const activity = await service.dashboardActivity("example/project", "12", {
+      head,
+      headAuthor: "author",
+      reviewDecision: "APPROVED",
+      checks: "Passing",
+      events: [],
+      reviewRequested: true,
+    });
 
     // Then an old request cannot keep the PR in Todo
     expect(activity.reviewRequested).toEqual(false);
@@ -617,8 +870,16 @@ describe("github", () => {
     // Given an approved PR requesting another review from me
     const service = new GitHub(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
-      const response = JSON.parse(await trackedFixture(args)) as { data: { p0: { pullRequest: { reviewRequests: { nodes: { requestedReviewer: { login: string } }[] } } } } };
-      response.data.p0.pullRequest.reviewRequests = { nodes: [{ requestedReviewer: { login: "me" } }] };
+      const response = JSON.parse(await trackedFixture(args)) as {
+        data: {
+          p0: {
+            pullRequest: { reviewRequests: { nodes: { requestedReviewer: { login: string } }[] } };
+          };
+        };
+      };
+      response.data.p0.pullRequest.reviewRequests = {
+        nodes: [{ requestedReviewer: { login: "me" } }],
+      };
       return JSON.stringify(response);
     });
     await service.trackedPullRequests(["example/project/12"]);
@@ -633,7 +894,8 @@ describe("github", () => {
     // Given another author's comment in this PR
     const service = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
       throw new Error("Unexpected mutation");
     });
 
@@ -648,7 +910,8 @@ describe("github", () => {
     // Given another author's PR discussion message
     const service = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
       throw new Error("Unexpected mutation");
     });
 
@@ -663,7 +926,8 @@ describe("github", () => {
     // Given a GitHub connection which cancels HTTP2 streams
     const service = new GitHub(async (args, options) => {
       if (args[2] !== "repos/example/project/pulls/12") throw new Error("Unexpected endpoint");
-      if (!options?.env?.GODEBUG.split(",").includes("http2client=0")) throw new Error("stream error: stream ID 1; CANCEL; received from peer");
+      if (!options?.env?.GODEBUG.split(",").includes("http2client=0"))
+        throw new Error("stream error: stream ID 1; CANCEL; received from peer");
       return JSON.stringify({ head: { sha: head } });
     });
 
@@ -682,16 +946,28 @@ describe("github", () => {
     const service = new GitHub(async (args, options) => {
       if (options?.input) {
         writes++;
-        reviews.push({ id: 42, body: JSON.parse(options.input).body, state: "COMMENTED", user: { login: "me" }, html_url: "https://github.com/review/42" });
+        reviews.push({
+          id: 42,
+          body: JSON.parse(options.input).body,
+          state: "COMMENTED",
+          user: { login: "me" },
+          html_url: "https://github.com/review/42",
+        });
         throw new Error("stream error: stream ID 1; CANCEL; received from peer");
       }
       if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([reviews]);
-      if (args[2] === "repos/example/project/pulls/12") return JSON.stringify({ head: { sha: head } });
+      if (args[2] === "repos/example/project/pulls/12")
+        return JSON.stringify({ head: { sha: head } });
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When publishing through the retry-safe review operation
-    await service.submitReview("example/project", "12", { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] }, requestId);
+    await service.submitReview(
+      "example/project",
+      "12",
+      { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
+      requestId,
+    );
 
     // Then recovering its receipt does not send a second review
     expect(writes).toEqual(1);
@@ -699,28 +975,64 @@ describe("github", () => {
 
   test("persistent stream cancellation reports unconfirmed publication rather than raw transport output", async () => {
     // Given an unavailable GitHub connection
-    const service = new GitHub(async () => { throw new Error("stream error: stream ID 1; CANCEL; received from peer"); });
+    const service = new GitHub(async () => {
+      throw new Error("stream error: stream ID 1; CANCEL; received from peer");
+    });
 
     // When a review cannot be checked or published
-    const result = service.submitReview("example/project", "12", { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] }, "11111111-1111-4111-8111-111111111111");
+    const result = service.submitReview(
+      "example/project",
+      "12",
+      { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
+      "11111111-1111-4111-8111-111111111111",
+    );
 
     // Then the error explains the safe next action without claiming the review was rejected
-    await expect(result).rejects.toThrow("Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.");
+    await expect(result).rejects.toThrow(
+      "Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
+    );
   });
 
   test("an older attempt recovers a later review which published its exact comments", async () => {
     // Given a later successful review containing the same comments plus a new summary
     const commentId = "22222222-2222-4222-8222-222222222222";
-    const published = { id: 42, body: "Still reading, comments so far...", state: "COMMENTED", user: { login: "me" }, html_url: "https://github.com/review/42" };
+    const published = {
+      id: 42,
+      body: "Still reading, comments so far...",
+      state: "COMMENTED",
+      user: { login: "me" },
+      html_url: "https://github.com/review/42",
+    };
     const service = new GitHub(async (args, options) => {
       if (options?.input) throw new Error("An acknowledged comment must not be published again");
       if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([[published]]);
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 101, body: `Same saved note.\n\n<!-- biff:${commentId}:${commentId} -->`, pull_request_review_id: 42 }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([
+          [
+            {
+              id: 101,
+              body: `Same saved note.\n\n<!-- biff:${commentId}:${commentId} -->`,
+              pull_request_review_id: 42,
+            },
+          ],
+        ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When retrying the older summary-free attempt under its original submission ID
-    const receipt = await service.submitReview("example/project", "12", { commitId: head, event: "COMMENT", body: "", comments: [{ id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same saved note." }] }, "11111111-1111-4111-8111-111111111111");
+    const receipt = await service.submitReview(
+      "example/project",
+      "12",
+      {
+        commitId: head,
+        event: "COMMENT",
+        body: "",
+        comments: [
+          { id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same saved note." },
+        ],
+      },
+      "11111111-1111-4111-8111-111111111111",
+    );
 
     // Then the existing acknowledged review fulfills that exact older intent
     expect(receipt.id).toEqual(42);
@@ -730,13 +1042,35 @@ describe("github", () => {
     // Given published comments but a summary which has never reached GitHub
     const commentId = "22222222-2222-4222-8222-222222222222";
     const service = new GitHub(async (args) => {
-      if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([[{ id: 42, body: "Another summary.", state: "COMMENTED" }]]);
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 101, body: `Same saved note.\n\n<!-- biff:${commentId}:${commentId} -->`, pull_request_review_id: 42 }]]);
+      if (args[2].endsWith("/reviews?per_page=100"))
+        return JSON.stringify([[{ id: 42, body: "Another summary.", state: "COMMENTED" }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([
+          [
+            {
+              id: 101,
+              body: `Same saved note.\n\n<!-- biff:${commentId}:${commentId} -->`,
+              pull_request_review_id: 42,
+            },
+          ],
+        ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When looking for a receipt for the unsent summary and those comments
-    const receipt = await service.submittedReview("example/project", "12", "11111111-1111-4111-8111-111111111111", { commitId: head, event: "COMMENT", body: "Do not drop this summary.", comments: [{ id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same saved note." }] });
+    const receipt = await service.submittedReview(
+      "example/project",
+      "12",
+      "11111111-1111-4111-8111-111111111111",
+      {
+        commitId: head,
+        event: "COMMENT",
+        body: "Do not drop this summary.",
+        comments: [
+          { id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same saved note." },
+        ],
+      },
+    );
 
     // Then partial publication does not acknowledge the unsent words
     expect(receipt).toEqual(undefined);
@@ -746,13 +1080,41 @@ describe("github", () => {
     // Given an existing publication of an earlier version of the same comment
     const commentId = "22222222-2222-4222-8222-222222222222";
     const service = new GitHub(async (args) => {
-      if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 101, body: `The earlier words.\n\n<!-- biff:${commentId}:${commentId} -->`, pull_request_review_id: 42 }]]);
+      if (args[2].endsWith("/reviews?per_page=100"))
+        return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([
+          [
+            {
+              id: 101,
+              body: `The earlier words.\n\n<!-- biff:${commentId}:${commentId} -->`,
+              pull_request_review_id: 42,
+            },
+          ],
+        ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When checking whether the edited comment was published
-    const receipt = await service.submittedReview("example/project", "12", "11111111-1111-4111-8111-111111111111", { commitId: head, event: "COMMENT", body: "", comments: [{ id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "The edited words, still unsent." }] });
+    const receipt = await service.submittedReview(
+      "example/project",
+      "12",
+      "11111111-1111-4111-8111-111111111111",
+      {
+        commitId: head,
+        event: "COMMENT",
+        body: "",
+        comments: [
+          {
+            id: commentId,
+            path: "file.ts",
+            line: 1,
+            side: "RIGHT",
+            body: "The edited words, still unsent.",
+          },
+        ],
+      },
+    );
 
     // Then an identity match alone cannot acknowledge unsent text
     expect(receipt).toEqual(undefined);
@@ -762,13 +1124,33 @@ describe("github", () => {
     // Given a commented review that has not approved the PR
     const commentId = "22222222-2222-4222-8222-222222222222";
     const service = new GitHub(async (args) => {
-      if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
-      if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([[{ id: 101, body: `Same note.\n\n<!-- biff:${commentId}:${commentId} -->`, pull_request_review_id: 42 }]]);
+      if (args[2].endsWith("/reviews?per_page=100"))
+        return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
+      if (args[2].endsWith("/comments?per_page=100"))
+        return JSON.stringify([
+          [
+            {
+              id: 101,
+              body: `Same note.\n\n<!-- biff:${commentId}:${commentId} -->`,
+              pull_request_review_id: 42,
+            },
+          ],
+        ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When checking an approval containing those same words
-    const receipt = await service.submittedReview("example/project", "12", "11111111-1111-4111-8111-111111111111", { commitId: head, event: "APPROVE", body: "", comments: [{ id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same note." }] });
+    const receipt = await service.submittedReview(
+      "example/project",
+      "12",
+      "11111111-1111-4111-8111-111111111111",
+      {
+        commitId: head,
+        event: "APPROVE",
+        body: "",
+        comments: [{ id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same note." }],
+      },
+    );
 
     // Then a publication without the requested outcome is not success
     expect(receipt).toEqual(undefined);
@@ -778,14 +1160,25 @@ describe("github", () => {
     // Given a write whose response is lost and no visible GitHub receipt
     let writes = 0;
     const service = new GitHub(async (args, options) => {
-      if (options?.input) { writes++; throw new Error("stream error: stream ID 1; CANCEL; received from peer"); }
+      if (options?.input) {
+        writes++;
+        throw new Error("stream error: stream ID 1; CANCEL; received from peer");
+      }
       if (args[2].endsWith("/reviews?per_page=100")) return "[[]]";
-      if (args[2] === "repos/example/project/pulls/12") return JSON.stringify({ head: { sha: head } });
+      if (args[2] === "repos/example/project/pulls/12")
+        return JSON.stringify({ head: { sha: head } });
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
     // When publication is interrupted
-    await service.submitReview("example/project", "12", { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] }, "11111111-1111-4111-8111-111111111111").catch(() => undefined);
+    await service
+      .submitReview(
+        "example/project",
+        "12",
+        { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
+        "11111111-1111-4111-8111-111111111111",
+      )
+      .catch(() => undefined);
 
     // Then receipt recovery never blindly repeats a write
     expect(writes).toEqual(1);
@@ -822,7 +1215,16 @@ describe("github", () => {
     const status = await service.status("example/project", "12");
 
     // Then the header receives my approval and the same normalized CI status as the list
-    expect(status).toEqual({ reviewDecision: "REVIEW_REQUIRED", approvers: ["Me", "other"], changeRequesters: [], checks: "Failing", reviewRequested: false, viewerHasApproved: true, viewerRequestedChanges: false, viewerReReviewRequested: false });
+    expect(status).toEqual({
+      reviewDecision: "REVIEW_REQUIRED",
+      approvers: ["Me", "other"],
+      changeRequesters: [],
+      checks: "Failing",
+      reviewRequested: false,
+      viewerHasApproved: true,
+      viewerRequestedChanges: false,
+      viewerReReviewRequested: false,
+    });
   });
 
   test("another reviewer's approval does not count as my approval", async () => {
@@ -844,12 +1246,25 @@ describe("github", () => {
     const status = await service.status("example/project", "12");
 
     // Then it exposes the normalized summary
-    expect(status).toEqual({ reviewDecision: "REVIEW_REQUIRED", approvers: ["Me", "other"], changeRequesters: [], checks: "Failing", reviewRequested: false, viewerHasApproved: true, viewerRequestedChanges: false, viewerReReviewRequested: false });
+    expect(status).toEqual({
+      reviewDecision: "REVIEW_REQUIRED",
+      approvers: ["Me", "other"],
+      changeRequesters: [],
+      checks: "Failing",
+      reviewRequested: false,
+      viewerHasApproved: true,
+      viewerRequestedChanges: false,
+      viewerReReviewRequested: false,
+    });
   });
 
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {
     // Given GitHub could not read status
-    const service = new GitHub(async (args) => args[2] === "user" ? JSON.stringify({ login: "me" }) : JSON.stringify({ errors: [{ message: "Status unavailable" }] }));
+    const service = new GitHub(async (args) =>
+      args[2] === "user"
+        ? JSON.stringify({ login: "me" })
+        : JSON.stringify({ errors: [{ message: "Status unavailable" }] }),
+    );
 
     // When the header requests status
     const result = service.status("example/project", "12");
@@ -860,13 +1275,22 @@ describe("github", () => {
 
   test("removing my review request preserves other reviewers, teams, and approvals", async () => {
     // Given an outstanding request with different login casing beside other reviewers and an existing approval
-    const remote = { state: "open", requested_reviewers: [{ login: "Me" }, { login: "other" }], requested_teams: [{ slug: "backend" }], reviews: [{ user: "me", state: "APPROVED" }] };
+    const remote = {
+      state: "open",
+      requested_reviewers: [{ login: "Me" }, { login: "other" }],
+      requested_teams: [{ slug: "backend" }],
+      reviews: [{ user: "me", state: "APPROVED" }],
+    };
     const service = new GitHub(async (args, options) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "repos/example/project/pulls/12") return JSON.stringify(remote);
-      if (args[2] !== "repos/example/project/pulls/12/requested_reviewers" || args[4] !== "DELETE") throw new Error("Unexpected GitHub write");
+      if (args[2] !== "repos/example/project/pulls/12/requested_reviewers" || args[4] !== "DELETE")
+        throw new Error("Unexpected GitHub write");
       const body = JSON.parse(options!.input!) as { reviewers: string[] };
-      remote.requested_reviewers = remote.requested_reviewers.filter((reviewer) => !body.reviewers.some((login) => login.toLowerCase() === reviewer.login.toLowerCase()));
+      remote.requested_reviewers = remote.requested_reviewers.filter(
+        (reviewer) =>
+          !body.reviewers.some((login) => login.toLowerCase() === reviewer.login.toLowerCase()),
+      );
       return JSON.stringify(remote);
     });
 
@@ -874,14 +1298,21 @@ describe("github", () => {
     await service.removeReviewRequest("example/project", "12");
 
     // Then only my individual request is removed
-    expect(remote).toEqual({ state: "open", requested_reviewers: [{ login: "other" }], requested_teams: [{ slug: "backend" }], reviews: [{ user: "me", state: "APPROVED" }] });
+    expect(remote).toEqual({
+      state: "open",
+      requested_reviewers: [{ login: "other" }],
+      requested_teams: [{ slug: "backend" }],
+      reviews: [{ user: "me", state: "APPROVED" }],
+    });
   });
 
   test("removing an already absent review request requires no GitHub write", async () => {
     // Given the request was already cleared by a review or an earlier interrupted archive
     const service = new GitHub(async (args, options) => {
       if (options?.input) throw new Error("An absent request must not be removed again");
-      return args[2] === "user" ? JSON.stringify({ login: "me" }) : JSON.stringify({ state: "open", requested_reviewers: [{ login: "other" }] });
+      return args[2] === "user"
+        ? JSON.stringify({ login: "me" })
+        : JSON.stringify({ state: "open", requested_reviewers: [{ login: "other" }] });
     });
 
     // When archive retries the removal
@@ -895,7 +1326,9 @@ describe("github", () => {
     // Given a closed PR whose reviewer list is no longer actionable
     const service = new GitHub(async (args, options) => {
       if (options?.input) throw new Error("Closed PRs must not receive reviewer writes");
-      return args[2] === "user" ? JSON.stringify({ login: "me" }) : JSON.stringify({ state: "closed", requested_reviewers: [{ login: "me" }] });
+      return args[2] === "user"
+        ? JSON.stringify({ login: "me" })
+        : JSON.stringify({ state: "closed", requested_reviewers: [{ login: "me" }] });
     });
 
     // When the closed PR is archived
@@ -909,7 +1342,9 @@ describe("github", () => {
     // Given GitHub allows reading the request but not removing it
     const service = new GitHub(async (args, options) => {
       if (options?.input) throw new Error("Resource not accessible (HTTP 403)");
-      return args[2] === "user" ? JSON.stringify({ login: "me" }) : JSON.stringify({ state: "open", requested_reviewers: [{ login: "me" }] });
+      return args[2] === "user"
+        ? JSON.stringify({ login: "me" })
+        : JSON.stringify({ state: "open", requested_reviewers: [{ login: "me" }] });
     });
 
     // When archive attempts the removal
@@ -927,7 +1362,11 @@ describe("github", () => {
     const status = await service.status("example/project", "12");
 
     // Then the header receives the pending re-review without losing the approval history
-    expect(status).toMatchObject({ reviewRequested: true, viewerHasApproved: true, viewerReReviewRequested: true });
+    expect(status).toMatchObject({
+      reviewRequested: true,
+      viewerHasApproved: true,
+      viewerReReviewRequested: true,
+    });
   });
 
   test("an initial review request is not labeled as a re-review", async () => {
@@ -938,7 +1377,11 @@ describe("github", () => {
     const status = await service.status("example/project", "12");
 
     // Then another person's approval does not turn my request into a re-review
-    expect(status).toMatchObject({ reviewRequested: true, viewerHasApproved: false, viewerReReviewRequested: false });
+    expect(status).toMatchObject({
+      reviewRequested: true,
+      viewerHasApproved: false,
+      viewerReReviewRequested: false,
+    });
   });
 
   test("direct PR status identifies my requested changes beside someone else's approval", async () => {
@@ -949,7 +1392,11 @@ describe("github", () => {
     const status = await service.status("example/project", "12");
 
     // Then the overall decision is attributed to me only because my review requested changes
-    expect(status).toMatchObject({ approvers: ["other"], changeRequesters: ["Me"], viewerRequestedChanges: true });
+    expect(status).toMatchObject({
+      approvers: ["other"],
+      changeRequesters: ["Me"],
+      viewerRequestedChanges: true,
+    });
   });
 
   test("discovery uses smaller pages without expanding its hundred-PR window", async () => {
@@ -959,14 +1406,27 @@ describe("github", () => {
       const query = args.find((arg) => arg.startsWith("query="))!;
       if (!query.includes("first: 25")) throw new Error("Discovery must use bounded pages");
       const offset = Number(args.find((arg) => arg.startsWith("cursor="))?.slice(7) ?? 0);
-      const fixture = JSON.parse(await dashboardFixture(args)) as { data: { search: { nodes: Record<string, unknown>[] } } };
-      return JSON.stringify({ data: { search: { nodes: Array.from({ length: 25 }, (_, index) => ({ ...fixture.data.search.nodes[0], number: offset + index + 1 })),
-        pageInfo: { hasNextPage: true, endCursor: String(offset + 25) } } } });
+      const fixture = JSON.parse(await dashboardFixture(args)) as {
+        data: { search: { nodes: Record<string, unknown>[] } };
+      };
+      return JSON.stringify({
+        data: {
+          search: {
+            nodes: Array.from({ length: 25 }, (_, index) => ({
+              ...fixture.data.search.nodes[0],
+              number: offset + index + 1,
+            })),
+            pageInfo: { hasNextPage: true, endCursor: String(offset + 25) },
+          },
+        },
+      });
     });
     // When the queue is discovered
     const prs = await service.dashboard("authored");
     // Then all four pages are represented, but older matching PRs are not scanned
-    expect(prs.map((pr) => pr.number)).toEqual(Array.from({ length: 100 }, (_, index) => index + 1));
+    expect(prs.map((pr) => pr.number)).toEqual(
+      Array.from({ length: 100 }, (_, index) => index + 1),
+    );
   });
 
   test("overlapping search pages do not duplicate a PR", async () => {
@@ -974,8 +1434,17 @@ describe("github", () => {
     const service = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       const laterPage = args.includes("cursor=next");
-      const fixture = JSON.parse(await dashboardFixture(args)) as { data: { search: { nodes: Record<string, unknown>[] } } };
-      return JSON.stringify({ data: { search: { nodes: [fixture.data.search.nodes[0]], pageInfo: { hasNextPage: !laterPage, endCursor: "next" } } } });
+      const fixture = JSON.parse(await dashboardFixture(args)) as {
+        data: { search: { nodes: Record<string, unknown>[] } };
+      };
+      return JSON.stringify({
+        data: {
+          search: {
+            nodes: [fixture.data.search.nodes[0]],
+            pageInfo: { hasNextPage: !laterPage, endCursor: "next" },
+          },
+        },
+      });
     });
     // When both pages load
     const prs = await service.dashboard("authored");
@@ -986,10 +1455,14 @@ describe("github", () => {
   test("a transient gateway failure retries a safe read before returning an error", async () => {
     // Given one failed read followed by successful GitHub metadata
     let attempts = 0;
-    const service = new GitHub(async () => {
-      if (++attempts === 1) throw new Error("gh: HTTP 502");
-      return JSON.stringify({ head: { sha: head } });
-    }, undefined, async () => {});
+    const service = new GitHub(
+      async () => {
+        if (++attempts === 1) throw new Error("gh: HTTP 502");
+        return JSON.stringify({ head: { sha: head } });
+      },
+      undefined,
+      async () => {},
+    );
     // When loading the PR
     const pr = await service.pullRequest("example/project", "12");
     // Then the caller receives the real metadata instead of a transient outage
@@ -999,7 +1472,15 @@ describe("github", () => {
   test("server retries use increasing delays rather than immediate repeated calls", async () => {
     // Given a persistently unavailable read endpoint
     const delays: number[] = [];
-    const service = new GitHub(async () => { throw new Error("gh: HTTP 502"); }, undefined, async (delay) => { delays.push(delay); });
+    const service = new GitHub(
+      async () => {
+        throw new Error("gh: HTTP 502");
+      },
+      undefined,
+      async (delay) => {
+        delays.push(delay);
+      },
+    );
     // When the bounded retry budget is exhausted
     await service.pullRequest("example/project", "12").catch(() => undefined);
     // Then retry delays grow while retaining a small jitter allowance
@@ -1008,17 +1489,32 @@ describe("github", () => {
 
   test("persistent gateway failures name the operation after three attempts", async () => {
     // Given GitHub fails every attempt
-    const service = new GitHub(async () => { throw new Error("gh: HTTP 502"); }, undefined, async () => {});
+    const service = new GitHub(
+      async () => {
+        throw new Error("gh: HTTP 502");
+      },
+      undefined,
+      async () => {},
+    );
     // When the read cannot recover
     const result = service.pullRequest("example/project", "12");
     // Then failure keeps useful operation context rather than only gh's raw error
-    await expect(result).rejects.toThrow("Read GitHub repos/example/project/pulls/12: gh: HTTP 502");
+    await expect(result).rejects.toThrow(
+      "Read GitHub repos/example/project/pulls/12: gh: HTTP 502",
+    );
   });
 
   test("permission failures are not retried as transient outages", async () => {
     // Given an authenticated request without repository permission
     let attempts = 0;
-    const service = new GitHub(async () => { attempts++; throw new Error("gh: Forbidden (HTTP 403)"); }, undefined, async () => {});
+    const service = new GitHub(
+      async () => {
+        attempts++;
+        throw new Error("gh: Forbidden (HTTP 403)");
+      },
+      undefined,
+      async () => {},
+    );
     // When the PR is requested
     await service.pullRequest("example/project", "12").catch(() => undefined);
     // Then only one request is made
@@ -1028,11 +1524,15 @@ describe("github", () => {
   test("a gateway error never automatically repeats a comment publication", async () => {
     // Given GitHub may have accepted a comment before its gateway failed
     let writes = 0;
-    const service = new GitHub(async (args, options) => {
-      if (!options?.input) throw new Error("Unexpected read");
-      writes++;
-      throw new Error("gh: HTTP 502");
-    }, undefined, async () => {});
+    const service = new GitHub(
+      async (args, options) => {
+        if (!options?.input) throw new Error("Unexpected read");
+        writes++;
+        throw new Error("gh: HTTP 502");
+      },
+      undefined,
+      async () => {},
+    );
     // When publication returns an uncertain failure
     await service.comment("example/project", "12", "Please check this").catch(() => undefined);
     // Then read-retry policy does not duplicate the write
@@ -1042,18 +1542,33 @@ describe("github", () => {
   test("a bare mention puts the PR author before repository users", async () => {
     // Given a PR author absent from GitHub's repository mention list
     const storage = new Storage();
-    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
+    const caller = createCaller({
+      services: { github, workspaces: new Workspaces(storage), storage },
+    });
     // When the composer requests suggestions for a bare @
-    const users = await caller.pr.mentions({ pr: { repo: "example/project", number: 12 }, query: "" });
+    const users = await caller.pr.mentions({
+      pr: { repo: "example/project", number: 12 },
+      query: "",
+    });
     // Then the PR author is the first selectable mention
-    expect(users).toEqual([{ login: "author", name: null }, { login: "reviewer-hb", name: "Repository Reviewer" }]);
+    expect(users).toEqual([
+      { login: "author", name: null },
+      { login: "reviewer-hb", name: "Repository Reviewer" },
+    ]);
   });
 
   test("mention searches reuse the saved PR author without another GitHub metadata read", async () => {
     // Given locally saved PR metadata and a cached repository user list
     const storage = new Storage();
-    new PrActivity(storage.db).summary({ number: 12, title: "A PR", url: "https://github.com/example/project/pull/12",
-      repository: { nameWithOwner: "example/project" }, author: { login: "reviewer-hb" }, isDraft: false, updatedAt: "2026-11-15" });
+    new PrActivity(storage.db).summary({
+      number: 12,
+      title: "A PR",
+      url: "https://github.com/example/project/pull/12",
+      repository: { nameWithOwner: "example/project" },
+      author: { login: "reviewer-hb" },
+      isDraft: false,
+      updatedAt: "2026-11-15",
+    });
     const service = new GitHub(async (args, options) => {
       if (args[2] !== "graphql") throw new Error("Mention typing must not fetch PR metadata");
       return runFixture(args, options);
@@ -1069,12 +1584,62 @@ describe("github", () => {
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */
 async function dashboardFixture(args: string[]): Promise<string> {
-  if (args[2] === "graphql") return JSON.stringify({ data: { search: { nodes: [{ number: 12, title: "A PR", url: "https://github.com/example/project/pull/12", repository: { nameWithOwner: "example/project" }, author: { login: "author" }, isDraft: false, updatedAt: "2026-10-18", headRefOid: head, reviewDecision: "APPROVED", latestOpinionatedReviews: { nodes: [{ author: { login: "reviewer" }, state: "APPROVED" }, { author: { login: "me" }, state: "APPROVED" }, { author: { login: "changes" }, state: "CHANGES_REQUESTED" }, { author: { login: "dismissed" }, state: "DISMISSED" }, { author: { login: "commenter" }, state: "COMMENTED" }, { author: null, state: "APPROVED" }] }, commits: { nodes: [{ commit: { author: { user: { login: "author" } }, statusCheckRollup: { state: "FAILURE" } } }] } }] } } });
+  if (args[2] === "graphql")
+    return JSON.stringify({
+      data: {
+        search: {
+          nodes: [
+            {
+              number: 12,
+              title: "A PR",
+              url: "https://github.com/example/project/pull/12",
+              repository: { nameWithOwner: "example/project" },
+              author: { login: "author" },
+              isDraft: false,
+              updatedAt: "2026-10-18",
+              headRefOid: head,
+              reviewDecision: "APPROVED",
+              latestOpinionatedReviews: {
+                nodes: [
+                  { author: { login: "reviewer" }, state: "APPROVED" },
+                  { author: { login: "me" }, state: "APPROVED" },
+                  { author: { login: "changes" }, state: "CHANGES_REQUESTED" },
+                  { author: { login: "dismissed" }, state: "DISMISSED" },
+                  { author: { login: "commenter" }, state: "COMMENTED" },
+                  { author: null, state: "APPROVED" },
+                ],
+              },
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      author: { user: { login: "author" } },
+                      statusCheckRollup: { state: "FAILURE" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
   if (args[2] === "user") return JSON.stringify({ login: "me" });
   const user = { login: "author" };
-  if (args[2].includes("/issues/")) return JSON.stringify([[{ id: 1, user, created_at: "2026-10-18" }], [{ id: 2, user, created_at: "2026-10-19" }]]);
-  if (args[2].includes("/comments?")) return JSON.stringify([[{ id: 1, user, created_at: "2026-10-19" }]]);
-  if (args[2].includes("/reviews?")) return JSON.stringify([[{ id: 3, user, submitted_at: "2026-10-19", state: "APPROVED" }, { id: 4, user, state: "PENDING" }]]);
+  if (args[2].includes("/issues/"))
+    return JSON.stringify([
+      [{ id: 1, user, created_at: "2026-10-18" }],
+      [{ id: 2, user, created_at: "2026-10-19" }],
+    ]);
+  if (args[2].includes("/comments?"))
+    return JSON.stringify([[{ id: 1, user, created_at: "2026-10-19" }]]);
+  if (args[2].includes("/reviews?"))
+    return JSON.stringify([
+      [
+        { id: 3, user, submitted_at: "2026-10-19", state: "APPROVED" },
+        { id: 4, user, state: "PENDING" },
+      ],
+    ]);
   throw new Error(`Unexpected dashboard request: ${args.join(" ")}`);
 }
 
@@ -1083,12 +1648,35 @@ function statusFixture(viewerState: string, checks: string, reviewRequested = fa
   return async function run(args: string[]): Promise<string> {
     if (args[2] === "user") return JSON.stringify({ login: "me" });
     if (args[2] !== "graphql") throw new Error(`Unexpected status request: ${args.join(" ")}`);
-    return JSON.stringify({ data: { repository: { pullRequest: {
-      reviewDecision: viewerState === "CHANGES_REQUESTED" ? "CHANGES_REQUESTED" : "REVIEW_REQUIRED",
-      reviewRequests: { nodes: reviewRequested ? [{ requestedReviewer: { login: "ME" } }] : [] },
-      latestOpinionatedReviews: { nodes: [{ author: { login: "Me" }, state: viewerState }, { author: { login: "other" }, state: "APPROVED" }] },
-      commits: { nodes: [{ commit: { author: { user: { login: "author" } }, statusCheckRollup: { state: checks } } }] },
-    } } } });
+    return JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            reviewDecision:
+              viewerState === "CHANGES_REQUESTED" ? "CHANGES_REQUESTED" : "REVIEW_REQUIRED",
+            reviewRequests: {
+              nodes: reviewRequested ? [{ requestedReviewer: { login: "ME" } }] : [],
+            },
+            latestOpinionatedReviews: {
+              nodes: [
+                { author: { login: "Me" }, state: viewerState },
+                { author: { login: "other" }, state: "APPROVED" },
+              ],
+            },
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    author: { user: { login: "author" } },
+                    statusCheckRollup: { state: checks },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
   };
 }
 
@@ -1096,20 +1684,31 @@ function statusFixture(viewerState: string, checks: string, reviewRequested = fa
 async function trackedFixture(args: string[]): Promise<string> {
   if (args[2] !== "graphql") return dashboardFixture(args);
   const query = args.find((arg) => arg.startsWith("query="))!;
-  const fixture = JSON.parse(await dashboardFixture(args)) as { data: { search: { nodes: Record<string, unknown>[] } } };
-  const data = Object.fromEntries([...query.matchAll(/p(\d+): repository[^\n]+?pullRequest\(number: (\d+)\)/g)].map((match) => [
-    `p${match[1]}`, { pullRequest: { ...fixture.data.search.nodes[0], number: Number(match[2]), state: "OPEN" } },
-  ]));
+  const fixture = JSON.parse(await dashboardFixture(args)) as {
+    data: { search: { nodes: Record<string, unknown>[] } };
+  };
+  const data = Object.fromEntries(
+    [...query.matchAll(/p(\d+): repository[^\n]+?pullRequest\(number: (\d+)\)/g)].map((match) => [
+      `p${match[1]}`,
+      { pullRequest: { ...fixture.data.search.nodes[0], number: Number(match[2]), state: "OPEN" } },
+    ]),
+  );
   return JSON.stringify({ data });
 }
 
 /** Return immutable source or gh's stderr failures at the command boundary. */
 function fileSourceFixture(oldContents: string | Error, newContents: string | Error) {
   return async function run(args: string[]): Promise<string> {
-    if (args[2] === `repos/example/project/compare/${base}...${head}`) return JSON.stringify({ merge_base_commit: { sha: commit } });
-    if (args[2] === `repos/example/project/commits/${head}`) return JSON.stringify({ parents: [{ sha: commit }] });
-    const contents = args[2] === `repos/example/project/contents/file.ts?ref=${commit}` ? oldContents
-      : args[2] === `repos/example/project/contents/file.ts?ref=${head}` ? newContents : new Error(`Unexpected source endpoint: ${args[2]}`);
+    if (args[2] === `repos/example/project/compare/${base}...${head}`)
+      return JSON.stringify({ merge_base_commit: { sha: commit } });
+    if (args[2] === `repos/example/project/commits/${head}`)
+      return JSON.stringify({ parents: [{ sha: commit }] });
+    const contents =
+      args[2] === `repos/example/project/contents/file.ts?ref=${commit}`
+        ? oldContents
+        : args[2] === `repos/example/project/contents/file.ts?ref=${head}`
+          ? newContents
+          : new Error(`Unexpected source endpoint: ${args[2]}`);
     if (contents instanceof Error) throw contents;
     return contents;
   };
@@ -1123,12 +1722,21 @@ function publicationFixture() {
   async function run(args: string[], options?: CommandOptions): Promise<string> {
     if (options?.input) {
       const body = JSON.parse(options.input) as { body: string };
-      const comment = { id: state.comments.length + 1, body: body.body, user: { login: "me" }, html_url: "https://github.com/example/project/pull/12" };
+      const comment = {
+        id: state.comments.length + 1,
+        body: body.body,
+        user: { login: "me" },
+        html_url: "https://github.com/example/project/pull/12",
+      };
       state.comments.push(comment);
-      if (state.loseResponse) { state.loseResponse = false; throw new Error("GitHub response lost"); }
+      if (state.loseResponse) {
+        state.loseResponse = false;
+        throw new Error("GitHub response lost");
+      }
       return JSON.stringify(comment);
     }
-    if (args[2] === "repos/example/project/pulls/12") return JSON.stringify({ head: { sha: state.head } });
+    if (args[2] === "repos/example/project/pulls/12")
+      return JSON.stringify({ head: { sha: state.head } });
     if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([state.comments]);
     throw new Error(`Unexpected publication endpoint: ${args[2]}`);
   }

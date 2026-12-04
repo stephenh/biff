@@ -19,9 +19,12 @@ export function semanticDividerCSS(file: FileDiffMetadata): string {
         previousSide = undefined;
         continue;
       }
-      const side = content.deletions === 0 ? "addition" : content.additions === 0 ? "deletion" : undefined;
+      const side =
+        content.deletions === 0 ? "addition" : content.additions === 0 ? "deletion" : undefined;
       if (side && side === previousSide) {
-        selectors.push(`[data-line="${side === "addition" ? newLine : oldLine}"][data-line-type="change-${side}"]`);
+        selectors.push(
+          `[data-line="${side === "addition" ? newLine : oldLine}"][data-line-type="change-${side}"]`,
+        );
       }
       previousSide = side;
       oldLine += content.deletions;
@@ -29,5 +32,7 @@ export function semanticDividerCSS(file: FileDiffMetadata): string {
     }
   }
   // A background layer leaves review/focus shadows and the renderer's row metrics intact.
-  return selectors.length ? `${selectors.join(",")} { background-image: linear-gradient(to bottom, #80808055 1px, transparent 1px); }` : "";
+  return selectors.length
+    ? `${selectors.join(",")} { background-image: linear-gradient(to bottom, #80808055 1px, transparent 1px); }`
+    : "";
 }

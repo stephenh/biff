@@ -11,9 +11,17 @@ test.describe("Personal PR inbox", () => {
   let items: InboxPR[];
   let refreshError: string | undefined;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     items = [inboxPR(1, "First PR"), inboxPR(2, "Second PR")];
@@ -27,7 +35,10 @@ test.describe("Personal PR inbox", () => {
         const change = input.change;
         const previous = structuredClone(pr.personal);
         const token = crypto.randomUUID();
-        if (change.action === "set") { pr.personal = change.personal; receipts.set(token, previous); }
+        if (change.action === "set") {
+          pr.personal = change.personal;
+          receipts.set(token, previous);
+        }
         if (change.action === "undo") pr.personal = receipts.get(change.token)!;
         return { item: pr, undo: token, previous };
       },
@@ -160,7 +171,10 @@ test.describe("Personal PR inbox", () => {
 
   test("archived history can be searched using the existing PR filter", async () => {
     // Given two archived reviews in the local snapshot
-    for (const pr of items) { pr.archivedAt = Date.now(); pr.state = "MERGED"; }
+    for (const pr of items) {
+      pr.archivedAt = Date.now();
+      pr.state = "MERGED";
+    }
     await page.goto("/prs");
 
     // When the reader opens Archived and searches by title
@@ -236,7 +250,9 @@ test.describe("Personal PR inbox", () => {
     await page.getByRole("link", { name: "Follow-ups 1", exact: true }).click();
 
     // Then the secondary author list contains only the matching author
-    await expect(page.getByRole("navigation", { name: "Review authors" }).getByRole("link")).toHaveText(["All", /^bob /]);
+    await expect(
+      page.getByRole("navigation", { name: "Review authors" }).getByRole("link"),
+    ).toHaveText(["All", /^bob /]);
   });
 
   test("an archive saves in the background while another PR remains usable", async () => {
@@ -367,7 +383,7 @@ test.describe("Personal PR inbox", () => {
 
     // Then the Needs Review selection is restored independently of My PRs
     await expect(page.getByLabel("Filter PRs")).toHaveValue("PR");
-    await expect(page.locator('.inbox-filters .active')).toHaveText("All 2");
+    await expect(page.locator(".inbox-filters .active")).toHaveText("All 2");
     await expect(page.locator(".pr-list .card-title")).toHaveText(["Second PR"]);
   });
 
@@ -384,19 +400,27 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/needs-review");
 
     // Then the explicit selection becomes the remembered selection
-    await expect(page.locator('.inbox-filters .active')).toHaveText("Todo 2");
+    await expect(page.locator(".inbox-filters .active")).toHaveText("Todo 2");
     await expect(page.locator(".pr-list .card-title")).toHaveText(["First PR"]);
   });
 
   test("my approval uses a full-green check in the list", async () => {
     // Given my approval and another reviewer's approval while required reviews remain pending
-    items[0].activity = { ...items[0].activity!, approvers: ["me", "other"], viewerHasApproved: true };
+    items[0].activity = {
+      ...items[0].activity!,
+      approvers: ["me", "other"],
+      viewerHasApproved: true,
+    };
 
     // When the PR list opens
     await page.goto("/prs");
 
     // Then my completed review uses the same full green as the PR header
-    await expect(page.locator('[data-pr-id="example/repo/1"]').getByRole("img", { name: "You approved this PR", exact: true })).toHaveCSS("color", "rgb(54, 208, 120)");
+    await expect(
+      page
+        .locator('[data-pr-id="example/repo/1"]')
+        .getByRole("img", { name: "You approved this PR", exact: true }),
+    ).toHaveCSS("color", "rgb(54, 208, 120)");
   });
 
   test("another reviewer's approval uses a blue check in the list", async () => {
@@ -407,26 +431,43 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/prs");
 
     // Then their approval uses the same blue as the PR header
-    await expect(page.locator('[data-pr-id="example/repo/1"]').getByRole("img", { name: "Approved by @other", exact: true })).toHaveCSS("color", "rgb(130, 180, 255)");
+    await expect(
+      page
+        .locator('[data-pr-id="example/repo/1"]')
+        .getByRole("img", { name: "Approved by @other", exact: true }),
+    ).toHaveCSS("color", "rgb(130, 180, 255)");
   });
 
   test("a list-row CI cross opens that PR's failed build links", async () => {
     // Given the first PR has a failing check
     items[0].activity = { ...items[0].activity!, checks: "Failing" };
-    api["pr.failedChecks"] = (input) => input.pr.number === 1 ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }] : [];
+    api["pr.failedChecks"] = (input) =>
+      input.pr.number === 1
+        ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }]
+        : [];
     await page.goto("/prs");
 
     // When its failure indicator is clicked
-    await page.locator('[data-pr-id="example/repo/1"]').getByRole("button", { name: "CI failing", exact: true }).click();
+    await page
+      .locator('[data-pr-id="example/repo/1"]')
+      .getByRole("button", { name: "CI failing", exact: true })
+      .click();
 
     // Then the correct PR's failed job can be opened directly
-    await expect(page.getByRole("link", { name: "CircleCI / tests", exact: true })).toHaveAttribute("href", "https://ci.example/first-pr-tests");
+    await expect(page.getByRole("link", { name: "CircleCI / tests", exact: true })).toHaveAttribute(
+      "href",
+      "https://ci.example/first-pr-tests",
+    );
   });
 
   test("a re-requested review returns to Todo on the next inbox poll", async () => {
     // Given an acknowledged archive whose saved state has reached the browser
     await page.goto("/needs-review?filter=todo");
-    const saved = page.waitForResponse(async (response) => response.url().includes("/api/trpc/inbox.queue") && (await response.json()).result.data.items[0].personal.archived);
+    const saved = page.waitForResponse(
+      async (response) =>
+        response.url().includes("/api/trpc/inbox.queue") &&
+        (await response.json()).result.data.items[0].personal.archived,
+    );
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
     await page.keyboard.press("a");
     await saved;
@@ -443,32 +484,66 @@ test.describe("Personal PR inbox", () => {
 
   test("pending re-reviews use an amber redo indicator in the list", async () => {
     // Given a fresh review request after my approval
-    items[0].activity = { ...items[0].activity!, approvers: ["me"], viewerHasApproved: true, reviewRequested: true, viewerReReviewRequested: true };
+    items[0].activity = {
+      ...items[0].activity!,
+      approvers: ["me"],
+      viewerHasApproved: true,
+      reviewRequested: true,
+      viewerReReviewRequested: true,
+    };
 
     // When the inbox opens
     await page.goto("/needs-review");
 
     // Then the pending request uses amber instead of the completed-review green
-    await expect(page.locator('[data-pr-id="example/repo/1"]').getByRole("img", { name: "Re-review requested", exact: true })).toHaveCSS("color", "rgb(240, 199, 122)");
+    await expect(
+      page
+        .locator('[data-pr-id="example/repo/1"]')
+        .getByRole("img", { name: "Re-review requested", exact: true }),
+    ).toHaveCSS("color", "rgb(240, 199, 122)");
   });
 
   test("the list labels a re-review request even when the overall PR decision is approved", async () => {
     // Given all approvals are satisfied but the author has asked me to look again
-    items[0].activity = { ...items[0].activity!, reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, reviewRequested: true, viewerReReviewRequested: true };
+    items[0].activity = {
+      ...items[0].activity!,
+      reviewDecision: "APPROVED",
+      approvers: ["me"],
+      viewerHasApproved: true,
+      reviewRequested: true,
+      viewerReReviewRequested: true,
+    };
 
     // When the inbox opens
     await page.goto("/needs-review");
 
     // Then the status text leads with the current request rather than the older approval
-    await expect(page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first()).toHaveText("Re-review requested · Approved by @me");
+    await expect(
+      page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first(),
+    ).toHaveText("Re-review requested · Approved by @me");
   });
 
   test("the inbox overview shares the PR's saved re-review status", async () => {
     // Given a cached re-review and metadata that can load without opening the diff
-    items[0].activity = { ...items[0].activity!, approvers: ["me"], viewerHasApproved: true, reviewRequested: true, viewerReReviewRequested: true };
-    api["pr.metadata"] = () => cachedRead({
-      number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    });
+    items[0].activity = {
+      ...items[0].activity!,
+      approvers: ["me"],
+      viewerHasApproved: true,
+      reviewRequested: true,
+      viewerReReviewRequested: true,
+    };
+    api["pr.metadata"] = () =>
+      cachedRead({
+        number: 1,
+        title: "First PR",
+        body: "",
+        html_url: "",
+        state: "open",
+        draft: false,
+        user: { login: "author" },
+        head: { sha: "a".repeat(40), ref: "feature" },
+        base: { sha: "b".repeat(40), ref: "main" },
+      });
     await page.goto("/needs-review");
 
     // When opening the PR overview from its inbox row
@@ -476,47 +551,87 @@ test.describe("Personal PR inbox", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then it uses the same pending re-review message as the full PR page
-    await expect(page.getByRole("dialog").locator(".pr-rereview-notice")).toHaveText("↻ Re-review requested · you previously approved");
+    await expect(page.getByRole("dialog").locator(".pr-rereview-notice")).toHaveText(
+      "↻ Re-review requested · you previously approved",
+    );
   });
 
   test("approval tooltips in the list name the reviewer and my requested changes", async () => {
     // Given another person's approval and my current requested changes
-    items[0].activity = { ...items[0].activity!, reviewDecision: "CHANGES_REQUESTED", approvers: ["haislip"], changeRequesters: ["me"], viewerRequestedChanges: true };
+    items[0].activity = {
+      ...items[0].activity!,
+      reviewDecision: "CHANGES_REQUESTED",
+      approvers: ["haislip"],
+      changeRequesters: ["me"],
+      viewerRequestedChanges: true,
+    };
 
     // When opening the PR inbox
     await page.goto("/needs-review");
 
     // Then the list gives the same specific explanation as the PR header
-    await expect(page.locator('[data-pr-id="example/repo/1"]').getByRole("img", { name: "Approved by @haislip", exact: true })).toHaveAttribute("title", "Approved by @haislip · You requested changes");
+    await expect(
+      page
+        .locator('[data-pr-id="example/repo/1"]')
+        .getByRole("img", { name: "Approved by @haislip", exact: true }),
+    ).toHaveAttribute("title", "Approved by @haislip · You requested changes");
   });
 
   test("new changes alone return a previously approved PR to Todo", async () => {
     // Given no outstanding request, messages, or follow-ups
     items[0].needsReview = false;
-    items[0].activity = { ...items[0].activity!, approvers: ["me"], viewerHasApproved: true, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
+    items[0].activity = {
+      ...items[0].activity!,
+      approvers: ["me"],
+      viewerHasApproved: true,
+      viewerNewChanges: true,
+      newChangesVersion: 1,
+      previousReviewState: "APPROVED",
+    };
 
     // When Needs Review opens
     await page.goto("/needs-review");
 
     // Then the Todo row explains the new work while retaining my approval
-    await expect(page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first()).toHaveText("New changes · you previously approved · Approved by @me");
+    await expect(
+      page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first(),
+    ).toHaveText("New changes · you previously approved · Approved by @me");
   });
 
   test("acknowledged new changes stay out of Todo while the inbox snapshot catches up", async () => {
     // Given new changes as the PR's only Todo reason and a stale inbox snapshot
     items[0].needsReview = false;
-    items[0].activity = { ...items[0].activity!, viewerNewChanges: true, newChangesVersion: 1, previousReviewState: "APPROVED" };
-    api["pr.metadata"] = () => cachedRead({
-      number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    });
+    items[0].activity = {
+      ...items[0].activity!,
+      viewerNewChanges: true,
+      newChangesVersion: 1,
+      previousReviewState: "APPROVED",
+    };
+    api["pr.metadata"] = () =>
+      cachedRead({
+        number: 1,
+        title: "First PR",
+        body: "",
+        html_url: "",
+        state: "open",
+        draft: false,
+        user: { login: "author" },
+        head: { sha: "a".repeat(40), ref: "feature" },
+        base: { sha: "b".repeat(40), ref: "main" },
+      });
     await page.goto("/needs-review");
     await page.getByLabel("Actions for PR 1", { exact: true }).click();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // When acknowledgment succeeds, the overview closes, and the old snapshot is fetched again
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
-    const refreshed = page.waitForResponse((response) => response.url().includes("/api/trpc/inbox.queue"));
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Activity: Saved", exact: true })
+      .waitFor();
+    const refreshed = page.waitForResponse((response) =>
+      response.url().includes("/api/trpc/inbox.queue"),
+    );
     await page.keyboard.press("Escape");
     await refreshed;
 
@@ -582,7 +697,10 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/prs");
 
     // When navigating to Needs Review without reloading
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Needs Review", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "Needs Review", exact: true })
+      .click();
 
     // Then the window identifies the review queue
     await expect(page).toHaveTitle("Needs Review — Biff");
@@ -593,7 +711,10 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/needs-review");
 
     // When navigating to My PRs without reloading
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "My PRs", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "My PRs", exact: true })
+      .click();
 
     // Then the window identifies the authored queue
     await expect(page).toHaveTitle("My PRs — Biff");
@@ -603,10 +724,19 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     const reads: string[] = [];
-    api["inbox.queue"] = () => { reads.push("queue"); return inboxQueue(items); };
-    api["inbox.refresh"] = () => { reads.push("refresh"); return inboxQueue(items); };
+    api["inbox.queue"] = () => {
+      reads.push("queue");
+      return inboxQueue(items);
+    };
+    api["inbox.refresh"] = () => {
+      reads.push("refresh");
+      return inboxQueue(items);
+    };
     // When focus repeatedly returns to the tab
-    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus")); });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("focus"));
+    });
     await expect.poll(() => reads.length).toBeGreaterThanOrEqual(2);
     // Then focus uses local reads instead of bypassing the backend refresh deadline
     expect(reads.every((read) => read === "queue")).toEqual(true);
@@ -633,7 +763,9 @@ test.describe("Personal PR inbox", () => {
     // When the Waiting filter opens
     await page.goto("/needs-review?filter=waiting");
     // Then incidental PR updates do not hide the stalled handoff
-    await expect(page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first()).toHaveText("Waiting on author · reviewed 3d ago");
+    await expect(
+      page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first(),
+    ).toHaveText("Waiting on author · reviewed 3d ago");
   });
 
   test("unread replies can put a Waiting PR in Todo without ending the handoff", async () => {
@@ -645,7 +777,9 @@ test.describe("Personal PR inbox", () => {
     // When the reader checks Todo
     await page.getByRole("link", { name: "Todo 2", exact: true }).click();
     // Then the reply needs attention while the author still owns the code changes
-    await expect(page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first()).toHaveText("Waiting on author");
+    await expect(
+      page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first(),
+    ).toHaveText("Waiting on author");
   });
 
   test("a fresh review request moves a waiting PR back to Todo on polling", async () => {
@@ -666,7 +800,10 @@ test.describe("Personal PR inbox", () => {
 
   test("snoozed and archived handoffs are excluded from Waiting", async () => {
     // Given two author handoffs hidden by personal choices
-    for (const pr of items) { pr.needsReview = false; pr.waitingOnAuthor = true; }
+    for (const pr of items) {
+      pr.needsReview = false;
+      pr.waitingOnAuthor = true;
+    }
     // And one PR is snoozed while the other is archived
     items[0].personal.snoozeUntil = Date.now() + 86_400_000;
     items[1].personal.archived = true;
@@ -682,7 +819,9 @@ test.describe("Personal PR inbox", () => {
     // When the PR inbox opens
     await page.goto("/needs-review");
     // Then the entire status selector remains reachable without horizontal clipping
-    await expect(page.getByRole("navigation", { name: "Inbox filters" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("navigation", { name: "Inbox filters" })).toBeInViewport({
+      ratio: 1,
+    });
   });
 
   test("the inbox statuses omit the redundant Unread filter", async () => {
@@ -690,7 +829,9 @@ test.describe("Personal PR inbox", () => {
     // When the dashboard opens
     await page.goto("/needs-review");
     // Then unread discussion is not presented as a separate work queue
-    await expect(page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link")).toHaveText(["Todo 2", "Waiting 0", "Follow-ups 0", "Snoozed 0", "Archived 0", "All 2"]);
+    await expect(
+      page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link"),
+    ).toHaveText(["Todo 2", "Waiting 0", "Follow-ups 0", "Snoozed 0", "Archived 0", "All 2"]);
   });
 
   test("old Unread links fall back to Todo", async () => {
@@ -703,7 +844,12 @@ test.describe("Personal PR inbox", () => {
 
   test("remembered Unread selections fall back to Todo", async () => {
     // Given an old browser preference for the removed filter
-    await page.addInitScript(() => localStorage.setItem("biff:inbox-selection:requested", JSON.stringify({ mode: "unread", author: "all", search: "" })));
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "biff:inbox-selection:requested",
+        JSON.stringify({ mode: "unread", author: "all", search: "" }),
+      ),
+    );
     // When the reader returns without explicit URL filters
     await page.goto("/needs-review");
     // Then the preference cannot preserve the removed status
@@ -718,6 +864,8 @@ test.describe("Personal PR inbox", () => {
     // When the default review queue opens
     await page.goto("/needs-review");
     // Then removing the filter does not remove the row or its conversation shortcut
-    await expect(page.getByRole("button", { name: "1 unread threads on PR 1", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "1 unread threads on PR 1", exact: true }),
+    ).toBeVisible();
   });
 });

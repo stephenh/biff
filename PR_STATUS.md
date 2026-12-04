@@ -141,12 +141,12 @@ New changes is a durable boolean, separate from GitHub's review request, my appr
 unread messages, follow-ups, and per-hunk checkboxes. It applies after any completed
 review, not only an approval:
 
-| Situation | Copy |
-| --- | --- |
-| I approved, then reviewable code changed | **New changes · you previously approved** |
-| I requested changes, then reviewable code changed | **New changes · you requested changes** |
-| I submitted a comment-only review, then reviewable code changed | **New changes since your review** |
-| I have never submitted a review | Ordinary review-request status; no New changes badge |
+| Situation                                                       | Copy                                                 |
+| --------------------------------------------------------------- | ---------------------------------------------------- |
+| I approved, then reviewable code changed                        | **New changes · you previously approved**            |
+| I requested changes, then reviewable code changed               | **New changes · you requested changes**              |
+| I submitted a comment-only review, then reviewable code changed | **New changes since your review**                    |
+| I have never submitted a review                                 | Ordinary review-request status; no New changes badge |
 
 - Compare newly present reviewable logical hunks against the previous complete,
   classified PR comparison. A new database row is not required: a historical or

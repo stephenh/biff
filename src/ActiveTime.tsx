@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 import { formatActiveTime, type ActiveTimeSummary } from "../shared/activeTime";
-import { ActiveTimeTracker, activeTimeChannel, flushActiveTime, saveActiveTime } from "./activeTimeTracker";
+import {
+  ActiveTimeTracker,
+  activeTimeChannel,
+  flushActiveTime,
+  saveActiveTime,
+} from "./activeTimeTracker";
 import { useResource } from "./api";
 import { useResourceEvents } from "./resourceEvents";
 import { reviewRef } from "./reviewRefs";
@@ -13,13 +18,24 @@ const inputEvents = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
 /** Record attention on this review and show the lifetime's total active time. */
 export function ActiveTime(props: { endpoint: string; head: string | null }) {
   const ref = reviewRef(props.endpoint);
-  const summary = useResource<ActiveTimeSummary>(ref ? { key: `${props.endpoint}/active-time`, load: (signal) => trpc.review.activeTime.query({ review: ref }, { signal }) } : null);
+  const summary = useResource<ActiveTimeSummary>(
+    ref
+      ? {
+          key: `${props.endpoint}/active-time`,
+          load: (signal) => trpc.review.activeTime.query({ review: ref }, { signal }),
+        }
+      : null,
+  );
   useResourceEvents(summary.refreshQuiet, activeTimeChannel);
   useActiveTimeTracking(props.endpoint, props.head);
 
   const totalMs = summary.data?.totalMs ?? 0;
   if (!totalMs) return null;
-  return <span className="active-time" title={activeTimeTitle(summary.data!)}>{formatActiveTime(totalMs)}</span>;
+  return (
+    <span className="active-time" title={activeTimeTitle(summary.data!)}>
+      {formatActiveTime(totalMs)}
+    </span>
+  );
 }
 
 /**
@@ -32,15 +48,33 @@ function useActiveTimeTracking(endpoint: string, head: string | null) {
   useEffect(() => {
     const tracker = new ActiveTimeTracker();
 
-    function attentive() { return document.visibilityState === "visible" && document.hasFocus(); }
-    function input() { if (attentive()) tracker.input(Date.now(), head); }
-    function persist() { saveActiveTime(endpoint, tracker.take()); }
-    function heartbeat() { tracker.tick(Date.now()); persist(); void flushActiveTime(); }
-    function pause() { tracker.stop(Date.now()); persist(); void flushActiveTime(); }
-    function attentionChanged() { if (attentive()) input(); else pause(); }
+    function attentive() {
+      return document.visibilityState === "visible" && document.hasFocus();
+    }
+    function input() {
+      if (attentive()) tracker.input(Date.now(), head);
+    }
+    function persist() {
+      saveActiveTime(endpoint, tracker.take());
+    }
+    function heartbeat() {
+      tracker.tick(Date.now());
+      persist();
+      void flushActiveTime();
+    }
+    function pause() {
+      tracker.stop(Date.now());
+      persist();
+      void flushActiveTime();
+    }
+    function attentionChanged() {
+      if (attentive()) input();
+      else pause();
+    }
 
     // Scroll does not bubble, so capture it from every scrolling element.
-    for (const type of inputEvents) window.addEventListener(type, input, { capture: true, passive: true });
+    for (const type of inputEvents)
+      window.addEventListener(type, input, { capture: true, passive: true });
     document.addEventListener("scroll", input, { capture: true, passive: true });
     document.addEventListener("selectionchange", input);
     window.addEventListener("focus", attentionChanged);
@@ -69,6 +103,11 @@ function useActiveTimeTracking(endpoint: string, head: string | null) {
 
 /** I.e. "Active review time · a1b2c3d4: 30m · e5f6a7b8: 12m". */
 function activeTimeTitle(summary: ActiveTimeSummary): string {
-  const revisions = summary.byHead.length > 1 ? summary.byHead.map((entry) => `${entry.head?.slice(0, 8) ?? "unknown"}: ${formatActiveTime(entry.ms)}`) : [];
+  const revisions =
+    summary.byHead.length > 1
+      ? summary.byHead.map(
+          (entry) => `${entry.head?.slice(0, 8) ?? "unknown"}: ${formatActiveTime(entry.ms)}`,
+        )
+      : [];
   return ["Active review time", ...revisions].join(" · ");
 }

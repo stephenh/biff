@@ -4,15 +4,40 @@ test.describe("Resource snapshots", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
   test.beforeEach(async () => {
     const context = await browser.newContext({ baseURL: "http://127.0.0.1:5173" });
     page = await context.newPage();
-    await page.route("**/resource-fixture?*", (route) => route.fulfill({ contentType: "text/html", body: '<div id="root"></div><script type="module" src="/test/browser/resource-fixture.tsx"></script>' }));
-    await page.route("**/api/resource-fixture/*", (route) => route.fulfill({ json: route.request().method() === "POST" ? { version: 3, label: "Acknowledged mutation" } : { version: 1, label: new URL(route.request().url()).pathname.endsWith("/first") ? "First resource" : "Second resource" } }));
+    await page.route("**/resource-fixture?*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<div id="root"></div><script type="module" src="/test/browser/resource-fixture.tsx"></script>',
+      }),
+    );
+    await page.route("**/api/resource-fixture/*", (route) =>
+      route.fulfill({
+        json:
+          route.request().method() === "POST"
+            ? { version: 3, label: "Acknowledged mutation" }
+            : {
+                version: 1,
+                label: new URL(route.request().url()).pathname.endsWith("/first")
+                  ? "First resource"
+                  : "Second resource",
+              },
+      }),
+    );
   });
-  test.afterEach(async () => { await page.context().close(); });
+  test.afterEach(async () => {
+    await page.context().close();
+  });
 
   test("a held refresh retains the last good snapshot", async () => {
     // Given a loaded resource
@@ -20,14 +45,20 @@ test.describe("Resource snapshots", () => {
     // And a refresh held in flight
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/api/resource-fixture/first", async (route) => { started.resolve(); await held.promise; await route.fallback(); });
+    await page.route("**/api/resource-fixture/first", async (route) => {
+      started.resolve();
+      await held.promise;
+      await route.fallback();
+    });
     try {
       // When a same-resource refresh starts
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
       await started.promise;
       // Then existing data stays visible
       await expect(page.getByLabel("Resource data")).toHaveText("First resource");
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
   });
 
   test("an unversioned read started before a mutation cannot undo its acknowledgement", async () => {
@@ -37,7 +68,9 @@ test.describe("Resource snapshots", () => {
     const started = Promise.withResolvers<void>();
     await page.route("**/api/resource-fixture/first", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
-      started.resolve(); await held.promise; await route.fulfill({ json: { label: "Obsolete read" } });
+      started.resolve();
+      await held.promise;
+      await route.fulfill({ json: { label: "Obsolete read" } });
     });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await started.promise;
@@ -45,8 +78,11 @@ test.describe("Resource snapshots", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByLabel("Resource data").filter({ hasText: "Acknowledged mutation" }).waitFor();
     // When the earlier read finally completes
-    const response = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/first"));
-    held.resolve(); await response;
+    const response = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().endsWith("/first"),
+    );
+    held.resolve();
+    await response;
     await page.getByLabel("Resource loading").filter({ hasText: "false" }).waitFor();
     // Then the acknowledged value remains
     await expect(page.getByLabel("Resource data")).toHaveText("Acknowledged mutation");
@@ -58,7 +94,9 @@ test.describe("Resource snapshots", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByLabel("Resource data").filter({ hasText: "Acknowledged mutation" }).waitFor();
     // When a later refresh reads the older server cache
-    const response = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/first"));
+    const response = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().endsWith("/first"),
+    );
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await response;
     await page.getByLabel("Resource loading").filter({ hasText: "false" }).waitFor();
@@ -85,7 +123,11 @@ test.describe("Resource snapshots", () => {
     await openFixture(page);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/api/resource-fixture/first", async (route) => { started.resolve(); await held.promise; await route.fallback(); });
+    await page.route("**/api/resource-fixture/first", async (route) => {
+      started.resolve();
+      await held.promise;
+      await route.fallback();
+    });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await started.promise;
     // And the user has moved to another resource
@@ -93,7 +135,8 @@ test.describe("Resource snapshots", () => {
     await page.getByLabel("Resource data").filter({ hasText: "Second resource" }).waitFor();
     // When the original receipt arrives
     const response = page.waitForResponse((response) => response.request().method() === "POST");
-    held.resolve(); await response;
+    held.resolve();
+    await response;
     await page.getByLabel("Mutation pending").filter({ hasText: "false" }).waitFor();
     // Then it cannot populate the new resource's snapshot
     await expect(page.getByLabel("Resource data")).toHaveText("Second resource");
@@ -105,7 +148,9 @@ test.describe("Resource snapshots", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByLabel("Resource data").filter({ hasText: "Acknowledged mutation" }).waitFor();
     // And subsequent reads fail
-    await page.route("**/api/resource-fixture/first", (route) => route.fulfill({ status: 503, json: { error: "Read unavailable" } }));
+    await page.route("**/api/resource-fixture/first", (route) =>
+      route.fulfill({ status: 503, json: { error: "Read unavailable" } }),
+    );
     // When the user refreshes
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByLabel("Resource error").filter({ hasText: "Read unavailable" }).waitFor();
@@ -116,7 +161,12 @@ test.describe("Resource snapshots", () => {
   test("a local invalidation refreshes mounted readers without a second same-tab broadcast fetch", async () => {
     // Given a mounted reader with requests counted
     let reads = 0;
-    await page.route("**/api/resource-fixture/first", (route) => { reads++; return route.fulfill({ json: { label: reads === 1 ? "First resource" : "Refreshed resource" } }); });
+    await page.route("**/api/resource-fixture/first", (route) => {
+      reads++;
+      return route.fulfill({
+        json: { label: reads === 1 ? "First resource" : "Refreshed resource" },
+      });
+    });
     await openFixture(page);
     // When this tab publishes an invalidation
     await page.getByRole("button", { name: "Invalidate resource", exact: true }).click();
@@ -129,17 +179,28 @@ test.describe("Resource snapshots", () => {
     // Given two tabs reading the same resource
     await openFixture(page);
     const other = await page.context().newPage();
-    await other.route("**/resource-fixture?*", (route) => route.fulfill({ contentType: "text/html", body: '<div id="root"></div><script type="module" src="/test/browser/resource-fixture.tsx"></script>' }));
-    await other.route("**/api/resource-fixture/*", (route) => route.fulfill({ json: { label: "First resource" } }));
+    await other.route("**/resource-fixture?*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<div id="root"></div><script type="module" src="/test/browser/resource-fixture.tsx"></script>',
+      }),
+    );
+    await other.route("**/api/resource-fixture/*", (route) =>
+      route.fulfill({ json: { label: "First resource" } }),
+    );
     try {
       await openFixture(other);
       // And this tab's next snapshot has changed
-      await page.route("**/api/resource-fixture/first", (route) => route.fulfill({ json: { label: "Cross-tab snapshot" } }));
+      await page.route("**/api/resource-fixture/first", (route) =>
+        route.fulfill({ json: { label: "Cross-tab snapshot" } }),
+      );
       // When the other tab publishes its resource change
       await other.getByRole("button", { name: "Invalidate resource", exact: true }).click();
       // Then this tab follows the same refresh path
       await expect(page.getByLabel("Resource data")).toHaveText("Cross-tab snapshot");
-    } finally { await other.close(); }
+    } finally {
+      await other.close();
+    }
   });
 
   test("a newer revision can win even when its read started before a stream update", async () => {
@@ -148,7 +209,9 @@ test.describe("Resource snapshots", () => {
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     await page.route("**/api/resource-fixture/first", async (route) => {
-      started.resolve(); await held.promise; await route.fulfill({ json: { version: 5, label: "Newest snapshot" } });
+      started.resolve();
+      await held.promise;
+      await route.fulfill({ json: { version: 5, label: "Newest snapshot" } });
     });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await started.promise;

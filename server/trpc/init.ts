@@ -3,10 +3,14 @@ import type { Services } from "../api";
 import type { ReviewId } from "../reviewStore";
 
 /** Each call sees the same services as the hand-written routes. */
-export interface ApiContext { services: Services }
+export interface ApiContext {
+  services: Services;
+}
 
 /** What a procedure sees: the services, plus the review lifetimes it looked up, which `reviewMerges` checks afterward. */
-export interface ProcedureContext extends ApiContext { resolvedReviews: Set<ReviewId> }
+export interface ProcedureContext extends ApiContext {
+  resolvedReviews: Set<ReviewId>;
+}
 
 /**
  * Shared tRPC builder for every procedure.
@@ -17,7 +21,10 @@ export interface ProcedureContext extends ApiContext { resolvedReviews: Set<Revi
 const t = initTRPC.context<ApiContext>().create({
   // Live subscriptions use SSE. Pings keep a quiet stream inside the server's 120s idle timeout,
   // and a browser that hears nothing for 30s reconnects and receives the current state again.
-  sse: { ping: { enabled: true, intervalMs: 15_000 }, client: { reconnectAfterInactivityMs: 30_000 } },
+  sse: {
+    ping: { enabled: true, intervalMs: 15_000 },
+    client: { reconnectAfterInactivityMs: 30_000 },
+  },
   errorFormatter(options) {
     const issues = standardIssues(options.error.cause);
     return issues ? { ...options.shape, message: issues } : options.shape;
@@ -32,8 +39,16 @@ const t = initTRPC.context<ApiContext>().create({
  */
 const domainErrors = t.middleware(async (options) => {
   const result = await options.next();
-  if (!result.ok && result.error.code === "INTERNAL_SERVER_ERROR" && result.error.cause instanceof Error) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: result.error.message, cause: result.error.cause });
+  if (
+    !result.ok &&
+    result.error.code === "INTERNAL_SERVER_ERROR" &&
+    result.error.cause instanceof Error
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: result.error.message,
+      cause: result.error.cause,
+    });
   }
   return result;
 });
@@ -51,7 +66,10 @@ const reviewMerges = t.middleware(async (options) => {
   const result = await options.next({ ctx: { resolvedReviews } });
   const db = options.ctx.services.storage.db;
   if ([...resolvedReviews].some((id) => !db.query("SELECT 1 FROM reviews WHERE id=?").get(id))) {
-    throw new TRPCError({ code: "CONFLICT", message: "This review was merged into another one. Reload to continue." });
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "This review was merged into another one. Reload to continue.",
+    });
   }
   return result;
 });
@@ -62,6 +80,7 @@ export const createCallerFactory = t.createCallerFactory;
 
 /** Join Standard Schema issue messages, which ArkType already writes as whole lines naming their path, or return undefined for other errors. */
 function standardIssues(cause: unknown): string | undefined {
-  if (!cause || typeof cause !== "object" || !("issues" in cause) || !Array.isArray(cause.issues)) return;
+  if (!cause || typeof cause !== "object" || !("issues" in cause) || !Array.isArray(cause.issues))
+    return;
   return cause.issues.map((issue: { message?: unknown }) => String(issue.message)).join("\n");
 }

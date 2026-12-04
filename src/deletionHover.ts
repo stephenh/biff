@@ -6,7 +6,10 @@ import { hasDiffTextSelection } from "./diffTextSelection";
  * Observe the stable shadow root rather than rendered rows: virtual scrolling and
  * selection replace those rows without changing the reader's hover intent.
  */
-export function installDeletionHover(root: ShadowRoot, change: (id: string | undefined) => void): () => void {
+export function installDeletionHover(
+  root: ShadowRoot,
+  change: (id: string | undefined) => void,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let activeGroup: string | undefined;
   let focusedGroup: string | undefined;
@@ -22,14 +25,28 @@ export function installDeletionHover(root: ShadowRoot, change: (id: string | und
   /** Moving between tokens or the matching gutter must not restart the delay. */
   function onPointerMove(event: Event) {
     // A hover must never rebuild the rows holding a drag anchor or selected text.
-    if ((event as PointerEvent).buttons || root.host.hasAttribute("data-biff-selecting") || hasDiffTextSelection(root)) { clearTimeout(timer); return; }
+    if (
+      (event as PointerEvent).buttons ||
+      root.host.hasAttribute("data-biff-selecting") ||
+      hasDiffTextSelection(root)
+    ) {
+      clearTimeout(timer);
+      return;
+    }
     const target = deletionTarget(root, event.composedPath()[0]);
     const group = target?.dataset.deletionFold;
     if (group === activeGroup) return;
     reset();
     if (!target || !group) return;
     activeGroup = group;
-    timer = setTimeout(() => { if (activeGroup === group && !root.host.hasAttribute("data-biff-selecting") && !hasDiffTextSelection(root)) change(group); }, 50);
+    timer = setTimeout(() => {
+      if (
+        activeGroup === group &&
+        !root.host.hasAttribute("data-biff-selecting") &&
+        !hasDiffTextSelection(root)
+      )
+        change(group);
+    }, 50);
   }
 
   /** Native focus opens a strip immediately; later focus elsewhere releases it. */
@@ -49,7 +66,9 @@ export function installDeletionHover(root: ShadowRoot, change: (id: string | und
   }
 
   /** Cancel a hover queued before the reader pressed the mouse. */
-  function onPointerDown() { clearTimeout(timer); }
+  function onPointerDown() {
+    clearTimeout(timer);
+  }
 
   document.addEventListener("pointermove", onPointerMove, true);
   document.addEventListener("pointerdown", onPointerDown, true);
@@ -68,6 +87,7 @@ export function installDeletionHover(root: ShadowRoot, change: (id: string | und
 
 /** Ignore deletion folds belonging to another reading pane. */
 function deletionTarget(root: ShadowRoot, target: EventTarget | null): HTMLElement | null {
-  const row = target instanceof Element ? target.closest<HTMLElement>("[data-deletion-fold]") : null;
+  const row =
+    target instanceof Element ? target.closest<HTMLElement>("[data-deletion-fold]") : null;
   return row && root.contains(row) ? row : null;
 }

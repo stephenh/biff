@@ -21,11 +21,18 @@ export function splitSemanticChanges(files: FileDiffMetadata[]): FileDiffMetadat
 }
 
 /** Use the same paragraph boundaries inside functions, tests, and unparseable patch fragments. */
-function splitContent(file: FileDiffMetadata, content: ContextContent | ChangeContent): (ContextContent | ChangeContent)[] {
+function splitContent(
+  file: FileDiffMetadata,
+  content: ContextContent | ChangeContent,
+): (ContextContent | ChangeContent)[] {
   if (content.type !== "change") return [content];
   const mixed = content.additions > 0 && content.deletions > 0;
   // The size thresholds apply only to replacements; pure additions and deletions split at any size.
-  if (mixed && (content.deletions > maxReplacementDeletions || content.additions < minReplacementAdditions)) return [content];
+  if (
+    mixed &&
+    (content.deletions > maxReplacementDeletions || content.additions < minReplacementAdditions)
+  )
+    return [content];
 
   const side = content.additions > 0 ? "addition" : "deletion";
   const start = content[`${side}LineIndex`];

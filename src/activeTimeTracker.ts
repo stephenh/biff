@@ -13,7 +13,10 @@ const outboxPrefix = "biff-active-time:";
 /** Entries a server keeps rejecting must not be retried forever. */
 const outboxMaxAgeMs = 7 * 24 * 60 * 60 * 1000;
 
-interface OutboxEntry { endpoint: string; segment: ActiveTimeSegment }
+interface OutboxEntry {
+  endpoint: string;
+  segment: ActiveTimeSegment;
+}
 
 /**
  * Turn attention signals from one focused tab into contiguous segments.
@@ -73,8 +76,16 @@ export class ActiveTimeTracker {
  * Each segment has its own key. Only the focused tab writes segments, and keys never
  * collide, so tabs need no shared read-modify-write of one outbox array.
  */
-export function saveActiveTime(endpoint: string, segments: ActiveTimeSegment[], storage: Storage = localStorage): void {
-  for (const segment of segments) storage.setItem(outboxPrefix + segment.id, JSON.stringify({ endpoint, segment } satisfies OutboxEntry));
+export function saveActiveTime(
+  endpoint: string,
+  segments: ActiveTimeSegment[],
+  storage: Storage = localStorage,
+): void {
+  for (const segment of segments)
+    storage.setItem(
+      outboxPrefix + segment.id,
+      JSON.stringify({ endpoint, segment } satisfies OutboxEntry),
+    );
 }
 
 /**
@@ -83,36 +94,61 @@ export function saveActiveTime(endpoint: string, segments: ActiveTimeSegment[], 
  * Writes are idempotent, so overlapping flushes from several tabs are harmless. An entry
  * that grew while its request was in flight stays for the next flush.
  */
-export async function flushActiveTime(storage: Storage = localStorage, now = Date.now()): Promise<void> {
+export async function flushActiveTime(
+  storage: Storage = localStorage,
+  now = Date.now(),
+): Promise<void> {
   const groups = new Map<string, OutboxEntry[]>();
   for (const key of outboxKeys(storage)) {
     const entry = readEntry(storage, key);
-    if (!entry || now - entry.segment.endedAt > outboxMaxAgeMs) { storage.removeItem(key); continue; }
+    if (!entry || now - entry.segment.endedAt > outboxMaxAgeMs) {
+      storage.removeItem(key);
+      continue;
+    }
     groups.set(entry.endpoint, [...(groups.get(entry.endpoint) ?? []), entry]);
   }
 
   // Failures stay in the outbox; the next heartbeat or page load retries them.
-  const sent = await Promise.allSettled([...groups].map(async ([endpoint, entries]) => {
-    const ref = reviewRef(endpoint);
-    if (!ref) throw new Error(`Unknown review endpoint ${endpoint}`);
-    await trpcKeepalive.review.recordActiveTime.mutate({ review: ref, segments: entries.map((entry) => entry.segment) });
-    for (const entry of entries) {
-      if (readEntry(storage, outboxPrefix + entry.segment.id)?.segment.endedAt === entry.segment.endedAt) storage.removeItem(outboxPrefix + entry.segment.id);
-    }
-  }));
+  const sent = await Promise.allSettled(
+    [...groups].map(async ([endpoint, entries]) => {
+      const ref = reviewRef(endpoint);
+      if (!ref) throw new Error(`Unknown review endpoint ${endpoint}`);
+      await trpcKeepalive.review.recordActiveTime.mutate({
+        review: ref,
+        segments: entries.map((entry) => entry.segment),
+      });
+      for (const entry of entries) {
+        if (
+          readEntry(storage, outboxPrefix + entry.segment.id)?.segment.endedAt ===
+          entry.segment.endedAt
+        )
+          storage.removeItem(outboxPrefix + entry.segment.id);
+      }
+    }),
+  );
   if (sent.some((result) => result.status === "fulfilled")) notifyResource(activeTimeChannel);
 }
 
 /** Collect keys before removing any, because removal shifts localStorage indexes. */
 function outboxKeys(storage: Storage): string[] {
-  return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => Boolean(key?.startsWith(outboxPrefix)));
+  return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
+    (key): key is string => Boolean(key?.startsWith(outboxPrefix)),
+  );
 }
 
 /** Discard malformed entries rather than retrying them forever. */
 function readEntry(storage: Storage, key: string): OutboxEntry | undefined {
   try {
     const entry = JSON.parse(storage.getItem(key) ?? "null") as OutboxEntry | null;
-    if (!entry || typeof entry.endpoint !== "string" || !entry.endpoint.startsWith("/api/") || typeof entry.segment?.endedAt !== "number") return undefined;
+    if (
+      !entry ||
+      typeof entry.endpoint !== "string" ||
+      !entry.endpoint.startsWith("/api/") ||
+      typeof entry.segment?.endedAt !== "number"
+    )
+      return undefined;
     return entry;
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }

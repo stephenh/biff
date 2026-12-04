@@ -43,7 +43,11 @@ describe("localPrLinks", () => {
     await updateHunkApproval(storage, identity.id, block, true, snapshot.selected.commit_id);
     links = new LocalPrLinks(storage, workspaces);
   });
-  afterEach(async () => { await links.stop(); await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterEach(async () => {
+    await links.stop();
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   test("recovers WIP progress after publishing changes the commit message and SHA", async () => {
     // Given a reviewed WIP followed by a described, bookmarked commit that Biff has not captured
@@ -56,7 +60,9 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then the PR uses the original durable approvals without a local review refresh
-    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual(await hunkApprovals(storage, reviewIdFor(storage, snapshot.identity!.id)));
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual(
+      await hunkApprovals(storage, reviewIdFor(storage, snapshot.identity!.id)),
+    );
   });
 
   test("keeps exact-SHA linking when no GitHub remote is configured", async () => {
@@ -64,7 +70,13 @@ describe("localPrLinks", () => {
     await jj("git", "remote", "remove", "origin");
 
     // When the identical commit is opened as a PR
-    const identity = await recordPullRequest(storage, scope, [snapshot.selected.commit_id], false, snapshot.selected.commit_id);
+    const identity = await recordPullRequest(
+      storage,
+      scope,
+      [snapshot.selected.commit_id],
+      false,
+      snapshot.selected.commit_id,
+    );
 
     // Then existing SHA-based identity sharing remains independent of change-ID support
     expect<string>(identity.id).toBe(snapshot.identity!.id);
@@ -100,9 +112,22 @@ describe("localPrLinks", () => {
   test("does not invent change IDs for Git commits without a header", async () => {
     // Given a Git commit containing the same changes but no explicit JJ header
     const root = (await jj("git", "root", "--ignore-working-copy")).trim();
-    const object = await runCommand(["git", `--git-dir=${root}`, "cat-file", "commit", snapshot.selected.commit_id]);
-    const input = object.replace(/^change-id .*\n/m, "") + `\nA message trailer is not a header.\nchange-id ${snapshot.selected.change_id}\n`;
-    const head = (await runCommand(["git", `--git-dir=${root}`, "hash-object", "-t", "commit", "-w", "--stdin"], { input })).trim();
+    const object = await runCommand([
+      "git",
+      `--git-dir=${root}`,
+      "cat-file",
+      "commit",
+      snapshot.selected.commit_id,
+    ]);
+    const input =
+      object.replace(/^change-id .*\n/m, "") +
+      `\nA message trailer is not a header.\nchange-id ${snapshot.selected.change_id}\n`;
+    const head = (
+      await runCommand(
+        ["git", `--git-dir=${root}`, "hash-object", "-t", "commit", "-w", "--stdin"],
+        { input },
+      )
+    ).trim();
     await recordPullRequest(storage, scope, [head], false, head);
 
     // When the headerless object is inspected
@@ -145,11 +170,16 @@ describe("localPrLinks", () => {
 
   test("a parent's change ID in a child's range cannot link the child's review", async () => {
     // Given only the child review is eligible, although its range includes the parent change
-    await storage.serialize("review", async () => { storage.db.query("UPDATE reviews SET closed=1 WHERE id=?").run(snapshot.identity!.id); });
+    await storage.serialize("review", async () => {
+      storage.db.query("UPDATE reviews SET closed=1 WHERE id=?").run(snapshot.identity!.id);
+    });
     const parent = await describeHead("Parent publication");
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
-    const child = await localReview(storage, await workspaces.bookmarkReview(snapshot.workspace.id));
+    const child = await localReview(
+      storage,
+      await workspaces.bookmarkReview(snapshot.workspace.id),
+    );
     await recordPullRequest(storage, scope, [parent], false, parent);
 
     // When the parent's PR head is resolved locally
@@ -173,16 +203,28 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then content matching still requires the edited hunk to be reviewed again
-    expect((await hunkApprovals(storage, reviewIdFor(storage, scope))).some((record) => matchesChange(record, changed))).toBe(false);
+    expect(
+      (await hunkApprovals(storage, reviewIdFor(storage, scope))).some((record) =>
+        matchesChange(record, changed),
+      ),
+    ).toBe(false);
   });
 
   test("a held local lookup does not delay the PR review response", async () => {
     // Given optional local metadata that remains unavailable while the PR loads
     const head = await describeHead("Background publication");
     const held = Promise.withResolvers<string | undefined>();
-    links = new LocalPrLinks(storage, { localRepositories: (ids) => workspaces.localRepositories(ids), localChangeId: async () => held.promise });
+    links = new LocalPrLinks(storage, {
+      localRepositories: (ids) => workspaces.localRepositories(ids),
+      localChangeId: async () => held.promise,
+    });
     const github = new GitHub(async (args) => {
-      if (args[2].endsWith("/pulls/12")) return JSON.stringify({ state: "open", head: { sha: head }, base: { sha: snapshot.base!.commit_id } });
+      if (args[2].endsWith("/pulls/12"))
+        return JSON.stringify({
+          state: "open",
+          head: { sha: head },
+          base: { sha: snapshot.base!.commit_id },
+        });
       if (args[2].includes("/commits?")) return JSON.stringify([[{ sha: head }]]);
       if (args[2].includes("/compare/")) return snapshot.patch;
       throw new Error(`Unexpected GitHub fixture request: ${args.join(" ")}`);
@@ -191,19 +233,27 @@ describe("localPrLinks", () => {
 
     try {
       // When the PR is opened before the local lookup finishes
-      const review = await apiClient(api).pr.review.query({ pr: { repo: "example/project", number: 12 } });
+      const review = await apiClient(api).pr.review.query({
+        pr: { repo: "example/project", number: 12 },
+      });
 
       // Then the diff response is independent of background linking
       expect(review.pr.head.sha).toBe(head);
-    } finally { held.resolve(undefined); }
+    } finally {
+      held.resolve(undefined);
+    }
   });
 
   /** Change only commit metadata so the head SHA moves while the JJ change ID remains stable. */
   async function describeHead(message: string): Promise<string> {
     await jj("describe", "-m", message);
-    return (await jj("log", "--ignore-working-copy", "--no-graph", "-r", "@", "-T", "commit_id")).trim();
+    return (
+      await jj("log", "--ignore-working-copy", "--no-graph", "-r", "@", "-T", "commit_id")
+    ).trim();
   }
 
   /** Keep every source operation confined to the disposable local repository. */
-  function jj(...args: string[]): Promise<string> { return runCommand(["jj", ...args], { cwd: directory }); }
+  function jj(...args: string[]): Promise<string> {
+    return runCommand(["jj", ...args], { cwd: directory });
+  }
 });

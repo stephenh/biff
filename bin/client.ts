@@ -15,5 +15,8 @@ export function biffClient(origin: string) {
 
 /** Whether a call failed because nothing is listening, such as before the first `biff` starts a daemon. */
 export function isUnreachable(error: unknown): boolean {
-  return error instanceof TypeError || (error instanceof TRPCClientError && error.cause instanceof TypeError);
+  return (
+    error instanceof TypeError ||
+    (error instanceof TRPCClientError && error.cause instanceof TypeError)
+  );
 }

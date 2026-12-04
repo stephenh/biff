@@ -3,7 +3,15 @@ import type { Conversation } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../../src/changeProgress";
 import { parseInput } from "../../src/patches";
-import { cachedRead, holdUntil, fakeApi, prReviewFixture, rejectWith, serveContents, type ApiHandlers } from "./fixtures/fakeApi";
+import {
+  cachedRead,
+  holdUntil,
+  fakeApi,
+  prReviewFixture,
+  rejectWith,
+  serveContents,
+  type ApiHandlers,
+} from "./fixtures/fakeApi";
 import { activity, shellActivity } from "./fixtures/activity";
 
 test.describe("File comments", () => {
@@ -13,34 +21,114 @@ test.describe("File comments", () => {
   let conversation: Conversation;
   let resolutionWrites: { id: string; resolved: boolean }[];
   let commentReads: string[];
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
-    const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old value\n+new value\n`).join("");
+    const patch = ["src/example.ts", "src/other.ts"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old value\n+new value\n`,
+      )
+      .join("");
     resolutionWrites = [];
     commentReads = [];
-    conversation = { comments: [], reviews: [], inline: [
-      { id: 1, path: "src/example.ts", line: 1, side: "RIGHT", body: "Current discussion", user: { login: "alice" }, html_url: "" },
-      { id: 2, path: "src/example.ts", line: null, original_line: 1, side: "RIGHT", body: "Orphaned discussion", user: { login: "bob" }, html_url: "" },
-      { id: 3, in_reply_to_id: 2, body: "An older reply", user: { login: "alice" }, html_url: "" },
-      { id: 4, path: "src/removed.ts", line: null, original_line: 50, side: "RIGHT", body: "Discussion on a missing file", user: { login: "bob" }, html_url: "" },
-      { id: 5, path: "src/other.ts", line: 1, side: "RIGHT", body: "Other file discussion", user: { login: "alice" }, html_url: "" },
-    ] };
+    conversation = {
+      comments: [],
+      reviews: [],
+      inline: [
+        {
+          id: 1,
+          path: "src/example.ts",
+          line: 1,
+          side: "RIGHT",
+          body: "Current discussion",
+          user: { login: "alice" },
+          html_url: "",
+        },
+        {
+          id: 2,
+          path: "src/example.ts",
+          line: null,
+          original_line: 1,
+          side: "RIGHT",
+          body: "Orphaned discussion",
+          user: { login: "bob" },
+          html_url: "",
+        },
+        {
+          id: 3,
+          in_reply_to_id: 2,
+          body: "An older reply",
+          user: { login: "alice" },
+          html_url: "",
+        },
+        {
+          id: 4,
+          path: "src/removed.ts",
+          line: null,
+          original_line: 50,
+          side: "RIGHT",
+          body: "Discussion on a missing file",
+          user: { login: "bob" },
+          html_url: "",
+        },
+        {
+          id: 5,
+          path: "src/other.ts",
+          line: 1,
+          side: "RIGHT",
+          body: "Other file discussion",
+          user: { login: "alice" },
+          html_url: "",
+        },
+      ],
+    };
     for (const comment of conversation.inline.filter((comment) => !comment.in_reply_to_id)) {
-      comment.reviewThread = { id: `thread-${comment.id}`, resolved: false, canResolve: true, canReopen: true };
+      comment.reviewThread = {
+        id: `thread-${comment.id}`,
+        resolved: false,
+        canResolve: true,
+        canReopen: true,
+      };
     }
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    api = await fakeApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "File comments fixture", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch }),
+    api = await fakeApi(page, {
+      "pr.review": () =>
+        prReviewFixture({
+          pr: {
+            title: "File comments fixture",
+            user: { login: "author" },
+            head: { sha: "a".repeat(40) },
+            base: { sha: "b".repeat(40) },
+          },
+          commit: "all",
+          commits: [],
+          patch,
+        }),
       "pr.conversation": () => cachedRead(conversation),
       "pr.resolveThread": (input) => {
-        const root = conversation.inline.find((comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id)!;
+        const root = conversation.inline.find(
+          (comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id,
+        )!;
         const target = root.reviewThread!;
-        const resolved = input.complete ? target.resolved || (root.user.login === conversation.viewer && target.canResolve) : input.resolved!;
-        if (!input.complete || resolved !== target.resolved) resolutionWrites.push({ id: input.id, resolved });
+        const resolved = input.complete
+          ? target.resolved || (root.user.login === conversation.viewer && target.canResolve)
+          : input.resolved!;
+        if (!input.complete || resolved !== target.resolved)
+          resolutionWrites.push({ id: input.id, resolved });
         target.resolved = resolved;
-        if (resolved || input.complete) commentReads = [...new Set([...commentReads, ...input.keys ?? []])];
+        if (resolved || input.complete)
+          commentReads = [...new Set([...commentReads, ...(input.keys ?? [])])];
         return { ...conversation, version: 1, commentReads };
       },
       "review.commentReads": () => commentReads,
@@ -58,7 +146,9 @@ test.describe("File comments", () => {
     // Given a loaded PR
     // When the file controls are shown
     // Then symbols, freeze, follow-ups and comments keep their reading order; Reviewed and hunk progress live in the file rail
-    await expect(page.getByRole("navigation", { name: "File review controls" })).toHaveText("SymbolsFreezeFollow-ups (0)Comments (2/4)");
+    await expect(page.getByRole("navigation", { name: "File review controls" })).toHaveText(
+      "SymbolsFreezeFollow-ups (0)Comments (2/4)",
+    );
   });
 
   test("current and orphaned comments stay together under their file", async () => {
@@ -67,7 +157,12 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // Then both threads and their replies appear under the file
-    await expect(page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("region", { name: "src/example.ts", exact: true }).locator(".file-comment-message > .markdown-text")).toHaveText(["Current discussion", "Orphaned discussion", "An older reply"]);
+    await expect(
+      page
+        .getByRole("dialog", { name: "File comments", exact: true })
+        .getByRole("region", { name: "src/example.ts", exact: true })
+        .locator(".file-comment-message > .markdown-text"),
+    ).toHaveText(["Current discussion", "Orphaned discussion", "An older reply"]);
   });
 
   test("comments on files absent from the patch remain accessible", async () => {
@@ -77,7 +172,11 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then the missing file keeps its own orphaned discussion group
-    await expect(page.getByRole("region", { name: "src/removed.ts", exact: true }).locator(".file-comment-message > .markdown-text")).toHaveText("Discussion on a missing file");
+    await expect(
+      page
+        .getByRole("region", { name: "src/removed.ts", exact: true })
+        .locator(".file-comment-message > .markdown-text"),
+    ).toHaveText("Discussion on a missing file");
   });
 
   test("C opens file comments rather than the line composer", async () => {
@@ -100,7 +199,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("j");
 
     // Then the next current thread receives focus before any orphaned threads
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }),
+    ).toBeFocused();
   });
 
   test("Enter focuses the orphaned thread's first unread message", async () => {
@@ -125,7 +226,11 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
 
     // Then its existing discussion is shown inside file comments
-    await expect(page.getByRole("dialog", { name: "File comments", exact: true }).locator(".discussion-comment .markdown-text")).toHaveText(["Orphaned discussion", "An older reply"]);
+    await expect(
+      page
+        .getByRole("dialog", { name: "File comments", exact: true })
+        .locator(".discussion-comment .markdown-text"),
+    ).toHaveText(["Orphaned discussion", "An older reply"]);
   });
 
   test("replying uses the orphaned root comment rather than its reused line", async () => {
@@ -133,14 +238,21 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Still worth fixing");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Still worth fixing");
 
     // When the reply is saved
-    const request = page.waitForRequest((request) => request.url().includes("/api/trpc/pr.postComment"));
+    const request = page.waitForRequest((request) =>
+      request.url().includes("/api/trpc/pr.postComment"),
+    );
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
 
     // Then it targets the original GitHub thread
-    expect((await request).postDataJSON()).toMatchObject({ body: "Still worth fixing", replyTo: 2 });
+    expect((await request).postDataJSON()).toMatchObject({
+      body: "Still worth fixing",
+      replyTo: 2,
+    });
   });
 
   test("Escape returns from a thread to its position in file comments", async () => {
@@ -154,7 +266,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("Escape");
 
     // Then the same orphaned thread keeps keyboard focus
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toBeFocused();
   });
 
   test("opening from another file focuses that file's comments", async () => {
@@ -166,14 +280,19 @@ test.describe("File comments", () => {
     await page.keyboard.press("Shift+C");
 
     // Then the second file's thread receives focus
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }),
+    ).toBeFocused();
   });
 
   test("orphaned threads do not acquire a gutter badge on a reused line", async () => {
     // Given current and outdated discussions both name line one
     // When the current diff renders
     // Then only the current comment contributes to its line badge
-    await expect(page.locator("[data-biff-comments]")).toHaveAttribute("title", "1 unread · 1 comment");
+    await expect(page.locator("[data-biff-comments]")).toHaveAttribute(
+      "title",
+      "1 unread · 1 comment",
+    );
   });
 
   test("Enter navigates into the thread without opening another dialog", async () => {
@@ -199,7 +318,9 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Back to file comments", exact: true }).click();
 
     // Then the original thread regains focus
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toBeFocused();
   });
 
   test("Back retains an unsent reply when the thread is reopened", async () => {
@@ -214,7 +335,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
 
     // Then the draft remains in the reply box
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this draft");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this draft",
+    );
   });
 
   test("thread navigation shortcuts remain ordinary text while replying", async () => {
@@ -230,7 +353,9 @@ test.describe("File comments", () => {
     await page.keyboard.type("gc");
 
     // Then typing does not navigate away from the reply
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("jkru\ngc");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "jkru\ngc",
+    );
   });
 
   test("failed background replies retain their text when the thread reopens", async () => {
@@ -239,7 +364,9 @@ test.describe("File comments", () => {
     // And an unsent reply
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this failed reply");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Keep this failed reply");
 
     // When the reply fails
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
@@ -252,7 +379,11 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
 
     // Then the failed text remains available after reopening the thread
-    await expect(page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this failed reply");
+    await expect(
+      page
+        .getByRole("dialog", { name: "File comments", exact: true })
+        .getByRole("combobox", { name: "Thread reply", exact: true }),
+    ).toHaveValue("Keep this failed reply");
   });
 
   test("replies are indented beneath their root comment", async () => {
@@ -270,7 +401,9 @@ test.describe("File comments", () => {
   test("file navigation occupies seventy percent of the shared bar", async () => {
     // Given the loaded file bar
     // When its navigation area is measured
-    const bar = await page.getByRole("region", { name: "File navigation", exact: true }).boundingBox();
+    const bar = await page
+      .getByRole("region", { name: "File navigation", exact: true })
+      .boundingBox();
     const files = await page.locator(".file-navigation").boundingBox();
 
     // Then files occupy the left seventy percent of the available width
@@ -281,7 +414,9 @@ test.describe("File comments", () => {
     // Given file navigation and review controls
     // When their row positions are measured
     const files = await page.locator(".file-navigation").boundingBox();
-    const stats = await page.getByRole("navigation", { name: "File review controls", exact: true }).boundingBox();
+    const stats = await page
+      .getByRole("navigation", { name: "File review controls", exact: true })
+      .boundingBox();
 
     // Then review controls no longer consume a separate row
     expect(stats!.y).toEqual(files!.y);
@@ -290,7 +425,9 @@ test.describe("File comments", () => {
   test("the repo and PR number beneath the title link to GitHub", async () => {
     // Given a loaded PR
     // When the metadata beneath its title is shown
-    const link = page.locator(".review-metadata").getByRole("link", { name: "example/repo #1", exact: true });
+    const link = page
+      .locator(".review-metadata")
+      .getByRole("link", { name: "example/repo #1", exact: true });
 
     // Then the metadata opens the same PR on GitHub
     await expect(link).toHaveAttribute("href", "https://github.com/example/repo/pull/1");
@@ -302,7 +439,9 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // Then only the modal title is rendered as a heading
-    await expect(page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("heading")).toHaveText(["File comments"]);
+    await expect(
+      page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("heading"),
+    ).toHaveText(["File comments"]);
   });
 
   test("the comment count and shortcuts sit above the comments", async () => {
@@ -324,7 +463,9 @@ test.describe("File comments", () => {
 
     // When resolve is pressed
     await page.keyboard.press("r");
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toHaveAttribute("data-resolved", "");
 
     // Then GitHub receives the original thread ID and explicit resolved state
     await expect.poll(() => resolutionWrites).toEqual([{ id: "thread-2", resolved: true }]);
@@ -337,10 +478,17 @@ test.describe("File comments", () => {
 
     // When it is resolved
     await page.keyboard.press("r");
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toHaveAttribute("data-resolved", "");
 
     // Then its full message previews are collapsed
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).locator(".file-comment-message")).toHaveCount(0);
+    await expect(
+      page
+        .locator(".file-comment-thread")
+        .filter({ hasText: "Orphaned discussion" })
+        .locator(".file-comment-message"),
+    ).toHaveCount(0);
   });
 
   test("u leaves the selected resolved thread unchanged in the list", async () => {
@@ -354,7 +502,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("u");
 
     // Then the original discussion remains resolved
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toHaveAttribute("data-resolved", "");
   });
 
   test("Enter opens a collapsed resolved thread for reading", async () => {
@@ -368,7 +518,10 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
 
     // Then the complete discussion is readable inside the same modal
-    await expect(page.locator(".comment-detail .discussion-comment .markdown-text")).toHaveText(["Orphaned discussion", "An older reply"]);
+    await expect(page.locator(".comment-detail .discussion-comment .markdown-text")).toHaveText([
+      "Orphaned discussion",
+      "An older reply",
+    ]);
   });
 
   test("r resolves a drilled-in thread without discarding its reply draft", async () => {
@@ -376,7 +529,9 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this while resolving");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Keep this while resolving");
     // And focus is outside the text field
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
 
@@ -385,7 +540,9 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Unresolve thread", exact: true }).waitFor();
 
     // Then the draft remains in the open thread
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this while resolving");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this while resolving",
+    );
   });
 
   test("u unresolves a drilled-in thread", async () => {
@@ -420,7 +577,12 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Close activity", exact: true }).click();
 
     // Then the thread remains expanded with its reply
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).locator(".file-comment-message > .markdown-text")).toHaveText(["Orphaned discussion", "An older reply"]);
+    await expect(
+      page
+        .locator(".file-comment-thread")
+        .filter({ hasText: "Orphaned discussion" })
+        .locator(".file-comment-message > .markdown-text"),
+    ).toHaveText(["Orphaned discussion", "An older reply"]);
   });
 
   test("resolution shortcuts respect GitHub permissions", async () => {
@@ -450,7 +612,9 @@ test.describe("File comments", () => {
       await activity(page, "Activity: Saving or syncing (1)").waitFor();
 
       // Then the selected thread is already collapsed
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toHaveAttribute("data-resolved", "");
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+      ).toHaveAttribute("data-resolved", "");
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -475,7 +639,12 @@ test.describe("File comments", () => {
       await page.keyboard.press("Escape");
 
       // Then the messages expand without waiting for the server
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).locator(".file-comment-message > .markdown-text")).toHaveText(["Orphaned discussion", "An older reply"]);
+      await expect(
+        page
+          .locator(".file-comment-thread")
+          .filter({ hasText: "Orphaned discussion" })
+          .locator(".file-comment-message > .markdown-text"),
+      ).toHaveText(["Orphaned discussion", "An older reply"]);
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -519,11 +688,16 @@ test.describe("File comments", () => {
       // When the reader resolves and immediately reopens the same thread
       await page.keyboard.press("r");
       await page.keyboard.press("u");
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
     await activity(page, "Activity: Saved").waitFor();
 
     // Then the final server state follows the reader's latest intent
-    expect(resolutionWrites).toEqual([{ id: "thread-1", resolved: true }, { id: "thread-1", resolved: false }]);
+    expect(resolutionWrites).toEqual([
+      { id: "thread-1", resolved: true },
+      { id: "thread-1", resolved: false },
+    ]);
   });
 
   test("reopening the modal retains a pending optimistic change", async () => {
@@ -540,7 +714,9 @@ test.describe("File comments", () => {
       await page.getByRole("button", { name: /^Comments \(/ }).click();
 
       // Then the unresolved server snapshot does not undo the pending collapse
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Current discussion" })).toHaveAttribute("data-resolved", "");
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }),
+      ).toHaveAttribute("data-resolved", "");
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -585,28 +761,38 @@ test.describe("File comments", () => {
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Biff menu", exact: true }).click();
       await page.getByRole("link", { name: "Working Copies", exact: true }).click();
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
 
     // Then the app shell retains the failed save and its retry action
     await activity(page, "Activity: 1 operation needs attention").click();
     // Other entries, such as seen-hunk history, may be listed too.
-    await expect(page.locator(".activity-entry").filter({ hasText: "Save failed after leaving" })).toHaveText("Thread src/example.ts:1Save failed after leavingRetry");
+    await expect(
+      page.locator(".activity-entry").filter({ hasText: "Save failed after leaving" }),
+    ).toHaveText("Thread src/example.ts:1Save failed after leavingRetry");
   });
 
   test("a refresh failure does not roll back an acknowledged save", async () => {
     // Given the resolution can save but its follow-up refresh will fail
-    api["pr.conversation"] = () => { throw new Error("Refresh unavailable"); };
+    api["pr.conversation"] = () => {
+      throw new Error("Refresh unavailable");
+    };
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
 
     // When the resolution is acknowledged and the refresh fails
-    const refresh = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.conversation") && !response.ok());
+    const refresh = page.waitForResponse(
+      (response) => response.url().includes("/api/trpc/pr.conversation") && !response.ok(),
+    );
     await page.keyboard.press("r");
     await refresh;
     // The refresh belongs to the review, so the shell reports it behind the open modal.
     await shellActivity(page, "Activity: 1 operation needs attention").waitFor();
 
     // Then the server-acknowledged resolution stays collapsed
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Current discussion" })).toHaveAttribute("data-resolved", "");
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }),
+    ).toHaveAttribute("data-resolved", "");
   });
 
   test("unsaved work is protected from an accidental browser reload", async () => {
@@ -619,7 +805,13 @@ test.describe("File comments", () => {
     try {
       // When the browser checks whether it can unload the app
       // Then the pending write requests an unsaved-work warning
-      await expect.poll(() => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toEqual(true);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+          ),
+        )
+        .toEqual(true);
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -633,7 +825,15 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then every current discussion appears before the orphaned discussions
-    await expect(page.locator(".file-comments-body .file-comment-message > .markdown-text")).toHaveText(["Current discussion", "Other file discussion", "Orphaned discussion", "An older reply", "Discussion on a missing file"]);
+    await expect(
+      page.locator(".file-comments-body .file-comment-message > .markdown-text"),
+    ).toHaveText([
+      "Current discussion",
+      "Other file discussion",
+      "Orphaned discussion",
+      "An older reply",
+      "Discussion on a missing file",
+    ]);
   });
 
   test("j reclaims diff focus after closing file comments", async () => {
@@ -646,7 +846,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("j");
 
     // Then focus belongs to the diff rather than the toolbar button
-    await expect(page.getByRole("main", { name: "Diff reading surface", exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface", exact: true }),
+    ).toBeFocused();
   });
 
   test("k clears focus from other toolbar buttons", async () => {
@@ -657,7 +859,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("k");
 
     // Then the reading surface takes keyboard focus
-    await expect(page.getByRole("main", { name: "Diff reading surface", exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface", exact: true }),
+    ).toBeFocused();
   });
 
   test("Space reviews the hunk after j resumes reading", async () => {
@@ -667,11 +871,15 @@ test.describe("File comments", () => {
     await page.keyboard.press("j");
 
     // When Space is pressed
-    const request = page.waitForRequest((request) => request.url().includes("/api/trpc/review.saveApprovals"));
+    const request = page.waitForRequest((request) =>
+      request.url().includes("/api/trpc/review.saveApprovals"),
+    );
     await page.keyboard.press("Space");
 
     // Then it reviews the selected hunk instead of reopening comments
-    expect((await request).postDataJSON()).toMatchObject({ changes: [{ identity: { path: "src/example.ts" }, reviewed: true }] });
+    expect((await request).postDataJSON()).toMatchObject({
+      changes: [{ identity: { path: "src/example.ts" }, reviewed: true }],
+    });
   });
 
   test("Space still activates a deliberately focused comments button", async () => {
@@ -692,14 +900,18 @@ test.describe("File comments", () => {
     // And a reply composed inside file comments
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Save this in the background");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Save this in the background");
 
     try {
       // When the reply is submitted
       await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
 
       // Then the next thread is ready inside the still-open file-comments browser
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+      ).toBeFocused();
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -719,7 +931,9 @@ test.describe("File comments", () => {
     // And a new inline comment
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("c");
-    await page.getByRole("combobox", { name: "Inline comment", exact: true }).fill("A new background comment");
+    await page
+      .getByRole("combobox", { name: "Inline comment", exact: true })
+      .fill("A new background comment");
 
     try {
       // When it is submitted
@@ -745,7 +959,9 @@ test.describe("File comments", () => {
     // And a reply is submitted from file comments
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Do not lose or duplicate this reply");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Do not lose or duplicate this reply");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await activity(page, /Activity: .*attention/).click();
     await page.getByText("Publication interrupted", { exact: true }).waitFor();
@@ -755,7 +971,10 @@ test.describe("File comments", () => {
     await activity(page, "Activity: Saved").waitFor();
 
     // Then the same immutable submission is retried
-    expect(attempts).toEqual([{ id: expect.any(String), body: { body: "Do not lose or duplicate this reply", replyTo: 1 } }, attempts[0]]);
+    expect(attempts).toEqual([
+      { id: expect.any(String), body: { body: "Do not lose or duplicate this reply", replyTo: 1 } },
+      attempts[0],
+    ]);
   });
 
   test("an old background completion does not clear a newer reply draft", async () => {
@@ -768,34 +987,51 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     // And the reader has opened the thread again and typed different text
     await page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).click();
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this newer draft");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Keep this newer draft");
 
     // When the older publication succeeds
     held.resolve();
     await activity(page, "Activity: Saved").waitFor();
 
     // Then the newer text remains in its open composer
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this newer draft");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this newer draft",
+    );
   });
   test("a neighboring file's unread badge opens its file comments", async () => {
     // Given the first file is selected and the neighboring file has an unread thread
     // When the neighboring file's badge is clicked
-    await page.getByRole("button", { name: "1 unread threads in src/other.ts", exact: true }).click();
+    await page
+      .getByRole("button", { name: "1 unread threads in src/other.ts", exact: true })
+      .click();
 
     // Then file comments opens with that file's thread focused
-    await expect(page.getByRole("dialog", { name: "File comments", exact: true }).locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
+    await expect(
+      page
+        .getByRole("dialog", { name: "File comments", exact: true })
+        .locator(".file-comment-thread")
+        .filter({ hasText: "Other file discussion" }),
+    ).toBeFocused();
   });
   test("resolving acknowledges the root comment and every reply", async () => {
     // Given an unread thread with a root comment and a reply
     await page.keyboard.press("Shift+C");
     await focusOrphanedThread(page);
-    const receipt = page.waitForRequest((request) => request.url().includes("/api/trpc/pr.resolveThread"));
+    const receipt = page.waitForRequest((request) =>
+      request.url().includes("/api/trpc/pr.resolveThread"),
+    );
 
     // When the reader explicitly resolves the thread
     await page.keyboard.press("r");
 
     // Then both displayed comments receive durable read receipts
-    expect((await receipt).postDataJSON()).toMatchObject({ id: "thread-2", resolved: true, keys: ["github:2", "github:3"] });
+    expect((await receipt).postDataJSON()).toMatchObject({
+      id: "thread-2",
+      resolved: true,
+      keys: ["github:2", "github:3"],
+    });
   });
 
   test("resolving clears unread state before background saves complete", async () => {
@@ -810,10 +1046,19 @@ test.describe("File comments", () => {
 
     try {
       // When its Resolve thread button is clicked
-      await page.locator(".file-comment-card").filter({ hasText: "Orphaned discussion" }).getByRole("button", { name: "Resolve thread", exact: true }).click();
+      await page
+        .locator(".file-comment-card")
+        .filter({ hasText: "Orphaned discussion" })
+        .getByRole("button", { name: "Resolve thread", exact: true })
+        .click();
 
       // Then the retained thread no longer shows an unread indicator
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }).getByText("Unread", { exact: true })).toHaveCount(0);
+      await expect(
+        page
+          .locator(".file-comment-thread")
+          .filter({ hasText: "Orphaned discussion" })
+          .getByText("Unread", { exact: true }),
+      ).toHaveCount(0);
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -847,7 +1092,9 @@ test.describe("File comments", () => {
       await page.keyboard.press("Space");
 
       // Then focus advances before GitHub acknowledges the save
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+      ).toBeFocused();
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -894,10 +1141,27 @@ test.describe("File comments", () => {
   test("g focuses an already-reviewed later hunk in another file", async () => {
     // Given a comment on the reviewed second hunk of another file
     conversation.inline.find((comment) => comment.id === 5)!.line = 20;
-    const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`).join("");
+    const patch = ["src/example.ts", "src/other.ts"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`,
+      )
+      .join("");
     const blocks = await identifyChanges(parseInput(patch, false));
-    api["review.approvals"] = () => blocks.filter((block) => block.path === "src/other.ts" && block.newLine === 20).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
-    api["pr.review"] = () => prReviewFixture({ pr: { title: "Later hunk", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
+    api["review.approvals"] = () =>
+      blocks
+        .filter((block) => block.path === "src/other.ts" && block.newLine === 20)
+        .map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
+    api["pr.review"] = () =>
+      prReviewFixture({
+        pr: {
+          title: "Later hunk",
+          user: { login: "author" },
+          head: { sha: "a".repeat(40) },
+          base: { sha: "b".repeat(40) },
+        },
+        patch,
+      });
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Shift+C");
@@ -913,10 +1177,32 @@ test.describe("File comments", () => {
   test("g reveals a comment line omitted from the patch context", async () => {
     // Given a current comment between distant hunks
     conversation.inline[0].line = 12;
-    const oldFile = { name: "src/example.ts", contents: Array.from({ length: 30 }, (_, index) => `const line${index + 1} = 0;\n`).join("") };
-    const newFile = { ...oldFile, contents: oldFile.contents.replace("line1 = 0", "line1 = 1").replace("line30 = 0", "line30 = 1") };
-    const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents);
-    api["pr.review"] = () => prReviewFixture({ pr: { title: "Omitted context", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
+    const oldFile = {
+      name: "src/example.ts",
+      contents: Array.from({ length: 30 }, (_, index) => `const line${index + 1} = 0;\n`).join(""),
+    };
+    const newFile = {
+      ...oldFile,
+      contents: oldFile.contents
+        .replace("line1 = 0", "line1 = 1")
+        .replace("line30 = 0", "line30 = 1"),
+    };
+    const patch = createTwoFilesPatch(
+      oldFile.name,
+      newFile.name,
+      oldFile.contents,
+      newFile.contents,
+    );
+    api["pr.review"] = () =>
+      prReviewFixture({
+        pr: {
+          title: "Omitted context",
+          user: { login: "author" },
+          head: { sha: "a".repeat(40) },
+          base: { sha: "b".repeat(40) },
+        },
+        patch,
+      });
     serveContents(api, () => ({ oldFile, newFile }));
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
@@ -931,12 +1217,41 @@ test.describe("File comments", () => {
   test("a deferred import render cannot undo a comment jump into a hydrated file", async () => {
     // Given a file with folded imports, a first unreviewed hunk, and a later reviewed comment
     conversation.inline[0].line = 90;
-    const oldFile = { name: "src/example.ts", contents: ['import {', '  useState,', '} from "react";', ...Array.from({ length: 107 }, (_, index) => `const line${index + 4} = 0;`)].join("\n") + "\n" };
-    const newFile = { ...oldFile, contents: oldFile.contents.replace("useState,", "useMemo,").replace("line78 = 0", "line78 = 1").replace("line90 = 0", "line90 = 1") };
-    const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents) + createTwoFilesPatch("src/other.ts", "src/other.ts", "old value\n", "new value\n");
+    const oldFile = {
+      name: "src/example.ts",
+      contents:
+        [
+          "import {",
+          "  useState,",
+          '} from "react";',
+          ...Array.from({ length: 107 }, (_, index) => `const line${index + 4} = 0;`),
+        ].join("\n") + "\n",
+    };
+    const newFile = {
+      ...oldFile,
+      contents: oldFile.contents
+        .replace("useState,", "useMemo,")
+        .replace("line78 = 0", "line78 = 1")
+        .replace("line90 = 0", "line90 = 1"),
+    };
+    const patch =
+      createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents) +
+      createTwoFilesPatch("src/other.ts", "src/other.ts", "old value\n", "new value\n");
     const blocks = await identifyChanges(parseInput(patch, false));
-    api["review.approvals"] = () => blocks.filter((block) => block.newLine === 90).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
-    api["pr.review"] = () => prReviewFixture({ pr: { title: "Hydrated imports", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
+    api["review.approvals"] = () =>
+      blocks
+        .filter((block) => block.newLine === 90)
+        .map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
+    api["pr.review"] = () =>
+      prReviewFixture({
+        pr: {
+          title: "Hydrated imports",
+          user: { login: "author" },
+          head: { sha: "a".repeat(40) },
+          base: { sha: "b".repeat(40) },
+        },
+        patch,
+      });
     serveContents(api, (path) => {
       if (path !== oldFile.name) throw new Error("No source fixture");
       return { oldFile, newFile };
@@ -962,7 +1277,12 @@ test.describe("File comments", () => {
     // Given an outdated comment between the current hunks of another file
     conversation.inline.find((comment) => comment.id === 5)!.line = null;
     conversation.inline.find((comment) => comment.id === 5)!.original_line = 18;
-    const patch = ["src/example.ts", "src/other.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`).join("");
+    const patch = ["src/example.ts", "src/other.ts"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`,
+      )
+      .join("");
     await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
@@ -972,7 +1292,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("g");
 
     // Then the closest current hunk is focused in that file
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText("new target");
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText("new target");
   });
 
   test("Go to code follows an outdated comment's renamed file", async () => {
@@ -981,8 +1303,9 @@ test.describe("File comments", () => {
     comment.path = "src/old-other.ts";
     comment.line = null;
     comment.original_line = 100;
-    const patch = "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n"
-      + "diff --git a/src/old-other.ts b/src/other.ts\nsimilarity index 50%\nrename from src/old-other.ts\nrename to src/other.ts\n--- a/src/old-other.ts\n+++ b/src/other.ts\n@@ -20 +20 @@\n-old renamed\n+new renamed\n";
+    const patch =
+      "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n" +
+      "diff --git a/src/old-other.ts b/src/other.ts\nsimilarity index 50%\nrename from src/old-other.ts\nrename to src/other.ts\n--- a/src/old-other.ts\n+++ b/src/other.ts\n@@ -20 +20 @@\n-old renamed\n+new renamed\n";
     await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
@@ -1000,7 +1323,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("Shift+C");
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this while checking the code");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Keep this while checking the code");
     // And keyboard focus is outside the reply field
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
 
@@ -1010,14 +1335,19 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: /^Comments \(/ }).click();
 
     // Then its original draft remains in the embedded thread
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this while checking the code");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this while checking the code",
+    );
   });
 
   test("g stays in comments when an outdated file is absent from the review", async () => {
     // Given an outdated discussion whose file disappeared
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
-    await page.locator(".file-comment-thread").filter({ hasText: "Discussion on a missing file" }).focus();
+    await page
+      .locator(".file-comment-thread")
+      .filter({ hasText: "Discussion on a missing file" })
+      .focus();
 
     // When the reader tries to go to its code
     await page.keyboard.press("g");
@@ -1030,8 +1360,9 @@ test.describe("File comments", () => {
     // Given an outdated comment on a file now showing only a mode change
     conversation.inline.find((comment) => comment.id === 5)!.line = null;
     conversation.inline.find((comment) => comment.id === 5)!.original_line = 50;
-    const patch = "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n"
-      + "diff --git a/src/other.ts b/src/other.ts\nold mode 100644\nnew mode 100755\n";
+    const patch =
+      "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n" +
+      "diff --git a/src/other.ts b/src/other.ts\nold mode 100644\nnew mode 100755\n";
     await loadCommentJumpPatch(page, api, patch);
     await page.keyboard.press("Shift+C");
     await page.getByRole("button", { name: /^Entire review/ }).click();
@@ -1048,7 +1379,11 @@ test.describe("File comments", () => {
     // Given an outdated old-side comment beyond the current deletion block
     conversation.inline[1].side = "LEFT";
     conversation.inline[1].original_line = 100;
-    await loadCommentJumpPatch(page, api, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old start\n+new start\n@@ -10,2 +10 @@\n-old first\n-old last\n+new value\n");
+    await loadCommentJumpPatch(
+      page,
+      api,
+      "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old start\n+new start\n@@ -10,2 +10 @@\n-old first\n-old last\n+new value\n",
+    );
     await page.keyboard.press("Shift+C");
     await focusOrphanedThread(page);
 
@@ -1062,7 +1397,11 @@ test.describe("File comments", () => {
   test("review-wide comments retain best-effort navigation for outdated lines", async () => {
     // Given an outdated comment between two current hunks
     conversation.inline[1].original_line = 18;
-    await loadCommentJumpPatch(page, api, "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n");
+    await loadCommentJumpPatch(
+      page,
+      api,
+      "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n",
+    );
     // And the review-wide modal is open rather than the viewer's file modal
     await page.goto("/pr/example/repo/1?comments=unread");
     await focusOrphanedThread(page);
@@ -1083,7 +1422,9 @@ test.describe("File comments", () => {
     await page.keyboard.press("j");
 
     // Then the next thread is focused
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toBeFocused();
   });
 
   test("Space still toggles the focused unread checkbox", async () => {
@@ -1104,7 +1445,10 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog").getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .click();
 
     // When the reader resumes message navigation from the shared header
     await page.keyboard.press("j");
@@ -1133,15 +1477,22 @@ test.describe("File comments", () => {
     await page.keyboard.press("Shift+C");
     await page.keyboard.press("r");
     const modal = page.getByRole("dialog", { name: "File comments", exact: true });
-    await modal.getByRole("button", { name: "Activity: Saving or syncing (1)", exact: true }).waitFor();
+    await modal
+      .getByRole("button", { name: "Activity: Saving or syncing (1)", exact: true })
+      .waitFor();
 
     try {
       // When the modal closes before the request completes
       await page.keyboard.press("Escape");
 
       // Then its pending work is owned by the shell header
-      await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute("data-activity-state", "saving");
-    } finally { held.resolve(); }
+      await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute(
+        "data-activity-state",
+        "saving",
+      );
+    } finally {
+      held.resolve();
+    }
   });
 
   test("Escape closes activity without closing its parent dialog", async () => {
@@ -1153,7 +1504,9 @@ test.describe("File comments", () => {
 
     // When the reader dismisses the activity panel
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Close activity", exact: true }).waitFor({ state: "hidden" });
+    await page
+      .getByRole("button", { name: "Close activity", exact: true })
+      .waitFor({ state: "hidden" });
 
     // Then the comments modal stays open
     await expect(modal).toBeVisible();
@@ -1162,7 +1515,10 @@ test.describe("File comments", () => {
   test("question-mark help belongs to the nested activity panel", async () => {
     // Given focus in an activity panel inside a native modal
     await page.keyboard.press("Shift+C");
-    await page.getByRole("dialog", { name: "File comments", exact: true }).getByRole("button", { name: /^Activity:/ }).click();
+    await page
+      .getByRole("dialog", { name: "File comments", exact: true })
+      .getByRole("button", { name: /^Activity:/ })
+      .click();
     const activity = page.getByRole("dialog", { name: "Activity", exact: true });
 
     // When the reader requests keyboard help
@@ -1170,14 +1526,20 @@ test.describe("File comments", () => {
 
     // Then only the activity panel's help expands
     await expect(page.locator('.shortcuts-toggle[aria-expanded="true"]')).toHaveCount(1);
-    await expect(activity.getByRole("button", { name: "Keyboard shortcuts", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      activity.getByRole("button", { name: "Keyboard shortcuts", exact: true }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
   test("thread previews use the same reading size for roots and replies", async () => {
     // Given current and outdated discussions with a reply
     // When the comments browser opens
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     // Then preview prose keeps its reading size at every thread depth
-    expect(await page.locator(".file-comment-message > .markdown-text").evaluateAll((messages) => messages.map((message) => getComputedStyle(message).fontSize))).toEqual(["16px", "16px", "16px"]);
+    expect(
+      await page
+        .locator(".file-comment-message > .markdown-text")
+        .evaluateAll((messages) => messages.map((message) => getComputedStyle(message).fontSize)),
+    ).toEqual(["16px", "16px", "16px"]);
   });
 
   test("reply composers use the review prose reading size", async () => {
@@ -1186,13 +1548,16 @@ test.describe("File comments", () => {
     // When a thread opens for reply
     await page.keyboard.press("Enter");
     // Then composing is as readable as the published comment
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveCSS("font-size", "16px");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveCSS(
+      "font-size",
+      "16px",
+    );
   });
 
   test("Left returns from a comment-to-code jump to the exact reading side", async () => {
     // Given an old-side reading coordinate before opening comments
     await page.keyboard.press("d");
-    await page.locator('[data-content] > [data-line]').filter({ hasText: "old value" }).click();
+    await page.locator("[data-content] > [data-line]").filter({ hasText: "old value" }).click();
     await page.locator("[data-biff-focused]").filter({ hasText: "old value" }).waitFor();
     // And another file's comment is selected
     await page.keyboard.press("Shift+C");
@@ -1215,11 +1580,21 @@ test.describe("File comments", () => {
     await modal.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).focus();
     try {
       // When the reader clicks Resolve thread and continues down without clicking help
-      await modal.locator(".file-comment-card").filter({ hasText: "Current discussion" }).getByRole("button", { name: "Resolve thread", exact: true }).click();
-      await modal.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).locator(".file-comment-resolved").waitFor();
+      await modal
+        .locator(".file-comment-card")
+        .filter({ hasText: "Current discussion" })
+        .getByRole("button", { name: "Resolve thread", exact: true })
+        .click();
+      await modal
+        .locator(".file-comment-thread")
+        .filter({ hasText: "Current discussion" })
+        .locator(".file-comment-resolved")
+        .waitFor();
       await page.keyboard.press("j");
       // Then the next thread receives focus before the save finishes
-      await expect(modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
+      await expect(
+        modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }),
+      ).toBeFocused();
     } finally {
       held.resolve();
       await activity(page, "Activity: Saved").waitFor();
@@ -1232,11 +1607,17 @@ test.describe("File comments", () => {
     const modal = page.getByRole("dialog", { name: "Review comments", exact: true });
     await focusOrphanedThread(page);
     // When the reader clicks Resolve thread, lets it save, and continues up
-    await modal.locator(".file-comment-card").filter({ hasText: "Orphaned discussion" }).getByRole("button", { name: "Resolve thread", exact: true }).click();
+    await modal
+      .locator(".file-comment-card")
+      .filter({ hasText: "Orphaned discussion" })
+      .getByRole("button", { name: "Resolve thread", exact: true })
+      .click();
     await activity(page, "Activity: Saved").waitFor();
     await page.keyboard.press("k");
     // Then the previous thread receives focus without clicking help
-    await expect(modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" })).toBeFocused();
+    await expect(
+      modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }),
+    ).toBeFocused();
   });
 });
 
@@ -1247,7 +1628,16 @@ async function focusOrphanedThread(page: Page) {
 
 /** Replace only the review diff so navigation tests keep the same discussion fixtures. */
 async function loadCommentJumpPatch(page: Page, api: ApiHandlers, patch: string) {
-  api["pr.review"] = () => prReviewFixture({ pr: { title: "Outdated comment navigation", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch });
+  api["pr.review"] = () =>
+    prReviewFixture({
+      pr: {
+        title: "Outdated comment navigation",
+        user: { login: "author" },
+        head: { sha: "a".repeat(40) },
+        base: { sha: "b".repeat(40) },
+      },
+      patch,
+    });
   await page.reload();
   await page.locator("[data-biff-focused]").waitFor();
 }

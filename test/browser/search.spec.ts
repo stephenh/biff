@@ -4,18 +4,53 @@ import { localReviewFixture, fakeApi, serveContents } from "./fixtures/fakeApi";
 test.describe("Review search", () => {
   let browser: Browser;
   let page: Page;
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Search fixture" };
-    const patch = 'diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-const before = 1;\n+const useFeature = 2;\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-import { oldFeature } from "flags";\n+import { useFeature } from "flags";\n';
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Search fixture",
+    };
+    const patch =
+      'diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-const before = 1;\n+const useFeature = 2;\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-import { oldFeature } from "flags";\n+import { useFeature } from "flags";\n';
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    serveContents(await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), (path) => path === "first.ts"
-          ? { oldFile: { name: path, contents: "const before = 1;\n" }, newFile: { name: path, contents: "const useFeature = 2;\n" } }
-          : { oldFile: { name: path, contents: 'import { oldFeature } from "flags";\nconst hiddenSymbol = 3;\n' }, newFile: { name: path, contents: 'import { useFeature } from "flags";\nconst hiddenSymbol = 3;\n' } });
+    serveContents(
+      await fakeApi(page, {
+        "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+      }),
+      (path) =>
+        path === "first.ts"
+          ? {
+              oldFile: { name: path, contents: "const before = 1;\n" },
+              newFile: { name: path, contents: "const useFeature = 2;\n" },
+            }
+          : {
+              oldFile: {
+                name: path,
+                contents: 'import { oldFeature } from "flags";\nconst hiddenSymbol = 3;\n',
+              },
+              newFile: {
+                name: path,
+                contents: 'import { useFeature } from "flags";\nconst hiddenSymbol = 3;\n',
+              },
+            },
+    );
     await page.goto("/workspaces/fixture");
     // The SPA installs review shortcuts after loading the review, not when the document first loads.
     await page.locator("[data-biff-focused]").waitFor();
@@ -37,7 +72,9 @@ test.describe("Review search", () => {
     // When its result is selected
     await page.locator(".search-result").filter({ hasText: "import" }).click();
     // Then the import becomes the selected diff line
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText('import { useFeature } from "flags";');
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText('import { useFeature } from "flags";');
   });
 
   test("reveals omitted source context", async () => {
@@ -47,7 +84,9 @@ test.describe("Review search", () => {
     // When the second file's hidden result is selected
     await page.locator(".search-result").last().click();
     // Then hydration reveals and selects the requested source line
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText("const hiddenSymbol = 3;");
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText("const hiddenSymbol = 3;");
   });
 
   test("finds files and closes with Escape", async () => {
@@ -73,7 +112,9 @@ test.describe("Review search", () => {
     await page.locator(".search-result").filter({ hasText: "import" }).click();
 
     // Then the other file's matching line is selected
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText('import { useFeature } from "flags";');
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText('import { useFeature } from "flags";');
   });
 
   test("j previews the next match without closing search", async () => {
@@ -86,7 +127,9 @@ test.describe("Review search", () => {
     await page.keyboard.press("j");
 
     // Then its source line is selected in the main view
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText('import { useFeature } from "flags";');
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText('import { useFeature } from "flags";');
   });
 
   test("Enter closes search and reopening restores the selected option", async () => {
@@ -118,7 +161,9 @@ test.describe("Review search", () => {
     await page.keyboard.press("k");
 
     // Then the first file's match is selected in the main view
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText("const useFeature = 2;");
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText("const useFeature = 2;");
   });
 
   test("search navigation retains its selection after clicking help", async () => {
@@ -127,7 +172,10 @@ test.describe("Review search", () => {
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("j");
-    await page.getByRole("dialog", { name: "Find in review", exact: true }).getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Find in review", exact: true })
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .click();
 
     // When the reader moves to the preceding result
     await page.keyboard.press("k");
@@ -170,7 +218,11 @@ test.describe("Review search", () => {
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("j");
-    await page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]").filter({ hasText: "import" }).waitFor();
+    await page
+      .getByRole("main", { name: "Diff reading surface" })
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "import" })
+      .waitFor();
     // Then the original browser entry is unchanged
     await expect(page).toHaveURL(origin);
   });
@@ -186,7 +238,9 @@ test.describe("Review search", () => {
     await page.getByRole("dialog", { name: "Find in review" }).waitFor({ state: "detached" });
     await page.keyboard.press("ArrowLeft");
     // Then Back restores the pre-search file and line, not the last preview
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText("const useFeature = 2;");
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText("const useFeature = 2;");
   });
 
   test("search previews do not add browser entries", async () => {
@@ -210,7 +264,11 @@ test.describe("Review search", () => {
     await page.getByRole("dialog", { name: "Find in review" }).waitFor({ state: "detached" });
     // And the reader returns to the first file
     await page.keyboard.press("ArrowLeft");
-    await page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]").filter({ hasText: "const useFeature" }).waitFor();
+    await page
+      .getByRole("main", { name: "Diff reading surface" })
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "const useFeature" })
+      .waitFor();
     // When reopening search previews and accepts its remembered result
     await page.keyboard.press("Control+f");
     await page.locator(".search-result").last().focus();
@@ -218,6 +276,8 @@ test.describe("Review search", () => {
     await page.getByRole("dialog", { name: "Find in review" }).waitFor({ state: "detached" });
     await page.keyboard.press("ArrowLeft");
     // Then Back returns to the actual origin, not the automatic preview
-    await expect(page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]")).toHaveText("const useFeature = 2;");
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
+    ).toHaveText("const useFeature = 2;");
   });
 });

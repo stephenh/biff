@@ -2,7 +2,11 @@ import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { Inbox } from "../../server/inbox";
-import { beginHunkReconciliation, hunkApprovals, updateHunkApprovals } from "../../server/logicalHunks";
+import {
+  beginHunkReconciliation,
+  hunkApprovals,
+  updateHunkApprovals,
+} from "../../server/logicalHunks";
 import { recordPrHunks } from "../../server/prComparison";
 import { recordPullRequest, findReview } from "../../server/reviewStore";
 import { acknowledgeReviewChanges, reviewChangesStatus } from "../../server/reviewChanges";
@@ -29,29 +33,72 @@ describe("reviewChanges", () => {
     reviewRequested = false;
     current = comparison(firstHead, "after");
     inbox = new Inbox(storage, "me", {
-      dashboard: async () => current.pr.state === "open" ? [summary(current)] : [],
-      trackedPullRequests: async () => [{ pr: summary(current), state: current.pr.state === "open" ? "OPEN" : "CLOSED", view: "requested" }],
+      dashboard: async () => (current.pr.state === "open" ? [summary(current)] : []),
+      trackedPullRequests: async () => [
+        {
+          pr: summary(current),
+          state: current.pr.state === "open" ? "OPEN" : "CLOSED",
+          view: "requested",
+        },
+      ],
       dashboardActivity: async () => {
         await reconcile();
-        return { head: current.pr.head.sha, headAuthor: "author", checks: "Passing", reviewDecision: "APPROVED", reviewRequested,
-          approvers: reviews.some((review) => review.state === "APPROVED") ? ["me"] : [], events: [], conversation: { comments: [], inline: [], reviews } };
+        return {
+          head: current.pr.head.sha,
+          headAuthor: "author",
+          checks: "Passing",
+          reviewDecision: "APPROVED",
+          reviewRequested,
+          approvers: reviews.some((review) => review.state === "APPROVED") ? ["me"] : [],
+          events: [],
+          conversation: { comments: [], inline: [], reviews },
+        };
       },
       syncThreads: reconcile,
       removeReviewRequest: async () => {},
     });
     await inbox.refresh("requested");
   });
-  afterEach(async () => { await inbox.drain(); await storage.close(); });
+  afterEach(async () => {
+    await inbox.drain();
+    await storage.close();
+  });
 
   /** Exercise the same classified comparison used by dashboard thread synchronization. */
   async function reconcile() {
-    await recordPullRequest(storage, id, [current.pr.head.sha], current.pr.state === "closed", current.pr.head.sha);
-    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents: "after" } }) }, id, current, beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"));
+    await recordPullRequest(
+      storage,
+      id,
+      [current.pr.head.sha],
+      current.pr.state === "closed",
+      current.pr.head.sha,
+    );
+    await recordPrHunks(
+      storage,
+      {
+        pullRequest: async () => current.pr,
+        contents: async () => ({
+          oldFile: { name: "example.ts", contents: "before" },
+          newFile: { name: "example.ts", contents: "after" },
+        }),
+      },
+      id,
+      current,
+      beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"),
+    );
   }
 
   /** Retain GitHub's receipt so later complete discussion snapshots do not remove the submitted review. */
   function publish(state = "APPROVED", head = current.pr.head.sha, version?: number) {
-    const review = { id: reviews.length + 1, user: { login: "me" }, body: "Reviewed", html_url: "https://github.com/example/repo/pull/1", state, commit_id: head, submitted_at: "2026-11-06T10:00:00Z" };
+    const review = {
+      id: reviews.length + 1,
+      user: { login: "me" },
+      body: "Reviewed",
+      html_url: "https://github.com/example/repo/pull/1",
+      state,
+      commit_id: head,
+      submitted_at: "2026-11-06T10:00:00Z",
+    };
     reviewRequested = false;
     reviews.push(review);
     inbox.recordReview(id, review, version === undefined ? undefined : { head, version });
@@ -97,7 +144,11 @@ describe("reviewChanges", () => {
     const deadline = inbox.queue("requested").items[0].personal.snoozeUntil;
 
     // When the next comparison adds only a lockfile change
-    current = { ...comparison(nextHead, "after"), patch: current.patch + patch("yarn.lock", "generated"), pr: { ...current.pr, head: { sha: nextHead, ref: "feature" }, changed_files: 2 } };
+    current = {
+      ...comparison(nextHead, "after"),
+      patch: current.patch + patch("yarn.lock", "generated"),
+      pr: { ...current.pr, head: { sha: nextHead, ref: "feature" }, changed_files: 2 },
+    };
     await inbox.refresh("requested");
 
     // Then the snooze remains intact
@@ -139,7 +190,10 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then the attention retains my prior review's context
-    expect(reviewChangesStatus(storage.db, id, "me")).toMatchObject({ viewerNewChanges: true, previousReviewState: "CHANGES_REQUESTED" });
+    expect(reviewChangesStatus(storage.db, id, "me")).toMatchObject({
+      viewerNewChanges: true,
+      previousReviewState: "CHANGES_REQUESTED",
+    });
   });
 
   test("code changes after a comment-only review also become work", async () => {
@@ -198,7 +252,10 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
     const version = reviewChangesStatus(storage.db, id, "me").newChangesVersion!;
     // And a newer comparison with additional code, even at the same head after a base update
-    current = { ...comparison(nextHead, "changed again"), pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } } };
+    current = {
+      ...comparison(nextHead, "changed again"),
+      pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } },
+    };
     await inbox.refresh("requested");
 
     // When an old acknowledgment arrives
@@ -241,10 +298,28 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const review = findReview(storage.db, id)!;
-    const hunks = storage.db.query<{ path: string; hash: string; old_line: number; new_line: number }, [string, string]>("SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?").all(review.id, nextHead);
+    const hunks = storage.db
+      .query<{ path: string; hash: string; old_line: number; new_line: number }, [string, string]>(
+        "SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?",
+      )
+      .all(review.id, nextHead);
 
     // When every current hunk is checked
-    await updateHunkApprovals(storage, reviewIdFor(storage, id), hunks.map((hunk) => ({ identity: { path: hunk.path, hash: hunk.hash, oldLine: hunk.old_line, newLine: hunk.new_line, duplicate: false }, reviewed: true })), nextHead);
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, id),
+      hunks.map((hunk) => ({
+        identity: {
+          path: hunk.path,
+          hash: hunk.hash,
+          oldLine: hunk.old_line,
+          newLine: hunk.new_line,
+          duplicate: false,
+        },
+        reviewed: true,
+      })),
+      nextHead,
+    );
     await hunkApprovals(storage, reviewIdFor(storage, id));
 
     // Then completion still needs an explicit acknowledgment or submitted review
@@ -256,7 +331,10 @@ describe("reviewChanges", () => {
     publish();
 
     // When the final closed comparison differs
-    current = { ...comparison(nextHead, "changed"), pr: { ...current.pr, state: "closed", head: { sha: nextHead, ref: "feature" } } };
+    current = {
+      ...comparison(nextHead, "changed"),
+      pr: { ...current.pr, state: "closed", head: { sha: nextHead, ref: "feature" } },
+    };
     await inbox.refresh("requested");
 
     // Then completed work does not acquire new review attention
@@ -284,7 +362,14 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // And GitHub's implicit review for a standalone inline comment
-    reviews.push({ id: 2, user: { login: "me" }, body: "", html_url: "https://github.com/example/repo/pull/1", state: "COMMENTED", commit_id: nextHead });
+    reviews.push({
+      id: 2,
+      user: { login: "me" },
+      body: "",
+      html_url: "https://github.com/example/repo/pull/1",
+      state: "COMMENTED",
+      commit_id: nextHead,
+    });
 
     // When the discussion refresh discovers that implicit review
     await inbox.refresh("requested");
@@ -298,7 +383,14 @@ describe("reviewChanges", () => {
     publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
-    const review = { id: 2, user: { login: "me" }, body: "", html_url: "https://github.com/example/repo/pull/1", state: "COMMENTED", commit_id: nextHead };
+    const review = {
+      id: 2,
+      user: { login: "me" },
+      body: "",
+      html_url: "https://github.com/example/repo/pull/1",
+      state: "COMMENTED",
+      commit_id: nextHead,
+    };
     reviews.push(review);
 
     // When Biff receives the explicit review submission receipt
@@ -316,7 +408,10 @@ describe("reviewChanges", () => {
     const deadline = inbox.queue("requested").items[0].personal.snoozeUntil;
 
     // When a truncated diff omits one of GitHub's reported changed files
-    current = { ...comparison(nextHead, "changed"), pr: { ...current.pr, head: { sha: nextHead, ref: "feature" }, changed_files: 2 } };
+    current = {
+      ...comparison(nextHead, "changed"),
+      pr: { ...current.pr, head: { sha: nextHead, ref: "feature" }, changed_files: 2 },
+    };
     await inbox.refresh("requested");
 
     // Then incomplete evidence cannot wake the review
@@ -348,17 +443,34 @@ describe("reviewChanges", () => {
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
-      if (args[2] !== "repos/example/repo/pulls/1/reviews") throw new Error(`Unexpected request: ${args.join(" ")}`);
+      if (args[2] !== "repos/example/repo/pulls/1/reviews")
+        throw new Error(`Unexpected request: ${args.join(" ")}`);
       started.resolve();
       await held.promise;
-      return JSON.stringify({ id: 2, state: "COMMENTED", body: "Reviewed", user: { login: "me" }, commit_id: nextHead, html_url: current.pr.html_url });
+      return JSON.stringify({
+        id: 2,
+        state: "COMMENTED",
+        body: "Reviewed",
+        user: { login: "me" },
+        commit_id: nextHead,
+        html_url: current.pr.html_url,
+      });
     }, storage);
     const api = createApi({ github, storage, inbox, workspaces: new Workspaces(storage) });
-    const submitted = apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "COMMENT", commitId: nextHead, body: "Reviewed", comments: [] });
+    const submitted = apiClient(api).pr.submitReview.mutate({
+      pr: { repo: "example/repo", number: 1 },
+      event: "COMMENT",
+      commitId: nextHead,
+      body: "Reviewed",
+      comments: [],
+    });
     await started.promise;
 
     // When new reviewable edits appear at the same head after a base update, before publication completes
-    current = { ...comparison(nextHead, "newer"), pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } } };
+    current = {
+      ...comparison(nextHead, "newer"),
+      pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } },
+    };
     await inbox.refresh("requested");
     held.resolve();
     await submitted;
@@ -372,7 +484,10 @@ describe("reviewChanges", () => {
     // When I submit a Comment review
     publish("COMMENTED");
     // Then the author handoff uses the existing latest-review timestamp
-    expect(inbox.queue("requested").items[0]).toMatchObject({ waitingOnAuthor: true, waitingSince: "2026-11-06T10:00:00Z" });
+    expect(inbox.queue("requested").items[0]).toMatchObject({
+      waitingOnAuthor: true,
+      waitingSince: "2026-11-06T10:00:00Z",
+    });
   });
 
   test("a Request changes review enters the Waiting filter", () => {
@@ -484,7 +599,14 @@ describe("reviewChanges", () => {
 
   test("a remote Comment review establishes Waiting on discussion refresh", async () => {
     // Given an open PR reviewed directly on GitHub
-    reviews.push({ id: 1, user: { login: "me" }, body: "Please adjust this", state: "COMMENTED", commit_id: firstHead, html_url: current.pr.html_url });
+    reviews.push({
+      id: 1,
+      user: { login: "me" },
+      body: "Please adjust this",
+      state: "COMMENTED",
+      commit_id: firstHead,
+      html_url: current.pr.html_url,
+    });
     // When the complete discussion is refreshed
     await inbox.refresh("requested");
     // Then remote review submissions establish the same handoff as Biff submissions
@@ -493,7 +615,14 @@ describe("reviewChanges", () => {
 
   test("a standalone inline comment's implicit empty review does not establish Waiting", async () => {
     // Given GitHub's implicit receipt for an ordinary inline comment
-    reviews.push({ id: 1, user: { login: "me" }, body: "", state: "COMMENTED", commit_id: firstHead, html_url: current.pr.html_url });
+    reviews.push({
+      id: 1,
+      user: { login: "me" },
+      body: "",
+      state: "COMMENTED",
+      commit_id: firstHead,
+      html_url: current.pr.html_url,
+    });
     // When the discussion refresh discovers it
     await inbox.refresh("requested");
     // Then an ordinary comment does not hand off the PR
@@ -502,7 +631,14 @@ describe("reviewChanges", () => {
 
   test("an explicit inline-only review establishes Waiting", () => {
     // Given a submitted review with inline comments but no summary
-    const review = { id: 1, user: { login: "me" }, body: "", state: "COMMENTED", commit_id: firstHead, html_url: current.pr.html_url };
+    const review = {
+      id: 1,
+      user: { login: "me" },
+      body: "",
+      state: "COMMENTED",
+      commit_id: firstHead,
+      html_url: current.pr.html_url,
+    };
     reviews.push(review);
     // When Biff receives its explicit publication receipt
     inbox.recordReview(id, review);
@@ -549,7 +685,10 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // And a base update creates newer reviewable work at that same head
-    current = { ...comparison(nextHead, "newer"), pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } } };
+    current = {
+      ...comparison(nextHead, "newer"),
+      pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } },
+    };
     await inbox.refresh("requested");
     // When the held review of the previous comparison succeeds
     publish("COMMENTED", nextHead, 1);
@@ -584,7 +723,23 @@ describe("reviewChanges", () => {
 
 /** Small complete comparisons exercise classification rather than faking its output. */
 function comparison(head: string, added: string): GitHubReview {
-  return { pr: { number: 1, title: "Review me", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", draft: false, user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: "c".repeat(40), ref: "main" }, changed_files: 1 }, commits: [], commit: "all", patch: patch("example.ts", added) };
+  return {
+    pr: {
+      number: 1,
+      title: "Review me",
+      body: "",
+      html_url: "https://github.com/example/repo/pull/1",
+      state: "open",
+      draft: false,
+      user: { login: "author" },
+      head: { sha: head, ref: "feature" },
+      base: { sha: "c".repeat(40), ref: "main" },
+      changed_files: 1,
+    },
+    commits: [],
+    commit: "all",
+    patch: patch("example.ts", added),
+  };
 }
 
 /** A single text edit makes unchanged-head and content changes easy to distinguish. */
@@ -594,5 +749,13 @@ function patch(path: string, added: string): string {
 
 /** Dashboard timestamps are invalidation hints, never acknowledgments. */
 function summary(current: GitHubReview): PullRequestSummary {
-  return { number: 1, title: current.pr.title, url: current.pr.html_url, repository: { nameWithOwner: "example/repo" }, author: { login: "author" }, isDraft: false, updatedAt: current.pr.head.sha };
+  return {
+    number: 1,
+    title: current.pr.title,
+    url: current.pr.html_url,
+    repository: { nameWithOwner: "example/repo" },
+    author: { login: "author" },
+    isDraft: false,
+    updatedAt: current.pr.head.sha,
+  };
 }

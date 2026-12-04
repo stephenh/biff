@@ -55,11 +55,11 @@ Biff client ---- outbound authenticated link ----+
                                           authorized device
 ```
 
-| Component | Owns |
-| --- | --- |
+| Component      | Owns                                                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Central server | UI, workspace registry, accepted snapshots, review identity/reconciliation, progress, discussions, publication receipts, agent sessions, delivery cursors, and GitHub access |
-| Client | Local machine identity, explicitly registered working-copy roots, local workspace identities, JJ execution, connection/retry state, and the bridge to local agent adapters |
-| Browser | Presentation, unsent drafts, and display preferences; no direct connection to a working-copy client |
+| Client         | Local machine identity, explicitly registered working-copy roots, local workspace identities, JJ execution, connection/retry state, and the bridge to local agent adapters   |
+| Browser        | Presentation, unsent drafts, and display preferences; no direct connection to a working-copy client                                                                          |
 
 Introduce a workspace-provider boundary around the current local filesystem/JJ operations in `server/workspaces.ts`. The central server routes a workspace request to either its local provider or a connected client provider. Keep domain logic for review lifetimes and discussion state on the server rather than implementing a second review store in the client.
 
@@ -93,12 +93,12 @@ At connection time, negotiate a protocol version and capabilities, authenticate 
 
 Expose bounded domain operations, not a general HTTP proxy or command runner:
 
-| Operation | Purpose |
-| --- | --- |
-| Register/list approved workspaces | Associate client-owned IDs with locally approved roots and names |
-| Prepare review snapshot | Resolve supported revision/bookmark/base selections and produce the immutable review data |
-| Read snapshot file contents | Return the old/new sides for a validated path belonging to that snapshot |
-| Bridge agent-session operations | Start/resume, refresh, read/wait, reply, acknowledge, resolve/reopen, and finish through the server-owned session |
+| Operation                         | Purpose                                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Register/list approved workspaces | Associate client-owned IDs with locally approved roots and names                                                  |
+| Prepare review snapshot           | Resolve supported revision/bookmark/base selections and produce the immutable review data                         |
+| Read snapshot file contents       | Return the old/new sides for a validated path belonging to that snapshot                                          |
+| Bridge agent-session operations   | Start/resume, refresh, read/wait, reply, acknowledge, resolve/reopen, and finish through the server-owned session |
 
 Discovery, if supported, must be initiated locally within a user-approved directory. The central browser must not be able to ask the client to crawl arbitrary filesystem paths.
 
@@ -135,15 +135,15 @@ Transport replay protection does not by itself make agent actions exactly-once. 
 
 ## Offline behavior and recovery
 
-| Situation | Expected behavior |
-| --- | --- |
-| Laptop sleeps/disconnects | Mark its workspaces offline; retain registrations, accepted snapshots, comments, and progress |
-| Browser opens an offline review | Render the last accepted snapshot and cached contents, clearly labeled as offline/not refreshed |
-| Refresh or uncached content needs an offline client | Return a specific unavailable error; do not substitute stale data as a successful refresh |
-| User writes comments/progress while the client is offline | Save centrally against the known snapshot; defer agent delivery, not durable storage |
-| Client reconnects | Reauthenticate, re-advertise stable registrations, and resume pending feedback without duplicate sessions/prompts |
-| Central server restarts | Clients reconnect with bounded backoff; committed review state and delivery cursors survive |
-| Local agent is not running | Keep feedback pending; do not imply the central server can wake or host that agent |
+| Situation                                                 | Expected behavior                                                                                                 |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Laptop sleeps/disconnects                                 | Mark its workspaces offline; retain registrations, accepted snapshots, comments, and progress                     |
+| Browser opens an offline review                           | Render the last accepted snapshot and cached contents, clearly labeled as offline/not refreshed                   |
+| Refresh or uncached content needs an offline client       | Return a specific unavailable error; do not substitute stale data as a successful refresh                         |
+| User writes comments/progress while the client is offline | Save centrally against the known snapshot; defer agent delivery, not durable storage                              |
+| Client reconnects                                         | Reauthenticate, re-advertise stable registrations, and resume pending feedback without duplicate sessions/prompts |
+| Central server restarts                                   | Clients reconnect with bounded backoff; committed review state and delivery cursors survive                       |
+| Local agent is not running                                | Keep feedback pending; do not imply the central server can wake or host that agent                                |
 
 Comments that require unavailable source validation should remain drafts with a clear error, not become acknowledged anchored comments. Previously stored anchors and their code excerpts remain usable.
 

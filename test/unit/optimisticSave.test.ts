@@ -20,7 +20,10 @@ describe("optimisticSave", () => {
     const held = Promise.withResolvers<void>();
     const queue = new OptimisticSaveQueue<boolean>("resolution", new BackgroundSaveRegistry());
     const writes: boolean[] = [];
-    function persist(value: boolean) { writes.push(value); return writes.length === 1 ? held.promise : Promise.resolve(); }
+    function persist(value: boolean) {
+      writes.push(value);
+      return writes.length === 1 ? held.promise : Promise.resolve();
+    }
     queue.save("a", true, false, persist, "Thread A");
 
     // When the thread is reopened before the first request completes
@@ -45,7 +48,12 @@ describe("optimisticSave", () => {
     await saved;
 
     // Then only thread A remains pending
-    expect(registry.getSnapshot().filter((receipt) => receipt.status === "saving").map((receipt) => receipt.label)).toEqual(["Thread A"]);
+    expect(
+      registry
+        .getSnapshot()
+        .filter((receipt) => receipt.status === "saving")
+        .map((receipt) => receipt.label),
+    ).toEqual(["Thread A"]);
     held.resolve();
   });
 
@@ -88,7 +96,10 @@ describe("optimisticSave", () => {
     const queue = new OptimisticSaveQueue<boolean>("resolution", registry);
     const failed = Promise.withResolvers<void>();
     const writes: boolean[] = [];
-    function persist(value: boolean) { writes.push(value); return writes.length === 1 ? failed.promise : Promise.resolve(); }
+    function persist(value: boolean) {
+      writes.push(value);
+      return writes.length === 1 ? failed.promise : Promise.resolve();
+    }
     queue.save("a", true, false, persist, "Thread A");
     failed.reject(new Error("Temporary failure"));
     await failed.promise.catch(() => {});
@@ -134,7 +145,10 @@ describe("optimisticSave", () => {
     const held = Promise.withResolvers<void>();
     const queue = new OptimisticSaveQueue<boolean>("resolution", new BackgroundSaveRegistry());
     const writes: boolean[] = [];
-    function persist(value: boolean) { writes.push(value); return held.promise; }
+    function persist(value: boolean) {
+      writes.push(value);
+      return held.promise;
+    }
     queue.save("a", true, false, persist, "Thread A");
 
     // When the user reopens then resolves again before the acknowledgement
@@ -166,8 +180,13 @@ describe("optimisticSave", () => {
     const registry = new BackgroundSaveRegistry();
     const held = Promise.withResolvers<void>();
     const published: string[] = [];
-    const first = registry.submit("comments", "thread-a", "first", "First comment", async () => { await held.promise; published.push("First comment"); });
-    const second = registry.submit("comments", "thread-a", "second", "Second comment", async () => { published.push("Second comment"); });
+    const first = registry.submit("comments", "thread-a", "first", "First comment", async () => {
+      await held.promise;
+      published.push("First comment");
+    });
+    const second = registry.submit("comments", "thread-a", "second", "Second comment", async () => {
+      published.push("Second comment");
+    });
 
     // When the first submission can finish
     held.resolve();
@@ -184,8 +203,12 @@ describe("optimisticSave", () => {
 
     // When the UI attempts the same submission again
     await Promise.all([
-      registry.submit("comments", "thread-a", "same-id", "Comment", async () => { published.push("Original"); }),
-      registry.submit("comments", "thread-a", "same-id", "Comment", async () => { published.push("Duplicate"); }),
+      registry.submit("comments", "thread-a", "same-id", "Comment", async () => {
+        published.push("Original");
+      }),
+      registry.submit("comments", "thread-a", "same-id", "Comment", async () => {
+        published.push("Duplicate");
+      }),
     ]);
 
     // Then only the original snapshot is published
@@ -196,7 +219,9 @@ describe("optimisticSave", () => {
     // Given a publication that fails once
     const registry = new BackgroundSaveRegistry();
     let attempts = 0;
-    async function publish() { if (++attempts === 1) throw new Error("Try again"); }
+    async function publish() {
+      if (++attempts === 1) throw new Error("Try again");
+    }
     await registry.submit("comments", "thread-a", "comment-id", "Comment", publish);
 
     // When its retained receipt is retried
@@ -233,7 +258,10 @@ describe("optimisticSave", () => {
     // Given a failed append and its retained Retry callback
     const registry = new BackgroundSaveRegistry();
     let writes = 0;
-    async function publish() { writes++; throw new Error("Connection interrupted"); }
+    async function publish() {
+      writes++;
+      throw new Error("Connection interrupted");
+    }
     await registry.submit("review", "pr-1", "first", "Review", publish);
     const retry = registry.getSnapshot()[0].retry;
 

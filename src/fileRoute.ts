@@ -1,5 +1,6 @@
 export const workspaceRoute = /^(?<base>\/workspaces\/(?<id>[^/]+))(?:\/f\/(?<file>[^/]+))?\/?$/;
-export const pullRequestRoute = /^(?<base>\/pr\/(?<owner>[^/]+)\/(?<repo>[^/]+)\/(?<number>[^/]+))(?:\/f\/(?<file>[^/]+))?\/?$/;
+export const pullRequestRoute =
+  /^(?<base>\/pr\/(?<owner>[^/]+)\/(?<repo>[^/]+)\/(?<number>[^/]+))(?:\/f\/(?<file>[^/]+))?\/?$/;
 
 /** Read a review URL without treating the file suffix as part of the review's identity. */
 export function reviewFileRoute(pathname: string): { base: string; file?: string } | undefined {

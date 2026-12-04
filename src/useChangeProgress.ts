@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { changeKey, isAutoReviewedFile, matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
+import {
+  changeKey,
+  isAutoReviewedFile,
+  matchesChange,
+  type ChangeIdentity,
+  type ReviewedChange,
+} from "../shared/progress";
 import { identifyChanges, identifyMetadata, type ChangeBlock } from "./changeProgress";
 import { useResource } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
@@ -11,7 +17,14 @@ import { trpc } from "./trpc";
 /** Preview per-file batches immediately; shared queues retain writes and retry across navigation. */
 export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, head?: string) {
   const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<ReviewedChange[]>(ref ? { key: `${endpoint}/progress`, load: (signal) => trpc.review.approvals.query({ review: ref }, { signal }) } : null);
+  const resource = useResource<ReviewedChange[]>(
+    ref
+      ? {
+          key: `${endpoint}/progress`,
+          load: (signal) => trpc.review.approvals.query({ review: ref }, { signal }),
+        }
+      : null,
+  );
   const [blocks, setBlocks] = useState<ChangeBlock[]>([]);
   const [metadata, setMetadata] = useState<ChangeIdentity[]>([]);
   const [identified, setIdentified] = useState(false);
@@ -20,17 +33,44 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
   const [undo, setUndo] = useState<{ block: ChangeBlock; reviewed: boolean }>();
   const scope = `progress:${endpoint}`;
   const units = useMemo(() => [...blocks, ...metadata], [blocks, metadata]);
-  const values = useMemo(() => new Map(files.map((file) => [file.name, JSON.stringify(units.filter((unit) => unit.path === file.name).map((unit) => [changeKey(unit), (saved ?? []).some((record) => matchesChange(record, unit))]))])), [files, units, saved]);
+  const values = useMemo(
+    () =>
+      new Map(
+        files.map((file) => [
+          file.name,
+          JSON.stringify(
+            units
+              .filter((unit) => unit.path === file.name)
+              .map((unit) => [
+                changeKey(unit),
+                (saved ?? []).some((record) => matchesChange(record, unit)),
+              ]),
+          ),
+        ]),
+      ),
+    [files, units, saved],
+  );
   const queue = useOptimisticSave(scope, saved && identified ? values : new Map<string, string>());
 
   useEffect(() => {
     let active = true;
     setIdentified(false);
-    if (endpoint) void identifyChanges(files).then(async (result) => {
-      const extra = await identifyMetadata(files, head);
-      if (active) { setBlocks(result); setMetadata(extra); setIdentified(true); }
-    }).catch((cause) => { if (active) setError(String(cause)); });
-    return () => { active = false; };
+    if (endpoint)
+      void identifyChanges(files)
+        .then(async (result) => {
+          const extra = await identifyMetadata(files, head);
+          if (active) {
+            setBlocks(result);
+            setMetadata(extra);
+            setIdentified(true);
+          }
+        })
+        .catch((cause) => {
+          if (active) setError(String(cause));
+        });
+    return () => {
+      active = false;
+    };
   }, [files, endpoint, head]);
   // Local and PR URLs differ even when their durable review is shared.
   useResourceEvents(resource.refreshQuiet, endpoint ? "biff-progress" : undefined);
@@ -39,8 +79,12 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
     /** Carry unique approvals across line shifts while respecting duplicate coordinates. */
     function isReviewed(unit: ChangeIdentity) {
       if (isAutoReviewedFile(unit.path)) return true;
-      const current = new Map<string, boolean>(JSON.parse(queue.value(unit.path, values.get(unit.path) ?? "[]")));
-      return current.get(changeKey(unit)) ?? (saved ?? []).some((record) => matchesChange(record, unit));
+      const current = new Map<string, boolean>(
+        JSON.parse(queue.value(unit.path, values.get(unit.path) ?? "[]")),
+      );
+      return (
+        current.get(changeKey(unit)) ?? (saved ?? []).some((record) => matchesChange(record, unit))
+      );
     }
     return isReviewed;
   }, [saved, values, queue.version]);
@@ -55,8 +99,18 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
 
   /** Exact fingerprints ignore context and coordinates but preserve whitespace and edit direction. */
   function saveMatching(block: ChangeBlock): ChangeBlock[] {
-    const matching = blocks.filter((candidate) => candidate.path === block.path && candidate.hash === block.hash);
-    if (!persist(block.path, matching, true, `Review ${matching.length} matching hunks in ${block.path}`)) return [];
+    const matching = blocks.filter(
+      (candidate) => candidate.path === block.path && candidate.hash === block.hash,
+    );
+    if (
+      !persist(
+        block.path,
+        matching,
+        true,
+        `Review ${matching.length} matching hunks in ${block.path}`,
+      )
+    )
+      return [];
     setUndo(undefined);
     return matching;
   }
@@ -64,34 +118,74 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
   /** File actions are atomic batches of text and non-text review units. */
   function saveFile(fileIndex: number, value: boolean): boolean {
     const path = files[fileIndex]?.name;
-    if (!path || !persist(path, units.filter((unit) => unit.path === path), value)) return false;
+    if (
+      !path ||
+      !persist(
+        path,
+        units.filter((unit) => unit.path === path),
+        value,
+      )
+    )
+      return false;
     setUndo(undefined);
     return true;
   }
 
   /** Serialize overlapping file/hunk actions per file; other files save independently. */
-  function persist(path: string, changed: ChangeIdentity[], value: boolean, label = `Review ${path}`): boolean {
+  function persist(
+    path: string,
+    changed: ChangeIdentity[],
+    value: boolean,
+    label = `Review ${path}`,
+  ): boolean {
     if (!ref || !head || !saved || !identified) return false;
     const confirmed = values.get(path) ?? "[]";
     const current = new Map<string, boolean>(JSON.parse(queue.intent(path, confirmed)));
     for (const unit of changed) current.set(changeKey(unit), value);
     const own = units.filter((unit) => unit.path === path);
-    const intent = JSON.stringify(own.map((unit) => [changeKey(unit), current.get(changeKey(unit)) ?? false]));
-    queue.save(path, intent, confirmed, async (state, acknowledged, attempted) => {
-      const desired = new Map<string, boolean>(JSON.parse(state));
-      const previous = new Map<string, boolean>(JSON.parse(acknowledged));
-      const uncertain = new Map<string, boolean>(JSON.parse(attempted ?? acknowledged));
-      const changes = own.filter((identity) => {
-        const key = changeKey(identity);
-        return desired.get(key) !== previous.get(key) || desired.get(key) !== uncertain.get(key);
-      }).map((identity) => ({ identity, reviewed: desired.get(changeKey(identity)) ?? false }));
-      const records = await trpc.review.saveApprovals.mutate({ review: ref, head, changes });
-      // Different files save independently; a full response must not undo another file's acknowledgement.
-      resource.setData((previous) => [...(previous ?? []).filter((record) => record.path !== path), ...records.filter((record) => record.path === path)]);
-      notifyResource("biff-progress");
-    }, label);
+    const intent = JSON.stringify(
+      own.map((unit) => [changeKey(unit), current.get(changeKey(unit)) ?? false]),
+    );
+    queue.save(
+      path,
+      intent,
+      confirmed,
+      async (state, acknowledged, attempted) => {
+        const desired = new Map<string, boolean>(JSON.parse(state));
+        const previous = new Map<string, boolean>(JSON.parse(acknowledged));
+        const uncertain = new Map<string, boolean>(JSON.parse(attempted ?? acknowledged));
+        const changes = own
+          .filter((identity) => {
+            const key = changeKey(identity);
+            return (
+              desired.get(key) !== previous.get(key) || desired.get(key) !== uncertain.get(key)
+            );
+          })
+          .map((identity) => ({ identity, reviewed: desired.get(changeKey(identity)) ?? false }));
+        const records = await trpc.review.saveApprovals.mutate({ review: ref, head, changes });
+        // Different files save independently; a full response must not undo another file's acknowledgement.
+        resource.setData((previous) => [
+          ...(previous ?? []).filter((record) => record.path !== path),
+          ...records.filter((record) => record.path === path),
+        ]);
+        notifyResource("biff-progress");
+      },
+      label,
+    );
     return true;
   }
 
-  return { blocks, metadata, reviewed, save, saveMatching, saveFile, undo, scope, ready: saved !== undefined && identified, error: error || resource.error, retry: resource.refresh };
+  return {
+    blocks,
+    metadata,
+    reviewed,
+    save,
+    saveMatching,
+    saveFile,
+    undo,
+    scope,
+    ready: saved !== undefined && identified,
+    error: error || resource.error,
+    retry: resource.refresh,
+  };
 }

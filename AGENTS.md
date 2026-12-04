@@ -29,6 +29,10 @@
 - `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against the typed fake API in `test/browser/fixtures/fakeApi.ts`; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
 - Put new fake-server behavior in `fakeApi.ts`, not in one spec, when more than one spec needs it.
 
+# Formatting and lint
+
+- Run `bun run fmt` (oxfmt) and `bun run lint` (oxlint, warnings fail) before pushing; CI checks both.
+
 # Running Biff during development
 
 On sh13, the live Biff instance is the **systemd user service `biff.service`**. It runs a release built from a commit, not this working copy: building or editing here never changes the live app.

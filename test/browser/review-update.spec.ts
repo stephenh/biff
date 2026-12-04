@@ -17,9 +17,17 @@ test.describe("Review update notice", () => {
   const originalHead = "a".repeat(40);
   const originalBase = "b".repeat(40);
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
     loads = 0;
@@ -29,23 +37,51 @@ test.describe("Review update notice", () => {
     saveGate = undefined;
     failSave = false;
     title = "Original review";
-    draft = { commitId: originalHead, body: "Saved summary", version: 1, comments: [
-      { id: "11111111-1111-4111-8111-111111111111", path: "file.ts", side: "RIGHT", line: 1, body: "Saved review comment", commitId: originalHead, baseCommitId: originalBase },
-    ] };
+    draft = {
+      commitId: originalHead,
+      body: "Saved summary",
+      version: 1,
+      comments: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          path: "file.ts",
+          side: "RIGHT",
+          line: 1,
+          body: "Saved review comment",
+          commitId: originalHead,
+          baseCommitId: originalBase,
+        },
+      ],
+    };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     // The saved draft reports the PR's current comparison, which is how the viewer learns the PR moved.
     await fakeApi(page, {
       // The first load shows the original comparison; later loads show the PR after its update.
       "pr.review": () => {
         loads++;
-        return prReviewFixture({ pr: { number: 1, title: loads === 1 ? title : "Updated review", body: "PR description", user: { login: "me" }, state: "open",
-          head: { sha: loads === 1 ? originalHead : head }, base: { sha: loads === 1 ? originalBase : base } }, patch });
+        return prReviewFixture({
+          pr: {
+            number: 1,
+            title: loads === 1 ? title : "Updated review",
+            body: "PR description",
+            user: { login: "me" },
+            state: "open",
+            head: { sha: loads === 1 ? originalHead : head },
+            base: { sha: loads === 1 ? originalBase : base },
+          },
+          patch,
+        });
       },
       "pr.reviewDraft": () => ({ ...draft, currentHead: head, currentBase: base }),
       "pr.saveReviewDraft": async (input) => {
         await saveGate;
         if (failSave) throw new Error("Draft save unavailable");
-        draft = { commitId: input.commitId, body: input.body, version: (draft.version ?? 0) + 1, comments: input.comments };
+        draft = {
+          commitId: input.commitId,
+          body: input.body,
+          version: (draft.version ?? 0) + 1,
+          comments: input.comments,
+        };
         return { ...draft, currentHead: head, currentBase: base };
       },
     });
@@ -57,7 +93,9 @@ test.describe("Review update notice", () => {
     // When the comparison mismatch is discovered
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
     // Then the notice belongs to the title rather than the global error indicator
-    await expect(page.locator(".pr-review-heading").getByRole("status", { name: "PR update", exact: true })).toBeVisible();
+    await expect(
+      page.locator(".pr-review-heading").getByRole("status", { name: "PR update", exact: true }),
+    ).toBeVisible();
     await page.screenshot({ path: "/tmp/opencode/biff-pr-update-desktop.png" });
   });
 
@@ -67,7 +105,12 @@ test.describe("Review update notice", () => {
     // When the title has registered the update
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
     // Then no standalone comparison-changed paragraph interrupts the review
-    await expect(page.getByText("This PR comparison changed. Your saved comments are kept; refresh before choosing a new anchor.", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "This PR comparison changed. Your saved comments are kept; refresh before choosing a new anchor.",
+        { exact: true },
+      ),
+    ).toHaveCount(0);
   });
 
   test("a base-only update also appears beside the title", async () => {
@@ -98,7 +141,9 @@ test.describe("Review update notice", () => {
     await page.locator(".pr-review-heading strong").filter({ hasText: "Updated review" }).waitFor();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     // Then the saved comment text remains available
-    await expect(page.getByRole("combobox", { name: "Draft comment 1", exact: true })).toHaveValue("Saved review comment");
+    await expect(page.getByRole("combobox", { name: "Draft comment 1", exact: true })).toHaveValue(
+      "Saved review comment",
+    );
   });
 
   test("pending saves disable reload rather than discard the write", async () => {
@@ -107,14 +152,20 @@ test.describe("Review update notice", () => {
     saveGate = held.promise;
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByRole("combobox", { name: "Review summary", exact: true }).fill("New unsaved summary");
+    await page
+      .getByRole("combobox", { name: "Review summary", exact: true })
+      .fill("New unsaved summary");
     await page.getByRole("button", { name: "Close PR overview", exact: true }).click();
     try {
       // When the reader returns to the title before the save finishes
       await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
       // Then reload is unavailable while the write is pending
-      await expect(page.getByRole("button", { name: "Update available", exact: true })).toBeDisabled();
-    } finally { held.resolve(); }
+      await expect(
+        page.getByRole("button", { name: "Update available", exact: true }),
+      ).toBeDisabled();
+    } finally {
+      held.resolve();
+    }
   });
 
   test("reload becomes available after the pending draft is acknowledged", async () => {
@@ -123,7 +174,9 @@ test.describe("Review update notice", () => {
     saveGate = held.promise;
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByRole("combobox", { name: "Review summary", exact: true }).fill("New saved summary");
+    await page
+      .getByRole("combobox", { name: "Review summary", exact: true })
+      .fill("New saved summary");
     await page.getByRole("button", { name: "Close PR overview", exact: true }).click();
     // When the server acknowledges the write
     held.resolve();
@@ -133,17 +186,22 @@ test.describe("Review update notice", () => {
 
   test("browser-only line-comment text also blocks reload", async () => {
     // Given a line comment that has not been admitted to the saved review draft
-    patch = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-const value = 1;\n+const value = 2;\n";
+    patch =
+      "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-const value = 1;\n+const value = 2;\n";
     draft.comments = [];
     await page.goto("/pr/example/repo/1");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("c");
-    await page.getByRole("combobox", { name: "Inline comment", exact: true }).fill("Keep this unsaved line comment");
+    await page
+      .getByRole("combobox", { name: "Inline comment", exact: true })
+      .fill("Keep this unsaved line comment");
     await page.keyboard.press("Escape");
     // When the reader returns to the title's reload action
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
     // Then reloading cannot silently discard that browser-only text
-    await expect(page.getByRole("button", { name: "Update available", exact: true })).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Update available", exact: true }),
+    ).toBeDisabled();
   });
 
   test("an available update does not register as global activity needing attention", async () => {
@@ -152,7 +210,10 @@ test.describe("Review update notice", () => {
     // When the title displays the update
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
     // Then the cloud remains quiet instead of showing the notice's exclamation badge
-    await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute("data-activity-state", "idle");
+    await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute(
+      "data-activity-state",
+      "idle",
+    );
   });
 
   test("actual save failures still appear in Activity", async () => {
@@ -161,7 +222,9 @@ test.describe("Review update notice", () => {
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     // When a draft save fails
-    await page.getByRole("combobox", { name: "Review summary", exact: true }).fill("Keep this failed save visible");
+    await page
+      .getByRole("combobox", { name: "Review summary", exact: true })
+      .fill("Keep this failed save visible");
     await page.getByRole("button", { name: "Close PR overview", exact: true }).click();
     // Then genuine errors remain distinct from the informational title notice
     await expect(activity(page, "Activity: 1 operation needs attention")).toBeVisible();
@@ -175,7 +238,11 @@ test.describe("Review update notice", () => {
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: "Update available", exact: true }).waitFor();
     // Then the title controls fit without horizontal overflow
-    expect(await page.locator(".source-toolbar").evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth)).toBe(true);
+    expect(
+      await page
+        .locator(".source-toolbar")
+        .evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth),
+    ).toBe(true);
     await page.screenshot({ path: "/tmp/opencode/biff-pr-update-narrow.png" });
   });
 

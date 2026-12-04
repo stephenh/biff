@@ -7,13 +7,21 @@ import { trpc } from "./trpc";
 const sender = crypto.randomUUID();
 
 /** Route focus, polling, and cross-tab invalidation through the resource's existing refresh path. */
-export function useResourceEvents(refresh: () => void, channel: string | undefined, interval?: number) {
+export function useResourceEvents(
+  refresh: () => void,
+  channel: string | undefined,
+  interval?: number,
+) {
   useEffect(() => {
     if (!channel) return;
-    function refreshVisible() { if (document.visibilityState === "visible") refresh(); }
+    function refreshVisible() {
+      if (document.visibilityState === "visible") refresh();
+    }
     const updates = new BroadcastChannel(channel);
     // The window event already reached this tab; receiving our broadcast must not fetch twice.
-    updates.onmessage = (event) => { if (event.data?.sender !== sender) refreshVisible(); };
+    updates.onmessage = (event) => {
+      if (event.data?.sender !== sender) refreshVisible();
+    };
     window.addEventListener(channel, refreshVisible);
     window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);
@@ -69,19 +77,31 @@ export function subscribeVisible(connect: () => () => void): () => void {
  *
  * `onError` reports a lost connection, which the client retries on its own, or a stream that failed outright.
  */
-export function subscribeAgentReview(id: string, onData: (review: ReviewSession) => void, onError: () => void): () => void {
+export function subscribeAgentReview(
+  id: string,
+  onData: (review: ReviewSession) => void,
+  onError: () => void,
+): () => void {
   return subscribeVisible(() => {
-    const subscription = trpc.agentReview.updates.subscribe({ id }, {
-      onData,
-      onError,
-      onConnectionStateChange: (state) => { if (state.state === "connecting" && state.error) onError(); },
-    });
+    const subscription = trpc.agentReview.updates.subscribe(
+      { id },
+      {
+        onData,
+        onError,
+        onConnectionStateChange: (state) => {
+          if (state.state === "connecting" && state.error) onError();
+        },
+      },
+    );
     return () => subscription.unsubscribe();
   });
 }
 
 /** Follow a review's local discussion while the tab is visible, receiving the whole discussion after each change. */
-export function subscribeDiscussion(ref: ReviewRef, onData: (discussion: Discussion) => void): () => void {
+export function subscribeDiscussion(
+  ref: ReviewRef,
+  onData: (discussion: Discussion) => void,
+): () => void {
   return subscribeVisible(() => {
     const subscription = trpc.review.discussionUpdates.subscribe({ review: ref }, { onData });
     return () => subscription.unsubscribe();

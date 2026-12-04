@@ -22,25 +22,81 @@ describe("followUpPersistence", () => {
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(pr, review);
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run("jj/workspace/local", review);
     await updateDiscussion(storage, pr, (discussion) => {
-      discussion.threads.push({ id: "thread", resolved: false, humanSequence: 0,
-        anchor: { path: "file.ts", side: "RIGHT", line: 1, endLine: 1, commitId: "local-head", excerpt: "line" },
-        hunk: { change, offset: 0, text: "line" }, messages: [{ id: "message", body: "Canonical question", author: "user", createdAt: "today", sequence: 1 }] });
+      discussion.threads.push({
+        id: "thread",
+        resolved: false,
+        humanSequence: 0,
+        anchor: {
+          path: "file.ts",
+          side: "RIGHT",
+          line: 1,
+          endLine: 1,
+          commitId: "local-head",
+          excerpt: "line",
+        },
+        hunk: { change, offset: 0, text: "line" },
+        messages: [
+          {
+            id: "message",
+            body: "Canonical question",
+            author: "user",
+            createdAt: "today",
+            sequence: 1,
+          },
+        ],
+      });
     });
-    await followUpHunk(storage, reviewIdFor(storage, "jj/workspace/local"), "local", change, "local-head", true);
-    await followUpThread(storage, reviewIdFor(storage, pr), "pr", { type: "thread", id: "local:thread", label: "Old label", location: { path: "file.ts", side: "RIGHT", line: 1 } }, true);
-    await followUpThread(storage, reviewIdFor(storage, pr), "pr", { type: "thread", id: "github:42", label: "Pending remote hydration", location: { path: "other.ts", side: "RIGHT", line: 3 } }, true);
+    await followUpHunk(
+      storage,
+      reviewIdFor(storage, "jj/workspace/local"),
+      "local",
+      change,
+      "local-head",
+      true,
+    );
+    await followUpThread(
+      storage,
+      reviewIdFor(storage, pr),
+      "pr",
+      {
+        type: "thread",
+        id: "local:thread",
+        label: "Old label",
+        location: { path: "file.ts", side: "RIGHT", line: 1 },
+      },
+      true,
+    );
+    await followUpThread(
+      storage,
+      reviewIdFor(storage, pr),
+      "pr",
+      {
+        type: "thread",
+        id: "github:42",
+        label: "Pending remote hydration",
+        location: { path: "other.ts", side: "RIGHT", line: 3 },
+      },
+      true,
+    );
   });
-  afterEach(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterEach(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   test("a flag shares the comment's hunk and preserves local presence across restart", async () => {
     // Given a flag on an already-commented hunk
-    const before = storage.db.query<{ hunk_id: string }, []>("SELECT hunk_id FROM thread_anchors WHERE thread_id='thread'").get()!;
+    const before = storage.db
+      .query<{ hunk_id: string }, []>("SELECT hunk_id FROM thread_anchors WHERE thread_id='thread'")
+      .get()!;
 
     // When another startup opens the database
     await reopen();
 
     // Then there is one canonical hunk with the original source observation and flag
-    expect(storage.db.query("SELECT id,follow_up,local_head,pr_head FROM logical_hunks").all()).toEqual([{ id: before.hunk_id, follow_up: 1, local_head: "local-head", pr_head: null }]);
+    expect(
+      storage.db.query("SELECT id,follow_up,local_head,pr_head FROM logical_hunks").all(),
+    ).toEqual([{ id: before.hunk_id, follow_up: 1, local_head: "local-head", pr_head: null }]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
@@ -54,22 +110,45 @@ describe("followUpPersistence", () => {
     // Then the flag remains actionable using its preserved location and label
     expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([
       { id: "local:thread", label: "Canonical question" },
-      { id: "github:42", label: "Pending remote hydration", location: { path: "other.ts", side: "RIGHT", line: 3 } },
+      {
+        id: "github:42",
+        label: "Pending remote hydration",
+        location: { path: "other.ts", side: "RIGHT", line: 3 },
+      },
     ]);
     expect(storage.db.query("SELECT id FROM review_messages").all()).toEqual([{ id: "message" }]);
   });
 
   test("hydration reuses the flagged remote thread instead of allocating a second identity", async () => {
     // Given a flag whose GitHub comment is not cached yet
-    const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_threads WHERE thread_key='inline:42'").get()!;
+    const before = storage.db
+      .query<{ id: string }, []>("SELECT id FROM review_threads WHERE thread_key='inline:42'")
+      .get()!;
 
     // When the canonical remote message is fetched
-    new PrActivity(storage.db).comment(pr, { id: 42, body: "Fetched question", user: { login: "reviewer" }, html_url: "url", created_at: "today" }, "inline_comment");
+    new PrActivity(storage.db).comment(
+      pr,
+      {
+        id: 42,
+        body: "Fetched question",
+        user: { login: "reviewer" },
+        html_url: "url",
+        created_at: "today",
+      },
+      "inline_comment",
+    );
     await commentReads(storage, reviewIdFor(storage, pr), ["inline:42"]);
 
     // Then publication, flag, and current label share the same thread
-    expect(storage.db.query("SELECT id,follow_up FROM review_threads WHERE thread_key='inline:42'").all()).toEqual([{ id: before.id, follow_up: 1 }]);
-    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([{ id: "local:thread" }, { id: "github:42", label: "Fetched question" }]);
+    expect(
+      storage.db
+        .query("SELECT id,follow_up FROM review_threads WHERE thread_key='inline:42'")
+        .all(),
+    ).toEqual([{ id: before.id, follow_up: 1 }]);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([
+      { id: "local:thread" },
+      { id: "github:42", label: "Fetched question" },
+    ]);
   });
 
   /** Exercise the persisted relational state through a new connection. */

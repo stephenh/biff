@@ -7,13 +7,21 @@ test.describe("Activity", () => {
   let browser: Browser;
   let page: Page;
   let api: ApiHandlers;
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     api = await fakeApi(page);
   });
-  test.afterEach(async () => { await page.close(); });
+  test.afterEach(async () => {
+    await page.close();
+  });
 
   test("successful reads return to idle without claiming a save", async () => {
     // Given a held initial working-copy lookup
@@ -49,7 +57,9 @@ test.describe("Activity", () => {
 
       // Then the previous snapshot remains usable
       await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
   });
 
   test("a foreground failure after navigation retains a working retry", async () => {

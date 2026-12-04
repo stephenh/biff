@@ -1,7 +1,11 @@
 // Personal preferences shared by the browser and daemon. Keep this module free of runtime dependencies.
 
 /** These authors stay visible without requiring reader acknowledgement; logins are case-insensitive. */
-export const autoReadCommentAuthors = ["linear-code[bot]", "homebound-team-bot", "greptile-apps[bot]"];
+export const autoReadCommentAuthors = [
+  "linear-code[bot]",
+  "homebound-team-bot",
+  "greptile-apps[bot]",
+];
 
 /** Exact paths are repository-relative; names and suffixes apply in every directory. */
 export const autoReviewedFiles = {

@@ -23,7 +23,10 @@ describe("workspaces", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 2;\n");
     workspaces = new Workspaces(storage);
   });
-  afterAll(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterAll(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   test("registration from a subdirectory persists one canonical working copy", async () => {
     // Given a JJ repository containing a nested directory
@@ -89,10 +92,17 @@ describe("workspaces", () => {
     const review = await workspaces.review(workspace.id, "@-");
 
     // When its full file contents are requested
-    const contents = await workspaces.contents(workspace.id, review.selected.commit_id, "example.ts");
+    const contents = await workspaces.contents(
+      workspace.id,
+      review.selected.commit_id,
+      "example.ts",
+    );
 
     // Then both sides come from that immutable revision
-    expect(contents).toEqual({ oldFile: { name: "example.ts", contents: "export const value = 1;\n" }, newFile: { name: "example.ts", contents: "export const value = 2;\n" } });
+    expect(contents).toEqual({
+      oldFile: { name: "example.ts", contents: "export const value = 1;\n" },
+      newFile: { name: "example.ts", contents: "export const value = 2;\n" },
+    });
   });
 
   test("JJ omits whitespace-only changes from the review patch", async () => {

@@ -6,19 +6,37 @@ test.describe("File navigation", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
     const patch = await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Navigation fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Navigation fixture",
+    };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
   });
-  test.afterEach(async () => { await page.close(); });
-  test.afterAll(async () => { await browser.close(); });
+  test.afterEach(async () => {
+    await page.close();
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
 
   test("neighboring files are shown as basenames", async () => {
     // Given the first file in the rail
@@ -108,12 +126,23 @@ test.describe("File navigation", () => {
   test("source and companion files share the same left edge", async () => {
     // Given two source/test pairs followed by another source file
     const names = ["src/Foo.ts", "src/Foo.test.ts", "src/Bar.ts", "src/Bar.test.ts", "src/Baz.ts"];
-    const patch = names.map((name) => `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-const before = 1;\n+const after = 2;\n`).join("");
+    const patch = names
+      .map(
+        (name) =>
+          `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-const before = 1;\n+const after = 2;\n`,
+      )
+      .join("");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Companion fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Companion fixture",
+    };
     // And the API supplies those files in one review
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
 
     // When the file picker opens
     await page.reload();
@@ -131,12 +160,19 @@ test.describe("File navigation", () => {
 
   test("a relocated line is blue only at its new location", async () => {
     // Given a long line moved past two unchanged lines with different indentation
-    const patch = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-const movedValue = 123;\n const firstContext = 1;\n const secondContext = 2;\n+  const movedValue = 123;\n";
+    const patch =
+      "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-const movedValue = 123;\n const firstContext = 1;\n const secondContext = 2;\n+  const movedValue = 123;\n";
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Moved line fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Moved line fixture",
+    };
     // And the API supplies that diff
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
 
     // When the diff opens with deleted lines expanded
     await page.reload();
@@ -144,8 +180,15 @@ test.describe("File navigation", () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByLabel("Collapse deleted lines").uncheck();
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-content] > [data-biff-moved]").length === 1);
-    const locations = await page.locator("[data-content] > [data-biff-moved]").evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.lineType));
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("diffs-container")
+          ?.shadowRoot?.querySelectorAll("[data-content] > [data-biff-moved]").length === 1,
+    );
+    const locations = await page
+      .locator("[data-content] > [data-biff-moved]")
+      .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.lineType));
 
     // Then only the addition receives moved-line styling and the deletion retains its red styling
     expect(locations).toEqual(["change-addition"]);
@@ -207,19 +250,26 @@ test.describe("File navigation", () => {
     await page.getByRole("button", { name: "Copy path src/reviews.ts", exact: true }).click();
 
     // Then the clipboard contains the full path rather than only the visible basename
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("src/reviews.ts");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("src/reviews.ts");
   });
 
   test("k stops at the first file picker result", async () => {
     // Given the first file is selected and focus is outside the search field
     await page.keyboard.press("Control+p");
-    await page.getByRole("dialog", { name: "Go to file", exact: true }).getByRole("button", { name: "Keyboard shortcuts", exact: true }).focus();
+    await page
+      .getByRole("dialog", { name: "Go to file", exact: true })
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .focus();
 
     // When the reader moves above the first result
     await page.keyboard.press("k");
 
     // Then selection stays at the first file instead of wrapping to the last
-    await expect(page.getByRole("listbox", { name: "Files in this review" }).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("listbox", { name: "Files in this review" }).getByRole("option").first(),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   test("j stops at the last file picker result", async () => {
@@ -227,13 +277,18 @@ test.describe("File navigation", () => {
     await page.keyboard.press("Control+p");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    await page.getByRole("dialog", { name: "Go to file", exact: true }).getByRole("button", { name: "Keyboard shortcuts", exact: true }).focus();
+    await page
+      .getByRole("dialog", { name: "Go to file", exact: true })
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .focus();
 
     // When the reader moves past the last result
     await page.keyboard.press("j");
 
     // Then selection stays at the last file instead of wrapping to the first
-    await expect(page.getByRole("listbox", { name: "Files in this review" }).getByRole("option").last()).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("listbox", { name: "Files in this review" }).getByRole("option").last(),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   test("y yanks the current line without diff decorations", async () => {
@@ -242,28 +297,37 @@ test.describe("File navigation", () => {
     // When the reader yanks the line
     await page.keyboard.press("y");
     // Then only its source text reaches the clipboard
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("const PAGE_SIZE = 50;");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("const PAGE_SIZE = 50;");
   });
 
   test("y trims indentation on a clicked line", async () => {
     // Given clipboard access and an indented source line selected by mouse
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.locator('[data-line]').filter({ hasText: '.filter((review) => review.status === "pending" && !review.isDraft)' }).click();
+    await page
+      .locator("[data-line]")
+      .filter({ hasText: '.filter((review) => review.status === "pending" && !review.isDraft)' })
+      .click();
     // When the reader yanks the selected line
     await page.keyboard.press("y");
     // Then the source indentation is removed without changing spaces within the line
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('.filter((review) => review.status === "pending" && !review.isDraft)');
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe('.filter((review) => review.status === "pending" && !review.isDraft)');
   });
 
   test("y yanks a selected deleted line", async () => {
     // Given clipboard access and nearby deleted lines revealed
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.keyboard.press("d");
-    await page.locator('[data-line]').filter({ hasText: "const PAGE_SIZE = 20;" }).click();
+    await page.locator("[data-line]").filter({ hasText: "const PAGE_SIZE = 20;" }).click();
     // When the reader yanks the old line
     await page.keyboard.press("y");
     // Then the old source is copied without the deletion marker
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("const PAGE_SIZE = 20;");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("const PAGE_SIZE = 20;");
   });
 
   test("y can copy an empty line", async () => {
@@ -297,7 +361,9 @@ test.describe("File navigation", () => {
     // When the reader types y
     await page.keyboard.press("y");
     // Then their clipboard is untouched
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("keep clipboard");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe("keep clipboard");
   });
 
   test("a blocked clipboard reports a recoverable error", async () => {
@@ -305,31 +371,45 @@ test.describe("File navigation", () => {
     await page.route("**/workspaces/**", async (route) => {
       if (!route.request().isNavigationRequest()) return route.fallback();
       const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), "Permissions-Policy": "clipboard-write=()" } });
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "Permissions-Policy": "clipboard-write=()" },
+      });
     });
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader tries to yank
     await page.keyboard.press("y");
     // Then the error explains how to retry instead of claiming success
-    await expect(page.getByRole("alert")).toHaveText("Could not copy line. Check clipboard permissions and press y to retry.×");
+    await expect(page.getByRole("alert")).toHaveText(
+      "Could not copy line. Check clipboard permissions and press y to retry.×",
+    );
   });
 
   test("y trims leading and trailing spaces and tabs", async () => {
     // Given clipboard access
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     // And a source line with surrounding whitespace and meaningful internal spacing
-    const patch = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-const before = 1;\n+ \tconst after = \"two  spaces\";\t \n";
+    const patch =
+      'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-const before = 1;\n+ \tconst after = "two  spaces";\t \n';
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Whitespace fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Whitespace fixture",
+    };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader yanks the line
     await page.keyboard.press("y");
     // Then only surrounding whitespace is removed
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('const after = "two  spaces";');
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe('const after = "two  spaces";');
   });
 
   test("reading keys leave the URL unchanged", async () => {
@@ -350,7 +430,9 @@ test.describe("File navigation", () => {
     await page.keyboard.press("j");
     await page.keyboard.press("k");
     await page.keyboard.press("n");
-    await page.getByRole("main", { name: "Diff reading surface" }).evaluate((element) => { element.scrollTop += 200; });
+    await page.getByRole("main", { name: "Diff reading surface" }).evaluate((element) => {
+      element.scrollTop += 200;
+    });
     // Then no cursor or scroll action has added a history entry
     expect(await page.evaluate(() => history.length)).toEqual(length);
   });
@@ -416,12 +498,17 @@ async function pauseSlide(page: Page) {
     const stage = document.querySelector(".file-stage")!;
     const animations = stage.getAnimations({ subtree: true });
     if (!animations.length) return false;
-    for (const animation of animations) { animation.pause(); animation.currentTime = 90; }
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = 90;
+    }
     return true;
   });
 }
 
 /** Read the actual animated pane's horizontal transform, excluding the inert copy. */
 async function incomingOffset(page: Page): Promise<number> {
-  return page.locator("main:not([data-file-snapshot])").evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m41);
+  return page
+    .locator("main:not([data-file-snapshot])")
+    .evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m41);
 }

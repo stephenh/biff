@@ -2,11 +2,11 @@
 
 Tests are grouped by what is real in them. Put a new test in the first directory that can prove the behavior.
 
-| Directory | Runner | What is real | What is faked |
-| --- | --- | --- | --- |
-| `unit/` | `bun test` (`bun run test:unit`) | Server procedures and domain code, SQLite, jj and Git repositories, `src/` and `shared/` logic | GitHub (`gh` is stubbed per test) |
-| `browser/` | Playwright (`bun run test:browser`) | The UI in Chromium, served by Vite | The whole API: `browser/fixtures/fakeApi.ts` |
-| `e2e/` | `bun test` (`bun run test:e2e`) | The UI in Chromium, a Biff server, SQLite, jj repositories | GitHub |
+| Directory  | Runner                              | What is real                                                                                   | What is faked                                |
+| ---------- | ----------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `unit/`    | `bun test` (`bun run test:unit`)    | Server procedures and domain code, SQLite, jj and Git repositories, `src/` and `shared/` logic | GitHub (`gh` is stubbed per test)            |
+| `browser/` | Playwright (`bun run test:browser`) | The UI in Chromium, served by Vite                                                             | The whole API: `browser/fixtures/fakeApi.ts` |
+| `e2e/`     | `bun test` (`bun run test:e2e`)     | The UI in Chromium, a Biff server, SQLite, jj repositories                                     | GitHub                                       |
 
 `bun test` runs `unit/` and `e2e/`. CI runs `browser/` in four Playwright shards.
 
@@ -19,6 +19,7 @@ Most behavior belongs here, because it is fast and exact. Call procedures with `
 ## browser
 
 Specs drive the real UI against a typed, stateful fake of the API.
+
 - `fakeApi(page, overrides, state)` answers every tRPC call. `defaultApi()` must have an answer for every procedure, so adding one to the router fails `tsc` until the fake handles it.
 - The fake keeps state like a fresh server: approvals, follow-ups, read receipts, the local discussion, and the review draft live in a `FakeState`. Pass your own `fakeState()` to seed or inspect it.
 - A spec overrides only the procedures it is about. Prefer that to adding stateful behavior in the spec; move behavior that several specs need into `fakeApi.ts`.

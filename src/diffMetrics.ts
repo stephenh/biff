@@ -26,12 +26,23 @@ export class DiffMetrics {
   private reviews: (ReviewTimings & { nextSample: number })[] = [];
   private sequence = 0;
 
-  constructor(private reviewLimit = 8, private sampleLimit = 4000) {}
+  constructor(
+    private reviewLimit = 8,
+    private sampleLimit = 4000,
+  ) {}
 
   /** Each preparation gets its own identity, even when a PR is opened again. */
   begin(label: string): number {
     const id = ++this.sequence;
-    this.reviews.push({ id, label, startedAt: new Date().toISOString(), fileCount: 0, dropped: 0, samples: [], nextSample: 0 });
+    this.reviews.push({
+      id,
+      label,
+      startedAt: new Date().toISOString(),
+      fileCount: 0,
+      dropped: 0,
+      samples: [],
+      nextSample: 0,
+    });
     if (this.reviews.length > this.reviewLimit) this.reviews.shift();
     return id;
   }
@@ -56,8 +67,15 @@ export class DiffMetrics {
   /** Reports are copies so inspecting or exporting them cannot affect recording. */
   snapshot(): ReviewTimings[] {
     return this.reviews.map((review) => ({
-      id: review.id, label: review.label, startedAt: review.startedAt, fileCount: review.fileCount, dropped: review.dropped,
-      samples: [...review.samples.slice(review.nextSample), ...review.samples.slice(0, review.nextSample)].map((sample) => ({ ...sample })),
+      id: review.id,
+      label: review.label,
+      startedAt: review.startedAt,
+      fileCount: review.fileCount,
+      dropped: review.dropped,
+      samples: [
+        ...review.samples.slice(review.nextSample),
+        ...review.samples.slice(0, review.nextSample),
+      ].map((sample) => ({ ...sample })),
     }));
   }
 }
@@ -85,6 +103,9 @@ export function recordFileTiming(file: FileDiffMetadata, timing: DiffTiming) {
 /** Measure existing synchronous work without adding DOM reads or delaying the action. */
 export function measureFileTiming<T>(file: FileDiffMetadata, phase: string, work: () => T): T {
   const started = performance.now();
-  try { return work(); }
-  finally { recordFileTiming(file, { phase, durationMs: performance.now() - started }); }
+  try {
+    return work();
+  } finally {
+    recordFileTiming(file, { phase, durationMs: performance.now() - started });
+  }
 }

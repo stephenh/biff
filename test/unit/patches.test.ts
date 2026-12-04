@@ -10,7 +10,11 @@ describe("patches", () => {
     const files = parseInput(patch);
 
     // Then the file picker receives every changed file in source order
-    expect(files.map((file) => file.name)).toEqual(["src/reviews.ts", "schema/review.graphql", "settings.json"]);
+    expect(files.map((file) => file.name)).toEqual([
+      "src/reviews.ts",
+      "schema/review.graphql",
+      "settings.json",
+    ]);
   });
 
   test("rejects ordinary text instead of opening an empty review", () => {
@@ -18,10 +22,14 @@ describe("patches", () => {
     const patch = "These are review notes, not a patch.";
 
     // When the content is opened
-    function openPatch() { return parseInput(patch); }
+    function openPatch() {
+      return parseInput(patch);
+    }
 
     // Then the user gets an actionable error
-    expect(openPatch).toThrow("No file changes found. Open a Git-style unified .diff or .patch file.");
+    expect(openPatch).toThrow(
+      "No file changes found. Open a Git-style unified .diff or .patch file.",
+    );
   });
 
   test("rejects a truncated hunk rather than silently losing changes", async () => {
@@ -30,7 +38,9 @@ describe("patches", () => {
     const truncated = patch.split("\n").slice(0, 9).join("\n");
 
     // When the truncated patch is opened
-    function openPatch() { return parseInput(truncated); }
+    function openPatch() {
+      return parseInput(truncated);
+    }
 
     // Then parsing fails instead of returning a partial review
     expect(openPatch).toThrow();

@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [
+    "dist/**",
+    "fixtures/**",
+    "patches/**",
+    ".claude/**",
+    "test-results/**",
+    "playwright-report/**"
+  ]
+}

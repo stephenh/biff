@@ -2,7 +2,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ModalHeader } from "./ModalHeader";
 
 /** Keep PR overview focus inside a native modal and return to its inbox row on dismissal. */
-export function OverviewDialog(props: { title: string; children: ReactNode; busy?: boolean; onClose(): void }) {
+export function OverviewDialog(props: {
+  title: string;
+  children: ReactNode;
+  busy?: boolean;
+  onClose(): void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -13,22 +18,43 @@ export function OverviewDialog(props: { title: string; children: ReactNode; busy
     element.showModal();
     return () => {
       element.close();
-      const target = previous instanceof HTMLElement && previous.isConnected && previous.getClientRects().length ? previous : row?.querySelector<HTMLElement>(".card-title");
+      const target =
+        previous instanceof HTMLElement && previous.isConnected && previous.getClientRects().length
+          ? previous
+          : row?.querySelector<HTMLElement>(".card-title");
       target?.focus({ preventScroll: true });
     };
   }, []);
 
-  return <dialog ref={dialog} className="review-panel review-dialog" aria-label={props.title} onCancel={(event) => {
-    event.preventDefault();
-    if (!props.busy) props.onClose();
-  }} onClick={(event) => {
-    if (event.target !== event.currentTarget || props.busy) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) props.onClose();
-  }}>
-    <ModalHeader title={props.title} closeLabel="Close PR overview" closeDisabled={props.busy} onClose={props.onClose} shortcuts={[
-      ...(!props.busy ? [{ keys: "Escape", description: "Close overview" }] : []),
-    ]} />
-    {props.children}
-  </dialog>;
+  return (
+    <dialog
+      ref={dialog}
+      className="review-panel review-dialog"
+      aria-label={props.title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!props.busy) props.onClose();
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || props.busy) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        )
+          props.onClose();
+      }}
+    >
+      <ModalHeader
+        title={props.title}
+        closeLabel="Close PR overview"
+        closeDisabled={props.busy}
+        onClose={props.onClose}
+        shortcuts={props.busy ? [] : [{ keys: "Escape", description: "Close overview" }]}
+      />
+      {props.children}
+    </dialog>
+  );
 }

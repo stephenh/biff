@@ -1,5 +1,14 @@
 import type { Storage } from "./storage";
-import { viewedSync, viewedSyncScopes, deferViewedSync, observeGitHubViewed, prepareGitHubViewed, saveGitHubViewed, invalidateViewedSync, failViewedSync } from "./viewedFiles";
+import {
+  viewedSync,
+  viewedSyncScopes,
+  deferViewedSync,
+  observeGitHubViewed,
+  prepareGitHubViewed,
+  saveGitHubViewed,
+  invalidateViewedSync,
+  failViewedSync,
+} from "./viewedFiles";
 import { findReview, recordPullRequest } from "./reviewStore";
 import { beginHunkReconciliation } from "./logicalHunks";
 import type { HunkReconciliation } from "./reconciliation";
@@ -17,7 +26,13 @@ export class GitHubViewedSync {
   private running = new Map<string, Promise<void>>();
   private timer?: ReturnType<typeof setInterval>;
 
-  constructor(private storage: Storage, private github: Pick<GitHub, "review" | "viewedFiles" | "setFileViewed" | "contents" | "pullRequest">) {}
+  constructor(
+    private storage: Storage,
+    private github: Pick<
+      GitHub,
+      "review" | "viewedFiles" | "setFileViewed" | "contents" | "pullRequest"
+    >,
+  ) {}
 
   /** Resume durable receipts and discover approval changes without an open browser. */
   start() {
@@ -27,7 +42,11 @@ export class GitHubViewedSync {
   }
 
   /** Stop polling and let admitted writes finish before closing test storage. */
-  async stop() { clearInterval(this.timer); this.timer = undefined; await Promise.all(this.running.values()); }
+  async stop() {
+    clearInterval(this.timer);
+    this.timer = undefined;
+    await Promise.all(this.running.values());
+  }
 
   /**
    * Classify a new comparison, optionally exposing files before PR-wide finalization.
@@ -35,36 +54,84 @@ export class GitHubViewedSync {
    * Progressive readers receive remote approvals first. File readiness then depends
    * only on source classification; outbound Viewed writes still require a complete inventory.
    */
-  async prepare(repo: string, number: string, review: GitHubReview, reporter?: ReconciliationReporter) {
+  async prepare(
+    repo: string,
+    number: string,
+    review: GitHubReview,
+    reporter?: ReconciliationReporter,
+  ) {
     const pr = `${repo.toLowerCase()}/${number}`;
     await this.serialize(pr, async () => {
       const current = viewedSync(this.storage, pr);
-      if (!current?.ready || current.head !== review.pr.head.sha || current.base !== review.pr.base.sha) {
+      if (
+        !current?.ready ||
+        current.head !== review.pr.head.sha ||
+        current.base !== review.pr.base.sha
+      ) {
         if (reporter) {
           // Source classification may take seconds. Import remote approvals before any file
           // is ready, so hunks do not flip to approved while the reader is looking at them.
-          const files = splitSemanticChanges(parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files));
-          if (files.length !== review.pr.changed_files) throw new Error("Incomplete GitHub comparison; refresh the PR to retry");
+          const files = splitSemanticChanges(
+            parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files),
+          );
+          if (files.length !== review.pr.changed_files)
+            throw new Error("Incomplete GitHub comparison; refresh the PR to retry");
           const token = this.beginReconciliation(pr);
           const remote = await this.github.viewedFiles(repo, number);
-          if (Object.keys(remote.files).length !== files.length) throw new Error("Incomplete GitHub file list");
+          if (Object.keys(remote.files).length !== files.length)
+            throw new Error("Incomplete GitHub file list");
           const latest = await this.github.pullRequest(repo, number);
-          if (latest.head.sha !== review.pr.head.sha || latest.base.sha !== review.pr.base.sha) throw new Error("PR changed; refresh the review");
-          const units = [...await identifyChanges(files), ...await identifyMetadata(files, review.pr.head.sha)];
-          if (!await prepareGitHubViewed(this.storage, pr, review.pr.head.sha, remote, units, token)) throw new Error("Review state changed; retry reconciliation");
+          if (latest.head.sha !== review.pr.head.sha || latest.base.sha !== review.pr.base.sha)
+            throw new Error("PR changed; refresh the review");
+          const units = [
+            ...(await identifyChanges(files)),
+            ...(await identifyMetadata(files, review.pr.head.sha)),
+          ];
+          if (
+            !(await prepareGitHubViewed(this.storage, pr, review.pr.head.sha, remote, units, token))
+          )
+            throw new Error("Review state changed; retry reconciliation");
           reporter.sharedReady();
           let reconciled = false;
           for (let attempt = 0; attempt < 3 && !reconciled; attempt++) {
-            reconciled = await recordPrHunks(this.storage, this.github, pr, review, this.beginReconciliation(pr), reporter);
+            reconciled = await recordPrHunks(
+              this.storage,
+              this.github,
+              pr,
+              review,
+              this.beginReconciliation(pr),
+              reporter,
+            );
           }
-          if (!reconciled) throw new Error("Review changed during reconciliation; retry or refresh the review");
+          if (!reconciled)
+            throw new Error("Review changed during reconciliation; retry or refresh the review");
           // A user's edit after a file became ready must never be overwritten here.
-          if (!await observeGitHubViewed(this.storage, pr, review.pr.head.sha, review.pr.base.sha, remote, this.beginReconciliation(pr), false)) throw new Error("Review changed; retry reconciliation");
-        } else if (!await this.observe(pr, repo, number, review)) return;
+          if (
+            !(await observeGitHubViewed(
+              this.storage,
+              pr,
+              review.pr.head.sha,
+              review.pr.base.sha,
+              remote,
+              this.beginReconciliation(pr),
+              false,
+            ))
+          )
+            throw new Error("Review changed; retry reconciliation");
+        } else if (!(await this.observe(pr, repo, number, review))) return;
       } else if (this.needsHistory(pr, review.pr.head.sha, review.pr.base.sha)) {
         // A legacy comparison can have complete progress but no retained hunk text.
         // Use the patch already loaded for the viewer without reimporting approvals.
-        if (!await recordPrHunks(this.storage, this.github, pr, review, this.beginReconciliation(pr), reporter)) {
+        if (
+          !(await recordPrHunks(
+            this.storage,
+            this.github,
+            pr,
+            review,
+            this.beginReconciliation(pr),
+            reporter,
+          ))
+        ) {
           throw new Error("PR changed while retaining historical hunks; refresh the review");
         }
       }
@@ -79,15 +146,27 @@ export class GitHubViewedSync {
   }
 
   /** Keep writes ordered per PR while unrelated PRs proceed independently. */
-  retry(pr: string): Promise<void> { return this.serialize(pr, () => this.sync(pr)); }
+  retry(pr: string): Promise<void> {
+    return this.serialize(pr, () => this.sync(pr));
+  }
 
   /** Report only acknowledged remote flags and persistent retry errors. */
   status(pr: string): ViewedFiles | undefined {
     const review = viewedSync(this.storage, pr);
     if (!review) return;
-    return { files: Object.fromEntries(review.files.map((file) => [file.path, file.githubViewed ? "VIEWED" : "UNVIEWED" as FileViewedState])),
-      ...(!review.ready ? { syncing: true } : {}), ...(review.error ? { syncError: review.error } : {}),
-      syncErrors: review.files.filter((file) => file.error).map((file) => ({ path: file.path, error: file.error! })) };
+    return {
+      files: Object.fromEntries(
+        review.files.map((file) => [
+          file.path,
+          file.githubViewed ? "VIEWED" : ("UNVIEWED" as FileViewedState),
+        ]),
+      ),
+      ...(!review.ready ? { syncing: true } : {}),
+      ...(review.error ? { syncError: review.error } : {}),
+      syncErrors: review.files
+        .filter((file) => file.error)
+        .map((file) => ({ path: file.path, error: file.error! })),
+    };
   }
 
   /**
@@ -96,21 +175,42 @@ export class GitHubViewedSync {
    * GitHub may truncate comparisons. Verify completeness and current head/base before importing remote
    * approvals or declaring files complete, including files whose only units are binary or mode changes.
    */
-  private async observe(pr: string, repo: string, number: string, review: GitHubReview, importRemote = true): Promise<boolean> {
-    await recordPullRequest(this.storage, pr, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
+  private async observe(
+    pr: string,
+    repo: string,
+    number: string,
+    review: GitHubReview,
+    importRemote = true,
+  ): Promise<boolean> {
+    await recordPullRequest(
+      this.storage,
+      pr,
+      review.commits.map((commit) => commit.sha),
+      review.pr.state === "closed",
+      review.pr.head.sha,
+    );
     const token = this.beginReconciliation(pr);
-    if (!await recordPrHunks(this.storage, this.github, pr, review, token)) {
+    if (!(await recordPrHunks(this.storage, this.github, pr, review, token))) {
       deferViewedSync(this.storage, pr, review.pr.head.sha);
       return false;
     }
     const remote = await this.github.viewedFiles(repo, number);
-    if (Object.keys(remote.files).length !== review.pr.changed_files) throw new Error("Incomplete GitHub file list; Viewed flags were retained");
+    if (Object.keys(remote.files).length !== review.pr.changed_files)
+      throw new Error("Incomplete GitHub file list; Viewed flags were retained");
     const latest = await this.github.pullRequest(repo, number);
     if (latest.head.sha !== review.pr.head.sha || latest.base.sha !== review.pr.base.sha) {
       deferViewedSync(this.storage, pr, review.pr.head.sha);
       return false;
     }
-    return observeGitHubViewed(this.storage, pr, review.pr.head.sha, review.pr.base.sha, remote, token, importRemote);
+    return observeGitHubViewed(
+      this.storage,
+      pr,
+      review.pr.head.sha,
+      review.pr.base.sha,
+      remote,
+      token,
+      importRemote,
+    );
   }
 
   /** Re-read canonical completion before each write so a newer approval reversal wins on the next pass. */
@@ -120,10 +220,24 @@ export class GitHubViewedSync {
     const [owner, name, number] = pr.split("/");
     const repo = `${owner}/${name}`;
     try {
-      if (review.ready && !review.error && !review.files.some((file) => file.error || file.desired !== file.githubViewed)) return;
+      if (
+        review.ready &&
+        !review.error &&
+        !review.files.some((file) => file.error || file.desired !== file.githubViewed)
+      )
+        return;
       const current = await this.github.pullRequest(repo, number);
       if (!review.ready || current.head.sha !== review.head || current.base.sha !== review.base) {
-        if (!await this.observe(pr, repo, number, await this.github.review(repo, number, "all"), false)) return;
+        if (
+          !(await this.observe(
+            pr,
+            repo,
+            number,
+            await this.github.review(repo, number, "all"),
+            false,
+          ))
+        )
+          return;
         review = viewedSync(this.storage, pr)!;
       }
       for (const entry of review.files) {
@@ -132,7 +246,8 @@ export class GitHubViewedSync {
         const file = current.files.find((file) => file.path === entry.path);
         if (!file) continue;
         if (file.desired === file.githubViewed) {
-          if (file.error) saveGitHubViewed(this.storage, pr, review.head, review.base, file.path, undefined);
+          if (file.error)
+            saveGitHubViewed(this.storage, pr, review.head, review.base, file.path, undefined);
           continue;
         }
         try {
@@ -144,11 +259,21 @@ export class GitHubViewedSync {
             return;
           }
         } catch (cause) {
-          saveGitHubViewed(this.storage, pr, review.head, review.base, file.path, undefined, cause instanceof Error ? cause.message : String(cause));
+          saveGitHubViewed(
+            this.storage,
+            pr,
+            review.head,
+            review.base,
+            file.path,
+            undefined,
+            cause instanceof Error ? cause.message : String(cause),
+          );
         }
       }
       failViewedSync(this.storage, pr);
-    } catch (cause) { failViewedSync(this.storage, pr, cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) {
+      failViewedSync(this.storage, pr, cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
   /** Coalesce polling while an existing reconciliation already owns this PR. */
@@ -176,5 +301,4 @@ export class GitHubViewedSync {
     const review = findReview(this.storage.db, pr);
     return Boolean(review && needsHunkHistory(this.storage.db, review.id, head, base));
   }
-
 }

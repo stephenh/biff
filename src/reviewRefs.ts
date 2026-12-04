@@ -14,7 +14,12 @@ export function reviewRef(endpoint: string): ReviewRef | undefined {
 /** The PR an endpoint names, or undefined for local reviews. */
 export function pullRequestRef(endpoint: string): PullRequestRef | undefined {
   const match = /^\/api\/github\/pr\/([^/]+)\/([^/]+)\/(\d+)$/.exec(endpoint);
-  return match ? { repo: `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`, number: Number(match[3]) } : undefined;
+  return match
+    ? {
+        repo: `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`,
+        number: Number(match[3]),
+      }
+    : undefined;
 }
 
 /** The review an endpoint names, for procedures that serve PRs and local reviews alike. */
@@ -46,5 +51,7 @@ export function agentReviewId(endpoint: string): string | undefined {
 /** The local review an endpoint names, or undefined for PRs. */
 export function workspaceReviewRef(endpoint: string): WorkspaceReviewRef | undefined {
   const match = /^\/api\/workspaces\/([^/]+)\/changes\/([^/]+)$/.exec(endpoint);
-  return match ? { workspace: decodeURIComponent(match[1]), id: decodeURIComponent(match[2]) } : undefined;
+  return match
+    ? { workspace: decodeURIComponent(match[1]), id: decodeURIComponent(match[2]) }
+    : undefined;
 }

@@ -10,7 +10,11 @@ const listeners = new Set<() => void>();
 let snapshot: Shortcut[] = [];
 
 /** Register page hints and their listener together so unmounting removes both. */
-export function registerShortcuts(shortcuts: Shortcut[], handler: (event: KeyboardEvent) => void, capture = false) {
+export function registerShortcuts(
+  shortcuts: Shortcut[],
+  handler: (event: KeyboardEvent) => void,
+  capture = false,
+) {
   const id = Symbol();
   registrations.set(id, shortcuts);
   publish();
@@ -27,24 +31,55 @@ export function matchesShortcut(event: KeyboardEvent, shortcuts: Shortcut[]): bo
   const key = `${event.ctrlKey || event.metaKey ? "Mod+" : ""}${event.altKey ? "Alt+" : ""}${event.shiftKey && event.key === " " ? "Shift+Space" : event.key}`;
   if (isTyping(event)) return false;
   // Checkbox activation and native range/radio navigation must not become review actions.
-  if (event.composedPath().some((target) => target instanceof HTMLInputElement
-    && (event.key === " " || (event.key.startsWith("Arrow") && ["range", "radio"].includes(target.type))))) return false;
-  return shortcuts.some((shortcut) => [shortcut.keys, ...shortcut.aliases ?? []].includes(key));
+  if (
+    event
+      .composedPath()
+      .some(
+        (target) =>
+          target instanceof HTMLInputElement &&
+          (event.key === " " ||
+            (event.key.startsWith("Arrow") && ["range", "radio"].includes(target.type))),
+      )
+  )
+    return false;
+  return shortcuts.some((shortcut) => [shortcut.keys, ...(shortcut.aliases ?? [])].includes(key));
 }
 
 /** Protect typing and select type-ahead, including editors inside shadow roots. */
 export function isTyping(event: KeyboardEvent): boolean {
-  return event.composedPath().some((target) => target instanceof HTMLElement && (
-    target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
-    || (target instanceof HTMLInputElement && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(target.type))
-    || Boolean(target.closest('[role="textbox"], [role="searchbox"], [role="combobox"]'))
-  ));
+  return event
+    .composedPath()
+    .some(
+      (target) =>
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement ||
+          (target instanceof HTMLInputElement &&
+            ![
+              "button",
+              "checkbox",
+              "color",
+              "file",
+              "hidden",
+              "image",
+              "radio",
+              "range",
+              "reset",
+              "submit",
+            ].includes(target.type)) ||
+          Boolean(target.closest('[role="textbox"], [role="searchbox"], [role="combobox"]'))),
+    );
 }
 
 /** Show mounted page registrations rather than a second hard-coded help list. */
 export function PageShortcuts() {
   const shortcuts = useSyncExternalStore(subscribe, getSnapshot);
-  return <div className="page-shortcuts"><ShortcutHelp shortcuts={shortcuts} page /></div>;
+  return (
+    <div className="page-shortcuts">
+      <ShortcutHelp shortcuts={shortcuts} page />
+    </div>
+  );
 }
 
 /** Share the collapsed help control while keeping keyboard ownership with its page or dialog. */
@@ -54,21 +89,47 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
   const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const scope = container.current?.closest<HTMLElement>('dialog, [role="dialog"], [data-modal-scope]');
+    const scope = container.current?.closest<HTMLElement>(
+      'dialog, [role="dialog"], [data-modal-scope]',
+    );
     /** Dismiss help before Escape reaches its surrounding dialog or panel. */
     function keydown(event: KeyboardEvent) {
       const dismiss = event.key === "Escape" && open;
-      if ((!dismiss && event.key !== "?") || event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (
+        (!dismiss && event.key !== "?") ||
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      )
+        return;
       // Question marks in text fields belong to the draft, not the navigation.
       if (!dismiss && isTyping(event)) return;
-      const overlays = Array.from(document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"]:not([popover]), [popover]:popover-open'));
-      const focusedScope = event.target instanceof Element ? event.target.closest('dialog, [role="dialog"], [data-modal-scope]') : null;
+      const overlays = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'dialog[open], [role="dialog"]:not([popover]), [popover]:popover-open',
+        ),
+      );
+      const focusedScope =
+        event.target instanceof Element
+          ? event.target.closest('dialog, [role="dialog"], [data-modal-scope]')
+          : null;
       // A header's activity popover can live inside a native modal. Its help owns
       // question marks while focused, rather than toggling the underlying dialog.
-      const modal = document.querySelector('dialog:modal');
-      const popover = overlays.filter((element) => element.matches('[popover]:popover-open') && (!modal || modal.contains(element))).at(-1);
+      const modal = document.querySelector("dialog:modal");
+      const popover = overlays
+        .filter(
+          (element) =>
+            element.matches("[popover]:popover-open") && (!modal || modal.contains(element)),
+        )
+        .at(-1);
       const active = popover ?? modal ?? focusedScope ?? overlays.at(-1);
-      if (props.page ? Boolean(active) : !scope || scope !== active || !scope.getClientRects().length) return;
+      if (
+        props.page ? Boolean(active) : !scope || scope !== active || !scope.getClientRects().length
+      )
+        return;
       event.preventDefault();
       if (dismiss) {
         event.stopImmediatePropagation();
@@ -78,7 +139,9 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
       } else setOpen((value) => !value);
     }
     /** Popovers stay mounted between openings, unlike most dialogs. */
-    function reset() { setOpen(false); }
+    function reset() {
+      setOpen(false);
+    }
     // Capture keeps native dismissal and React's panel handlers from closing both layers.
     window.addEventListener("keydown", keydown, true);
     scope?.addEventListener("beforetoggle", reset);
@@ -88,10 +151,24 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
     };
   }, [props.page, open]);
 
-  return <div className="shortcut-help" ref={container}>
-    <div id={id} hidden={!open}><ShortcutStrip shortcuts={props.shortcuts} /></div>
-    <button type="button" className="shortcuts-toggle" aria-label="Keyboard shortcuts" aria-expanded={open} aria-controls={id} title="Toggle keyboard shortcuts (?)" onClick={() => setOpen((value) => !value)}>?</button>
-  </div>;
+  return (
+    <div className="shortcut-help" ref={container}>
+      <div id={id} hidden={!open}>
+        <ShortcutStrip shortcuts={props.shortcuts} />
+      </div>
+      <button
+        type="button"
+        className="shortcuts-toggle"
+        aria-label="Keyboard shortcuts"
+        aria-expanded={open}
+        aria-controls={id}
+        title="Toggle keyboard shortcuts (?)"
+        onClick={() => setOpen((value) => !value)}
+      >
+        ?
+      </button>
+    </div>
+  );
 }
 
 /** Focusable key labels reveal descriptions on hover, focus, or touch. */
@@ -101,19 +178,50 @@ export function ShortcutStrip(props: { shortcuts: Shortcut[] }) {
   /** Fixed positioning keeps hints out of scroll clipping inside dialogs. */
   function positionHint(element: HTMLElement) {
     const bounds = element.getBoundingClientRect();
-    setPosition({ left: Math.max(12, Math.min(bounds.left, window.innerWidth - 352)), top: bounds.bottom });
+    setPosition({
+      left: Math.max(12, Math.min(bounds.left, window.innerWidth - 352)),
+      top: bounds.bottom,
+    });
   }
   const groups = new Map<string, Shortcut[]>();
   for (const shortcut of props.shortcuts) {
     const key = shortcut.keys.startsWith("g ") ? "g" : shortcut.keys;
-    groups.set(key, [...groups.get(key) ?? [], shortcut]);
+    groups.set(key, [...(groups.get(key) ?? []), shortcut]);
   }
-  return <div className="shortcut-strip" aria-label="Available keyboard shortcuts">
-    {[...groups].map(([key, shortcuts], index) => <span className="shortcut-hint" key={key} onMouseEnter={(event) => positionHint(event.currentTarget)} onFocus={(event) => positionHint(event.currentTarget)}>
-      <button type="button" className="shortcut-key" aria-label={`${displayKey(key)} shortcut`} aria-describedby={`${id}-${index}`}><kbd>{displayKey(key)}</kbd></button>
-      <span className="shortcut-tooltip" style={position} role="tooltip" id={`${id}-${index}`}>{shortcuts.map((shortcut) => <span key={shortcut.keys}><kbd>{displayKey(shortcut.keys)}</kbd><span>{shortcut.description}{shortcut.aliases?.length ? ` (also ${shortcut.aliases.map(displayKey).join(", ")})` : ""}</span></span>)}</span>
-    </span>)}
-  </div>;
+  return (
+    <div className="shortcut-strip" aria-label="Available keyboard shortcuts">
+      {[...groups].map(([key, shortcuts], index) => (
+        <span
+          className="shortcut-hint"
+          key={key}
+          onMouseEnter={(event) => positionHint(event.currentTarget)}
+          onFocus={(event) => positionHint(event.currentTarget)}
+        >
+          <button
+            type="button"
+            className="shortcut-key"
+            aria-label={`${displayKey(key)} shortcut`}
+            aria-describedby={`${id}-${index}`}
+          >
+            <kbd>{displayKey(key)}</kbd>
+          </button>
+          <span className="shortcut-tooltip" style={position} role="tooltip" id={`${id}-${index}`}>
+            {shortcuts.map((shortcut) => (
+              <span key={shortcut.keys}>
+                <kbd>{displayKey(shortcut.keys)}</kbd>
+                <span>
+                  {shortcut.description}
+                  {shortcut.aliases?.length
+                    ? ` (also ${shortcut.aliases.map(displayKey).join(", ")})`
+                    : ""}
+                </span>
+              </span>
+            ))}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export const closeShortcuts: Shortcut[] = [{ keys: "Escape", description: "Close" }];
@@ -126,13 +234,25 @@ function publish() {
 /** Subscribe to mounted page registrations. */
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }
 /** Keep snapshots stable between registrations. */
-function getSnapshot() { return snapshot; }
+function getSnapshot() {
+  return snapshot;
+}
 /** Keep key caps short without losing case or modifier information. */
 function displayKey(key: string): string {
   // Use the browser's platform, not the server's: a Mac can connect to a Linux-hosted Biff.
   const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘" : "⌃";
-  return key === " " ? "Space" : key.replace("Escape", "Esc").replace("ArrowDown", "↓").replace("ArrowUp", "↑").replace("ArrowLeft", "←").replace("ArrowRight", "→").replace("Mod+", modifier);
+  return key === " "
+    ? "Space"
+    : key
+        .replace("Escape", "Esc")
+        .replace("ArrowDown", "↓")
+        .replace("ArrowUp", "↑")
+        .replace("ArrowLeft", "←")
+        .replace("ArrowRight", "→")
+        .replace("Mod+", modifier);
 }
