@@ -3,7 +3,7 @@ import { readDiscussion } from "../discussionThreads";
 import { waitForReviewState } from "../reviewReconciliation";
 import { CommentText, ReadKeys } from "./comments";
 import { procedure, type ApiContext } from "./init";
-import { DurableReviewRef, reviewScope } from "./refs";
+import { DurableReviewRef, reviewAlias } from "./refs";
 import type { Discussion } from "../../shared/discussion";
 
 /** A thread or message ID, which Biff generates as a UUID. */
@@ -17,15 +17,15 @@ export const discussionProcedures = {
   /** Every local thread with its messages and read receipts. Reading a PR's discussion waits for shared reconciliation. */
   discussion: procedure.input(DurableReviewRef).query(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input);
-    if ("repo" in source) await waitForReviewState(options.ctx.services.storage, source.scope);
-    return readDiscussion(options.ctx.services.storage, source.scope);
+    if ("repo" in source) await waitForReviewState(options.ctx.services.storage, source.alias);
+    return readDiscussion(options.ctx.services.storage, source.alias);
   }),
 
   /** The discussion now and after every change, so open tabs see agent replies live. */
   discussionUpdates: procedure.input(DurableReviewRef).subscription(async function* (options): AsyncGenerator<Discussion> {
     const source = await discussionSource(options.ctx, options.input);
-    if ("repo" in source) await waitForReviewState(options.ctx.services.storage, source.scope);
-    yield* discussionUpdates(options.ctx.services.storage, source.scope, options.signal);
+    if ("repo" in source) await waitForReviewState(options.ctx.services.storage, source.alias);
+    yield* discussionUpdates(options.ctx.services.storage, source.alias, options.signal);
   }),
 
   /** Start a local thread on lines of the comparison the reader saw. `endLine` defaults to `line`. */
@@ -41,13 +41,13 @@ export const discussionProcedures = {
   /** Publish a thread's unsent messages to the linked PR. A failure leaves them saved locally. */
   publishThread: procedure.input(ThreadRef).mutation(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input);
-    return publishLocalThread(options.ctx.services.storage, options.ctx.services.github, source.scope, options.input.threadId);
+    return publishLocalThread(options.ctx.services.storage, options.ctx.services.github, source.alias, options.input.threadId);
   }),
 
   /** Reply to a local thread, which reopens it. */
   replyToThread: procedure.input(ThreadRef.and({ body: CommentText })).mutation(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input);
-    return replyToThread(options.ctx.services.storage, source.scope, options.input.threadId, options.input.body);
+    return replyToThread(options.ctx.services.storage, source.alias, options.input.threadId, options.input.body);
   }),
 
   /** Edit or delete one of the reader's messages; a published message changes on GitHub too. */
@@ -55,19 +55,19 @@ export const discussionProcedures = {
     const input = options.input;
     if (input.action === "edit" && input.body === undefined) throw new Error("Invalid comment text or anchor");
     const source = await discussionSource(options.ctx, input);
-    return changeThreadMessage(options.ctx.services.storage, options.ctx.services.github, source.scope, input.threadId, input.messageId, input.action === "edit" ? input.body : undefined);
+    return changeThreadMessage(options.ctx.services.storage, options.ctx.services.github, source.alias, input.threadId, input.messageId, input.action === "edit" ? input.body : undefined);
   }),
 
   /** Resolve or reopen a local thread; `keys` are the displayed messages, which become read. */
   resolveLocalThread: procedure.input(ThreadRef.and({ resolved: "boolean", "keys?": ReadKeys })).mutation(async (options): Promise<Discussion> => {
     const input = options.input;
     const source = await discussionSource(options.ctx, input);
-    return resolveLocalThread(options.ctx.services.storage, options.ctx.services.github, source.scope, input.threadId, input.resolved, input.keys);
+    return resolveLocalThread(options.ctx.services.storage, options.ctx.services.github, source.alias, input.threadId, input.resolved, input.keys);
   }),
 };
 
-/** Name the discussion's storage scope and where its threads come from. */
+/** Name the discussion's review alias and where its threads come from. */
 async function discussionSource(ctx: ApiContext, ref: DurableReviewRef): Promise<DiscussionSource> {
-  const scope = await reviewScope(ctx, ref);
-  return "repo" in ref ? { scope, repo: ref.repo, number: String(ref.number) } : { scope, workspace: ref.workspace };
+  const alias = await reviewAlias(ctx, ref);
+  return "repo" in ref ? { alias, repo: ref.repo, number: String(ref.number) } : { alias, workspace: ref.workspace };
 }

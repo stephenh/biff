@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { commentReads, commentReadSnapshot } from "../server/reviewStore";
 import { followUpHunk } from "../server/followUps";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -218,7 +219,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // When only the first reply is read in its thread
-    await commentReads(storage, id, ["github:1"]);
+    await commentReads(storage, reviewIdFor(storage, id), ["github:1"]);
 
     // Then the second reply remains unread
     expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(1);
@@ -440,7 +441,7 @@ describe("Inbox", () => {
   test("explicit follow-ups keep old merged reviews active indefinitely", async () => {
     // Given a ninety-day-old merged PR with a deliberate follow-up
     await inbox.refresh("requested");
-    await followUpHunk(storage, id, flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
     inbox = new Inbox(storage, "me", closedSource(row, activity, now - 90 * day), () => now);
 
     // When the retention policy runs
@@ -453,12 +454,12 @@ describe("Inbox", () => {
   test("clearing the last follow-up allows an old merged review to archive", async () => {
     // Given an old merged PR retained by a follow-up
     await inbox.refresh("requested");
-    await followUpHunk(storage, id, flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
     inbox = new Inbox(storage, "me", closedSource(row, activity, now - 90 * day), () => now);
     await inbox.refresh("requested");
 
     // When the user clears that follow-up and the queue refreshes
-    await followUpHunk(storage, id, flaggedBlock, "head", false);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", false);
     await inbox.refresh("requested");
 
     // Then the completed work moves to Archived
@@ -566,7 +567,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When a follow-up is added without opening the PR page
-    await followUpHunk(storage, id, flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
 
     // Then local queue polling restores its active follow-up visibility
     expect(inbox.queue("requested").items.filter((pr) => inboxMatches(pr, "follow-ups", now)).map((pr) => pr.id)).toEqual([id]);
@@ -611,7 +612,7 @@ describe("Inbox", () => {
       { key: "inline:3", thread: "inline:3", actor: "other", at: "", kind: "reply" },
     ];
     await inbox.refresh("requested");
-    await commentReads(storage, id, ["github:2"]);
+    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // When another reply arrives in my thread
     activity.events.push({ key: "inline:4", thread: "inline:1", actor: "author", at: "", kind: "reply" });
@@ -627,7 +628,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I read that reply
-    await commentReads(storage, id, ["github:2"]);
+    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then the review request alone keeps it in Todo
     expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
@@ -656,7 +657,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I flag a follow-up
-    await followUpHunk(storage, id, flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
 
     // Then the remembered work belongs in Todo
     expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
@@ -708,7 +709,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I explicitly read the reply without another GitHub refresh
-    await commentReads(storage, id, ["github:2"]);
+    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then local polling moves the completed PR to Archived
     expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(true);
@@ -738,7 +739,7 @@ describe("Inbox", () => {
     inbox.act(id, { action: "archive" });
 
     // When a follow-up is added from linked local work
-    await followUpHunk(storage, id, flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
 
     // Then manual intent still hides it from Todo
     expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(false);

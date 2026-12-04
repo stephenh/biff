@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { Inbox } from "../server/inbox";
@@ -45,7 +46,7 @@ describe("reviewChanges", () => {
   /** Exercise the same classified comparison used by dashboard thread synchronization. */
   async function reconcile() {
     await recordPullRequest(storage, id, [current.pr.head.sha], current.pr.state === "closed", current.pr.head.sha);
-    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents: "after" } }) }, id, current, beginHunkReconciliation(storage, id, "pr"));
+    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents: "after" } }) }, id, current, beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"));
   }
 
   /** Retain GitHub's receipt so later complete discussion snapshots do not remove the submitted review. */
@@ -243,8 +244,8 @@ describe("reviewChanges", () => {
     const hunks = storage.db.query<{ path: string; hash: string; old_line: number; new_line: number }, [string, string]>("SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?").all(review.id, nextHead);
 
     // When every current hunk is checked
-    await updateHunkApprovals(storage, id, hunks.map((hunk) => ({ identity: { path: hunk.path, hash: hunk.hash, oldLine: hunk.old_line, newLine: hunk.new_line, duplicate: false }, reviewed: true })), nextHead);
-    await hunkApprovals(storage, id);
+    await updateHunkApprovals(storage, reviewIdFor(storage, id), hunks.map((hunk) => ({ identity: { path: hunk.path, hash: hunk.hash, oldLine: hunk.old_line, newLine: hunk.new_line, duplicate: false }, reviewed: true })), nextHead);
+    await hunkApprovals(storage, reviewIdFor(storage, id));
 
     // Then completion still needs an explicit acknowledgment or submitted review
     expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);

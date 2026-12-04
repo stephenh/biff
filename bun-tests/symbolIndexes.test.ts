@@ -237,5 +237,5 @@ function contents(oldSource: string, newSource: string) {
 
 /** Keep review ownership and explicit snapshot identity visible in cache tests. */
 function sourceFor(load: SymbolSource["load"]): SymbolSource {
-  return { scope: "example/repo/1", revision: "head/base", files: [{ path: "review.ts", oldPath: "review.ts" }], load };
+  return { alias: "example/repo/1", revision: "head/base", files: [{ path: "review.ts", oldPath: "review.ts" }], load };
 }

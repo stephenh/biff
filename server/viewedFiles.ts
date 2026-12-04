@@ -38,8 +38,8 @@ export function mergeViewedSync(db: Database, from: string, to: string): void {
 }
 
 /** File completion is derived from canonical approvals, never separately persisted intent. */
-export function viewedSync(storage: Storage, scope: string, path?: string): ViewedSync | undefined {
-  return readViewedSync(storage.db, findReview(storage.db, scope)?.id ?? "", path);
+export function viewedSync(storage: Storage, pr: string, path?: string): ViewedSync | undefined {
+  return readViewedSync(storage.db, findReview(storage.db, pr)?.id ?? "", path);
 }
 
 /** Resume registered PRs without requiring a browser to reopen them. */
@@ -54,11 +54,11 @@ export function viewedSyncScopes(storage: Storage): string[] {
  * head now prevents retries, restarts, and later finalization from reimporting an old
  * Viewed flag over a user's newer unreview action.
  */
-export function prepareGitHubViewed(storage: Storage, scope: string, head: string, remote: ViewedFiles, units: ChangeIdentity[], token: HunkReconciliation): Promise<boolean> {
+export function prepareGitHubViewed(storage: Storage, pr: string, head: string, remote: ViewedFiles, units: ChangeIdentity[], token: HunkReconciliation): Promise<boolean> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const review = findReview(storage.db, scope)?.id;
+    const review = findReview(storage.db, pr)?.id;
     if (!review || !currentReconciliation(storage, review, "pr", token)) return false;
-    if (viewedSync(storage, scope)?.head === head) return true;
+    if (viewedSync(storage, pr)?.head === head) return true;
     for (const unit of units) {
       const id = logicalHunk(storage.db, review, unit);
       if (remote.files[unit.path] === "VIEWED") storage.db.query("UPDATE logical_hunks SET reviewed_head=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL AND unreviewed_at_ms IS NULL").run(head, new Date().toISOString(), id);
@@ -75,17 +75,17 @@ export function prepareGitHubViewed(storage: Storage, scope: string, head: strin
  * only once per head so an old remote Viewed flag cannot overwrite newer local intent during retries
  * or classification upgrades.
  */
-export function observeGitHubViewed(storage: Storage, scope: string, head: string, base: string, remote: ViewedFiles,
+export function observeGitHubViewed(storage: Storage, pr: string, head: string, base: string, remote: ViewedFiles,
   token: HunkReconciliation, importRemote: boolean): Promise<boolean> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
-    const review = findReview(db, scope)?.id;
+    const review = findReview(db, pr)?.id;
     if (!review) return false;
-    if (!currentReconciliation(storage, review, "pr", token) || needsPrComparison(storage, scope, head, base)) {
-      deferViewedSync(storage, scope, head);
+    if (!currentReconciliation(storage, review, "pr", token) || needsPrComparison(storage, review, head, base)) {
+      deferViewedSync(storage, pr, head);
       return false;
     }
-    const previous = viewedSync(storage, scope);
+    const previous = viewedSync(storage, pr);
     for (const [path, state] of Object.entries(remote.files)) {
       const githubViewed = state === "VIEWED";
       db.query(`INSERT INTO review_files (review_id,path,github_viewed) VALUES (?,?,?)
@@ -99,30 +99,30 @@ export function observeGitHubViewed(storage: Storage, scope: string, head: strin
     for (const row of db.query<{ id: number; path: string }, [string]>("SELECT id,path FROM review_files WHERE review_id=?").all(review)) {
       if (!paths.has(row.path)) db.query("DELETE FROM review_files WHERE id=?").run(row.id);
     }
-    db.query("UPDATE reviews SET pr=?,viewed_sync_head=?,viewed_sync_base=?,viewed_sync_error=NULL WHERE id=?").run(scope, head, base, review);
+    db.query("UPDATE reviews SET pr=?,viewed_sync_head=?,viewed_sync_base=?,viewed_sync_error=NULL WHERE id=?").run(pr, head, base, review);
     return true;
   })());
 }
 
 /** Interrupted initial observations remain retryable without importing stale remote flags. */
-export function deferViewedSync(storage: Storage, scope: string, head: string): void {
-  storage.db.query("UPDATE reviews SET viewed_sync_head=COALESCE(viewed_sync_head,?),viewed_sync_base=NULL WHERE id=?").run(head, findReview(storage.db, scope)?.id ?? "");
+export function deferViewedSync(storage: Storage, pr: string, head: string): void {
+  storage.db.query("UPDATE reviews SET viewed_sync_head=COALESCE(viewed_sync_head,?),viewed_sync_base=NULL WHERE id=?").run(head, findReview(storage.db, pr)?.id ?? "");
 }
 
 /** Save GitHub's confirmed flag only for the comparison that was sent. */
-export function saveGitHubViewed(storage: Storage, scope: string, head: string, base: string | null, path: string, githubViewed: boolean | undefined, error?: string): void {
+export function saveGitHubViewed(storage: Storage, pr: string, head: string, base: string | null, path: string, githubViewed: boolean | undefined, error?: string): void {
   storage.db.query(`UPDATE review_files SET github_viewed=COALESCE(?,github_viewed),sync_error=?
     WHERE review_id=? AND path=? AND EXISTS (SELECT 1 FROM reviews WHERE id=review_files.review_id AND viewed_sync_head=? AND viewed_sync_base IS ?)`)
-    .run(githubViewed === undefined ? null : Number(githubViewed), error ?? null, findReview(storage.db, scope)?.id ?? "", path, head, base);
+    .run(githubViewed === undefined ? null : Number(githubViewed), error ?? null, findReview(storage.db, pr)?.id ?? "", path, head, base);
 }
 
 /** Record one PR-wide read failure, or clear it after a successful retry. */
-export function failViewedSync(storage: Storage, scope: string, error?: string): void {
-  storage.db.query("UPDATE reviews SET viewed_sync_error=? WHERE id=?").run(error ?? null, findReview(storage.db, scope)?.id ?? "");
+export function failViewedSync(storage: Storage, pr: string, error?: string): void {
+  storage.db.query("UPDATE reviews SET viewed_sync_error=? WHERE id=?").run(error ?? null, findReview(storage.db, pr)?.id ?? "");
 }
 
 /** A write racing a push must not import its accidental Viewed flag at the new head. */
-export function invalidateViewedSync(storage: Storage, scope: string, previous: ViewedSync, head: string): void {
+export function invalidateViewedSync(storage: Storage, pr: string, previous: ViewedSync, head: string): void {
   storage.db.query("UPDATE reviews SET viewed_sync_head=?,viewed_sync_base=NULL,viewed_sync_error=NULL WHERE id=? AND viewed_sync_head=? AND viewed_sync_base IS ?")
-    .run(head, findReview(storage.db, scope)?.id ?? "", previous.head, previous.base);
+    .run(head, findReview(storage.db, pr)?.id ?? "", previous.head, previous.base);
 }

@@ -11,6 +11,7 @@ import type { GitHub } from "./github";
 import type { ReconciliationReporter } from "./reviewReconciliation";
 import { captureHunkTexts } from "../shared/hunkText";
 import { needsHunkHistory } from "./hunkHistory";
+import { findReview } from "./reviewStore";
 
 /**
  * Classify a complete PR diff, then record its hunks as the latest PR hunks.
@@ -19,20 +20,22 @@ import { needsHunkHistory } from "./hunkHistory";
  * this succeeds; neither a partial diff nor an outdated fetch can establish current presence.
  * Returns false when the diff is incomplete, the PR moved, or a newer reconciliation superseded the token.
  */
-export async function recordPrHunks(storage: Storage, github: Pick<GitHub, "contents" | "pullRequest">, scope: string,
+export async function recordPrHunks(storage: Storage, github: Pick<GitHub, "contents" | "pullRequest">, pr: string,
   review: Pick<GitHubReview, "pr" | "patch" | "commit">, token: HunkReconciliation, reporter?: ReconciliationReporter): Promise<boolean> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
   if (review.commit !== "all") return false;
-  if (!needsPrComparison(storage, scope, head, base) && !needsHunkHistory(storage.db, scope, head, base)) return true;
-  const hunks = await classifyPrHunks(github, scope, review, reporter);
+  const reviewId = findReview(storage.db, pr)?.id;
+  if (!reviewId) return false;
+  if (!needsPrComparison(storage, reviewId, head, base) && !needsHunkHistory(storage.db, reviewId, head, base)) return true;
+  const hunks = await classifyPrHunks(github, pr, review, reporter);
   if (!hunks) return false;
 
   // Import sources take seconds to download; a push in the meantime makes this diff stale.
-  const [owner, name, number] = scope.split("/");
+  const [owner, name, number] = pr.split("/");
   const latest = await github.pullRequest(`${owner}/${name}`, number);
   if (latest.head.sha !== head || latest.base.sha !== base) return false;
-  return recordLatestHunks(storage, scope, hunks, head, "pr", token, base);
+  return recordLatestHunks(storage, reviewId, hunks, head, "pr", token, base);
 }
 
 /**
@@ -42,7 +45,7 @@ export async function recordPrHunks(storage: Storage, github: Pick<GitHub, "cont
  * import. Returns undefined for a single-commit view or a diff GitHub truncated, because recording
  * either one would mark the missing hunks as gone.
  */
-export async function classifyPrHunks(github: Pick<GitHub, "contents">, scope: string,
+export async function classifyPrHunks(github: Pick<GitHub, "contents">, pr: string,
   review: Pick<GitHubReview, "pr" | "patch" | "commit">, reporter?: ReconciliationReporter): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
@@ -52,7 +55,7 @@ export async function classifyPrHunks(github: Pick<GitHub, "contents">, scope: s
   const blocks = await identifyChanges(files);
   const metadata = await identifyMetadata(files, head);
   const texts = captureHunkTexts(files, blocks, metadata);
-  const [owner, name, number] = scope.split("/");
+  const [owner, name, number] = pr.split("/");
   const repo = `${owner}/${name}`;
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
   let cursor = 0;

@@ -8,6 +8,7 @@ import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../threadResolution";
 import { CommentText, ReadKeys } from "./comments";
 import { procedure, router } from "./init";
+import { ensureAliasReviewId, findAliasReviewId } from "./refs";
 import type { ApiContext } from "./init";
 import type { ReviewSession, ReviewThread } from "../../shared/localReview";
 
@@ -188,17 +189,19 @@ export const agentReviewRouter = router({
 
   /** Messages the user has read in this session. */
   commentReads: procedure.input(SessionRef).query(async (options): Promise<string[]> => {
-    return commentReads(options.ctx.services.storage, await readScope(options.ctx, options.input.id));
+    const reviewId = await findAliasReviewId(options.ctx, await readAlias(options.ctx, options.input.id));
+    return reviewId ? commentReads(options.ctx.services.storage, reviewId) : [];
   }),
 
   /** Mark displayed messages read; replies that arrive later stay unread. */
   saveCommentReads: procedure.input(SessionRef.and({ keys: ReadKeys })).mutation(async (options): Promise<string[]> => {
-    return commentReads(options.ctx.services.storage, await readScope(options.ctx, options.input.id), options.input.keys);
+    const reviewId = await ensureAliasReviewId(options.ctx, await readAlias(options.ctx, options.input.id));
+    return commentReads(options.ctx.services.storage, reviewId, options.input.keys);
   }),
 });
 
-/** Sessions on a bookmark share its read receipts; other sessions keep their own. */
-async function readScope(ctx: ApiContext, id: string): Promise<string> {
+/** The alias a session's read receipts live under. Sessions on a bookmark share its receipts; other sessions keep their own. */
+async function readAlias(ctx: ApiContext, id: string): Promise<string> {
   const review = await ctx.services.reviews.get(id);
   return review.discussionScope ?? `collaboration/${id}`;
 }

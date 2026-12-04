@@ -17,7 +17,7 @@ export async function prepareLocalReview(storage: Storage, snapshot: LocalReview
     const [owner, repo, number] = identity.pr.split("/");
     const pr = await github.pullRequest(`${owner}/${repo}`, number);
     if (pr.state === "closed") {
-      await closeReview(storage, identity.pr);
+      await closeReview(storage, identity.id);
       identity = await localReview(storage, snapshot);
     } else if (workspaces && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.

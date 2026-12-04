@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { commentReads, commentReadSnapshot } from "../server/reviewStore";
 import { describe, expect, it } from "bun:test";
 import { conversationActivity, relevantComments, commentReadKey, isAutoReadAuthor } from "../shared/commentActivity";
@@ -13,7 +14,7 @@ describe("commentActivity", () => {
   it("persists bot receipts alongside existing human receipts", async () => {
     // Given a saved human receipt and newly loaded bot comments
     const storage = new Storage();
-    await commentReads(storage, "example/repo/1", ["general:9"]);
+    await commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["general:9"]);
 
     try {
       // When the backend acknowledges automatic comments twice
@@ -33,7 +34,7 @@ describe("commentActivity", () => {
     try {
       // When the backend loads the discussion and its receipts
       await autoReadComments(storage, "example/repo/1", events);
-      const reads = new Set(await commentReads(storage, "example/repo/1"));
+      const reads = new Set(await commentReads(storage, reviewIdFor(storage, "example/repo/1")));
 
       // Then ordinary receipt membership leaves only the human comment unread
       expect(relevantComments(events, "author", "author").filter((event) => !reads.has(commentReadKey(event))).map((event) => event.key)).toEqual(["general:2"]);

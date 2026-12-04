@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { updateDiscussion } from "../server/discussionThreads";
 import { followUpHunk, followUpThread, followUps } from "../server/followUps";
 import { commentReads } from "../server/reviewStore";
@@ -25,9 +26,9 @@ describe("followUpPersistence", () => {
         anchor: { path: "file.ts", side: "RIGHT", line: 1, endLine: 1, commitId: "local-head", excerpt: "line" },
         hunk: { change, offset: 0, text: "line" }, messages: [{ id: "message", body: "Canonical question", author: "user", createdAt: "today", sequence: 1 }] });
     });
-    await followUpHunk(storage, "jj/workspace/local", change, "local-head", true);
-    await followUpThread(storage, pr, { type: "thread", id: "local:thread", label: "Old label", location: { path: "file.ts", side: "RIGHT", line: 1 } }, true);
-    await followUpThread(storage, pr, { type: "thread", id: "github:42", label: "Pending remote hydration", location: { path: "other.ts", side: "RIGHT", line: 3 } }, true);
+    await followUpHunk(storage, reviewIdFor(storage, "jj/workspace/local"), "local", change, "local-head", true);
+    await followUpThread(storage, reviewIdFor(storage, pr), "pr", { type: "thread", id: "local:thread", label: "Old label", location: { path: "file.ts", side: "RIGHT", line: 1 } }, true);
+    await followUpThread(storage, reviewIdFor(storage, pr), "pr", { type: "thread", id: "github:42", label: "Pending remote hydration", location: { path: "other.ts", side: "RIGHT", line: 3 } }, true);
   });
   afterEach(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
 
@@ -47,11 +48,11 @@ describe("followUpPersistence", () => {
     // Given a GitHub flag with anchor evidence but no fetched message
 
     // When another user action saves the review
-    await commentReads(storage, pr, ["general:1"]);
+    await commentReads(storage, reviewIdFor(storage, pr), ["general:1"]);
     await reopen();
 
     // Then the flag remains actionable using its preserved location and label
-    expect(followUps(storage, pr)).toMatchObject([
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([
       { id: "local:thread", label: "Canonical question" },
       { id: "github:42", label: "Pending remote hydration", location: { path: "other.ts", side: "RIGHT", line: 3 } },
     ]);
@@ -64,11 +65,11 @@ describe("followUpPersistence", () => {
 
     // When the canonical remote message is fetched
     new PrActivity(storage.db).comment(pr, { id: 42, body: "Fetched question", user: { login: "reviewer" }, html_url: "url", created_at: "today" }, "inline_comment");
-    await commentReads(storage, pr, ["inline:42"]);
+    await commentReads(storage, reviewIdFor(storage, pr), ["inline:42"]);
 
     // Then publication, flag, and current label share the same thread
     expect(storage.db.query("SELECT id,follow_up FROM review_threads WHERE thread_key='inline:42'").all()).toEqual([{ id: before.id, follow_up: 1 }]);
-    expect(followUps(storage, pr)).toMatchObject([{ id: "local:thread" }, { id: "github:42", label: "Fetched question" }]);
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([{ id: "local:thread" }, { id: "github:42", label: "Fetched question" }]);
   });
 
   /** Exercise the persisted relational state through a new connection. */

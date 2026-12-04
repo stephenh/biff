@@ -12,7 +12,7 @@ import { resolveDiscussionThread } from "./threadResolution";
 import { anchorComment, commentHunks } from "../shared/commentHunks";
 
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */
-export type DiscussionSource = { scope: string; repo: string; number: string } | { scope: string; workspace: string };
+export type DiscussionSource = { alias: string; repo: string; number: string } | { alias: string; workspace: string };
 
 /** A new local thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread { path: string; line: number; endLine?: number; side: "LEFT" | "RIGHT"; commitId: string; baseCommitId?: string; body: string }
@@ -26,7 +26,7 @@ export async function createThread(storage: Storage, workspaces: Workspaces, git
   const { path, side, line, commitId } = input;
   if ("repo" in source && input.baseCommitId === undefined) throw new Error("Invalid comment text or anchor");
   const baseCommitId = input.baseCommitId;
-  await requireReviewSnapshot(storage, source.scope, commitId);
+  await requireReviewSnapshot(storage, source.alias, commitId);
   const endLine = input.endLine ?? line;
   if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
 
@@ -54,22 +54,22 @@ export async function createThread(storage: Storage, workspaces: Workspaces, git
     messages: [{ id: crypto.randomUUID(), author: "user", body: input.body, createdAt: new Date().toISOString(), sequence: 1 }],
     ...(hunk ? { hunk } : {}),
   };
-  return updateDiscussion(storage, source.scope, (discussion) => { discussion.threads.push(thread); });
+  return updateDiscussion(storage, source.alias, (discussion) => { discussion.threads.push(thread); });
 }
 
 /** Publish a local thread's unsent messages to the PR this review is linked to. */
-export async function publishLocalThread(storage: Storage, github: GitHub, scope: string, threadId: string): Promise<Discussion> {
-  const identity = await reviewIdentity(storage, scope);
+export async function publishLocalThread(storage: Storage, github: GitHub, alias: string, threadId: string): Promise<Discussion> {
+  const identity = await reviewIdentity(storage, alias);
   if (identity.pr) {
     const [owner, name, number] = identity.pr.split("/");
     await github.syncThreads(`${owner}/${name}`, number);
   }
-  return publishDiscussion(storage, scope, threadId, (thread, pr) => publishThread(thread, pr, github));
+  return publishDiscussion(storage, alias, threadId, (thread, pr) => publishThread(thread, pr, github));
 }
 
 /** Add the reader's reply to a local thread, which reopens it. */
-export function replyToThread(storage: Storage, scope: string, threadId: string, body: string): Promise<Discussion> {
-  return updateThread(storage, scope, threadId, (thread) => {
+export function replyToThread(storage: Storage, alias: string, threadId: string, body: string): Promise<Discussion> {
+  return updateThread(storage, alias, threadId, (thread) => {
     const sequence = Math.max(thread.humanSequence, ...thread.messages.map((message) => message.sequence)) + 1;
     thread.messages.push({ id: crypto.randomUUID(), author: "user", body, createdAt: new Date().toISOString(), sequence });
     thread.humanSequence = sequence;
@@ -78,22 +78,22 @@ export function replyToThread(storage: Storage, scope: string, threadId: string,
 }
 
 /** Edit a message, or delete it when `body` is undefined; published messages change on GitHub too. */
-export function changeThreadMessage(storage: Storage, github: GitHub, scope: string, threadId: string, messageId: string, body: string | undefined): Promise<Discussion> {
-  return updateThread(storage, scope, threadId, async (thread, discussion) => {
+export function changeThreadMessage(storage: Storage, github: GitHub, alias: string, threadId: string, messageId: string, body: string | undefined): Promise<Discussion> {
+  return updateThread(storage, alias, threadId, async (thread, discussion) => {
     await changeDiscussionMessage(discussion.threads, thread.id, messageId, body, github);
   });
 }
 
 /** Resolve or reopen a local thread; `keys` are the messages the reader saw, which become read. */
-export function resolveLocalThread(storage: Storage, github: GitHub, scope: string, threadId: string, resolved: boolean, keys: string[] | undefined): Promise<Discussion> {
-  return updateThread(storage, scope, threadId, async (thread, discussion) => {
+export function resolveLocalThread(storage: Storage, github: GitHub, alias: string, threadId: string, resolved: boolean, keys: string[] | undefined): Promise<Discussion> {
+  return updateThread(storage, alias, threadId, async (thread, discussion) => {
     await resolveDiscussionThread(discussion, thread, { resolved, author: "user", keys }, github);
   });
 }
 
 /** Change one existing thread inside the discussion's write queue. */
-function updateThread(storage: Storage, scope: string, threadId: string, change: (thread: ReviewThread, discussion: Discussion) => void | Promise<void>): Promise<Discussion> {
-  return updateDiscussion(storage, scope, async (discussion) => {
+function updateThread(storage: Storage, alias: string, threadId: string, change: (thread: ReviewThread, discussion: Discussion) => void | Promise<void>): Promise<Discussion> {
+  return updateDiscussion(storage, alias, async (discussion) => {
     const thread = discussion.threads.find((entry) => entry.id === threadId);
     if (!thread) throw new Error("Comment thread not found");
     await change(thread, discussion);
@@ -153,7 +153,7 @@ export function fileHash(contents: FileDiffLoadedFiles): string {
  * It subscribes before the first read, so a comment posted while connecting cannot be missed.
  * Changes that arrive during a read collapse into one later snapshot, never an older one.
  */
-export async function* discussionUpdates(storage: Storage, scope: string, signal: AbortSignal | undefined): AsyncGenerator<Discussion> {
+export async function* discussionUpdates(storage: Storage, alias: string, signal: AbortSignal | undefined): AsyncGenerator<Discussion> {
   let changed = Promise.withResolvers<void>();
   let stale = true;
   const unsubscribe = subscribeDiscussion(storage, () => { stale = true; changed.resolve(); });
@@ -164,7 +164,7 @@ export async function* discussionUpdates(storage: Storage, scope: string, signal
       if (signal?.aborted) return;
       stale = false;
       changed = Promise.withResolvers();
-      yield await readDiscussion(storage, scope);
+      yield await readDiscussion(storage, alias);
     }
   } finally { unsubscribe(); }
 }

@@ -28,13 +28,13 @@ export class LocalPrLinks {
   }
 
   /** Queue each observed head once per retry interval; a newer head supersedes pending old work. */
-  schedule(scope: string, head: string): void {
-    // Only GitHub PR scopes (owner/repo/number) and full commit hashes may reach local Git commands.
-    if (!/^[\w.-]+\/[\w.-]+\/[1-9]\d*$/.test(scope) || !/^[a-f0-9]{40,64}$/.test(head)) return;
-    const previous = this.attempted.get(scope);
+  schedule(pr: string, head: string): void {
+    // Only GitHub PRs (owner/repo/number) and full commit hashes may reach local Git commands.
+    if (!/^[\w.-]+\/[\w.-]+\/[1-9]\d*$/.test(pr) || !/^[a-f0-9]{40,64}$/.test(head)) return;
+    const previous = this.attempted.get(pr);
     if (previous?.head === head && Date.now() - previous.at < retryInterval) return;
-    this.attempted.set(scope, { head, at: Date.now() });
-    this.pending.set(scope, head);
+    this.attempted.set(pr, { head, at: Date.now() });
+    this.pending.set(pr, head);
     this.running ??= Promise.resolve().then(() => this.process()).finally(() => { this.running = undefined; });
   }
 
@@ -60,9 +60,9 @@ export class LocalPrLinks {
         WHERE local_workspace IS NOT NULL AND pr IS NULL AND closed=0`).all();
       const repositories = await this.workspaces.localRepositories(candidates.map((row) => row.workspace));
       while (this.pending.size) {
-        const [scope, head] = this.pending.entries().next().value!;
-        this.pending.delete(scope);
-        const repository = scope.slice(0, scope.lastIndexOf("/"));
+        const [pr, head] = this.pending.entries().next().value!;
+        this.pending.delete(pr);
+        const repository = pr.slice(0, pr.lastIndexOf("/"));
         const matches = new Map<string, string[]>();
         for (const candidate of repositories.filter((entry) => entry.repositories.includes(repository))) {
           try {
@@ -74,7 +74,7 @@ export class LocalPrLinks {
         // One immutable commit must not acquire conflicting metadata from different providers.
         if (matches.size !== 1) continue;
         const [changeId, workspaces] = matches.entries().next().value!;
-        observations.push({ scope, head, changeId, workspaces });
+        observations.push({ pr, head, changeId, workspaces });
       }
       if (!observations.length) continue;
       try { await recordPrChangeIds(this.storage, observations); }

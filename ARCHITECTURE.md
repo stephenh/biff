@@ -89,6 +89,15 @@ The important distinction is **review lifetime ≠ code snapshot ≠ agent sessi
 
 `Progress.transaction()` currently loads the complete review registry, approvals, and aliases, runs an asynchronous callback, and writes changed rows in a SQLite transaction. Several reads use this path and can allocate a review. Approval reads and batch writes now use targeted queries instead; approval reads do not allocate a lifetime. The `progress` serialization key still protects both paths. A callback that awaits GitHub does not hold a SQLite transaction open, but **does hold the application-wide progress queue**.
 
+**Review IDs and aliases.** A request names a review by an alias: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review. `review_aliases` maps each alias to a `reviews.id`, which server code types as `ReviewId` so an alias cannot be passed in its place.
+- Procedures look the ID up once and pass it to storage functions. `ensureReviewId` (writes) and `findReviewId` (reads, which never allocate a lifetime) live in `server/trpc/refs.ts`.
+- Linking a PR to a local bookmark merges the PR's lifetime into the bookmark's and deletes the PR's row. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving lifetime.
+- Some work spans GitHub calls, or must not allocate a lifetime until it commits. It stays keyed by alias and looks the ID up inside each transaction:
+  - discussion edits and publication (`updateDiscussion`)
+  - Viewed sync
+  - PR attention (`reviewChanges`, keyed by `pr`)
+  - reconciliation jobs
+
 Other coordination is separate: session writes share the `sessions` queue; GitHub thread commands use a map in `createApi`; publication and Viewed synchronization use their own maps. These locks do not form one canonical per-thread command boundary. `Progress` instances sharing a `Storage` also share discussion listeners, so inbox synchronization wakes attached browsers and agents.
 
 Review/session mutations can update the durable discussion and then save the session in separate commits. Recovery/projection can repair some differences, but this is not an atomic unit of work spanning both records.

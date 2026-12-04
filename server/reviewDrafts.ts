@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { DraftComment, ReviewDraft } from "../shared/types";
 import type { ReviewThread } from "../shared/localReview";
-import { ensureReview } from "./reviewStore";
+import type { ReviewId } from "./reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
 import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
 
@@ -16,11 +16,10 @@ export function readDraftState(db: Database, review: string): DraftState | undef
 }
 
 /** Review comments remain canonical threads; summary state belongs to the review, not its head. */
-export function readReviewDraft(storage: Storage, scope: string): Promise<ReviewDraft> {
+export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<ReviewDraft> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const review = ensureReview(storage.db, scope).id;
-    const comparison = storage.db.query<{ head: string; base: string }, [string]>("SELECT head,base FROM thread_comparisons WHERE review_id=?").get(review);
-    return { ...draftOf(new DiscussionThreads(storage.db).get(review), readDraftState(storage.db, review)),
+    const comparison = storage.db.query<{ head: string; base: string }, [string]>("SELECT head,base FROM thread_comparisons WHERE review_id=?").get(reviewId);
+    return { ...draftOf(new DiscussionThreads(storage.db).get(reviewId), readDraftState(storage.db, reviewId)),
       ...(comparison ? { currentHead: comparison.head, currentBase: comparison.base } : {}) };
   })());
 }
@@ -30,16 +29,15 @@ export function readReviewDraft(storage: Storage, scope: string): Promise<Review
  *
  * Import receipts and thread tombstones prevent an older browser from resurrecting submitted text.
  */
-export async function saveReviewDraft(storage: Storage, scope: string, draft: ReviewDraft, incoming: ReviewThread[], importing = false): Promise<ReviewDraft> {
+export async function saveReviewDraft(storage: Storage, reviewId: ReviewId, draft: ReviewDraft, incoming: ReviewThread[], importing = false): Promise<ReviewDraft> {
   let changed = false;
   const result = await storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
-    const review = ensureReview(db, scope).id;
-    const current = readDraftState(db, review) ?? { version: 0, body: "", commitId: draft.commitId };
-    const before = new DiscussionThreads(db).get(review);
+    const current = readDraftState(db, reviewId) ?? { version: 0, body: "", commitId: draft.commitId };
+    const before = new DiscussionThreads(db).get(reviewId);
     const threads = structuredClone(before);
     const importHash = createHash("sha256").update(JSON.stringify([draft.commitId, draft.body, draft.comments.map((comment) => [comment.id, comment.body])])).digest("hex");
-    if (importing && db.query("SELECT token FROM review_draft_receipts WHERE review_id=? AND kind='import' AND token=?").get(review, importHash)) return draftOf(threads, current);
+    if (importing && db.query("SELECT token FROM review_draft_receipts WHERE review_id=? AND kind='import' AND token=?").get(reviewId, importHash)) return draftOf(threads, current);
     if (!importing && current.version !== draft.version) {
       const saved = draftOf(threads, current);
       if (saved.body === draft.body && saved.comments.length === draft.comments.length && saved.comments.every((comment, index) => comment.id === draft.comments[index].id && comment.body === draft.comments[index].body && !draft.comments[index].reanchor)) return saved;
@@ -47,7 +45,7 @@ export async function saveReviewDraft(storage: Storage, scope: string, draft: Re
     }
     for (const thread of incoming) {
       const owner = db.query<{ review_id: string }, [string]>("SELECT review_id FROM review_threads WHERE id=?").get(thread.id);
-      if (owner && owner.review_id !== review) throw new Error("This comment belongs to another review.");
+      if (owner && owner.review_id !== reviewId) throw new Error("This comment belongs to another review.");
       const existing = threads.find((entry) => entry.id === thread.id);
       if (existing) {
         if (importing) continue;
@@ -65,11 +63,11 @@ export async function saveReviewDraft(storage: Storage, scope: string, draft: Re
       if (thread.kind === "review" && !thread.messages[0]?.published && !incoming.some((entry) => entry.id === thread.id)) thread.discarded = true;
     }
     const next = { version: current.version + 1, body: importing ? current.body || draft.body : draft.body, commitId: draft.commitId };
-    saveThreadChanges(db, review, before, threads);
+    saveThreadChanges(db, reviewId, before, threads);
     db.query(`INSERT INTO review_draft_state (review_id,version,body,commit_id) VALUES (?,?,?,?)
-      ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(review, next.version, next.body, next.commitId);
-    if (importing) db.query("INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'import',?)").run(review, importHash);
-    db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(review);
+      ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(reviewId, next.version, next.body, next.commitId);
+    if (importing) db.query("INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'import',?)").run(reviewId, importHash);
+    db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(reviewId);
     changed = true;
     return draftOf(threads, next);
   })());
@@ -83,17 +81,16 @@ export async function saveReviewDraft(storage: Storage, scope: string, draft: Re
  * Newer text gets a separate thread identity, and publication receipts prevent a recovered response
  * from consuming another summary typed after the original acknowledgement.
  */
-export async function acknowledgeReview(storage: Storage, scope: string, sent: ReviewDraft, publicationId?: number): Promise<void> {
+export async function acknowledgeReview(storage: Storage, reviewId: ReviewId, sent: ReviewDraft, publicationId?: number): Promise<void> {
   let changed = false;
   await storage.serialize("review", async () => storage.db.transaction(() => {
     const db = storage.db;
-    const review = ensureReview(db, scope).id;
     if (publicationId !== undefined) {
-      const inserted = db.query("INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'publication',?) ON CONFLICT DO NOTHING").run(review, String(publicationId));
+      const inserted = db.query("INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'publication',?) ON CONFLICT DO NOTHING").run(reviewId, String(publicationId));
       if (!inserted.changes) return;
     }
-    db.query("UPDATE review_draft_state SET body=CASE WHEN body=? THEN '' ELSE body END,version=version+1 WHERE review_id=?").run(sent.body, review);
-    const before = new DiscussionThreads(db).get(review);
+    db.query("UPDATE review_draft_state SET body=CASE WHEN body=? THEN '' ELSE body END,version=version+1 WHERE review_id=?").run(sent.body, reviewId);
+    const before = new DiscussionThreads(db).get(reviewId);
     const threads = structuredClone(before);
     for (const comment of sent.comments) {
       for (const pending of threads) {
@@ -108,8 +105,8 @@ export async function acknowledgeReview(storage: Storage, scope: string, sent: R
       }
       thread.discarded = true;
     }
-    saveThreadChanges(db, review, before, threads);
-    db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(review);
+    saveThreadChanges(db, reviewId, before, threads);
+    db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(reviewId);
     changed = true;
   })());
   if (changed) notifyDiscussion(storage);

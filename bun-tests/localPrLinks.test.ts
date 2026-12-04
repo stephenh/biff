@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { runCommand } from "../server/commands";
@@ -55,7 +56,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then the PR uses the original durable approvals without a local review refresh
-    expect(await hunkApprovals(storage, scope)).toEqual(await hunkApprovals(storage, snapshot.identity!.id));
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual(await hunkApprovals(storage, reviewIdFor(storage, snapshot.identity!.id)));
   });
 
   test("keeps exact-SHA linking when no GitHub remote is configured", async () => {
@@ -66,7 +67,7 @@ describe("localPrLinks", () => {
     const identity = await recordPullRequest(storage, scope, [snapshot.selected.commit_id], false, snapshot.selected.commit_id);
 
     // Then existing SHA-based identity sharing remains independent of change-ID support
-    expect(identity.id).toBe(snapshot.identity!.id);
+    expect<string>(identity.id).toBe(snapshot.identity!.id);
   });
 
   test("does not link a PR from a repository absent from the local remotes", async () => {
@@ -80,7 +81,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then matching change IDs alone do not leak approvals across repositories
-    expect(await hunkApprovals(storage, unrelated)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, unrelated))).toEqual([]);
   });
 
   test("missing local objects leave the PR usable and unlinked", async () => {
@@ -93,7 +94,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then local approvals are not copied speculatively
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
   test("does not invent change IDs for Git commits without a header", async () => {
@@ -109,7 +110,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then patch equality and synthetic IDs cannot establish a new link
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
   test("refuses to choose between two local review lifetimes with the same tip change", async () => {
@@ -124,7 +125,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then no local lifetime is chosen arbitrarily
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
   test("refuses to choose between known PRs with the same change ID", async () => {
@@ -172,7 +173,7 @@ describe("localPrLinks", () => {
     await links.stop();
 
     // Then content matching still requires the edited hunk to be reviewed again
-    expect((await hunkApprovals(storage, scope)).some((record) => matchesChange(record, changed))).toBe(false);
+    expect((await hunkApprovals(storage, reviewIdFor(storage, scope))).some((record) => matchesChange(record, changed))).toBe(false);
   });
 
   test("a held local lookup does not delay the PR review response", async () => {

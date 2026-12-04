@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
-import { ensureReview, findReview } from "./reviewStore";
+import type { ReviewId } from "./reviewStore";
 import { summarizeActiveTime, type ActiveTimeSegment, type ActiveTimeSummary } from "../shared/activeTime";
 
 const maxSegments = 100;
@@ -14,21 +14,19 @@ const maxClockLeadMs = 5 * 60 * 1000;
  * Heartbeats and retries resend the same segment ID. The end time only moves forward,
  * so a stale or replayed request cannot shrink a segment.
  */
-export function recordActiveTime(storage: Storage, scope: string, segments: ActiveTimeSegment[]): Promise<ActiveTimeSummary> {
+export function recordActiveTime(storage: Storage, reviewId: ReviewId, segments: ActiveTimeSegment[]): Promise<ActiveTimeSummary> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const review = ensureReview(storage.db, scope).id;
     // A segment ID already owned by another lifetime is ignored rather than moved.
     const upsert = storage.db.query(`INSERT INTO review_active_time (review_id,client_id,head_sha,started_at_ms,ended_at_ms) VALUES (?,?,?,?,?)
       ON CONFLICT(client_id) DO UPDATE SET ended_at_ms=max(ended_at_ms,excluded.ended_at_ms) WHERE review_id=excluded.review_id`);
-    for (const segment of segments) upsert.run(review, segment.id, segment.head, segment.startedAt, segment.endedAt);
-    return summary(storage.db, review);
+    for (const segment of segments) upsert.run(reviewId, segment.id, segment.head, segment.startedAt, segment.endedAt);
+    return summary(storage.db, reviewId);
   })());
 }
 
-/** Dashboard and header reads do not allocate lifetimes for unseen reviews. */
-export function activeTimeSummary(storage: Storage, scope: string): ActiveTimeSummary {
-  const review = findReview(storage.db, scope);
-  return review ? summary(storage.db, review.id) : summarizeActiveTime([]);
+/** Total reading time for one review lifetime. */
+export function activeTimeSummary(storage: Storage, reviewId: ReviewId): ActiveTimeSummary {
+  return summary(storage.db, reviewId);
 }
 
 /** Validate untrusted segments before they reach SQLite. */

@@ -5,8 +5,11 @@ import { logicalHunk } from "./logicalHunks";
 import type { Storage } from "./storage";
 import type { Discussion } from "../shared/discussion";
 import { isDeepStrictEqual } from "node:util";
-import { addCommentReads, ensureReview, findReview, newReviewId, ReviewStore } from "./reviewStore";
+import { addCommentReads, ensureReview, findReview, newReviewId, ReviewStore, type StoredReview } from "./reviewStore";
 import { readDraftState, draftIntent } from "./reviewDrafts";
+
+/** A discussion as the server reads it, whose identity carries the lifetime's ReviewId. */
+export type StoredDiscussion = Discussion & { identity: StoredReview };
 
 const listeners = new WeakMap<Storage, Set<() => void>>();
 const publications = new WeakMap<Storage, Map<string, Promise<void>>>();
@@ -72,9 +75,9 @@ export class DiscussionThreads {
 }
 
 /** Read only one review's discussion, preserving its shared local/PR identity. */
-export function readDiscussion(storage: Storage, scope: string): Promise<Discussion> {
+export function readDiscussion(storage: Storage, alias: string): Promise<StoredDiscussion> {
   return storage.serialize("review", async () => storage.db.transaction(() => {
-    const identity = ensureReview(storage.db, scope);
+    const identity = ensureReview(storage.db, alias);
     const row = storage.db.query<{ discussion_version: number }, [string]>("SELECT discussion_version FROM reviews WHERE id=?").get(identity.id)!;
     return { identity, version: row.discussion_version, threads: new DiscussionThreads(storage.db).get(identity.id), commentReads: new ReviewStore(storage.db).reads(identity.id) };
   })());
@@ -86,21 +89,21 @@ export function readDiscussion(storage: Storage, scope: string): Promise<Discuss
  * Only changed threads and read receipts are written. A failed callback never commits a partial
  * discussion or newly allocated lifetime; identity linking uses the same admission queue.
  */
-export async function updateDiscussion(storage: Storage, scope: string, change: (discussion: Discussion) => void | Promise<void>, importing = false): Promise<Discussion> {
+export async function updateDiscussion(storage: Storage, alias: string, change: (discussion: StoredDiscussion) => void | Promise<void>, importing = false): Promise<StoredDiscussion> {
   let changed = false;
   const result = await storage.serialize("review", async () => {
     const db = storage.db;
-    const identity = findReview(db, scope) ?? { id: newReviewId(), closed: false };
+    const identity: StoredReview = findReview(db, alias) ?? { id: newReviewId(), closed: false };
     const row = db.query<{ discussion_version: number }, [string]>("SELECT discussion_version FROM reviews WHERE id=?").get(identity.id);
     const before = new DiscussionThreads(db).get(identity.id);
     const reads = new ReviewStore(db).reads(identity.id);
     const draft = readDraftState(db, identity.id);
-    const discussion: Discussion = { identity, version: row?.discussion_version ?? 0, threads: structuredClone(before), commentReads: [...reads] };
+    const discussion: StoredDiscussion = { identity, version: row?.discussion_version ?? 0, threads: structuredClone(before), commentReads: [...reads] };
     await change(discussion);
     discussion.commentReads = [...new Set(discussion.commentReads ?? [])];
     changed = !isDeepStrictEqual(before, discussion.threads) || !isDeepStrictEqual(reads, discussion.commentReads);
     db.transaction(() => {
-      const saved = ensureReview(db, scope, identity.id);
+      const saved = ensureReview(db, alias, identity.id);
       if (saved.id !== identity.id) throw new Error("This review changed while saving. Retry your changes.");
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
@@ -150,12 +153,12 @@ export function subscribeDiscussion(storage: Storage, listener: () => void): () 
  * Thread publication is serialized across callers. Replies saved in flight remain local and are never
  * silently added to the captured outgoing batch; successful partial receipts survive failed writes.
  */
-export function publishDiscussion(storage: Storage, scope: string, threadId: string, publish: (thread: ReviewThread, pr: string) => Promise<void>): Promise<Discussion> {
+export function publishDiscussion(storage: Storage, alias: string, threadId: string, publish: (thread: ReviewThread, pr: string) => Promise<void>): Promise<Discussion> {
   let pending = publications.get(storage);
   if (!pending) { pending = new Map(); publications.set(storage, pending); }
   const previous = pending.get(threadId) ?? Promise.resolve();
   const result = previous.then(async () => {
-    const snapshot = await updateDiscussion(storage, scope, (discussion) => {
+    const snapshot = await updateDiscussion(storage, alias, (discussion) => {
       if (!discussion.identity.pr) throw new Error("Open the matching PR in Biff before publishing.");
       const thread = discussion.threads.find((entry) => entry.id === threadId);
       if (!thread) throw new Error("Comment thread not found");
@@ -165,7 +168,7 @@ export function publishDiscussion(storage: Storage, scope: string, threadId: str
     let publicationError: string | undefined;
     try { await publish(sent, snapshot.identity.pr!); }
     catch (error) { publicationError = error instanceof Error ? error.message : String(error); }
-    const saved = await updateDiscussion(storage, scope, (discussion) => {
+    const saved = await updateDiscussion(storage, alias, (discussion) => {
       const thread = discussion.threads.find((entry) => entry.id === threadId)!;
       for (const message of sent.messages) {
         const target = thread.messages.find((entry) => entry.id === message.id)!;

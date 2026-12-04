@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../server/storage";
 import { createApi } from "../server/api";
@@ -49,11 +50,11 @@ describe("reviewReconciliation", () => {
       // Then the first file is usable while the complete comparison is still running
       expect(status).toEqual({ head, base, state: "running", files: { "first.ts": "ready", "second.ts": "running" } });
       const block = (await identifyChanges(splitSemanticChanges(parseInput(review.patch)))).filter((entry) => entry.path === "first.ts").at(-1)!;
-      expect((await hunkApprovals(storage, scope)).some((entry) => matchesChange(entry, block))).toEqual(true);
-      await updateHunkApproval(storage, scope, block, false, head);
+      expect((await hunkApprovals(storage, reviewIdFor(storage, scope))).some((entry) => matchesChange(entry, block))).toEqual(true);
+      await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, head);
       release.resolve();
       await settleReviewReconciliations(storage);
-      expect((await hunkApprovals(storage, scope)).filter((entry) => entry.path === "first.ts" && entry.hash === block.hash)).toEqual([]);
+      expect((await hunkApprovals(storage, reviewIdFor(storage, scope))).filter((entry) => entry.path === "first.ts" && entry.hash === block.hash)).toEqual([]);
       expect(reviewReconciliation(storage, scope)?.state).toEqual("ready");
     } finally { release.resolve(); await settleReviewReconciliations(storage); await sync.stop(); }
   });

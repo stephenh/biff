@@ -7,7 +7,7 @@ import { prCommentProcedures } from "./comments";
 import { prDraftProcedures } from "./drafts";
 import { prFileProcedures } from "./files";
 import { procedure, router } from "./init";
-import { PullRequestRef, reviewScope } from "./refs";
+import { findReviewId, PullRequestRef, reviewAlias } from "./refs";
 import type { CachedRead, Conversation, FailedCheck, GitHubReview, MentionUser, PullRequest, PullRequestStatus, StackPosition } from "../../shared/types";
 import type { SinceReview } from "../../shared/sinceReview";
 
@@ -36,14 +36,14 @@ export const prRouter = router({
     const services = options.ctx.services;
     const repo = options.input.repo;
     const number = String(options.input.number);
-    const scope = `${repo.toLowerCase()}/${number}`;
+    const prKey = `${repo.toLowerCase()}/${number}`;
     const review = await services.github.review(repo, number, options.input.commit || "all");
-    await recordPullRequest(services.storage, scope, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
-    if (review.pr.state !== "closed") services.localPrLinks?.schedule(scope, review.pr.head.sha);
+    await recordPullRequest(services.storage, prKey, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
+    if (review.pr.state !== "closed") services.localPrLinks?.schedule(prKey, review.pr.head.sha);
     const viewedSync = services.githubViewedSync;
     if (review.commit === "all" && viewedSync) {
       const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files.map((file) => file.name));
-      startReviewReconciliation(services.storage, scope, { head: review.pr.head.sha, base: review.pr.base.sha }, files, async (reporter) => {
+      startReviewReconciliation(services.storage, prKey, { head: review.pr.head.sha, base: review.pr.base.sha }, files, async (reporter) => {
         await services.github.syncThreads(repo, number, review);
         await viewedSync.prepare(repo, number, review, reporter);
       });
@@ -76,10 +76,11 @@ export const prRouter = router({
   /** Hunks added or kept since the reader's last submitted review, once shared reconciliation settles. */
   sinceReview: procedure.input(PullRequestRef).query(async (options): Promise<SinceReview> => {
     const storage = options.ctx.services.storage;
-    const scope = await reviewScope(options.ctx, options.input);
-    await waitForReviewState(storage, scope);
+    const pr = await reviewAlias(options.ctx, options.input);
+    await waitForReviewState(storage, pr);
     const viewer = await options.ctx.services.github.viewerLogin();
-    registerReviewChanges(storage.db, scope, viewer);
-    return readSinceReview(storage.db, scope, viewer);
+    registerReviewChanges(storage.db, pr, viewer);
+    const reviewId = await findReviewId(options.ctx, options.input);
+    return reviewId ? readSinceReview(storage.db, reviewId, viewer) : { head: null, base: null, hunks: [] };
   }),
 });

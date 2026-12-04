@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { commentReads, reviewIdentity } from "../server/reviewStore";
 import { updateDiscussion, readDiscussion } from "../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -49,10 +50,10 @@ describe("Storage", () => {
     // Given two tabs using the same database
 
     // When independent tabs acknowledge messages concurrently
-    await Promise.all([commentReads(storage, "example/repo/1", ["github:1"]), commentReads(storage, "example/repo/1", ["github:2"])]);
+    await Promise.all([commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:1"]), commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:2"])]);
 
     // Then neither saved read marker is lost
-    expect(await commentReads(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
+    expect(await commentReads(storage, reviewIdFor(storage, "example/repo/1"))).toEqual(["github:1", "github:2"]);
   });
 
   test("an alias write failure rolls back its newly allocated review record", async () => {
@@ -72,10 +73,10 @@ describe("Storage", () => {
 
     // When one asynchronous edit fails and a later read marker is saved
     await updateDiscussion(storage, "example/repo/1", async () => { throw new Error("GitHub unavailable"); }).catch(() => {});
-    await commentReads(storage, "example/repo/1", ["github:3"]);
+    await commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:3"]);
 
     // Then the later mutation is durable
-    expect(await commentReads(storage, "example/repo/1")).toEqual(["github:3"]);
+    expect(await commentReads(storage, reviewIdFor(storage, "example/repo/1"))).toEqual(["github:3"]);
   });
 
   test("personal state survives subsequent restarts", async () => {

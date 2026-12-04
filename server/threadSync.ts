@@ -1,7 +1,7 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "./logicalHunks";
-import { findReview, recordPullRequest } from "./reviewStore";
+import { findReview, recordPullRequest, reviewIdentity } from "./reviewStore";
 import { anchorComment, commentHunks, followComment, type CommentHunks } from "../shared/commentHunks";
 import type { CommentAttachment, DiscussionComment, DraftComment, GitHubReview, ReviewDraft, ReviewLine } from "../shared/types";
 import type { ReviewThread } from "../shared/localReview";
@@ -23,7 +23,7 @@ export class ThreadSync {
    * The durable write succeeds independently of attachment refresh; a failed read must not undo acknowledged text.
    */
   async saveDraft(repo: string, number: string, draft: ReviewDraft, importing = false): Promise<ReviewDraft> {
-    const scope = `${repo.toLowerCase()}/${number}`;
+    const prKey = `${repo.toLowerCase()}/${number}`;
     const threads: ReviewThread[] = [];
     for (const comment of draft.comments) {
       if (!comment.id) throw new Error("Missing review comment ID");
@@ -38,19 +38,20 @@ export class ThreadSync {
         messages: [{ id: comment.id, author: "user", body: comment.body, sequence: 1, createdAt: new Date().toISOString() }],
       });
     }
-    await saveReviewDraft(this.storage, scope, draft, threads, importing);
+    await saveReviewDraft(this.storage, (await reviewIdentity(this.storage, prKey)).id, draft, threads, importing);
     try { await this.refresh(repo, number); }
     catch (cause) { console.warn("Review draft saved; attachment refresh will retry:", cause instanceof Error ? cause.message : String(cause)); }
-    return readReviewDraft(this.storage, scope);
+    // The refresh made GitHub calls, so look the lifetime up again in case it was merged meanwhile.
+    return readReviewDraft(this.storage, (await reviewIdentity(this.storage, prKey)).id);
   }
 
   /** Queue polling and open-PR work per PR; a later head always gets a fresh pass after earlier work. */
   refresh(repo: string, number: string, review?: GitHubReview, known?: { head: string; base: string }): Promise<void> {
-    const scope = `${repo.toLowerCase()}/${number}`;
-    const previous = this.running.get(scope) ?? Promise.resolve();
+    const prKey = `${repo.toLowerCase()}/${number}`;
+    const previous = this.running.get(prKey) ?? Promise.resolve();
     const task = previous.catch(() => {}).then(() => this.sync(repo, number, review, 0, known));
-    this.running.set(scope, task);
-    void task.finally(() => { if (this.running.get(scope) === task) this.running.delete(scope); }).catch(() => {});
+    this.running.set(prKey, task);
+    void task.finally(() => { if (this.running.get(prKey) === task) this.running.delete(prKey); }).catch(() => {});
     return task;
   }
 
@@ -61,9 +62,9 @@ export class ThreadSync {
    */
   async observe(repo: string, number: string, comments: DiscussionComment[], localThreadId?: string, expectedVersion?: number): Promise<void> {
     if (!comments.length) return;
-    const scope = `${repo.toLowerCase()}/${number}`;
-    await updateDiscussion(this.storage, scope, (discussion) => {
-      if (expectedVersion !== undefined && this.storage.db.query<{ discussion_version: number }, [string]>("SELECT discussion_version FROM prs WHERE id=?").get(scope)?.discussion_version !== expectedVersion) return;
+    const prKey = `${repo.toLowerCase()}/${number}`;
+    await updateDiscussion(this.storage, prKey, (discussion) => {
+      if (expectedVersion !== undefined && this.storage.db.query<{ discussion_version: number }, [string]>("SELECT discussion_version FROM prs WHERE id=?").get(prKey)?.discussion_version !== expectedVersion) return;
       for (const root of comments.filter((entry) => !entry.in_reply_to_id && entry.path)) {
         const marker = root.body.match(/<!-- biff:([a-f0-9-]+):([a-f0-9-]+) -->\s*$/);
         let thread = discussion.threads.find((entry) => entry.messages[0]?.published?.id === root.id);
@@ -77,7 +78,7 @@ export class ThreadSync {
           } else thread = source;
         }
         if (!thread) {
-          const saved = this.storage.db.query<{ thread_id: string }, [string, number]>("SELECT thread_id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?").get(scope, root.id)
+          const saved = this.storage.db.query<{ thread_id: string }, [string, number]>("SELECT thread_id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?").get(prKey, root.id)
             ?? this.storage.db.query<{ thread_id: string }, [string, string]>("SELECT id AS thread_id FROM review_threads WHERE review_id=? AND thread_key=?").get(discussion.identity.id, `inline:${root.id}`);
           thread = discussion.threads.find((entry) => entry.id === saved?.thread_id);
           const anchor = { path: root.path!, side: root.side ?? "RIGHT" as const, line: root.original_line ?? root.line ?? 1, endLine: root.original_line ?? root.line ?? 1, commitId: root.original_commit_id ?? root.commit_id ?? "", excerpt: root.diff_hunk ?? root.body };
@@ -99,12 +100,12 @@ export class ThreadSync {
             discussion.threads.push({ ...thread, id, forkedFrom: thread.id, kind: "review", discarded: false, messages: [{ ...message, id, publicationPending: undefined }] });
           }
           if (!message) {
-            const saved = this.storage.db.query<{ id: string }, [string, number]>("SELECT id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?").get(scope, comment.id);
+            const saved = this.storage.db.query<{ id: string }, [string, number]>("SELECT id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?").get(prKey, comment.id);
             message = { id: saved?.id ?? crypto.randomUUID(), author: "user", body, createdAt: comment.created_at ?? new Date().toISOString(), sequence: Math.max(0, ...thread.messages.map((entry) => entry.sequence)) + 1 };
             thread.messages.push(message);
           }
           message.body = body; message.login = comment.user.login;
-          message.published = { pr: scope, id: comment.id, url: comment.html_url, publishedAt: comment.created_at ?? new Date().toISOString() };
+          message.published = { pr: prKey, id: comment.id, url: comment.html_url, publishedAt: comment.created_at ?? new Date().toISOString() };
           delete message.publicationPending;
         }
       }
@@ -163,25 +164,25 @@ export class ThreadSync {
    * Fingerprints exclude coordinates, but matching still requires the selected text and duplicate evidence to agree.
    */
   private async sync(repo: string, number: string, supplied?: GitHubReview, attempt = 0, known?: { head: string; base: string }): Promise<void> {
-    const scope = `${repo.toLowerCase()}/${number}`;
-    let discussion = await readDiscussion(this.storage, scope);
+    const prKey = `${repo.toLowerCase()}/${number}`;
+    let discussion = await readDiscussion(this.storage, prKey);
     // The foreground review job owns classification. Attachments can be prepared
     // independently, without waiting for every file's import source.
-    const managed = reviewReconciliation(this.storage, scope)?.state === "running";
+    const managed = reviewReconciliation(this.storage, prKey)?.state === "running";
     if (!supplied && !discussion.threads.length && !this.storage.db.query("SELECT id FROM logical_hunks WHERE review_id=? LIMIT 1").get(discussion.identity.id) &&
-      !this.storage.db.query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL").get(scope)) return;
+      !this.storage.db.query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL").get(prKey)) return;
     const previous = this.storage.db.query<{ head: string; base: string }, [string]>("SELECT head,base FROM thread_comparisons WHERE review_id=?").get(discussion.identity.id);
     // The queue already fetched both SHAs in its batched GraphQL query. Unchanged
     // comparisons need neither another metadata request nor another diff download.
-    if (known && previous?.head === known.head && previous.base === known.base && attachmentsReady(discussion.threads, known.head, known.base) && !needsPrComparison(this.storage, scope, known.head, known.base)) return;
+    if (known && previous?.head === known.head && previous.base === known.base && attachmentsReady(discussion.threads, known.head, known.base) && !needsPrComparison(this.storage, discussion.identity.id, known.head, known.base)) return;
     const pr = supplied?.pr ?? await this.github.pullRequest(repo, number);
-    if (previous?.head === pr.head.sha && previous.base === pr.base.sha && attachmentsReady(discussion.threads, pr.head.sha, pr.base.sha) && (managed || !needsPrComparison(this.storage, scope, pr.head.sha, pr.base.sha))) return;
-    await recordPullRequest(this.storage, scope, [pr.head.sha], pr.state === "closed", pr.head.sha);
-    discussion = await readDiscussion(this.storage, scope);
-    const reconciliation = managed ? undefined : beginHunkReconciliation(this.storage, scope, "pr");
+    if (previous?.head === pr.head.sha && previous.base === pr.base.sha && attachmentsReady(discussion.threads, pr.head.sha, pr.base.sha) && (managed || !needsPrComparison(this.storage, discussion.identity.id, pr.head.sha, pr.base.sha))) return;
+    await recordPullRequest(this.storage, prKey, [pr.head.sha], pr.state === "closed", pr.head.sha);
+    discussion = await readDiscussion(this.storage, prKey);
+    const reconciliation = managed ? undefined : beginHunkReconciliation(this.storage, discussion.identity.id, "pr");
     const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
     const current = comparison.hunks;
-    if (reconciliation) await recordPrHunks(this.storage, this.github, scope, { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" }, reconciliation);
+    if (reconciliation) await recordPrHunks(this.storage, this.github, prKey, { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" }, reconciliation);
     const changes: { id: string; original: string; hunk: ReviewThread["hunk"]; attachment: NonNullable<ReviewThread["attachment"]> }[] = [];
     for (const thread of discussion.threads) {
       if (thread.discarded && !thread.messages[0]?.published) continue;
@@ -204,7 +205,7 @@ export class ThreadSync {
       if (attempt < 2) return this.sync(repo, number, undefined, attempt + 1);
       throw new Error("The PR kept changing during attachment sync. Your comments are saved; refresh to retry.");
     }
-    await updateDiscussion(this.storage, scope, (value) => {
+    await updateDiscussion(this.storage, prKey, (value) => {
       for (const change of changes) {
         const thread = value.threads.find((entry) => entry.id === change.id);
         if (!thread || JSON.stringify(thread.anchor) !== change.original) continue;
@@ -215,7 +216,7 @@ export class ThreadSync {
     await this.storage.serialize("review", async () => {
       // Local linking can retire the captured identity while GitHub reads are pending.
       // Resolve the alias inside the write queue so the cursor follows the surviving review.
-      const identity = findReview(this.storage.db, scope)!;
+      const identity = findReview(this.storage.db, prKey)!;
       this.storage.db.query("INSERT INTO thread_comparisons VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base").run(identity.id, pr.head.sha, pr.base.sha);
     });
   }

@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import type { ApiContext } from "./init";
+import { findReview, reviewIdentity, type ReviewId } from "../reviewStore";
+import type { ApiContext, ProcedureContext } from "./init";
 
 /** A GitHub PR, named as `owner/name` plus its number. */
 export const PullRequestRef = type({
@@ -33,12 +34,42 @@ export type ReviewRef = typeof ReviewRef.infer;
 export const DurableReviewRef = PullRequestRef.or({ workspace: "string > 0", review: /^[a-f0-9]{64}$/ });
 export type DurableReviewRef = typeof DurableReviewRef.infer;
 
-/** The SQLite scope string that review storage keys on, such as `owner/name/12` or `jj/workspace/review`. */
-export async function reviewScope(ctx: ApiContext, ref: ReviewRef): Promise<string> {
+/**
+ * The alias a request names a review by: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review.
+ *
+ * Aliases map to a `reviews.id` through `review_aliases`. Reconciliation jobs and discussion edits stay keyed by
+ * alias, because a merge can move it to another lifetime while they wait on GitHub.
+ */
+export async function reviewAlias(ctx: ApiContext, ref: ReviewRef): Promise<string> {
   if ("repo" in ref) return `${ref.repo.toLowerCase()}/${ref.number}`;
   // Local routes only serve registered working copies, never an arbitrary path the browser names.
   if (!(await ctx.services.workspaces.list()).some((workspace) => workspace.id === ref.workspace)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Working copy not found" });
   }
   return `jj/${ref.workspace}/${ref.review}`;
+}
+
+/** The lifetime a request names, created on first use. Writes use this. */
+export async function ensureReviewId(ctx: ProcedureContext, ref: ReviewRef): Promise<ReviewId> {
+  return ensureAliasReviewId(ctx, await reviewAlias(ctx, ref));
+}
+
+/** The lifetime a request names, if it has one. Reads use this, so looking never creates a lifetime. */
+export async function findReviewId(ctx: ProcedureContext, ref: ReviewRef): Promise<ReviewId | undefined> {
+  return findAliasReviewId(ctx, await reviewAlias(ctx, ref));
+}
+
+/** `ensureReviewId` for an alias the procedure already holds, such as an agent session's discussion. */
+export async function ensureAliasReviewId(ctx: ProcedureContext, alias: string): Promise<ReviewId> {
+  const review = await reviewIdentity(ctx.services.storage, alias);
+  ctx.resolvedReviews.add(review.id);
+  return review.id;
+}
+
+/** `findReviewId` for an alias the procedure already holds. */
+export async function findAliasReviewId(ctx: ProcedureContext, alias: string): Promise<ReviewId | undefined> {
+  // Serialize behind admitted writes, so a lifetime created by an earlier request is visible.
+  const review = await ctx.services.storage.serialize("review", async () => findReview(ctx.services.storage.db, alias));
+  if (review) ctx.resolvedReviews.add(review.id);
+  return review?.id;
 }

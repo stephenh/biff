@@ -1,3 +1,4 @@
+import { reviewIdFor } from "./reviewIds";
 import { hunkApprovals, updateHunkApproval, updateHunkApprovals } from "../server/logicalHunks";
 import { viewedSync } from "../server/viewedFiles";
 import { recordPullRequest } from "../server/reviewStore";
@@ -52,14 +53,14 @@ describe("githubViewedSync", () => {
     await worker.prepare("example/repo", "1", review);
 
     // Then Biff has a durable hunk approval without an independent file flag
-    expect((await hunkApprovals(storage, scope)).map((entry) => ({ path: entry.path, kind: entry.kind }))).toEqual([{ path: "file.txt", kind: undefined }]);
+    expect((await hunkApprovals(storage, reviewIdFor(storage, scope))).map((entry) => ({ path: entry.path, kind: entry.kind }))).toEqual([{ path: "file.txt", kind: undefined }]);
   });
 
   it("syncs hunk completion without a mounted viewer", async () => {
     // Given a registered PR and its last hunk marked reviewed directly in storage
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch, true));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
 
     // When the daemon reconciles progress
     await worker.retry(scope);
@@ -72,7 +73,7 @@ describe("githubViewedSync", () => {
     // Given a failed Viewed write
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch, true));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     fail = true;
     await worker.retry(scope);
 
@@ -90,7 +91,7 @@ describe("githubViewedSync", () => {
     // Given a durable failed write
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch, true));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     fail = true;
     await worker.retry(scope);
     // And a new worker after GitHub recovers
@@ -109,7 +110,7 @@ describe("githubViewedSync", () => {
     // Given the Viewed write is held
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch, true));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     const latch = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     held = latch.promise;
@@ -118,7 +119,7 @@ describe("githubViewedSync", () => {
     const first = worker.retry(scope);
     await started.promise;
     // And the reader reverses the approval while it is saving
-    await updateHunkApproval(storage, scope, block, false, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, review.pr.head.sha);
     const second = worker.retry(scope);
 
     // When the queued reconciliations finish
@@ -135,7 +136,7 @@ describe("githubViewedSync", () => {
     const [block] = await identifyChanges(parseInput(changed.patch, true));
 
     // When only the text hunk is approved
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     await worker.retry(scope);
 
     // Then GitHub still shows the file as unviewed
@@ -150,7 +151,7 @@ describe("githubViewedSync", () => {
     const units = [...await identifyChanges(files), ...await identifyMetadata(files, review.pr.head.sha)];
 
     // When all of its units are approved together
-    await updateHunkApprovals(storage, scope, units.map((identity) => ({ identity, reviewed: true })), review.pr.head.sha);
+    await updateHunkApprovals(storage, reviewIdFor(storage, scope), units.map((identity) => ({ identity, reviewed: true })), review.pr.head.sha);
     await worker.retry(scope);
 
     // Then the derived file result reaches GitHub
@@ -206,7 +207,7 @@ describe("githubViewedSync", () => {
     await started.promise;
     // And the user explicitly unreviews the hunk while that lookup is pending
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, false, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, review.pr.head.sha);
     fetched.resolve();
     await preparing;
 
@@ -219,14 +220,14 @@ describe("githubViewedSync", () => {
 
     // Then the newer unreview intent wins instead of importing the stale Viewed flag
     expect<FileViewedState>(state).toEqual("UNVIEWED");
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
   it("a head change during a write cannot approve the new edit", async () => {
     // Given an approved old edit and a push racing its Viewed write
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     const next = { ...review, patch: review.patch.replace("+new", "+different"), pr: { ...review.pr, head: { ...review.pr.head, sha: "c".repeat(40) } } };
     let current = review;
     github.review = async () => current;
@@ -246,7 +247,7 @@ describe("githubViewedSync", () => {
     // Given a pending Viewed write
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     // And metadata fetching fails only after GitHub accepts the mutation
     let rejectMetadata = false;
     github.pullRequest = async () => { if (rejectMetadata) throw new Error("Refresh unavailable"); return review.pr; };
@@ -308,7 +309,7 @@ describe("githubViewedSync", () => {
     // Given a previously reviewed edit
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     await worker.retry(scope);
     // And a new base exposes a different edit at the same head
     const next = { ...review, patch: review.patch.replace("-old", "-different base"), pr: { ...review.pr, base: { ...review.pr.base, sha: "c".repeat(40) } } };
@@ -356,7 +357,7 @@ describe("githubViewedSync", () => {
     // Given a pending Viewed write and a concurrent push
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     let pushed = false;
     github.setFileViewed = async () => { pushed = true; return { state: "VIEWED" }; };
     github.pullRequest = async () => pushed ? { ...review.pr, head: { ...review.pr.head, sha: "c".repeat(40) } } : review.pr;
@@ -372,7 +373,7 @@ describe("githubViewedSync", () => {
     // Given a pending Viewed write and unavailable PR metadata
     await worker.prepare("example/repo", "1", review);
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
     github.pullRequest = async () => { throw new Error("GitHub unavailable"); };
 
     // When synchronization cannot read the comparison
@@ -400,7 +401,7 @@ describe("githubViewedSync", () => {
     const [block] = await identifyChanges(parseInput(review.patch));
     // And the reader approves a hunk during every attempt to record the PR hunks
     github.pullRequest = async () => {
-      if (shared) await updateHunkApproval(storage, scope, block, true, review.pr.head.sha);
+      if (shared) await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, review.pr.head.sha);
       return review.pr;
     };
 
@@ -423,13 +424,13 @@ describe("githubViewedSync", () => {
     await started.promise;
     // And the reader marks the file unreviewed before the lookup returns
     const [block] = await identifyChanges(parseInput(review.patch));
-    await updateHunkApproval(storage, scope, block, false, review.pr.head.sha);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, review.pr.head.sha);
 
     // When the lookup returns and the job finishes
     fetched.resolve();
     await preparing;
 
     // Then GitHub's old Viewed flag does not approve the hunk again
-    expect(await hunkApprovals(storage, scope)).toEqual([]);
+    expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 });

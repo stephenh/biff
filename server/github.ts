@@ -1,4 +1,4 @@
-import { reviewIdentity } from "./reviewStore";
+import { findReview, reviewIdentity } from "./reviewStore";
 import type { Commit, Conversation, DiscussionComment, DraftComment, FailedCheck, FileViewedState, GitHubReview, MentionUser, PullRequest, PullRequestStatus, PullRequestSummary, ReviewSubmission, ViewedFiles } from "../shared/types";
 import { runCommand, type RunCommand } from "./commands";
 import { hideWhitespace } from "../shared/hideWhitespace";
@@ -147,9 +147,9 @@ export class GitHub {
    */
   async dashboardActivity(repo: string, number: string, previous?: PullActivity): Promise<ActivitySnapshot> {
     pullEndpoint(repo, number);
-    const scope = `${repo.toLowerCase()}/${number}`;
+    const prKey = `${repo.toLowerCase()}/${number}`;
     const activities = this.storage ? new PrActivity(this.storage.db) : undefined;
-    const discussionVersion = activities?.version(scope);
+    const discussionVersion = activities?.version(prKey);
     const metadata = this.dashboardMetadata.get(`${repo.toLowerCase()}/${number}`);
     if (!metadata) throw new Error("Load the PR queue before its activity");
     let events = previous?.events;
@@ -165,7 +165,7 @@ export class GitHub {
       ]);
       conversation = { comments, inline, reviews };
       events = conversationActivity(conversation);
-      if (discussionVersion === activities?.version(scope)) await this.threadSync?.observe(repo, number, inline);
+      if (discussionVersion === activities?.version(prKey)) await this.threadSync?.observe(repo, number, inline);
     }
     await this.threadSync?.refresh(repo, number, undefined, this.dashboardComparisons.get(`${repo.toLowerCase()}/${number}`));
     return { ...metadata, events, ...(conversation ? { conversation } : { reuseDiscussion: true }), ...(discussionVersion === undefined ? {} : { discussionVersion }) };
@@ -270,7 +270,9 @@ export class GitHub {
     for (const pr of stack.pulls) {
       const source = pulls.find((entry) => entry.number === pr.number)!;
       if (!source.head.sha || !source.base.sha) continue;
-      const progress = prHunkProgress(this.storage.db, `${repo.toLowerCase()}/${pr.number}`, source.head.sha, source.base.sha);
+      // A stacked PR nobody has opened in Biff has no lifetime, and so no progress.
+      const review = findReview(this.storage.db, `${repo.toLowerCase()}/${pr.number}`);
+      const progress = review && prHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
       if (progress) pr.progress = progress;
     }
     return stack;
@@ -382,28 +384,28 @@ export class GitHub {
 
   /** Include pagination for long-running PR discussions and review threads. */
   async conversation(repo: string, number: string): Promise<Conversation> {
-    const scope = `${repo.toLowerCase()}/${number}`;
+    const prKey = `${repo.toLowerCase()}/${number}`;
     const activities = this.storage ? new PrActivity(this.storage.db) : undefined;
-    const version = activities?.version(scope);
+    const version = activities?.version(prKey);
     const conversation = await this.fetchConversation(repo, number);
     const { comments, inline, reviews, viewer } = conversation;
     let importedVersion: number | undefined;
-    if (this.storage && activities && version === activities.version(scope)) {
-      if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(scope)) {
-        const [tracked] = await this.trackedPullRequests([scope]);
+    if (this.storage && activities && version === activities.version(prKey)) {
+      if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(prKey)) {
+        const [tracked] = await this.trackedPullRequests([prKey]);
         activities.summary(tracked.pr);
       }
-      await reviewIdentity(this.storage, scope);
-      if (version === activities.version(scope)) {
-        activities.conversation(scope, { comments, inline, reviews });
-        this.storage.db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer!, scope);
-        invalidateSinceReview(this.storage.db, scope, viewer!);
-        importedVersion = activities.version(scope);
+      const review = await reviewIdentity(this.storage, prKey);
+      if (version === activities.version(prKey)) {
+        activities.conversation(prKey, { comments, inline, reviews });
+        this.storage.db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer!, prKey);
+        invalidateSinceReview(this.storage.db, review.id, viewer!);
+        importedVersion = activities.version(prKey);
       }
     }
     if (importedVersion !== undefined) await this.threadSync?.observe(repo, number, inline, undefined, importedVersion);
     const attached = this.threadSync ? await this.threadSync.attach(repo, number, inline) : inline;
-    return { ...conversation, inline: attached, ...(activities ? { version: activities.version(scope) } : {}) };
+    return { ...conversation, inline: attached, ...(activities ? { version: activities.version(prKey) } : {}) };
   }
 
   /** Fetch a complete remote discussion without committing it ahead of newer local acknowledgements. */
