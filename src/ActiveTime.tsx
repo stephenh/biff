@@ -16,7 +16,7 @@ import { trpc } from "./trpc";
 const heartbeatMs = 30_000;
 const inputEvents = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
 
-/** Record attention on this review and show the lifetime's total active time. */
+/** Record attention on this review and show its total active time. */
 export function ActiveTime(props: { review: ReviewRef; head: string | null }) {
   const review = props.review;
   const summary = useResource<ActiveTimeSummary>({

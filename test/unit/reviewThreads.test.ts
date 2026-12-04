@@ -630,7 +630,7 @@ describe("reviewThreads", () => {
     const syncing = github.syncThreads("example/project", "12");
     await started.promise;
 
-    // When the same commit links a local lifetime before GitHub responds
+    // When the same commit links a local review before GitHub responds
     const revision = {
       commit_id: first,
       change_id: "k".repeat(32),

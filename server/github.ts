@@ -470,7 +470,7 @@ export class GitHub {
     for (const pr of stack.pulls) {
       const source = pulls.find((entry) => entry.number === pr.number)!;
       if (!source.head.sha || !source.base.sha) continue;
-      // A stacked PR nobody has opened in Biff has no lifetime, and so no progress.
+      // A stacked PR nobody has opened in Biff has no review, and so no progress.
       const review = findReview(this.storage.db, prAlias(repo, pr.number));
       const progress =
         review && prHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
@@ -1159,7 +1159,7 @@ export class GitHub {
     };
   }
 
-  /** Share the authenticated identity for this server lifetime, retrying failed lookups. */
+  /** Share the authenticated identity until the server restarts, retrying failed lookups. */
   viewerLogin(): Promise<string> {
     this.viewer ??= this.get<{ login: string }>("user")
       .then((user) => user.login)

@@ -1189,7 +1189,7 @@ describe("github", () => {
     const service = new GitHub(async () => JSON.stringify({ login }));
     await service.viewerLogin();
 
-    // When gh's selected account changes during this server lifetime
+    // When gh's selected account changes before the server restarts
     login = "second-account";
 
     // Then the running service continues using its startup identity

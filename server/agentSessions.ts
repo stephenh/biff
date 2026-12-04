@@ -27,7 +27,7 @@ export class AgentSessions {
 
   constructor(private storage: Storage) {}
 
-  /** Agent sessions subscribe to durable bookmark comments without owning their lifetime. */
+  /** Agent sessions subscribe to durable bookmark comments without owning them. */
   connectDiscussions() {
     this.unsubscribe ??= subscribeDiscussion(this.storage, () => {
       for (const wake of this.listeners) wake();
@@ -51,7 +51,7 @@ export class AgentSessions {
     });
   }
 
-  /** Resume only the same review lifetime within this workspace and conversation. */
+  /** Resume only the same review within this workspace and conversation. */
   async start(snapshot: LocalReview, agentSession: string): Promise<ReviewSession> {
     return this.storage.serialize(`agent_workspace:${snapshot.workspace.id}`, async () => {
       const cutoff = new Date(Date.now() - 7 * 86400_000).toISOString();
@@ -75,7 +75,7 @@ export class AgentSessions {
         .all(snapshot.workspace.id, agentSession);
       for (const row of rows) {
         const review = await this.get(row.id);
-        if (agentSession && !review.finished && sameReviewLifetime(review.snapshot, snapshot))
+        if (agentSession && !review.finished && sameReview(review.snapshot, snapshot))
           return review;
       }
       const id = crypto.randomUUID();
@@ -284,8 +284,8 @@ export class AgentSessions {
   }
 }
 
-/** Conversations outlive PRs; a new bookmark or a reused bookmark's new lifetime needs a new session. */
-function sameReviewLifetime(previous: LocalReview, current: LocalReview): boolean {
+/** Conversations outlive PRs; a new bookmark, or a new review of a reused bookmark, needs a new session. */
+function sameReview(previous: LocalReview, current: LocalReview): boolean {
   if (previous.identity || current.identity) return previous.identity?.id === current.identity?.id;
   // Explicit revisions and older snapshots may not have a durable review identity.
   return (

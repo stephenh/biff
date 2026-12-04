@@ -533,14 +533,14 @@ export class Inbox {
     // Allocate through the shared progress writer before synchronous discussion persistence.
     if (activity.events.length) await reviewIdentity(this.storage, id);
     await autoReadComments(this.storage, id, activity.events);
-    // A PR nobody has opened in Biff has no lifetime, and so no follow-ups to refresh.
+    // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
     const review = findReview(this.db, id);
     if (
       review &&
       needsFollowUpDiff(this.storage, review.id, activity.head) &&
       this.source.followUpSnapshot
     ) {
-      // The reconciliation token rejects this write if a merge moves the PR to another lifetime meanwhile.
+      // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
       const token = beginHunkReconciliation(this.storage, review.id, "pr");
       const snapshot = await this.source.followUpSnapshot(
         row.repository.nameWithOwner,
@@ -551,7 +551,7 @@ export class Inbox {
       const hunks = await parsePatchHunks(snapshot.patch, activity.head);
       await recordLatestHunks(this.storage, review.id, hunks, activity.head, "pr", token);
     }
-    // Look again after the GitHub request above, in case a merge moved the PR to another lifetime.
+    // Look again after the GitHub request above, in case a merge moved the PR to another review.
     const current = findReview(this.db, id);
     if (current)
       await reconcileFollowUpThreads(

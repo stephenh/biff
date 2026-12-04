@@ -153,7 +153,7 @@ export function reviewHunk(
 }
 
 /**
- * Merge source observations, approvals, and flags before retiring a linked review lifetime.
+ * Merge source observations, approvals, and flags before retiring a linked review.
  *
  * Anchors retain their own original coordinates; only their logical identity changes when two rows match.
  */
@@ -196,7 +196,7 @@ export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): v
     db.query(
       "UPDATE logical_hunks SET seen_at=CASE WHEN seen_at IS NULL OR ? < seen_at THEN ? ELSE seen_at END WHERE id=?",
     ).run(row.seen_at, row.seen_at, target.id);
-    // An approval in either lifetime wins above, so keep an unreview only when the merged hunk stays unreviewed.
+    // An approval in either review wins above, so keep an unreview only when the merged hunk stays unreviewed.
     const unreviewedAtMs =
       evidence.reviewed_at === null
         ? Math.max(target.unreviewed_at_ms ?? 0, row.unreviewed_at_ms ?? 0) || null

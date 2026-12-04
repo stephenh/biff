@@ -7,7 +7,7 @@ export interface ApiContext {
   services: Services;
 }
 
-/** What a procedure sees: the services, plus the review lifetimes it looked up, which `reviewMerges` checks afterward. */
+/** What a procedure sees: the services, plus the reviews it looked up, which `reviewMerges` checks afterward. */
 export interface ProcedureContext extends ApiContext {
   resolvedReviews: Set<ReviewId>;
 }
@@ -56,10 +56,10 @@ const domainErrors = t.middleware(async (options) => {
 /**
  * Report a review merged mid-request as a conflict to reload, not as a missing row or an empty read.
  *
- * Procedures look up a review's ID once (`ensureReviewId`, `findReviewId`). Linking a PR to a local bookmark
- * merges the PR's lifetime into the bookmark's and deletes the PR's row. If that happens between the lookup and
+ * Procedures look up a review's ID once (`findOrCreateReviewId`, `findReviewId`). Linking a PR to a local bookmark
+ * merges the PR's review into the bookmark's and deletes the PR's row. If that happens between the lookup and
  * the read or write, a write fails on its foreign key and a read finds nothing. Either way, a retry looks the ID
- * up again and finds the surviving lifetime.
+ * up again and finds the surviving review.
  */
 const reviewMerges = t.middleware(async (options) => {
   const resolvedReviews = new Set<ReviewId>();

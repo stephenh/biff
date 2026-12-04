@@ -329,7 +329,7 @@ describe("gitWorkspaces", () => {
     expect(repositories[0].repositories).toEqual(["example/project"]);
   });
 
-  test("review lifetime survives subsequent uncommitted edits", async () => {
+  test("the review survives subsequent uncommitted edits", async () => {
     // Given a branch review containing only local edits
     await writeFile(join(repo, "example.ts"), "first edit\n");
     const workspace = await workspaces.add(repo);
@@ -338,7 +338,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "second edit\n");
     // When the range is refreshed
     const second = await localReview(storage, await workspaces.bookmarkReview(workspace.id));
-    // Then comments and progress retain the same review lifetime
+    // Then comments and progress retain the same review
     expect(second.id).toBe(first.id);
   });
 
@@ -393,7 +393,7 @@ describe("gitWorkspaces", () => {
     expect(parseInput(review.patch)[0].additionLines).toEqual(["split index edit\n"]);
   });
 
-  test("committing a working capture retains its review lifetime", async () => {
+  test("committing a working capture retains its review", async () => {
     // Given a branch review containing uncommitted edits
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const workspace = await workspaces.add(repo);

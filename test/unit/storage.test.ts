@@ -78,7 +78,7 @@ describe("Storage", () => {
       "CREATE TRIGGER reject_alias BEFORE INSERT ON review_aliases BEGIN SELECT RAISE(ABORT, 'write rejected'); END",
     );
 
-    // When a lifetime cannot be committed completely
+    // When a review cannot be committed completely
     await reviewIdentity(storage, "example/repo/1").catch(() => {});
 
     // Then no orphan review record remains

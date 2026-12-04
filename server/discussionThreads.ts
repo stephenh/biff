@@ -6,7 +6,7 @@ import type { Storage } from "./storage";
 import { isDeepStrictEqual } from "node:util";
 import {
   addCommentReads,
-  ensureReview,
+  findOrCreateReview,
   findReview,
   newReviewId,
   reviewById,
@@ -16,7 +16,7 @@ import {
 } from "./reviewStore";
 import { readDraftState, draftIntent } from "./reviewDrafts";
 
-/** A discussion as the server reads it, whose identity carries the lifetime's ReviewId. */
+/** A discussion as the server reads it, whose identity carries the review's ReviewId. */
 export type StoredDiscussion = Discussion & { identity: StoredReview };
 
 const listeners = new WeakMap<Storage, Set<() => void>>();
@@ -228,7 +228,7 @@ export class DiscussionThreads {
 /** Read only one review's discussion, preserving its shared local/PR identity. */
 export function readDiscussion(storage: Storage, alias: string): Promise<StoredDiscussion> {
   return storage.serialize("review", async () =>
-    storage.db.transaction(() => discussionOf(storage.db, ensureReview(storage.db, alias)))(),
+    storage.db.transaction(() => discussionOf(storage.db, findOrCreateReview(storage.db, alias)))(),
   );
 }
 
@@ -258,7 +258,7 @@ export function updateDiscussion(
     storage,
     (db) => findReview(db, alias) ?? { id: newReviewId(), closed: false },
     // Linking a PR can move the alias to another review while the callback waits on GitHub.
-    (db, id) => ensureReview(db, alias, id).id === id,
+    (db, id) => findOrCreateReview(db, alias, id).id === id,
     change,
     importing,
   );

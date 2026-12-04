@@ -135,7 +135,7 @@ describe("trpc", () => {
   });
 
   test("a review merged away mid-request answers a conflict to reload", async () => {
-    // Given a PR review that is merged into a local bookmark's lifetime after the procedure looks up its ID
+    // Given a PR review that is merged into a local bookmark's review after the procedure looks up its ID
     const now = Date.now();
     const serialize = storage.serialize.bind(storage);
     let reviewWrites = 0;

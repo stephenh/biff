@@ -184,7 +184,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 - **Change:** Audit claims against the implementation and current product intent. Distinguish current behavior, target policy, and proposed features; keep deployment instructions authoritative for the running instance.
 - **Done when:** A reader can find the domain owner and verification command from the docs, and no documented current feature relies on removed storage or obsolete UI behavior.
 
-### Q3 — Background job visibility and bounded resource lifetime
+### Q3 — Background job visibility and bounded in-memory registries
 
 - [ ] Add operation/entity context to logs and bound long-lived in-memory registries where safe.
 - **Evidence:** Viewed polling and multiple promise maps own detached work; `BackgroundSaveRegistry.clearSaved` clears receipts but completed submissions/queues can remain retained. `index.ts` exposes only basic health.

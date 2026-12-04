@@ -121,7 +121,7 @@ describe("activeTime", () => {
     // Given a PR that was never opened
     // When its active time is read
     await caller.review.activeTime({ review: ref });
-    // Then no review lifetime exists
+    // Then no review exists
     expect(storage.db.query("SELECT count(*) AS count FROM reviews").get()).toEqual({ count: 0 });
   });
 

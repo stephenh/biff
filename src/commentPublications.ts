@@ -79,7 +79,7 @@ export class CommentPublications {
   /**
    * Prefer cached server values once present, but bridge reads that have not observed publication.
    *
-   * Keep the local identity for the SPA lifetime, like background-save queues: an open thread
+   * Keep the local identity until the page reloads, like background-save queues: an open thread
    * must not disappear when its temporary ID becomes a GitHub ID, even after remounting.
    */
   project(

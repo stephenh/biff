@@ -61,7 +61,7 @@ Biff client ---- outbound authenticated link ----+
 | Client         | Local machine identity, explicitly registered working-copy roots, local workspace identities, JJ execution, connection/retry state, and the bridge to local agent adapters   |
 | Browser        | Presentation, unsent drafts, and display preferences; no direct connection to a working-copy client                                                                          |
 
-Introduce a workspace-provider boundary around the current local filesystem/JJ operations in `server/workspaces.ts`. The central server routes a workspace request to either its local provider or a connected client provider. Keep domain logic for review lifetimes and discussion state on the server rather than implementing a second review store in the client.
+Introduce a workspace-provider boundary around the current local filesystem/JJ operations in `server/workspaces.ts`. The central server routes a workspace request to either its local provider or a connected client provider. Keep domain logic for reviews and discussion state on the server rather than implementing a second review store in the client.
 
 Keep the desktop's local provider available so its working copies do not depend on a network round trip. Clients do not need GitHub credentials; GitHub operations continue to use the central server's `gh` account.
 
@@ -79,11 +79,11 @@ The current workspace ID is derived from its canonical path, and parts of `serve
 
 Resolve mutable selectors such as `@`, inferred bookmarks, and automatic bases on the client. Return a snapshot with immutable commit/change identities, the resolved base/tip, review metadata, and the prepared diff. Preserve current JJ whitespace filtering and bookmark/base semantics.
 
-Full-context requests and comment anchors must use the snapshot's immutable coordinates, including merged-parent behavior and renamed paths. They must never silently read the client's current working-tree file instead. Keep snapshot identity separate from the durable review lifetime so refreshing a snapshot does not create a new discussion unnecessarily.
+Full-context requests and comment anchors must use the snapshot's immutable coordinates, including merged-parent behavior and renamed paths. They must never silently read the client's current working-tree file instead. Keep snapshot identity separate from the durable logical review so refreshing a snapshot does not create a new discussion unnecessarily.
 
 Persist accepted snapshots centrally. A useful initial capture includes full old/new contents for changed text files, subject to explicit size limits. Record which contents are available: binary, oversized, or omitted files must have a visible unavailable state rather than appearing empty. Content fetched later is cached against the same immutable snapshot.
 
-Do not require a full repository upload. The client may become unable to recover an old commit after history cleanup; already accepted snapshots must remain useful without it. Snapshot/blob retention and cleanup must respect saved reviews and existing session lifetimes.
+Do not require a full repository upload. The client may become unable to recover an old commit after history cleanup; already accepted snapshots must remain useful without it. Snapshot/blob retention and cleanup must respect saved reviews and existing agent sessions.
 
 ## Client connection and operations
 
@@ -175,7 +175,7 @@ Do not begin by copying the existing entire server/API onto the laptop and proxy
 - A laptop workspace opens at the central origin with unpushed edits, while the desktop's same-path workspace remains distinct.
 - Full-context loading and comment anchors still show the reviewed base/head after the laptop's working copy changes, including rename and merge cases.
 - Sleeping the laptop preserves readable cached reviews and central comments; provider-dependent operations fail clearly and recover after reconnect.
-- Client/server/adapter restarts preserve workspace identity, review lifetimes, and agent-session association. Held requests and retries do not duplicate writes or agent prompt admission.
+- Client/server/adapter restarts preserve workspace identity, reviews, and agent-session association. Held requests and retries do not duplicate writes or agent prompt admission.
 - Two workspaces can refresh independently; cancellation and a late response from a replaced connection cannot overwrite a newer snapshot or freeze unrelated browser actions.
 - Revoked/unpaired providers, cross-provider requests, unsupported protocol versions, invalid selectors/paths, and oversized/partial snapshots are rejected without invoking arbitrary commands or losing the last accepted snapshot.
 - Existing local registrations and SQLite state survive migration, and standalone CLI/local-provider tests remain unchanged in behavior.

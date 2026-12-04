@@ -48,7 +48,7 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 | `server/discussionApi.ts`                         | Local thread commands, anchor validation, publication orchestration, GitHub edits/resolution, SSE                                                                 |
 | `server/trpc/agentReview.ts`                      | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
 | `server/resolveDiscussionThread.ts`               | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts                                   |
-| `server/progress.ts` (`Progress`)                 | Review lifetimes, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping               |
+| `server/progress.ts` (`Progress`)                 | Reviews, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping                        |
 | `server/agentSessions.ts` (`AgentSessions`)       | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling                                                                 |
 | `server/inbox.ts`                                 | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination                                                              |
 | `server/github.ts`                                | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior                                        |
@@ -64,14 +64,14 @@ These are concrete service classes and functions, not a layered entity model. `P
 
 ### The domain model hiding inside the implementation
 
-| Concept                            | Identity and lifetime                                                                                       | Current storage/source                                                               |
+| Concept                            | Identity and duration                                                                                       | Current storage/source                                                               |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Workspace                          | Registered working-copy ID/path                                                                             | `workspaces`                                                                         |
-| Review lifetime                    | Opaque review ID; spans related commits and may link local work to a PR                                     | JSON in `review_records`                                                             |
-| Local lookup / alias               | Bookmark lookup selects a lifetime; aliases address the canonical lifetime                                  | `local_reviews`, `review_aliases`                                                    |
-| Review snapshot                    | Immutable base/head, file versions, and selected change range; distinct from lifetime                       | Response DTOs and agent-session snapshots                                            |
-| Hunk/non-text approval             | Content identity within a lifetime; coordinates disambiguate duplicate edits                                | `hunk_approvals`; file completion is derived                                         |
-| Thread/message                     | Stable UUIDs owned by the review lifetime; local, review-draft, or imported GitHub thread                   | `review_threads`, `review_messages`; local threads are projected into agent sessions |
+| Review (logical)                   | Opaque review ID; spans related commits and may link local work to a PR                                     | JSON in `review_records`                                                             |
+| Local lookup / alias               | Bookmark lookup selects a review; aliases address the canonical review                                      | `local_reviews`, `review_aliases`                                                    |
+| Review snapshot                    | Immutable base/head, file versions, and selected change range; distinct from the review                     | Response DTOs and agent-session snapshots                                            |
+| Hunk/non-text approval             | Content identity within a review; coordinates disambiguate duplicate edits                                  | `hunk_approvals`; file completion is derived                                         |
+| Thread/message                     | Stable UUIDs owned by the review; local, review-draft, or imported GitHub thread                            | `review_threads`, `review_messages`; local threads are projected into agent sessions |
 | Logical hunk / anchor              | Content identity plus a side-relative line offset; original evidence survives head changes                  | `logical_hunks`, append-only `thread_anchors`, mutable `thread_attachments`          |
 | GitHub thread/comment              | GitHub identities and permissions; Biff may attach the thread elsewhere without changing GitHub coordinates | GitHub plus message-level publication receipts and Biff attachments                  |
 | Review draft                       | PR-wide summary and optimistic concurrency version; comments are independent threads                        | `review_draft_state`; browser copies provide unsaved-text recovery                   |
@@ -81,19 +81,19 @@ These are concrete service classes and functions, not a layered entity model. `P
 | Agent session                      | Conversation attachment, delivery sequences/acknowledgement, expiration                                     | `sessions`                                                                           |
 | Inbox                              | Cached remote facts plus separate personal decisions                                                        | `prs`, `queues`, `inbox_tracked_prs`, `pr_user_state`, `undo`, `preferences`         |
 
-The important distinction is **review lifetime ≠ code snapshot ≠ agent session ≠ GitHub PR**. A bookmark name is a lookup, not durable proof of identity. A GitHub Viewed flag is a coarse remote projection, not a replacement for content-based Biff progress.
+The important distinction is **logical review ≠ code snapshot ≠ agent session ≠ GitHub PR**. A bookmark name is a lookup, not durable proof of identity. A GitHub Viewed flag is a coarse remote projection, not a replacement for content-based Biff progress.
 
 ### Persistence and concurrency
 
 `Storage` uses WAL and short SQLite transactions. Nested domain objects are mostly JSON row payloads. This is a reasonable small-app starting point, but relationships and invariants largely exist in application code rather than schema constraints.
 
-`Progress.transaction()` currently loads the complete review registry, approvals, and aliases, runs an asynchronous callback, and writes changed rows in a SQLite transaction. Several reads use this path and can allocate a review. Approval reads and batch writes now use targeted queries instead; approval reads do not allocate a lifetime. The `progress` serialization key still protects both paths. A callback that awaits GitHub does not hold a SQLite transaction open, but **does hold the application-wide progress queue**.
+`Progress.transaction()` currently loads the complete review registry, approvals, and aliases, runs an asynchronous callback, and writes changed rows in a SQLite transaction. Several reads use this path and can allocate a review. Approval reads and batch writes now use targeted queries instead; approval reads do not allocate a review. The `progress` serialization key still protects both paths. A callback that awaits GitHub does not hold a SQLite transaction open, but **does hold the application-wide progress queue**.
 
 **Review IDs and aliases.** A request names a review by an alias: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review. `review_aliases` maps each alias to a `reviews.id`, which server code types as `ReviewId` so an alias cannot be passed in its place.
 
-- Procedures look the ID up once and pass it to storage functions. `ensureReviewId` (writes) and `findReviewId` (reads, which never allocate a lifetime) live in `server/trpc/refs.ts`.
-- Linking a PR to a local bookmark merges the PR's lifetime into the bookmark's and deletes the PR's row. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving lifetime.
-- Some work spans GitHub calls, or must not allocate a lifetime until it commits. It stays keyed by alias and looks the ID up inside each transaction:
+- Procedures look the ID up once and pass it to storage functions. `findOrCreateReviewId` (writes) and `findReviewId` (reads, which never allocate a review) live in `server/trpc/refs.ts`.
+- Linking a PR to a local bookmark merges the PR's review into the bookmark's and deletes the PR's row. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving review.
+- Some work spans GitHub calls, or must not allocate a review until it commits. It stays keyed by alias and looks the ID up inside each transaction:
   - discussion edits and publication (`updateDiscussion`)
   - Viewed sync
   - PR attention (`reviewChanges`, keyed by `pr`)
@@ -166,7 +166,7 @@ Keep navigation and selection in React, recoverable text in draft stores, and se
 
 | Concern           | Backend responsibility                                                                                       | Frontend responsibility                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Identity          | Resolve canonical lifetime/thread/message IDs and aliases                                                    | Use returned IDs; retain route/source context separately                            |
+| Identity          | Resolve canonical review/thread/message IDs and aliases                                                      | Use returned IDs; retain route/source context separately                            |
 | Snapshot validity | Validate base/head, source membership, anchors, and content identities                                       | Send the exact displayed snapshot; explain stale-snapshot errors                    |
 | Permissions       | Enforce author/actor and GitHub capabilities                                                                 | Hide/disable unavailable actions; never make enforcement optional                   |
 | Read state        | Persist exact displayed-message receipts and bot policy                                                      | Decide when the reader explicitly acknowledges; preview only those IDs              |
@@ -223,7 +223,7 @@ SQLite and GitHub cannot share a transaction. If GitHub succeeds and Biff loses 
 
 ### Domain-first backend, thin transports
 
-Organize by recognizable concepts and use cases: review lifetimes, snapshots/progress, discussions/publication, inbox, and agent sessions. Commands such as `completeThread`, `resolveThread`, `markFileReviewed`, and `publishMessages` should be callable without constructing a `Request` or running React.
+Organize by recognizable concepts and use cases: reviews, snapshots/progress, discussions/publication, inbox, and agent sessions. Commands such as `completeThread`, `resolveThread`, `markFileReviewed`, and `publishMessages` should be callable without constructing a `Request` or running React.
 
 HTTP handlers validate/translate wire input, invoke a command/query, and map errors/results. Domain operations enforce invariants. Repositories own SQL and atomic persistence. Adapters own JJ/GitHub protocol details. Workers call the same domain operations. Avoid generic CRUD setters for coupled behavior and avoid a forest of pass-through service/repository wrappers.
 
@@ -317,7 +317,7 @@ These are observed code paths or design limitations, not hypothetical reasons to
 
 The preference is for an application whose domain is easy to understand by reading explicit entities, relationships, operations, and typed client queries. That preference should shape today's boundaries.
 
-- A future entity model could represent review lifetimes, workspace associations, threads/messages, approvals, receipts, and agent sessions explicitly. Entity validations/derived values and a unit of work should replace scattered cross-record invariants, not merely wrap JSON blobs in ORM classes.
+- A future entity model could represent reviews, workspace associations, threads/messages, approvals, receipts, and agent sessions explicitly. Entity validations/derived values and a unit of work should replace scattered cross-record invariants, not merely wrap JSON blobs in ORM classes.
 - GraphQL could replace transport DTO plumbing with a schema and generated operation types. Resolvers should invoke the same commands; mutations should express user intent and return changed state/capabilities, rather than exposing unrestricted entity setters.
 - Do not route every piece of a large immutable diff through a normalized graph solely for consistency. Bulk patch/source loading can retain a dedicated transport if measurement justifies it.
 - React remains the interaction layer. Select a query/cache integration based on stale-response correctness and optimistic behavior. Apollo's normalized cache does not automatically solve ordered writes, rollback, or durable external sync; an explicit mutation-intent layer may still be necessary.

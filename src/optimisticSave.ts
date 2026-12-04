@@ -38,7 +38,7 @@ export class BackgroundSaveRegistry {
     return queue;
   }
 
-  /** Subscribe without coupling background work to a particular view's lifetime. */
+  /** Subscribe without tying background work to the view that started it. */
   subscribe(listener: () => void) {
     this.listeners.add(listener);
     return () => {

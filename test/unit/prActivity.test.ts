@@ -64,7 +64,7 @@ describe("PrActivity", () => {
       reviews: [],
     });
 
-    // When an unrelated read acknowledgement saves the same review lifetime
+    // When an unrelated read acknowledgement saves the same review
     await commentReads(storage, reviewIdFor(storage, pr), ["general:1"]);
 
     // Then both messages remain in the single general thread without a fake file anchor

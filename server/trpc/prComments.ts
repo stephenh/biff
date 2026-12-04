@@ -14,7 +14,7 @@ import { updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
 import { procedure } from "./init";
-import { ensureReviewId, PullRequestRef } from "./refs";
+import { findOrCreateReviewId, PullRequestRef } from "./refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
@@ -189,7 +189,10 @@ export const prCommentProcedures = {
       const storage = options.ctx.services.storage;
       return {
         ...posted,
-        biffDraft: await readReviewDraft(storage, await ensureReviewId(options.ctx, input.pr)),
+        biffDraft: await readReviewDraft(
+          storage,
+          await findOrCreateReviewId(options.ctx, input.pr),
+        ),
       };
     }),
 

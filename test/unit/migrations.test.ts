@@ -9,7 +9,7 @@ import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { hunkApprovals, logicalHunk } from "../../server/logicalHunks";
-import { ensureReview } from "../../server/reviewStore";
+import { findOrCreateReview } from "../../server/reviewStore";
 
 describe("migrations", () => {
   let directory: string;
@@ -248,7 +248,7 @@ describe("migrations", () => {
   test("the indentation upgrade preserves captured hunk IDs and review state", async () => {
     // Given an approved, seen, flagged edit with its original exact-text fingerprint
     const scope = "example/repo/1";
-    const review = ensureReview(storage.db, scope);
+    const review = findOrCreateReview(storage.db, scope);
     const oldHash = legacyHash(["  before();\n"], ["  after();\n"]);
     storage.db
       .query(`INSERT INTO logical_hunks
@@ -294,7 +294,7 @@ describe("migrations", () => {
   test("the indentation upgrade does not spread approvals across newly identical edits", async () => {
     // Given two differently indented occurrences, only one approved
     const scope = "example/repo/1";
-    const review = ensureReview(storage.db, scope);
+    const review = findOrCreateReview(storage.db, scope);
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -329,7 +329,7 @@ describe("migrations", () => {
 
   test("the indentation upgrade merges same-position variants without dropping anchors or observations", async () => {
     // Given two historical indentation variants at the same coordinates
-    const review = ensureReview(storage.db, "example/repo/1");
+    const review = findOrCreateReview(storage.db, "example/repo/1");
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -476,7 +476,7 @@ describe("migrations", () => {
         ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
         DELETE FROM schema_migrations WHERE version=35;`);
       // And a saved lookup for the main bookmark
-      ensureReview(db, `jj/ws1/${id}`, id);
+      findOrCreateReview(db, `jj/ws1/${id}`, id);
       db.query("INSERT INTO local_reviews (scope,review_id) VALUES (?,?)").run(
         '["ws1","main"]',
         id,

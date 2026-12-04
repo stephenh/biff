@@ -150,7 +150,7 @@ describe("followUps", () => {
   });
 
   test("a remote diff preserves unpublished local hunks", async () => {
-    // Given a local flag sharing a review lifetime
+    // Given a local flag sharing a review
     const storage = new Storage();
     try {
       const identity = await reviewIdentity(storage, "example/project/12");

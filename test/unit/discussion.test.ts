@@ -443,8 +443,8 @@ describe("discussion", () => {
     });
   });
 
-  test("starting another bookmark lifetime does not inherit old threads", async () => {
-    // Given a comment in the current review lifetime
+  test("starting another review of a bookmark does not inherit old threads", async () => {
+    // Given a comment in the current review
     await comment();
 
     // When the bookmark starts a new review

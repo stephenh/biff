@@ -36,7 +36,7 @@ export function useDiscussionDraft(pr: PullRequestRef, key: string) {
   return { comment: entry?.body ?? "", error: draft.error, setComment, acknowledge };
 }
 
-/** Subscribe independently of any one modal's lifetime. */
+/** Subscribe independently of whichever modal is open. */
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {

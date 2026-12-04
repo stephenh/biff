@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { ensureReview } from "./reviewStore";
+import { findOrCreateReview } from "./reviewStore";
 import type { Activity, PullActivity } from "../shared/inbox";
 import type {
   CommentAttachment,
@@ -450,7 +450,7 @@ export class PrActivity {
       return existing.id;
     }
     const review = this.db.transaction(() => {
-      const identity = ensureReview(this.db, pr);
+      const identity = findOrCreateReview(this.db, pr);
       this.db.query("UPDATE reviews SET pr=COALESCE(pr,?) WHERE id=?").run(pr, identity.id);
       return identity;
     })();

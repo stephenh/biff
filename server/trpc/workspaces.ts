@@ -99,7 +99,7 @@ export const workspacesRouter = router({
       return acceptSnapshot(services.storage.db, narrowed);
     }),
 
-  /** Start a new review lifetime for a bookmark, even before its previous PR closes. */
+  /** Start a new review for a bookmark, even before its previous PR closes. */
   startReview: procedure
     .input(type({ id: "0 < string <= 200", bookmark: "string <= 1000" }))
     .mutation(async (options): Promise<ReviewIdentity> => {

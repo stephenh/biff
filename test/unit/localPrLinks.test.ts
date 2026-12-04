@@ -146,7 +146,7 @@ describe("localPrLinks", () => {
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
-  test("refuses to choose between two local review lifetimes with the same tip change", async () => {
+  test("refuses to choose between two local reviews with the same tip change", async () => {
     // Given two independently recorded local reviews of the same change
     await localReview(storage, { ...snapshot, bookmark: "another-review" });
     // And a rewritten PR head that has no exact SHA match to either snapshot
@@ -157,7 +157,7 @@ describe("localPrLinks", () => {
     links.wake();
     await links.stop();
 
-    // Then no local lifetime is chosen arbitrarily
+    // Then no local review is chosen arbitrarily
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
   });
 
@@ -172,7 +172,7 @@ describe("localPrLinks", () => {
     links.wake();
     await links.stop();
 
-    // Then the local lifetime remains unlinked rather than adopting the first response
+    // Then the local review remains unlinked rather than adopting the first response
     expect((await reviewIdentity(storage, snapshot.identity!.id)).pr).toBeUndefined();
   });
 
