@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 
 /** Create the version-19 baseline directly; subsequent schema changes belong in migrations.ts. */
 export function createSchema(db: Database): void {
-  db.transaction(() => db.exec(`
+  db.transaction(() =>
+    db.exec(`
     CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, updated_at TEXT NOT NULL, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS agent_sessions_workspace ON agent_sessions(workspace);
@@ -136,5 +137,6 @@ export function createSchema(db: Database): void {
       id INTEGER PRIMARY KEY, queue_id INTEGER NOT NULL REFERENCES inbox_queues(id) ON DELETE CASCADE,
       pr_id TEXT NOT NULL REFERENCES prs(id), UNIQUE(queue_id,pr_id)
     );
-  `))();
+  `),
+  )();
 }

@@ -6,21 +6,41 @@ import { Storage } from "../../server/storage";
 describe("RepositoryUsers", () => {
   let directory: string;
   let storage: Storage;
-  beforeEach(async () => { directory = await mkdtemp("/tmp/opencode/biff-users-"); storage = new Storage(`${directory}/biff.sqlite`); });
-  afterEach(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  beforeEach(async () => {
+    directory = await mkdtemp("/tmp/opencode/biff-users-");
+    storage = new Storage(`${directory}/biff.sqlite`);
+  });
+  afterEach(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   test("searches all pages locally across queries and server restarts", async () => {
     // Given a persisted repository list spanning two pages
-    const cache = new RepositoryUsers(async () => JSON.stringify([
-      { data: { repository: { mentionableUsers: { nodes: [{ login: "alice", name: "Alice" }] } } } },
-      { data: { repository: { mentionableUsers: { nodes: [{ login: "bob", name: "Robert" }] } } } },
-    ]), storage);
+    const cache = new RepositoryUsers(
+      async () =>
+        JSON.stringify([
+          {
+            data: {
+              repository: { mentionableUsers: { nodes: [{ login: "alice", name: "Alice" }] } },
+            },
+          },
+          {
+            data: {
+              repository: { mentionableUsers: { nodes: [{ login: "bob", name: "Robert" }] } },
+            },
+          },
+        ]),
+      storage,
+    );
     await cache.search("example/repo", "alice");
 
     // When a new server searches by a name without access to GitHub
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const restarted = new RepositoryUsers(async () => { throw new Error("offline"); }, storage);
+    const restarted = new RepositoryUsers(async () => {
+      throw new Error("offline");
+    }, storage);
     const users = await restarted.search("Example/Repo", "ROB");
 
     // Then users from later pages remain searchable
@@ -30,13 +50,21 @@ describe("RepositoryUsers", () => {
   test("serves stale users while refreshing the list in the background", async () => {
     // Given a cached list older than one week
     let now = 0;
-    const cache = new RepositoryUsers(async () => response("alice"), storage, () => now);
+    const cache = new RepositoryUsers(
+      async () => response("alice"),
+      storage,
+      () => now,
+    );
     await cache.search("example/repo", "");
     now = 8 * 24 * 60 * 60 * 1000;
 
     // And a refresh that cannot complete yet
     const refresh = Promise.withResolvers<string>();
-    const restarted = new RepositoryUsers(() => refresh.promise, storage, () => now);
+    const restarted = new RepositoryUsers(
+      () => refresh.promise,
+      storage,
+      () => now,
+    );
 
     // When the reader searches during the refresh
     const users = await restarted.search("example/repo", "");
@@ -54,15 +82,25 @@ describe("RepositoryUsers", () => {
     }, storage);
 
     // When two searches arrive together
-    const users = await Promise.all([cache.search("example/repo", "ali"), cache.search("example/repo", "ice")]);
+    const users = await Promise.all([
+      cache.search("example/repo", "ali"),
+      cache.search("example/repo", "ice"),
+    ]);
 
     // Then both receive the shared complete list
     expect(users).toEqual([[{ login: "alice", name: null }], [{ login: "alice", name: null }]]);
   });
   test("sorts cold and cached suggestions by login before limiting results", async () => {
     // Given more than twenty users returned in reverse alphabetical order
-    const users = Array.from({ length: 22 }, (_, index) => ({ login: `user${String(21 - index).padStart(2, "0")}`, name: null }));
-    const cache = new RepositoryUsers(async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]), storage);
+    const users = Array.from({ length: 22 }, (_, index) => ({
+      login: `user${String(21 - index).padStart(2, "0")}`,
+      name: null,
+    }));
+    const cache = new RepositoryUsers(
+      async () =>
+        JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]),
+      storage,
+    );
 
     // When the first search populates the relational cache
     const results = await cache.search("example/repo", "");
@@ -73,13 +111,18 @@ describe("RepositoryUsers", () => {
 
   test("a fetched empty list survives a restart without another GitHub call", async () => {
     // Given a successfully fetched empty user list
-    const cache = new RepositoryUsers(async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [] } } } }]), storage);
+    const cache = new RepositoryUsers(
+      async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [] } } } }]),
+      storage,
+    );
     await cache.search("example/repo", "");
 
     // When a restarted service searches while GitHub is unavailable
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const restarted = new RepositoryUsers(async () => { throw new Error("Unexpected fetch"); }, storage);
+    const restarted = new RepositoryUsers(async () => {
+      throw new Error("Unexpected fetch");
+    }, storage);
 
     // Then the empty result is a valid cached snapshot
     expect(await restarted.search("example/repo", "")).toEqual([]);
@@ -99,8 +142,27 @@ describe("RepositoryUsers", () => {
 
   test("a failed user write rolls back the fetch timestamp and partial list", async () => {
     // Given a database that rejects the second user in a fetched page
-    storage.db.exec("CREATE TRIGGER reject_user BEFORE INSERT ON repository_users WHEN NEW.login='bob' BEGIN SELECT RAISE(ABORT, 'write rejected'); END");
-    const cache = new RepositoryUsers(async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [{ login: "alice", name: null }, { login: "bob", name: null }] } } } }]), storage);
+    storage.db.exec(
+      "CREATE TRIGGER reject_user BEFORE INSERT ON repository_users WHEN NEW.login='bob' BEGIN SELECT RAISE(ABORT, 'write rejected'); END",
+    );
+    const cache = new RepositoryUsers(
+      async () =>
+        JSON.stringify([
+          {
+            data: {
+              repository: {
+                mentionableUsers: {
+                  nodes: [
+                    { login: "alice", name: null },
+                    { login: "bob", name: null },
+                  ],
+                },
+              },
+            },
+          },
+        ]),
+      storage,
+    );
 
     // When persistence fails and the service is recreated for a retry
     await cache.search("example/repo", "").catch(() => {});
@@ -112,7 +174,8 @@ describe("RepositoryUsers", () => {
 
   test("cached users and empty snapshots retain their fetch timestamps across restart", async () => {
     // Given a cached user list and an empty snapshot
-    storage.db.exec(`INSERT INTO repositories (id,users_fetched_at_ms) VALUES ('example/repo',123),('example/empty',456);
+    storage.db
+      .exec(`INSERT INTO repositories (id,users_fetched_at_ms) VALUES ('example/repo',123),('example/empty',456);
       INSERT INTO repository_users (repository_id,login,name) VALUES ('example/repo','zoe',NULL),('example/repo','Alice','Alice');`);
 
     // When another startup reopens the database
@@ -125,14 +188,30 @@ describe("RepositoryUsers", () => {
       { id: "example/repo", users_fetched_at_ms: 123 },
     ]);
     // And cached users are searchable alphabetically without fetching
-    const cache = new RepositoryUsers(async () => { throw new Error("Unexpected fetch"); }, storage, () => 500);
-    expect(await cache.search("EXAMPLE/REPO", "")).toEqual([{ login: "Alice", name: "Alice" }, { login: "zoe", name: null }]);
+    const cache = new RepositoryUsers(
+      async () => {
+        throw new Error("Unexpected fetch");
+      },
+      storage,
+      () => 500,
+    );
+    expect(await cache.search("EXAMPLE/REPO", "")).toEqual([
+      { login: "Alice", name: "Alice" },
+      { login: "zoe", name: null },
+    ]);
   });
 
   test("puts the PR author first even beyond the twenty-user result limit", async () => {
     // Given an author who sorts after more than twenty other repository users
-    const users = Array.from({ length: 22 }, (_, index) => ({ login: `user${String(index).padStart(2, "0")}`, name: null }));
-    const cache = new RepositoryUsers(async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]), storage);
+    const users = Array.from({ length: 22 }, (_, index) => ({
+      login: `user${String(index).padStart(2, "0")}`,
+      name: null,
+    }));
+    const cache = new RepositoryUsers(
+      async () =>
+        JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]),
+      storage,
+    );
     // When a bare @ requests suggestions for that author's PR
     const results = await cache.search("example/repo", "", "user21");
     // Then the author leads the same bounded list
@@ -141,13 +220,31 @@ describe("RepositoryUsers", () => {
 
   test("deduplicates the author case-insensitively and retains their display name", async () => {
     // Given a cached author with different login casing
-    const cache = new RepositoryUsers(async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [
-      { login: "alice", name: null }, { login: "Zoe", name: "Zoe Author" },
-    ] } } } }]), storage);
+    const cache = new RepositoryUsers(
+      async () =>
+        JSON.stringify([
+          {
+            data: {
+              repository: {
+                mentionableUsers: {
+                  nodes: [
+                    { login: "alice", name: null },
+                    { login: "Zoe", name: "Zoe Author" },
+                  ],
+                },
+              },
+            },
+          },
+        ]),
+      storage,
+    );
     // When the PR author is preferred
     const users = await cache.search("example/repo", "", "zoe");
     // Then their cached profile appears exactly once at the top
-    expect(users).toEqual([{ login: "Zoe", name: "Zoe Author" }, { login: "alice", name: null }]);
+    expect(users).toEqual([
+      { login: "Zoe", name: "Zoe Author" },
+      { login: "alice", name: null },
+    ]);
   });
 
   test("includes an outside PR author absent from the repository user list", async () => {
@@ -156,7 +253,10 @@ describe("RepositoryUsers", () => {
     // When their PR requests mention suggestions
     const users = await cache.search("example/repo", "", "outside-contributor");
     // Then the author is still the first available mention
-    expect(users).toEqual([{ login: "outside-contributor", name: null }, { login: "alice", name: null }]);
+    expect(users).toEqual([
+      { login: "outside-contributor", name: null },
+      { login: "alice", name: null },
+    ]);
   });
 
   test("filters out the preferred author when searching for someone else", async () => {
@@ -175,11 +275,16 @@ describe("RepositoryUsers", () => {
     // When suggestions are requested for the other PR
     const users = await cache.search("example/repo", "", "second-author");
     // Then the previous PR's author is not retained in the repository list
-    expect(users).toEqual([{ login: "second-author", name: null }, { login: "alice", name: null }]);
+    expect(users).toEqual([
+      { login: "second-author", name: null },
+      { login: "alice", name: null },
+    ]);
   });
 });
 
 /** Encode a complete GitHub page for a repository user. */
 function response(login: string) {
-  return JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [{ login, name: null }] } } } }]);
+  return JSON.stringify([
+    { data: { repository: { mentionableUsers: { nodes: [{ login, name: null }] } } } },
+  ]);
 }

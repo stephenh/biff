@@ -6,17 +6,42 @@ test.describe("Shell navigation", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 } });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+    });
     const patch = await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Navigation fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Navigation fixture",
+    };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await fakeApi(page, {
       "workspaces.review": () => localReviewFixture({ selected: revision, patch }),
-      "pr.review": () => prReviewFixture({ pr: { number: 22, title: "A pull request with a reasonably long title", user: { login: "author" }, head: { sha: revision.commit_id }, base: { sha: "b".repeat(40) } }, patch }),
+      "pr.review": () =>
+        prReviewFixture({
+          pr: {
+            number: 22,
+            title: "A pull request with a reasonably long title",
+            user: { login: "author" },
+            head: { sha: revision.commit_id },
+            base: { sha: "b".repeat(40) },
+          },
+          patch,
+        }),
     });
   });
 
@@ -35,7 +60,9 @@ test.describe("Shell navigation", () => {
     await page.goto("/pr/example/repo/22");
     await page.locator("[data-biff-focused]").waitFor();
     // Then the Biff menu is part of its toolbar
-    await expect(page.locator(".source-toolbar").getByRole("button", { name: "Biff menu", exact: true })).toBeVisible();
+    await expect(
+      page.locator(".source-toolbar").getByRole("button", { name: "Biff menu", exact: true }),
+    ).toBeVisible();
   });
 
   test("the menu exposes every global destination", async () => {
@@ -44,7 +71,9 @@ test.describe("Shell navigation", () => {
     // When Biff navigation opens
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     // Then the original destination labels remain available
-    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["My PRs", "Needs Review", "Working Copies"]);
+    await expect(
+      page.getByRole("navigation", { name: "Main navigation" }).getByRole("link"),
+    ).toHaveText(["My PRs", "Needs Review", "Working Copies"]);
   });
 
   test("Escape dismisses the menu and restores focus", async () => {
@@ -75,7 +104,9 @@ test.describe("Shell navigation", () => {
     // When the reader chooses My PRs
     await page.getByRole("link", { name: "My PRs", exact: true }).click();
     // Then the full dashboard navigation is available without another menu
-    await expect(page.locator(".shell-header").getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    await expect(
+      page.locator(".shell-header").getByRole("navigation", { name: "Main navigation" }),
+    ).toBeVisible();
   });
 
   test("global review shortcuts still leave the compact view", async () => {
@@ -117,7 +148,11 @@ test.describe("Shell navigation", () => {
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     // Then the shared wordmark keeps its top-left position
-    expect(await page.locator(".brand").boundingBox()).toMatchObject({ x: brand!.x, y: brand!.y, height: brand!.height });
+    expect(await page.locator(".brand").boundingBox()).toMatchObject({
+      x: brand!.x,
+      y: brand!.y,
+      height: brand!.height,
+    });
   });
 
   test("the cloud stays in exactly the same place after opening a review", async () => {
@@ -136,8 +171,19 @@ test.describe("Shell navigation", () => {
     await page.goto("/pr/example/repo/22");
     await page.locator("[data-biff-focused]").waitFor();
     // When the toolbar controls are read in document order
-    const buttons = page.locator(".source-toolbar .review-toolbar-actions > button, .review-navigation button:visible");
+    const buttons = page.locator(
+      ".source-toolbar .review-toolbar-actions > button, .review-navigation button:visible",
+    );
     // Then global controls follow Review comments rather than the Biff wordmark
-    await expect.poll(() => buttons.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")?.split(":")[0] ?? element.textContent?.trim()))).toEqual(["PR overview", "Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
+    await expect
+      .poll(() =>
+        buttons.evaluateAll((elements) =>
+          elements.map(
+            (element) =>
+              element.getAttribute("aria-label")?.split(":")[0] ?? element.textContent?.trim(),
+          ),
+        ),
+      )
+      .toEqual(["PR overview", "Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
   });
 });

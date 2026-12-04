@@ -1,6 +1,11 @@
 import type { ChangeIdentity, ReviewIdentity } from "./progress";
 
-export interface WorkingCopy { id: string; name: string; path: string; vcs?: "git" | "jj" }
+export interface WorkingCopy {
+  id: string;
+  name: string;
+  path: string;
+  vcs?: "git" | "jj";
+}
 export interface Revision {
   /** Live Git selections use a worktree: freshness token, not a Git object ID. */
   commit_id: string;
@@ -9,16 +14,41 @@ export interface Revision {
   description: string;
   author: { name: string; email: string; timestamp: string };
 }
-export interface GitFileStamp { mtimeMs: number; size: number }
+export interface GitFileStamp {
+  mtimeMs: number;
+  size: number;
+}
 /** Freshness stamps for live Git reads, not retained versions of working-tree files. */
 export interface GitWorkingTree {
   head?: string;
   branch: string;
   index: GitFileStamp | null;
   base?: string;
-  files: Record<string, { stamp: GitFileStamp | null; oldPath: string; added: boolean; deleted: boolean }>;
+  files: Record<
+    string,
+    { stamp: GitFileStamp | null; oldPath: string; added: boolean; deleted: boolean }
+  >;
 }
-export interface LocalReview { reconciliation?: boolean; snapshotId?: string; workspace: WorkingCopy; revisions: Revision[]; selected: Revision; patch: string; bookmark?: string; bookmarks?: string[]; base?: Revision; baseLabel?: string; tip?: Revision; bookmarkTip?: Revision; changes?: string; baseOverride?: string; progressScope?: string; identity?: ReviewIdentity; followWorkingCopy?: boolean; workingTree?: GitWorkingTree }
+export interface LocalReview {
+  reconciliation?: boolean;
+  snapshotId?: string;
+  workspace: WorkingCopy;
+  revisions: Revision[];
+  selected: Revision;
+  patch: string;
+  bookmark?: string;
+  bookmarks?: string[];
+  base?: Revision;
+  baseLabel?: string;
+  tip?: Revision;
+  bookmarkTip?: Revision;
+  changes?: string;
+  baseOverride?: string;
+  progressScope?: string;
+  identity?: ReviewIdentity;
+  followWorkingCopy?: boolean;
+  workingTree?: GitWorkingTree;
+}
 export interface PullRequestSummary {
   number: number;
   title: string;
@@ -43,8 +73,17 @@ export interface PullRequest {
   head: { sha: string; ref: string };
   base: { sha: string; ref: string };
 }
-export interface Commit { sha: string; commit: { message: string; author: { name: string; date: string } } }
-export interface GitHubReview { reconciliation?: boolean; pr: PullRequest; commits: Commit[]; patch: string; commit: string }
+export interface Commit {
+  sha: string;
+  commit: { message: string; author: { name: string; date: string } };
+}
+export interface GitHubReview {
+  reconciliation?: boolean;
+  pr: PullRequest;
+  commits: Commit[];
+  patch: string;
+  commit: string;
+}
 export interface PullRequestStatus {
   reviewDecision: string;
   /** Older saved snapshots do not include current approvers until their next refresh. */
@@ -59,15 +98,26 @@ export interface PullRequestStatus {
   newChangesVersion?: number;
   previousReviewState?: string;
 }
-export interface FailedCheck { name: string; url: string }
+export interface FailedCheck {
+  name: string;
+  url: string;
+}
 export interface StackPosition {
   position: number;
   total: number;
   pulls: { number: number; title: string; progress?: { reviewed: number; total: number } }[];
 }
 export type FileViewedState = "VIEWED" | "UNVIEWED" | "DISMISSED";
-export interface MentionUser { login: string; name: string | null }
-export interface ViewedFiles { files: Record<string, FileViewedState>; syncing?: boolean; syncError?: string; syncErrors?: { path: string; error: string }[] }
+export interface MentionUser {
+  login: string;
+  name: string | null;
+}
+export interface ViewedFiles {
+  files: Record<string, FileViewedState>;
+  syncing?: boolean;
+  syncError?: string;
+  syncErrors?: { path: string; error: string }[];
+}
 export interface DiscussionComment {
   /** Browser-only publication identity and feedback; not evidence of a GitHub acknowledgement. */
   publication?: { localId: number; draftId?: string; status: "saving" | "saved" | "error" };
@@ -101,12 +151,54 @@ export interface Conversation {
   reviews: DiscussionComment[];
 }
 /** A missing snapshot is loading, not an authoritative empty PR or discussion. */
-export interface PullRequestSync { updatedAt: number | null; refreshing: boolean; error?: string }
+export interface PullRequestSync {
+  updatedAt: number | null;
+  refreshing: boolean;
+  error?: string;
+}
 /** A saved PR projection plus its refresh state; `data` is absent until the first GitHub read commits. */
-export interface CachedRead<T> { data?: T; sync: PullRequestSync }
-export interface ReviewLine { path: string; line: number; side: "LEFT" | "RIGHT" }
-export interface CommentAttachment extends ReviewLine { commitId: string; baseCommitId: string; matched: boolean }
-export interface CommentHunkAnchor { change: ChangeIdentity; offset: number; text: string; lineCount?: number }
-export interface DraftComment extends ReviewLine { body: string; id?: string; anchor?: CommentHunkAnchor; commitId?: string; baseCommitId?: string; needsReanchoring?: boolean; reanchor?: boolean; supersedes?: string }
-export interface ReviewDraft { commitId: string; body: string; comments: DraftComment[]; version?: number; currentHead?: string; currentBase?: string }
-export interface ReviewSubmission { event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body: string; commitId: string; baseCommitId?: string; comments: DraftComment[] }
+export interface CachedRead<T> {
+  data?: T;
+  sync: PullRequestSync;
+}
+export interface ReviewLine {
+  path: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+}
+export interface CommentAttachment extends ReviewLine {
+  commitId: string;
+  baseCommitId: string;
+  matched: boolean;
+}
+export interface CommentHunkAnchor {
+  change: ChangeIdentity;
+  offset: number;
+  text: string;
+  lineCount?: number;
+}
+export interface DraftComment extends ReviewLine {
+  body: string;
+  id?: string;
+  anchor?: CommentHunkAnchor;
+  commitId?: string;
+  baseCommitId?: string;
+  needsReanchoring?: boolean;
+  reanchor?: boolean;
+  supersedes?: string;
+}
+export interface ReviewDraft {
+  commitId: string;
+  body: string;
+  comments: DraftComment[];
+  version?: number;
+  currentHead?: string;
+  currentBase?: string;
+}
+export interface ReviewSubmission {
+  event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  body: string;
+  commitId: string;
+  baseCommitId?: string;
+  comments: DraftComment[];
+}

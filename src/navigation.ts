@@ -14,14 +14,22 @@ export interface HunkPosition {
 }
 
 /** Move through change blocks across files, stopping at the ends of the review. */
-export function nextHunk(files: FileDiffMetadata[], current: HunkPosition, direction: 1 | -1): HunkPosition {
+export function nextHunk(
+  files: FileDiffMetadata[],
+  current: HunkPosition,
+  direction: 1 | -1,
+): HunkPosition {
   const hunkIndex = current.hunkIndex + direction;
   if (hunkIndex >= 0 && hunkIndex < changeStarts(files[current.fileIndex]).length) {
     return { fileIndex: current.fileIndex, hunkIndex };
   }
 
   // Binary or mode-only changes have no text hunks; they remain in the file picker.
-  for (let fileIndex = current.fileIndex + direction; fileIndex >= 0 && fileIndex < files.length; fileIndex += direction) {
+  for (
+    let fileIndex = current.fileIndex + direction;
+    fileIndex >= 0 && fileIndex < files.length;
+    fileIndex += direction
+  ) {
     const count = changeStarts(files[fileIndex]).length;
     if (count > 0) return { fileIndex, hunkIndex: direction === 1 ? 0 : count - 1 };
   }
@@ -52,21 +60,36 @@ export function changeStarts(file: FileDiffMetadata, preferAdditions = true): nu
 }
 
 /** Map renderer coordinates to GitHub's old/new file line numbers. */
-export function lineLocation(file: FileDiffMetadata, index: number, contextSide: "LEFT" | "RIGHT" = "RIGHT"): ReviewLine | undefined {
+export function lineLocation(
+  file: FileDiffMetadata,
+  index: number,
+  contextSide: "LEFT" | "RIGHT" = "RIGHT",
+): ReviewLine | undefined {
   for (const hunk of file.hunks) {
     let rendered = hunk.unifiedLineStart;
     let oldLine = hunk.deletionStart;
     let newLine = hunk.additionStart;
     if (!file.isPartial && index >= rendered - hunk.collapsedBefore && index < rendered) {
-      return { path: file.name, line: (contextSide === "LEFT" ? oldLine : newLine) - (rendered - index), side: contextSide };
+      return {
+        path: file.name,
+        line: (contextSide === "LEFT" ? oldLine : newLine) - (rendered - index),
+        side: contextSide,
+      };
     }
     for (const content of hunk.hunkContent) {
-      const count = content.type === "context" ? content.lines : content.deletions + content.additions;
+      const count =
+        content.type === "context" ? content.lines : content.deletions + content.additions;
       if (index >= rendered && index < rendered + count) {
         const offset = index - rendered;
-        if (content.type === "context" && contextSide === "LEFT") return { path: file.name, line: oldLine + offset, side: "LEFT" };
-        if (content.type === "change" && offset < content.deletions) return { path: file.name, line: oldLine + offset, side: "LEFT" };
-        return { path: file.name, line: newLine + offset - (content.type === "change" ? content.deletions : 0), side: "RIGHT" };
+        if (content.type === "context" && contextSide === "LEFT")
+          return { path: file.name, line: oldLine + offset, side: "LEFT" };
+        if (content.type === "change" && offset < content.deletions)
+          return { path: file.name, line: oldLine + offset, side: "LEFT" };
+        return {
+          path: file.name,
+          line: newLine + offset - (content.type === "change" ? content.deletions : 0),
+          side: "RIGHT",
+        };
       }
       rendered += count;
       oldLine += content.type === "context" ? count : content.deletions;
@@ -74,9 +97,21 @@ export function lineLocation(file: FileDiffMetadata, index: number, contextSide:
     }
   }
   const last = file.hunks.at(-1);
-  if (!file.isPartial && last && index >= last.unifiedLineStart + last.unifiedLineCount && index < file.unifiedLineCount) {
+  if (
+    !file.isPartial &&
+    last &&
+    index >= last.unifiedLineStart + last.unifiedLineCount &&
+    index < file.unifiedLineCount
+  ) {
     const offset = index - last.unifiedLineStart - last.unifiedLineCount;
-    return { path: file.name, line: (contextSide === "LEFT" ? last.deletionStart + last.deletionCount : last.additionStart + last.additionCount) + offset, side: contextSide };
+    return {
+      path: file.name,
+      line:
+        (contextSide === "LEFT"
+          ? last.deletionStart + last.deletionCount
+          : last.additionStart + last.additionCount) + offset,
+      side: contextSide,
+    };
   }
 }
 
@@ -87,7 +122,10 @@ export function lineLocation(file: FileDiffMetadata, index: number, contextSide:
  * of loading unchanged source or rejecting a line beyond EOF. I.e. old RIGHT line 42
  * between current RIGHT ranges 10–15 and 45–50 navigates to RIGHT line 45.
  */
-export function closestDiffLine(file: FileDiffMetadata, location: ReviewLine): ReviewLine | undefined {
+export function closestDiffLine(
+  file: FileDiffMetadata,
+  location: ReviewLine,
+): ReviewLine | undefined {
   const sides = [location.side, location.side === "LEFT" ? "RIGHT" : "LEFT"] as const;
   for (const side of sides) {
     let closest: ReviewLine | undefined;
@@ -108,7 +146,10 @@ export function closestDiffLine(file: FileDiffMetadata, location: ReviewLine): R
 }
 
 /** Find the nearest changed block by source lines, without claiming historical ancestry. */
-export function closestChangeLine(file: FileDiffMetadata, location: ReviewLine): ReviewLine | undefined {
+export function closestChangeLine(
+  file: FileDiffMetadata,
+  location: ReviewLine,
+): ReviewLine | undefined {
   let closest: ReviewLine | undefined;
   let distance = Infinity;
   for (const hunk of file.hunks) {
@@ -117,19 +158,24 @@ export function closestChangeLine(file: FileDiffMetadata, location: ReviewLine):
     let row = hunk.unifiedLineStart;
     for (const content of hunk.hunkContent) {
       if (content.type === "context") {
-        oldLine += content.lines; newLine += content.lines; row += content.lines;
+        oldLine += content.lines;
+        newLine += content.lines;
+        row += content.lines;
         continue;
       }
       // Deletion-only blocks remain candidates even when the source selection was on the new side.
       const useOld = location.side === "LEFT" ? content.deletions > 0 : content.additions === 0;
       const start = useOld ? oldLine : newLine;
       const count = useOld ? content.deletions : content.additions;
-      const delta = Math.abs(location.line - Math.max(start, Math.min(location.line, start + count - 1)));
+      const delta = Math.abs(
+        location.line - Math.max(start, Math.min(location.line, start + count - 1)),
+      );
       if (count && delta < distance) {
         closest = lineLocation(file, firstChangeLine(file, content, row)!);
         distance = delta;
       }
-      oldLine += content.deletions; newLine += content.additions;
+      oldLine += content.deletions;
+      newLine += content.additions;
       row += content.deletions + content.additions;
     }
   }
@@ -144,10 +190,16 @@ export function lineText(file: FileDiffMetadata, location: ReviewLine): string |
   if (file.isPartial) {
     const hunk = file.hunks.find((entry) => {
       const start = old ? entry.deletionStart : entry.additionStart;
-      return location.line >= start && location.line < start + (old ? entry.deletionCount : entry.additionCount);
+      return (
+        location.line >= start &&
+        location.line < start + (old ? entry.deletionCount : entry.additionCount)
+      );
     });
     if (!hunk) return;
-    index = (old ? hunk.deletionLineIndex : hunk.additionLineIndex) + location.line - (old ? hunk.deletionStart : hunk.additionStart);
+    index =
+      (old ? hunk.deletionLineIndex : hunk.additionLineIndex) +
+      location.line -
+      (old ? hunk.deletionStart : hunk.additionStart);
   }
   return lines[index]?.replace(/\r?\n$/, "");
 }

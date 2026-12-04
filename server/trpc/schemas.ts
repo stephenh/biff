@@ -20,10 +20,16 @@ export const ChangeIdentity = type.declare<ChangeIdentityValue>().type({
 });
 
 /** A hunk or metadata unit; whole files are derived from these and never stored themselves. */
-export const UnitIdentity = ChangeIdentity.narrow((identity, ctx) => identity.kind !== "file" || ctx.reject({ message: "Expected a hunk or metadata unit" }));
+export const UnitIdentity = ChangeIdentity.narrow(
+  (identity, ctx) =>
+    identity.kind !== "file" || ctx.reject({ message: "Expected a hunk or metadata unit" }),
+);
 
 /** A follow-up flag targets one hunk; whole files and metadata units are never flagged. */
-export const HunkIdentity = ChangeIdentity.narrow((identity, ctx) => !identity.kind || ctx.reject({ message: "Follow-ups apply to hunks, not whole files" }));
+export const HunkIdentity = ChangeIdentity.narrow(
+  (identity, ctx) =>
+    !identity.kind || ctx.reject({ message: "Follow-ups apply to hunks, not whole files" }),
+);
 
 /** One compared head and base. Git working-tree captures use content hashes; an empty base is a root comparison. */
 export const HunkComparison = type.declare<HunkComparisonValue>().type({

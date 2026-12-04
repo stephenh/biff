@@ -10,21 +10,29 @@ export class Workspaces {
   private local: LocalWorkspaceProvider;
   private provider: WorkspaceProvider;
 
-  constructor(private storage: Storage, run: RunCommand = runCommand, provider?: WorkspaceProvider) {
+  constructor(
+    private storage: Storage,
+    run: RunCommand = runCommand,
+    provider?: WorkspaceProvider,
+  ) {
     this.local = new LocalWorkspaceProvider(run);
     this.provider = provider ?? this.local;
   }
 
   /** Read the registry without contacting its source provider. */
   async list(): Promise<WorkingCopy[]> {
-    return this.storage.db.query<WorkingCopy, []>("SELECT id,name,path FROM workspaces ORDER BY name").all();
+    return this.storage.db
+      .query<WorkingCopy, []>("SELECT id,name,path FROM workspaces ORDER BY name")
+      .all();
   }
 
   /** Local registration resolves paths before committing; no database lock spans a source command. */
   async add(path: string, name?: string): Promise<WorkingCopy> {
     const entry = await this.local.add(path, name);
-    this.storage.db.query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`).run(entry.id, entry.name, entry.path);
+    this.storage.db
+      .query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`)
+      .run(entry.id, entry.name, entry.path);
     return entry;
   }
 
@@ -37,8 +45,11 @@ export class Workspaces {
   async discover(path: string): Promise<WorkingCopy[]> {
     const entries = await this.local.discover(path);
     this.storage.db.transaction(() => {
-      for (const entry of entries) this.storage.db.query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`).run(entry.id, entry.name, entry.path);
+      for (const entry of entries)
+        this.storage.db
+          .query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`)
+          .run(entry.id, entry.name, entry.path);
     })();
     return entries;
   }
@@ -49,20 +60,38 @@ export class Workspaces {
   }
 
   /** Preserve bookmark and base selection semantics across the provider boundary. */
-  async bookmarkReview(id: string, bookmark?: string, changes = "all", baseOverride?: string, followWorkingCopy = bookmark === undefined): Promise<LocalReview> {
-    return this.accept(id, await this.provider.bookmarkReview(this.workspace(id), bookmark, changes, baseOverride, followWorkingCopy));
+  async bookmarkReview(
+    id: string,
+    bookmark?: string,
+    changes = "all",
+    baseOverride?: string,
+    followWorkingCopy = bookmark === undefined,
+  ): Promise<LocalReview> {
+    return this.accept(
+      id,
+      await this.provider.bookmarkReview(
+        this.workspace(id),
+        bookmark,
+        changes,
+        baseOverride,
+        followWorkingCopy,
+      ),
+    );
   }
 
   /** Committed sources are pinned; live Git sources must still match their recorded file stamps. */
   async contents(id: string, commit: string, path: string, base?: string) {
-    const workingTree = commit.startsWith("worktree:") ? readWorkingTree(this.storage.db, id, commit) : undefined;
+    const workingTree = commit.startsWith("worktree:")
+      ? readWorkingTree(this.storage.db, id, commit)
+      : undefined;
     return this.provider.contents(this.workspace(id), commit, path, base, workingTree);
   }
 
   /** Accepted captures remain readable after a provider disconnects or a registration is removed. */
   snapshot(workspace: string, id: string): LocalReview {
     const snapshot = readSnapshot(this.storage.db, id);
-    if (snapshot.workspace.id !== workspace) throw new Error("Snapshot belongs to another workspace.");
+    if (snapshot.workspace.id !== workspace)
+      throw new Error("Snapshot belongs to another workspace.");
     return snapshot;
   }
 
@@ -75,7 +104,9 @@ export class Workspaces {
         const existing = repositories.get(repository.gitDirectory);
         if (existing) existing.workspaces.push(id);
         else repositories.set(repository.gitDirectory, repository);
-      } catch { /* Removed directories and non-local providers supply no optional linking evidence. */ }
+      } catch {
+        /* Removed directories and non-local providers supply no optional linking evidence. */
+      }
     }
     return [...repositories.values()];
   }
@@ -87,14 +118,17 @@ export class Workspaces {
 
   /** A request selects a registered identity, never an arbitrary provider path. */
   private workspace(id: string): WorkingCopy {
-    const workspace = this.storage.db.query<WorkingCopy, [string]>("SELECT id,name,path FROM workspaces WHERE id=?").get(id);
+    const workspace = this.storage.db
+      .query<WorkingCopy, [string]>("SELECT id,name,path FROM workspaces WHERE id=?")
+      .get(id);
     if (!workspace) throw new Error("Working copy not found. Add it from the dashboard.");
     return workspace;
   }
 
   /** A provider result cannot select another workspace's review namespace. */
   private accept(workspace: string, snapshot: LocalReview): LocalReview {
-    if (snapshot.workspace.id !== workspace) throw new Error("Snapshot belongs to another workspace.");
+    if (snapshot.workspace.id !== workspace)
+      throw new Error("Snapshot belongs to another workspace.");
     return acceptSnapshot(this.storage.db, snapshot);
   }
 }

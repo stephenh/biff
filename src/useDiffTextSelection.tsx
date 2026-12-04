@@ -10,7 +10,9 @@ import { useStableCallback } from "./useStableCallback";
  * Keep one controller per shadow root and update its metadata after hydration.
  */
 export function useDiffTextSelection() {
-  const mounted = useRef<{ root: ShadowRoot; file: FileDiffMetadata; cleanup: () => void } | undefined>(undefined);
+  const mounted = useRef<
+    { root: ShadowRoot; file: FileDiffMetadata; cleanup: () => void } | undefined
+  >(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const request = useRef(0);
   const [copied, setCopied] = useState(false);
@@ -35,24 +37,59 @@ export function useDiffTextSelection() {
       setCopied(true);
       timer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
-      if (current === request.current) setError("Could not copy selected code. Retry or press Ctrl/Cmd+C.");
+      if (current === request.current)
+        setError("Could not copy selected code. Retry or press Ctrl/Cmd+C.");
     }
   });
-  const onRender = useStableCallback<Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>, void>((node, instance, phase) => {
-    if (phase === "unmount") { mounted.current?.cleanup(); mounted.current = undefined; return; }
+  const onRender = useStableCallback<
+    Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
+    void
+  >((node, instance, phase) => {
+    if (phase === "unmount") {
+      mounted.current?.cleanup();
+      mounted.current = undefined;
+      return;
+    }
     const root = node.shadowRoot;
     const file = instance.fileDiff;
     if (!root || !file) return;
-    if (mounted.current?.root === root && mounted.current.file.name === file.name && mounted.current.file.prevName === file.prevName) { mounted.current.file = file; return; }
+    if (
+      mounted.current?.root === root &&
+      mounted.current.file.name === file.name &&
+      mounted.current.file.prevName === file.prevName
+    ) {
+      mounted.current.file = file;
+      return;
+    }
     mounted.current?.cleanup();
     const current = { root, file, cleanup: () => {} };
     current.cleanup = installDiffTextSelection(root, () => current.file, copy, fail);
     mounted.current = current;
   });
 
-  useEffect(() => () => { mounted.current?.cleanup(); clearTimeout(timer.current); request.current++; }, []);
-  return { onRender, status: <>
-    {copied && <div className="clipboard-notice" role="status">Copied</div>}
-    <ActivityStatus label="Copy selected code" error={error || undefined} retry={retry.current ? () => void copy(retry.current) : undefined} />
-  </> };
+  useEffect(
+    () => () => {
+      mounted.current?.cleanup();
+      clearTimeout(timer.current);
+      request.current++;
+    },
+    [],
+  );
+  return {
+    onRender,
+    status: (
+      <>
+        {copied && (
+          <div className="clipboard-notice" role="status">
+            Copied
+          </div>
+        )}
+        <ActivityStatus
+          label="Copy selected code"
+          error={error || undefined}
+          retry={retry.current ? () => void copy(retry.current) : undefined}
+        />
+      </>
+    ),
+  };
 }

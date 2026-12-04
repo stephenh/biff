@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import type { MentionUser } from "../shared/types";
 import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
@@ -38,8 +46,15 @@ export function MentionTextarea(props: Props) {
   const open = Boolean(token && key !== dismissed);
   // Only PRs have repository users to mention; local reviews never ask.
   const pr = pullRequestRef(props.endpoint);
-  const resource = useResource<MentionUser[]>(open && search !== null && pr ? { key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`, load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }) } : null);
-  const users = open && search === token?.query ? resource.data ?? [] : [];
+  const resource = useResource<MentionUser[]>(
+    open && search !== null && pr
+      ? {
+          key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`,
+          load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }),
+        }
+      : null,
+  );
+  const users = open && search === token?.query ? (resource.data ?? []) : [];
   const activeIndex = Math.min(index, Math.max(0, users.length - 1));
 
   useLayoutEffect(() => {
@@ -72,7 +87,12 @@ export function MentionTextarea(props: Props) {
       const above = rect.top - 12;
       const upwards = below < height && above > below;
       const maxHeight = Math.max(48, Math.min(height, upwards ? above : below));
-      setBounds({ top: upwards ? rect.top - maxHeight - 4 : rect.bottom + 4, left: rect.left, width: rect.width, maxHeight });
+      setBounds({
+        top: upwards ? rect.top - maxHeight - 4 : rect.bottom + 4,
+        left: rect.left,
+        width: rect.width,
+        maxHeight,
+      });
     }
 
     position();
@@ -87,7 +107,8 @@ export function MentionTextarea(props: Props) {
   }, [open, users.length]);
 
   useEffect(() => {
-    if (open && users.length) document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
+    if (open && users.length)
+      document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [open, activeIndex, users.length, listId]);
 
   /** Track the actual caret so mentions also work inside an existing draft. */
@@ -109,7 +130,9 @@ export function MentionTextarea(props: Props) {
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!open || event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
-      event.preventDefault(); event.stopPropagation(); setDismissed(key);
+      event.preventDefault();
+      event.stopPropagation();
+      setDismissed(key);
     } else if (users.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       setIndex((activeIndex + (event.key === "ArrowDown" ? 1 : -1) + users.length) % users.length);
@@ -119,14 +142,59 @@ export function MentionTextarea(props: Props) {
     }
   }
 
-  return <>
-    <ActivityScope scope={resource.activity} />
-    <textarea ref={input} aria-label={props.label} placeholder={props.placeholder} value={props.value} role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={open && users.length ? `${listId}-${activeIndex}` : undefined} onChange={(event) => { props.onValueChange(event.target.value); trackSelection(event.currentTarget); setDismissed(""); }} onFocus={(event) => { setFocused(true); trackSelection(event.currentTarget); }} onBlur={() => setFocused(false)} onSelect={(event) => trackSelection(event.currentTarget)} onKeyDown={onKeyDown} />
-    <div ref={popup} className="mention-suggestions" popover="manual" style={bounds}>
-      <div id={listId} role="listbox" aria-label="Repository users">{users.map((user, userIndex) => <button type="button" role="option" id={`${listId}-${userIndex}`} aria-selected={userIndex === activeIndex} key={user.login} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(user)}>
-        <strong>@{user.login}</strong>{user.name && <span>{user.name}</span>}
-      </button>)}</div>
-      {!users.length && <p className="muted">{resource.error ? "Suggestions unavailable." : search === token?.query && !resource.loading ? "No matching repository users." : "Loading repository users…"}</p>}
-    </div>
-  </>;
+  return (
+    <>
+      <ActivityScope scope={resource.activity} />
+      <textarea
+        ref={input}
+        aria-label={props.label}
+        placeholder={props.placeholder}
+        value={props.value}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && users.length ? `${listId}-${activeIndex}` : undefined}
+        onChange={(event) => {
+          props.onValueChange(event.target.value);
+          trackSelection(event.currentTarget);
+          setDismissed("");
+        }}
+        onFocus={(event) => {
+          setFocused(true);
+          trackSelection(event.currentTarget);
+        }}
+        onBlur={() => setFocused(false)}
+        onSelect={(event) => trackSelection(event.currentTarget)}
+        onKeyDown={onKeyDown}
+      />
+      <div ref={popup} className="mention-suggestions" popover="manual" style={bounds}>
+        <div id={listId} role="listbox" aria-label="Repository users">
+          {users.map((user, userIndex) => (
+            <button
+              type="button"
+              role="option"
+              id={`${listId}-${userIndex}`}
+              aria-selected={userIndex === activeIndex}
+              key={user.login}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(user)}
+            >
+              <strong>@{user.login}</strong>
+              {user.name && <span>{user.name}</span>}
+            </button>
+          ))}
+        </div>
+        {!users.length && (
+          <p className="muted">
+            {resource.error
+              ? "Suggestions unavailable."
+              : search === token?.query && !resource.loading
+                ? "No matching repository users."
+                : "Loading repository users…"}
+          </p>
+        )}
+      </div>
+    </>
+  );
 }

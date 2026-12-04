@@ -6,7 +6,15 @@ import { BackgroundSaveRegistry } from "../../src/optimisticSave";
 
 const endpoint = "/api/github/pr/example/repo/1";
 const empty: Conversation = { viewer: "me", comments: [], inline: [], reviews: [] };
-const comment: DiscussionComment = { id: 99, body: "Submitted text", user: { login: "me" }, html_url: "https://github.com/comment/99", path: "file.ts", line: 1, side: "RIGHT" };
+const comment: DiscussionComment = {
+  id: 99,
+  body: "Submitted text",
+  user: { login: "me" },
+  html_url: "https://github.com/comment/99",
+  path: "file.ts",
+  line: 1,
+  side: "RIGHT",
+};
 
 describe("commentPublications", () => {
   it("projects a submitted comment before publication completes", () => {
@@ -15,7 +23,13 @@ describe("commentPublications", () => {
     // When a general comment is submitted
     publications.add(endpoint, "first", "comments", comment);
     // Then it is visible as pending rather than published
-    expect(publications.project(endpoint, empty, [])?.comments).toEqual([{ ...comment, id: -1_000_000, publication: { localId: -1_000_000, draftId: undefined, status: "saving" } }]);
+    expect(publications.project(endpoint, empty, [])?.comments).toEqual([
+      {
+        ...comment,
+        id: -1_000_000,
+        publication: { localId: -1_000_000, draftId: undefined, status: "saving" },
+      },
+    ]);
   });
 
   it("bridges a successful receipt while cached reads still omit the comment", () => {
@@ -25,7 +39,9 @@ describe("commentPublications", () => {
     // When GitHub acknowledges publication
     publications.acknowledge(endpoint, "first", comment);
     // Then the receipt stays visible through the stale cache
-    expect(publications.project(endpoint, empty, [])?.inline).toEqual([{ ...comment, publication: { localId: -1_000_000, draftId: undefined, status: "saved" } }]);
+    expect(publications.project(endpoint, empty, [])?.inline).toEqual([
+      { ...comment, publication: { localId: -1_000_000, draftId: undefined, status: "saved" } },
+    ]);
   });
 
   it("uses the cached comment without duplicating or overwriting newer server text", () => {
@@ -34,7 +50,11 @@ describe("commentPublications", () => {
     publications.add(endpoint, "first", "inline", comment);
     publications.acknowledge(endpoint, "first", comment);
     // When the cached read contains a later edit
-    const projected = publications.project(endpoint, { ...empty, inline: [{ ...comment, body: "Edited on GitHub" }] }, []);
+    const projected = publications.project(
+      endpoint,
+      { ...empty, inline: [{ ...comment, body: "Edited on GitHub" }] },
+      [],
+    );
     // Then only that newer comment is rendered
     expect(projected?.inline.map((entry) => entry.body)).toEqual(["Edited on GitHub"]);
   });
@@ -67,7 +87,9 @@ describe("commentPublications", () => {
     const publications = new CommentPublications();
     publications.add(endpoint, "first", "inline", comment, "draft-id");
     // When both sources are projected together
-    const threads = buildThreads(publications.project(endpoint, empty, []), [{ id: "draft-id", body: comment.body, path: "file.ts", line: 1, side: "RIGHT" }]);
+    const threads = buildThreads(publications.project(endpoint, empty, []), [
+      { id: "draft-id", body: comment.body, path: "file.ts", line: 1, side: "RIGHT" },
+    ]);
     // Then only one thread represents the submitted text
     expect(threads.map((thread) => thread.comments[0].body)).toEqual([comment.body]);
   });
@@ -77,7 +99,9 @@ describe("commentPublications", () => {
     const publications = new CommentPublications();
     publications.add(endpoint, "first", "inline", comment, "draft-id");
     // When the draft has newer unsent text
-    const threads = buildThreads(publications.project(endpoint, empty, []), [{ id: "draft-id", body: "Newer text", path: "file.ts", line: 1, side: "RIGHT" }]);
+    const threads = buildThreads(publications.project(endpoint, empty, []), [
+      { id: "draft-id", body: "Newer text", path: "file.ts", line: 1, side: "RIGHT" },
+    ]);
     // Then both distinct intents remain visible
     expect(threads.map((thread) => thread.comments[0].body)).toEqual([comment.body, "Newer text"]);
   });
@@ -87,11 +111,29 @@ describe("commentPublications", () => {
     const publications = new CommentPublications();
     const registry = new BackgroundSaveRegistry();
     publications.add(endpoint, "first", "comments", comment);
-    await registry.submit(`github-comments:${endpoint}`, "general", "first", "PR comment", async () => { throw new Error("Offline"); });
+    await registry.submit(
+      `github-comments:${endpoint}`,
+      "general",
+      "first",
+      "PR comment",
+      async () => {
+        throw new Error("Offline");
+      },
+    );
     // When Retry acknowledges the same submission
-    await registry.submit(`github-comments:${endpoint}`, "general", "first", "PR comment", async () => { publications.acknowledge(endpoint, "first", comment); });
+    await registry.submit(
+      `github-comments:${endpoint}`,
+      "general",
+      "first",
+      "PR comment",
+      async () => {
+        publications.acknowledge(endpoint, "first", comment);
+      },
+    );
     // Then one published comment remains
-    expect(publications.project(endpoint, empty, registry.getSnapshot())?.comments).toEqual([{ ...comment, publication: { localId: -1_000_000, draftId: undefined, status: "saved" } }]);
+    expect(publications.project(endpoint, empty, registry.getSnapshot())?.comments).toEqual([
+      { ...comment, publication: { localId: -1_000_000, draftId: undefined, status: "saved" } },
+    ]);
   });
 
   it("does not count pending comments as unread GitHub messages or allow resolution", () => {
@@ -121,9 +163,19 @@ describe("commentPublications", () => {
     const registry = new BackgroundSaveRegistry();
     publications.add(endpoint, "first", "comments", comment);
     // When its publication fails
-    await registry.submit(`github-comments:${endpoint}`, "general", "first", "PR comment", async () => { throw new Error("Offline"); });
+    await registry.submit(
+      `github-comments:${endpoint}`,
+      "general",
+      "first",
+      "PR comment",
+      async () => {
+        throw new Error("Offline");
+      },
+    );
     // Then its original text remains with a failed status
-    expect(publications.project(endpoint, empty, registry.getSnapshot())?.comments[0]).toMatchObject({ body: comment.body, publication: { status: "error" } });
+    expect(
+      publications.project(endpoint, empty, registry.getSnapshot())?.comments[0],
+    ).toMatchObject({ body: comment.body, publication: { status: "error" } });
   });
 
   it("does not coalesce separate comments with identical submitted text", () => {
@@ -133,6 +185,9 @@ describe("commentPublications", () => {
     // When another explicit append uses the same text
     publications.add(endpoint, "second", "comments", comment);
     // Then both intents are retained
-    expect(publications.project(endpoint, empty, [])?.comments.map((entry) => entry.body)).toEqual([comment.body, comment.body]);
+    expect(publications.project(endpoint, empty, [])?.comments.map((entry) => entry.body)).toEqual([
+      comment.body,
+      comment.body,
+    ]);
   });
 });

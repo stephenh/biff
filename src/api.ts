@@ -31,7 +31,13 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   const procedure = useRef<ResourceSource<T>>(undefined);
   procedure.current = source ?? undefined;
   const cached = procedure.current !== undefined && "cached" in procedure.current;
-  const [state, setState] = useState<{ url?: string | null; data?: T; error?: string; loading: boolean; sync?: PullRequestSync }>({ url, loading: Boolean(url) });
+  const [state, setState] = useState<{
+    url?: string | null;
+    data?: T;
+    error?: string;
+    loading: boolean;
+    sync?: PullRequestSync;
+  }>({ url, loading: Boolean(url) });
   const visible: typeof state = state.url === url ? state : { loading: Boolean(url) };
   const [version, setVersion] = useState(0);
   const identity = useMemo(() => ({ url }), [url]);
@@ -44,33 +50,60 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   const force = useRef(false);
 
   /** Apply receipts or stream snapshots only to the resource that started the operation. */
-  const setData = useCallback(function setData(update: SetStateAction<T | undefined>) {
-    if (active.current !== identity) return;
-    updates.current++;
-    setState((current) => {
-      if (active.current !== identity || current.url !== url) return current;
-      const next = typeof update === "function" ? (update as (current: T | undefined) => T | undefined)(current.data) : update;
-      const data = next === undefined || !reconcile.current ? next : reconcile.current(current.data, next);
-      return { ...current, data };
-    });
-  }, [identity]);
+  const setData = useCallback(
+    function setData(update: SetStateAction<T | undefined>) {
+      if (active.current !== identity) return;
+      updates.current++;
+      setState((current) => {
+        if (active.current !== identity || current.url !== url) return current;
+        const next =
+          typeof update === "function"
+            ? (update as (current: T | undefined) => T | undefined)(current.data)
+            : update;
+        const data =
+          next === undefined || !reconcile.current ? next : reconcile.current(current.data, next);
+        return { ...current, data };
+      });
+    },
+    [identity],
+  );
 
   /** Only explicit Retry requests remote revalidation of cached PR data. */
-  const refresh = useCallback(function refresh() {
-    if (active.current !== identity) return;
-    quiet.current = false; force.current = cached; setVersion((current) => current + 1);
-  }, [identity, cached]);
+  const refresh = useCallback(
+    function refresh() {
+      if (active.current !== identity) return;
+      quiet.current = false;
+      force.current = cached;
+      setVersion((current) => current + 1);
+    },
+    [identity, cached],
+  );
 
   /** Routine polling reports failures without making the app look perpetually busy. */
-  const refreshQuiet = useCallback(function refreshQuiet() {
-    if (active.current !== identity) return;
-    quiet.current = true; setVersion((current) => current + 1);
-  }, [identity]);
+  const refreshQuiet = useCallback(
+    function refreshQuiet() {
+      if (active.current !== identity) return;
+      quiet.current = true;
+      setVersion((current) => current + 1);
+    },
+    [identity],
+  );
 
-  useEffect(() => { quiet.current = false; }, [url]);
-  const activity = useActivity({ scope: url ? `load:${url}` : undefined, label: resourceLabel(url), loading: visible.loading && !quiet.current, error: visible.error, retry: refresh });
   useEffect(() => {
-    if (!url) { setState({ url, loading: false }); return; }
+    quiet.current = false;
+  }, [url]);
+  const activity = useActivity({
+    scope: url ? `load:${url}` : undefined,
+    label: resourceLabel(url),
+    loading: visible.loading && !quiet.current,
+    error: visible.error,
+    retry: refresh,
+  });
+  useEffect(() => {
+    if (!url) {
+      setState({ url, loading: false });
+      return;
+    }
     const controller = new AbortController();
     setState((current) => ({ ...(current.url === url ? current : {}), url, loading: true }));
     let timer: ReturnType<typeof setTimeout>;
@@ -80,12 +113,17 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
 
     /** Cached endpoints poll SQLite only; explicit Retry asks the shared backend refresh to run. */
     async function load(refresh = false) {
-      if (cached && !refresh && document.visibilityState === "hidden") { timer = setTimeout(() => void load(), 3000); return; }
+      if (cached && !refresh && document.visibilityState === "hidden") {
+        timer = setTimeout(() => void load(), 3000);
+        return;
+      }
       const started = updates.current;
       try {
         const { data, status, sync } = await read(refresh, controller.signal);
         if (controller.signal.aborted || active.current !== identity) return;
-        const error = sync?.error ? `${sync.updatedAt ? `Last refreshed ${new Date(sync.updatedAt).toLocaleTimeString()}. ` : ""}GitHub refresh failed: ${sync.error}` : undefined;
+        const error = sync?.error
+          ? `${sync.updatedAt ? `Last refreshed ${new Date(sync.updatedAt).toLocaleTimeString()}. ` : ""}GitHub refresh failed: ${sync.error}`
+          : undefined;
         // An unversioned read started before an acknowledgement is not evidence of newer state.
         setState((current) => {
           if (controller.signal.aborted || active.current !== identity) return current;
@@ -94,12 +132,23 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
             if (reconcile.current) snapshot = reconcile.current(current.data, data);
             else if (started === updates.current) snapshot = data;
           }
-          return { url, data: snapshot, loading: status === 202 && Boolean(sync?.refreshing), error, sync };
+          return {
+            url,
+            data: snapshot,
+            loading: status === 202 && Boolean(sync?.refreshing),
+            error,
+            sync,
+          };
         });
         if (cached) timer = setTimeout(() => void load(), sync?.refreshing ? 1000 : 3000);
       } catch (cause) {
         if (!controller.signal.aborted && active.current === identity) {
-          setState((current) => ({ ...current, url, error: cause instanceof Error ? cause.message : String(cause), loading: false }));
+          setState((current) => ({
+            ...current,
+            url,
+            error: cause instanceof Error ? cause.message : String(cause),
+            loading: false,
+          }));
           if (cached) timer = setTimeout(() => void load(), 3000);
         }
       }
@@ -111,16 +160,24 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
      * A cached procedure without `data` means nothing is saved yet, which the old URLs reported as 202,
      * so the shared code above keeps the last snapshot and shows loading while it refreshes.
      */
-    async function read(refresh: boolean, signal: AbortSignal): Promise<{ data: T; status: number; sync?: PullRequestSync }> {
+    async function read(
+      refresh: boolean,
+      signal: AbortSignal,
+    ): Promise<{ data: T; status: number; sync?: PullRequestSync }> {
       const source = procedure.current!;
       if ("cached" in source) {
         const result = await source.cached(signal, refresh);
         // A 202 never replaces the snapshot, so its placeholder data is not read.
-        return result.data === undefined ? { data: undefined as T, status: 202, sync: result.sync } : { data: result.data, status: 200, sync: result.sync };
+        return result.data === undefined
+          ? { data: undefined as T, status: 202, sync: result.sync }
+          : { data: result.data, status: 200, sync: result.sync };
       }
       return { data: await source.load(signal), status: 200 };
     }
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [url, version, cached]);
   useEffect(() => {
     /** Failed state reads can resume after the shared reconciliation prerequisite is retried. */
@@ -134,8 +191,14 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
 }
 
 /** Explicit server revisions take precedence over fetch, stream, and mutation arrival order. */
-export function latestVersion<T extends { version?: number }>(current: T | undefined, incoming: T): T {
-  return current?.version !== undefined && (incoming.version === undefined || current.version > incoming.version) ? current : incoming;
+export function latestVersion<T extends { version?: number }>(
+  current: T | undefined,
+  incoming: T,
+): T {
+  return current?.version !== undefined &&
+    (incoming.version === undefined || current.version > incoming.version)
+    ? current
+    : incoming;
 }
 
 /** Use domain labels rather than raw API URLs in shared activity details. */
@@ -143,7 +206,25 @@ function resourceLabel(url: string | null): string {
   if (!url) return "Load data";
   const path = url.split("?")[0];
   const action = path.split("/").at(-1)!;
-  const names: Record<string, string> = { review: "Load review", progress: "Load review progress", history: "Load hunk history", historical: "Load historical hunks", "follow-ups": "Load follow-ups", "comment-reads": "Load comment read state", conversation: "Load GitHub comments", discussion: "Load local comments", status: "Refresh PR status", stack: "Load PR stack", identity: "Find linked review", workspaces: "Load working copies", viewed: "Read GitHub Viewed status", metadata: "Load PR overview", mentions: "Find repository users", "failed-checks": "Load failed CI checks", "active-time": "Load review time" };
+  const names: Record<string, string> = {
+    review: "Load review",
+    progress: "Load review progress",
+    history: "Load hunk history",
+    historical: "Load historical hunks",
+    "follow-ups": "Load follow-ups",
+    "comment-reads": "Load comment read state",
+    conversation: "Load GitHub comments",
+    discussion: "Load local comments",
+    status: "Refresh PR status",
+    stack: "Load PR stack",
+    identity: "Find linked review",
+    workspaces: "Load working copies",
+    viewed: "Read GitHub Viewed status",
+    metadata: "Load PR overview",
+    mentions: "Find repository users",
+    "failed-checks": "Load failed CI checks",
+    "active-time": "Load review time",
+  };
   const pr = path.match(/\/github\/pr\/([^/]+)\/([^/]+)\/(\d+)/);
   return `${names[action] ?? "Load data"}${pr ? ` · ${pr[1]}/${pr[2]} #${pr[3]}` : ""}`;
 }

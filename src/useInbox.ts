@@ -14,9 +14,17 @@ export function useInbox(view: QueueView, archived = false) {
   const [saved, setSaved] = useState<{ key: string; queue?: InboxQueue; error?: string }>();
   const loader = useRef<(force?: boolean) => Promise<void>>(async () => {});
   const queue = saved?.key === key ? saved.queue : undefined;
-  const error = saved?.key === key ? saved.error ?? "" : "";
-  const reload = useCallback(function reload() { return loader.current(); }, []);
-  useActivity({ scope: `inbox:${view}`, label: "Refresh PR inbox", loading: !queue || queue.refreshing, error: error || queue?.error, retry: () => void loader.current(true) });
+  const error = saved?.key === key ? (saved.error ?? "") : "";
+  const reload = useCallback(function reload() {
+    return loader.current();
+  }, []);
+  useActivity({
+    scope: `inbox:${view}`,
+    label: "Refresh PR inbox",
+    loading: !queue || queue.refreshing,
+    error: error || queue?.error,
+    retry: () => void loader.current(true),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -27,12 +35,19 @@ export function useInbox(view: QueueView, archived = false) {
     async function load(force = false) {
       const current = ++sequence;
       try {
-        const queue = force ? await trpc.inbox.refresh.mutate({ view, archived }, { signal: controller.signal }) : await trpc.inbox.queue.query({ view }, { signal: controller.signal });
+        const queue = force
+          ? await trpc.inbox.refresh.mutate({ view, archived }, { signal: controller.signal })
+          : await trpc.inbox.queue.query({ view }, { signal: controller.signal });
         if (!cancelled && current === sequence) {
           setSaved({ key, queue });
         }
       } catch (cause) {
-        if (!cancelled && current === sequence) setSaved((previous) => ({ key, queue: previous?.key === key ? previous.queue : undefined, error: cause instanceof Error ? cause.message : String(cause) }));
+        if (!cancelled && current === sequence)
+          setSaved((previous) => ({
+            key,
+            queue: previous?.key === key ? previous.queue : undefined,
+            error: cause instanceof Error ? cause.message : String(cause),
+          }));
       }
     }
 

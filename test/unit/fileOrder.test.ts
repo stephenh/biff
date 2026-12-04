@@ -4,7 +4,13 @@ import { groupFiles } from "../../src/fileOrder";
 describe("fileOrder", () => {
   test("groups companions after their source in reading order", () => {
     // Given companions interleaved with other changed files
-    const files = ["src/Foo.graphql", "src/Foo.stories.ts", "src/Other.ts", "src/Foo.test.ts", "src/Foo.ts"].map((name) => ({ name }));
+    const files = [
+      "src/Foo.graphql",
+      "src/Foo.stories.ts",
+      "src/Other.ts",
+      "src/Foo.test.ts",
+      "src/Foo.ts",
+    ].map((name) => ({ name }));
 
     // When the flat review list is grouped
     const result = groupFiles(files);
@@ -38,6 +44,10 @@ describe("fileOrder", () => {
     const result = groupFiles(files);
 
     // Then both companions follow the component
-    expect(result).toEqual([{ file: files[1], child: false }, { file: files[0], child: true }, { file: files[2], child: true }]);
+    expect(result).toEqual([
+      { file: files[1], child: false },
+      { file: files[0], child: true },
+      { file: files[2], child: true },
+    ]);
   });
 });

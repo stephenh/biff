@@ -24,7 +24,9 @@ describe("progress", () => {
 
   test("duplicate edits require matching old and new coordinates", async () => {
     // Given identical edits in two locations
-    const blocks = await identifyChanges(parseInput(patch(1) + '@@ -20 +20 @@\n-before();\n+after();\n'));
+    const blocks = await identifyChanges(
+      parseInput(patch(1) + "@@ -20 +20 @@\n-before();\n+after();\n"),
+    );
     // When the first completion is compared to the second occurrence
     const match = matchesChange(blocks[0], blocks[1]);
     // Then it cannot mark both occurrences completed
@@ -58,7 +60,9 @@ describe("progress", () => {
   test("changed text invalidates a saved completion", async () => {
     // Given an edit whose addition later changes
     const [saved] = await identifyChanges(parseInput(patch(1)));
-    const [changed] = await identifyChanges(parseInput(patch(1).replace("after();", "different();")));
+    const [changed] = await identifyChanges(
+      parseInput(patch(1).replace("after();", "different();")),
+    );
     // When matching the revised edit
     const match = matchesChange(saved, changed);
     // Then it requires review again
@@ -71,15 +75,23 @@ describe("progress", () => {
     let storage = new Storage(`${directory}/biff.sqlite`);
     try {
       const [first] = await identifyChanges(parseInput(patch(1)));
-      const [second] = await identifyChanges(parseInput(patch(1).replaceAll("file.ts", "second.ts")));
+      const [second] = await identifyChanges(
+        parseInput(patch(1).replaceAll("file.ts", "second.ts")),
+      );
       // When two tabs save concurrently and the server restarts
-      await Promise.all([updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), first, true, "head"), updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), second, true, "head")]);
+      await Promise.all([
+        updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), first, true, "head"),
+        updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), second, true, "head"),
+      ]);
       await storage.close();
       storage = new Storage(`${directory}/biff.sqlite`);
       const restored = await hunkApprovals(storage, reviewIdFor(storage, "repo/1"));
       // Then both completions are durably present
       expect(restored.map((entry) => entry.path)).toEqual(["file.ts", "second.ts"]);
-    } finally { await storage.close(); await rm(directory, { recursive: true }); }
+    } finally {
+      await storage.close();
+      await rm(directory, { recursive: true });
+    }
   });
 
   test("the progress API persists and unmarks changes independently of GitHub", async () => {
@@ -87,15 +99,32 @@ describe("progress", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-progress-api-");
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
-      const caller = createCaller({ services: { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage } });
+      const caller = createCaller({
+        services: {
+          github: new GitHub(undefined, storage),
+          workspaces: new Workspaces(storage),
+          storage,
+        },
+      });
       const [identity] = await identifyChanges(parseInput(patch(1)));
       const pr = { repo: "example/project", number: 12 };
-      await caller.review.saveApprovals({ review: pr, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
+      await caller.review.saveApprovals({
+        review: pr,
+        head: "a".repeat(40),
+        changes: [{ identity, reviewed: true }],
+      });
       // When the same change is unmarked through the API
-      await caller.review.saveApprovals({ review: pr, head: "a".repeat(40), changes: [{ identity, reviewed: false }] });
+      await caller.review.saveApprovals({
+        review: pr,
+        head: "a".repeat(40),
+        changes: [{ identity, reviewed: false }],
+      });
       // Then a later read sees no completion
       expect(await caller.review.approvals({ review: pr })).toEqual([]);
-    } finally { await storage.close(); await rm(directory, { recursive: true }); }
+    } finally {
+      await storage.close();
+      await rm(directory, { recursive: true });
+    }
   });
   test.each([
     { workspace: "first", change: "k".repeat(32), expected: 1 },
@@ -106,22 +135,42 @@ describe("progress", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-jj-progress-");
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
-      for (const id of ["first", "second"]) storage.db.query("INSERT INTO workspaces VALUES (?, ?, ?)").run(id, id, `${directory}/${id}`);
-      const services = { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage };
+      for (const id of ["first", "second"])
+        storage.db
+          .query("INSERT INTO workspaces VALUES (?, ?, ?)")
+          .run(id, id, `${directory}/${id}`);
+      const services = {
+        github: new GitHub(undefined, storage),
+        workspaces: new Workspaces(storage),
+        storage,
+      };
       const [identity] = await identifyChanges(parseInput(patch(1)));
-      await createCaller({ services }).review.saveApprovals({ review: { workspace: "first", id: "k".repeat(32) }, head: "a".repeat(40), changes: [{ identity, reviewed: true }] });
+      await createCaller({ services }).review.saveApprovals({
+        review: { workspace: "first", id: "k".repeat(32) },
+        head: "a".repeat(40),
+        changes: [{ identity, reviewed: true }],
+      });
 
       // When a new server instance loads progress without using the old commit ID
       const restarted = createCaller({ services: { ...services, storage } });
-      const loaded = await restarted.review.approvals({ review: { workspace: scenario.workspace, id: scenario.change } });
+      const loaded = await restarted.review.approvals({
+        review: { workspace: scenario.workspace, id: scenario.change },
+      });
 
       // Then only the same workspace and stable JJ change retain completion
       expect(loaded).toHaveLength(scenario.expected);
-    } finally { await storage.close(); await rm(directory, { recursive: true }); }
+    } finally {
+      await storage.close();
+      await rm(directory, { recursive: true });
+    }
   });
   test("import-only edits are excluded from review progress", async () => {
     // Given an import replacement
-    const files = parseInput(patch(1).replace("before();", 'import Old from "old";').replace("after();", 'import New from "new";'));
+    const files = parseInput(
+      patch(1)
+        .replace("before();", 'import Old from "old";')
+        .replace("after();", 'import New from "new";'),
+    );
     const [block] = await identifyChanges(files);
 
     // When classifying the block with the same metadata as import folding
@@ -133,7 +182,9 @@ describe("progress", () => {
 
   test("mixed import and business edits still contribute to review progress", async () => {
     // Given imports adjacent to changed business code in one block
-    const files = parseInput('diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-import Old from "old";\n-const value = 1;\n+import New from "new";\n+const value = 2;\n');
+    const files = parseInput(
+      'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-import Old from "old";\n-const value = 1;\n+import New from "new";\n+const value = 2;\n',
+    );
     const [block] = await identifyChanges(files);
 
     // When classifying the whole block
@@ -175,7 +226,9 @@ describe("progress", () => {
     const before = parseInput(patch(1));
     const [saved] = await identifyFiles(before, await identifyChanges(before));
     // And an executable-bit change alongside the same text
-    const after = parseInput(patch(1).replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts"));
+    const after = parseInput(
+      patch(1).replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts"),
+    );
 
     // When matching the file identity
     const [current] = await identifyFiles(after, await identifyChanges(after));
@@ -186,7 +239,18 @@ describe("progress", () => {
 
   test("auto-reviewed file patterns cover generated files at their intended paths", () => {
     // Given root-only files and generated basenames in several directories
-    const paths = ["schema.graphql", "yarn.lock", "schema/enums.graphql", ".history.json", "nested/.history.json", "metadata.ts", "nested/metadata.ts", "AuthorCodegen.ts", "nested/AuthorCodegen.ts", "Codegen.ts"];
+    const paths = [
+      "schema.graphql",
+      "yarn.lock",
+      "schema/enums.graphql",
+      ".history.json",
+      "nested/.history.json",
+      "metadata.ts",
+      "nested/metadata.ts",
+      "AuthorCodegen.ts",
+      "nested/AuthorCodegen.ts",
+      "Codegen.ts",
+    ];
 
     // When classifying their repository-relative paths
     const autoReviewed = paths.filter(isAutoReviewedFile);
@@ -197,7 +261,19 @@ describe("progress", () => {
 
   test("auto-review patterns do not spread to similar names or unrelated directories", () => {
     // Given paths outside the explicitly allowed filename and directory patterns
-    const paths = ["nested/schema.graphql", "nested/yarn.lock", "nested/schema/enums.graphql", "other/enums.graphql", "metadata.tsx", "AuthorCodegen.tsx", "AuthorCodegen.test.ts", "Authorcodegen.ts", "package.json", "nested/graphql-codegen-joist.mjs", "graphql-codegen-joist.ts"];
+    const paths = [
+      "nested/schema.graphql",
+      "nested/yarn.lock",
+      "nested/schema/enums.graphql",
+      "other/enums.graphql",
+      "metadata.tsx",
+      "AuthorCodegen.tsx",
+      "AuthorCodegen.test.ts",
+      "Authorcodegen.ts",
+      "package.json",
+      "nested/graphql-codegen-joist.mjs",
+      "graphql-codegen-joist.ts",
+    ];
 
     // When classifying them
     const autoReviewed = paths.filter(isAutoReviewedFile);
@@ -219,7 +295,14 @@ describe("progress", () => {
 
   test("entity auto-review rules apply only to their exact paths", () => {
     // Given similarly named files outside the generated entity paths
-    const paths = ["entities.ts", "src/entities.ts", "other/entities/entities.ts", "metadata-docs.ts", "src/entities/metadata-docs.ts", "other/entities/codegen/metadata-docs.ts"];
+    const paths = [
+      "entities.ts",
+      "src/entities.ts",
+      "other/entities/entities.ts",
+      "metadata-docs.ts",
+      "src/entities/metadata-docs.ts",
+      "other/entities/codegen/metadata-docs.ts",
+    ];
 
     // When classifying them
     const autoReviewed = paths.filter(isAutoReviewedFile);
@@ -241,7 +324,12 @@ describe("progress", () => {
 
   test("generated enum resolvers are auto-reviewed only at their intended path", () => {
     // Given the generated resolver and similarly named ordinary source files
-    const paths = ["src/resolvers/enumResolvers.ts", "enumResolvers.ts", "other/resolvers/enumResolvers.ts", "src/resolvers/enumResolvers.test.ts"];
+    const paths = [
+      "src/resolvers/enumResolvers.ts",
+      "enumResolvers.ts",
+      "other/resolvers/enumResolvers.ts",
+      "src/resolvers/enumResolvers.test.ts",
+    ];
 
     // When classifying their repository-relative paths
     const autoReviewed = paths.filter(isAutoReviewedFile);
@@ -252,9 +340,13 @@ describe("progress", () => {
 
   test("leading spaces and tabs do not invalidate an edit after it moves", async () => {
     // Given a saved edit with space indentation
-    const [saved] = await identifyChanges(parseInput(patch(1).replace("-before", "-  before").replace("+after", "+    after")));
+    const [saved] = await identifyChanges(
+      parseInput(patch(1).replace("-before", "-  before").replace("+after", "+    after")),
+    );
     // And the same edit moves and uses tab indentation on both sides
-    const [current] = await identifyChanges(parseInput(patch(20).replace("-before", "-\tbefore").replace("+after", "+\t\tafter")));
+    const [current] = await identifyChanges(
+      parseInput(patch(20).replace("-before", "-\tbefore").replace("+after", "+\t\tafter")),
+    );
     // When matching their logical identities
     const match = matchesChange(saved, current);
     // Then indentation does not reset completion
@@ -263,9 +355,13 @@ describe("progress", () => {
 
   test("internal whitespace still invalidates an edit", async () => {
     // Given an addition containing a space inside a string
-    const [saved] = await identifyChanges(parseInput(patch(1).replace("after();", 'after("a b");')));
+    const [saved] = await identifyChanges(
+      parseInput(patch(1).replace("after();", 'after("a b");')),
+    );
     // And the string's contents change
-    const [current] = await identifyChanges(parseInput(patch(1).replace("after();", 'after("ab");')));
+    const [current] = await identifyChanges(
+      parseInput(patch(1).replace("after();", 'after("ab");')),
+    );
     // When matching their logical identities
     const match = matchesChange(saved, current);
     // Then the changed value requires review again
@@ -274,7 +370,9 @@ describe("progress", () => {
 
   test("indentation variants in one comparison remain separate occurrences", async () => {
     // Given two edits differing only in their indentation
-    const blocks = await identifyChanges(parseInput(patch(1) + "@@ -20 +20 @@\n-  before();\n+\tafter();\n"));
+    const blocks = await identifyChanges(
+      parseInput(patch(1) + "@@ -20 +20 @@\n-  before();\n+\tafter();\n"),
+    );
     // When projecting an approval from the first location onto the second
     const match = matchesChange(blocks[0], blocks[1]);
     // Then normalized duplicates cannot share an approval
@@ -285,7 +383,9 @@ describe("progress", () => {
     // Given a saved one-line replacement
     const [saved] = await identifyChanges(parseInput(patch(1)));
     // And a different changed line joins the replacement
-    const expanded = patch(1).replace("@@ -1 +1 @@", "@@ -1 +1,2 @@").replace("+after();", "+  after();\n+  extra();");
+    const expanded = patch(1)
+      .replace("@@ -1 +1 @@", "@@ -1 +1,2 @@")
+      .replace("+after();", "+  after();\n+  extra();");
     // When matching the expanded edit
     const [current] = await identifyChanges(parseInput(expanded));
     // Then stripping indentation does not ignore additional changed content
@@ -296,7 +396,9 @@ describe("progress", () => {
     // Given a saved replacement
     const [saved] = await identifyChanges(parseInput(patch(1)));
     // And only the added line gains a trailing space
-    const [current] = await identifyChanges(parseInput(patch(1).replace("+after();\n", "+after(); \n")));
+    const [current] = await identifyChanges(
+      parseInput(patch(1).replace("+after();\n", "+after(); \n")),
+    );
     // When matching the fingerprints
     const match = matchesChange(saved, current);
     // Then the indentation policy does not strip trailing whitespace
@@ -307,7 +409,9 @@ describe("progress", () => {
     // Given a one-line replacement
     const [saved] = await identifyChanges(parseInput(patch(1)));
     // And the edit adds a whitespace-only line
-    const expanded = patch(1).replace("@@ -1 +1 @@", "@@ -1 +1,2 @@").replace("+after();\n", "+after();\n+  \n");
+    const expanded = patch(1)
+      .replace("@@ -1 +1 @@", "@@ -1 +1,2 @@")
+      .replace("+after();\n", "+after();\n+  \n");
     // When matching the fingerprints
     const [current] = await identifyChanges(parseInput(expanded));
     // Then the extra line is not erased along with its indentation

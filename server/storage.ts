@@ -17,7 +17,12 @@ export class Storage {
       PRAGMA busy_timeout=5000;
       PRAGMA foreign_keys=ON;`);
     // Replaying the baseline on every startup would recreate tables retired by future migrations.
-    if (!this.db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get()) createSchema(this.db);
+    if (
+      !this.db
+        .query("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
+        .get()
+    )
+      createSchema(this.db);
     migrate(this.db);
   }
 
@@ -29,7 +34,10 @@ export class Storage {
    */
   serialize<T>(domain: string, operation: () => Promise<T>): Promise<T> {
     const pending = (this.writes.get(domain) ?? Promise.resolve()).then(operation);
-    this.writes.set(domain, pending.catch(() => {}));
+    this.writes.set(
+      domain,
+      pending.catch(() => {}),
+    );
     return pending;
   }
 

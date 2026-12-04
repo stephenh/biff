@@ -1,7 +1,11 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHub } from "../../server/github";
-import { beginHunkReconciliation, recordLatestHunks, updateHunkApproval } from "../../server/logicalHunks";
+import {
+  beginHunkReconciliation,
+  recordLatestHunks,
+  updateHunkApproval,
+} from "../../server/logicalHunks";
 import { reviewIdentity } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
 import type { ChangeIdentity } from "../../shared/progress";
@@ -12,27 +16,60 @@ describe("prStackProgress", () => {
   const scope = "example/project/10";
   const head = "a".repeat(40);
   const base = "b".repeat(40);
-  const block: ChangeIdentity = { path: "file.ts", hash: "edit", oldLine: 1, newLine: 1, duplicate: false };
+  const block: ChangeIdentity = {
+    path: "file.ts",
+    hash: "edit",
+    oldLine: 1,
+    newLine: 1,
+    duplicate: false,
+  };
 
   beforeEach(() => {
     storage = new Storage();
     github = new GitHub(async (args) => {
       // Any additional GitHub request would make these cached counts needlessly expensive.
-      if (args[2] !== "repos/Example/Project/pulls?state=open&per_page=100") throw new Error("Expected only the stack list request");
+      if (args[2] !== "repos/Example/Project/pulls?state=open&per_page=100")
+        throw new Error("Expected only the stack list request");
       return JSON.stringify([
-        { number: 10, title: "Base", base: { ref: "main", sha: base, repo: { full_name: "Example/Project" } }, head: { ref: "first", sha: head, repo: { full_name: "Example/Project" } } },
-        { number: 20, title: "Top", base: { ref: "first", sha: head, repo: { full_name: "Example/Project" } }, head: { ref: "second", sha: "c".repeat(40), repo: { full_name: "Example/Project" } } },
+        {
+          number: 10,
+          title: "Base",
+          base: { ref: "main", sha: base, repo: { full_name: "Example/Project" } },
+          head: { ref: "first", sha: head, repo: { full_name: "Example/Project" } },
+        },
+        {
+          number: 20,
+          title: "Top",
+          base: { ref: "first", sha: head, repo: { full_name: "Example/Project" } },
+          head: { ref: "second", sha: "c".repeat(40), repo: { full_name: "Example/Project" } },
+        },
       ]);
     }, storage);
   });
-  afterEach(async () => { await storage.close(); });
+  afterEach(async () => {
+    await storage.close();
+  });
 
   test("counts current reviewable units without fetching any diffs", async () => {
     // Given one approved hunk, an untouched hunk, and an auto-reviewed unit
     await reviewIdentity(storage, scope);
-    await recordLatestHunks(storage, reviewIdFor(storage, scope), [block, { ...block, hash: "untouched" }, { ...block, hash: "generated", reviewable: false }], head, "pr", beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"), base);
+    await recordLatestHunks(
+      storage,
+      reviewIdFor(storage, scope),
+      [block, { ...block, hash: "untouched" }, { ...block, hash: "generated", reviewable: false }],
+      head,
+      "pr",
+      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      base,
+    );
     // And an old approval that is no longer present in the PR
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), { ...block, hash: "removed" }, true, "old-head");
+    await updateHunkApproval(
+      storage,
+      reviewIdFor(storage, scope),
+      { ...block, hash: "removed" },
+      true,
+      "old-head",
+    );
     await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, head);
 
     // When the stack is loaded with a differently cased repository name
@@ -48,13 +85,24 @@ describe("prStackProgress", () => {
     const result = await github.stack("Example/Project", "10");
 
     // Then unknown totals are not presented as zero
-    expect(result?.pulls).toEqual([{ number: 10, title: "Base" }, { number: 20, title: "Top" }]);
+    expect(result?.pulls).toEqual([
+      { number: 10, title: "Base" },
+      { number: 20, title: "Top" },
+    ]);
   });
 
   test("omits a stale head's counts", async () => {
     // Given a comparison from before the latest push
     await reviewIdentity(storage, scope);
-    await recordLatestHunks(storage, reviewIdFor(storage, scope), [block], "old-head", "pr", beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"), base);
+    await recordLatestHunks(
+      storage,
+      reviewIdFor(storage, scope),
+      [block],
+      "old-head",
+      "pr",
+      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      base,
+    );
 
     // When the current stack is loaded
     const result = await github.stack("Example/Project", "10");
@@ -66,7 +114,15 @@ describe("prStackProgress", () => {
   test("omits counts after the comparison base changes", async () => {
     // Given the same head was compared against an older base
     await reviewIdentity(storage, scope);
-    await recordLatestHunks(storage, reviewIdFor(storage, scope), [block], head, "pr", beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"), "old-base");
+    await recordLatestHunks(
+      storage,
+      reviewIdFor(storage, scope),
+      [block],
+      head,
+      "pr",
+      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      "old-base",
+    );
 
     // When its stack is loaded
     const result = await github.stack("Example/Project", "10");
@@ -78,7 +134,15 @@ describe("prStackProgress", () => {
   test("keeps known empty comparisons distinct from unknown totals", async () => {
     // Given a complete comparison with no reviewable units
     await reviewIdentity(storage, scope);
-    await recordLatestHunks(storage, reviewIdFor(storage, scope), [], head, "pr", beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"), base);
+    await recordLatestHunks(
+      storage,
+      reviewIdFor(storage, scope),
+      [],
+      head,
+      "pr",
+      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      base,
+    );
 
     // When its stack is loaded
     const result = await github.stack("Example/Project", "10");

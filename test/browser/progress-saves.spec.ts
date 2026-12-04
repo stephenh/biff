@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../../shared/progress";
+import { matchesChange, type ReviewedChange } from "../../shared/progress";
 import { localReviewFixture, fakeApi } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
@@ -12,9 +12,17 @@ test.describe("Progress saves", () => {
   let page: Page;
   const head = "a".repeat(40);
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     records = [];
@@ -22,7 +30,12 @@ test.describe("Progress saves", () => {
     fail = false;
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: head, change_id: "qwerty", description: "Progress fixture" };
-    patch = ["first.ts", "second.ts"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
+    patch = ["first.ts", "second.ts"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`,
+      )
+      .join("");
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await fakeApi(page, {
       "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
@@ -64,7 +77,10 @@ test.describe("Progress saves", () => {
     await page.getByLabel("File reviewed", { exact: true }).click();
 
     // Then its progress toggle immediately reflects the pending hunk approvals
-    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     latch.resolve();
   });
 
@@ -104,7 +120,10 @@ test.describe("Progress saves", () => {
     await page.getByLabel("File reviewed", { exact: true }).click();
     await activity(page, "Activity: 1 operation needs attention").click();
     await expect(page.getByText("Progress unavailable", { exact: false })).toBeVisible();
-    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     // And the server recovers
     fail = false;
 
@@ -137,7 +156,8 @@ test.describe("Progress saves", () => {
   });
   test("a hunk approval follows an overlapping file clear without restoring other hunks", async () => {
     // Given a two-hunk file whose approvals are durable
-    patch = "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-before\n+after\n";
+    patch =
+      "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-before\n+after\n";
     await page.reload();
     await page.getByLabel("File reviewed", { exact: true }).click();
     await expect.poll(() => records.length).toBe(2);
@@ -183,7 +203,10 @@ test.describe("Progress saves", () => {
 
     // When Space activates the button
     await page.keyboard.press("Space");
-    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     // Then hunk completion has not stolen Space and advanced to another file
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "first.ts");
@@ -191,14 +214,16 @@ test.describe("Progress saves", () => {
 
   test("navigation letters remain text in an editing control", async () => {
     // Given a text input inside the reading surface, including a shadow boundary
-    await page.getByRole("main", { name: "Diff reading surface", exact: true }).evaluate((surface) => {
-      const host = document.createElement("div");
-      surface.append(host);
-      const input = document.createElement("input");
-      input.setAttribute("aria-label", "Shortcut typing fixture");
-      host.attachShadow({ mode: "open" }).append(input);
-      input.focus();
-    });
+    await page
+      .getByRole("main", { name: "Diff reading surface", exact: true })
+      .evaluate((surface) => {
+        const host = document.createElement("div");
+        surface.append(host);
+        const input = document.createElement("input");
+        input.setAttribute("aria-label", "Shortcut typing fixture");
+        host.attachShadow({ mode: "open" }).append(input);
+        input.focus();
+      });
 
     // When typing a file-navigation key
     await page.keyboard.press("l");
@@ -219,7 +244,9 @@ test.describe("Progress saves", () => {
     await page.keyboard.press("Shift+Space");
 
     // Then only the two exact matches in this file are saved
-    await expect.poll(() => records.map((record) => `${record.path}:${record.oldLine}`)).toEqual(["first.ts:2", "first.ts:20"]);
+    await expect
+      .poll(() => records.map((record) => `${record.path}:${record.oldLine}`))
+      .toEqual(["first.ts:2", "first.ts:20"]);
   });
 
   test("Shift+Space advances past matching hunks while the batch is held", async () => {
@@ -233,7 +260,9 @@ test.describe("Progress saves", () => {
 
     // When approving matching hunks and then the next distinct edit
     await page.keyboard.press("Shift+Space");
-    await expect(page.getByRole("progressbar", { name: "Change review progress", exact: true })).toHaveAttribute("aria-valuenow", "2");
+    await expect(
+      page.getByRole("progressbar", { name: "Change review progress", exact: true }),
+    ).toHaveAttribute("aria-valuenow", "2");
     await page.keyboard.press("Space");
 
     // Then navigation reaches the next file before persistence completes
@@ -259,7 +288,9 @@ test.describe("Progress saves", () => {
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then both matching approvals are durable
-    await expect.poll(() => records.map((record) => `${record.path}:${record.oldLine}`)).toEqual(["first.ts:2", "first.ts:20"]);
+    await expect
+      .poll(() => records.map((record) => `${record.path}:${record.oldLine}`))
+      .toEqual(["first.ts:2", "first.ts:20"]);
   });
 });
 

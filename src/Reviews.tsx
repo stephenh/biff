@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
-import type { CommentAttachment, GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
+import type {
+  CommentAttachment,
+  GitHubReview,
+  LocalReview,
+  PullRequestStatus,
+  StackPosition,
+} from "../shared/types";
 import { useResource } from "./api";
 import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
@@ -13,7 +19,7 @@ import { GitHubCommentThread } from "./GitHubCommentThread";
 import { GitHubViewer } from "./GitHubViewer";
 import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
-import type { CommentSelection, LineThread } from "./lineComments";
+import type { CommentSelection } from "./lineComments";
 import { LinkedLocalReview, ReviewLifetime } from "./ReviewLifetime";
 import { useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
@@ -32,28 +38,68 @@ import { commentPublications } from "./commentPublications";
 import { BiffBrand, ReviewNavigation } from "./ShellNavigation";
 import { requirePullRequestRef } from "./reviewRefs";
 
-interface ComposerBody { body: string }
-interface CommentSubmission { entry?: ComposerBody; body: string; id: string }
+interface ComposerBody {
+  body: string;
+}
+interface CommentSubmission {
+  entry?: ComposerBody;
+  body: string;
+  id: string;
+}
 
 /** Local review URLs carry the workspace and revision, including mutable @ and @-. */
 export function WorkingCopyReview(props: { id: string }) {
   const search = useSearch();
   const revision = new URLSearchParams(search).get("rev") || "all";
-  const resource = useResource<LocalReview>({ key: `/api/workspaces/${props.id}/review?${search}`, load: (signal) => trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }) });
-  return <WorkspaceReviewView id={props.id} revision={revision} data={resource.data} loading={resource.loading} error={resource.error} />;
+  const resource = useResource<LocalReview>({
+    key: `/api/workspaces/${props.id}/review?${search}`,
+    load: (signal) =>
+      trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }),
+  });
+  return (
+    <WorkspaceReviewView
+      id={props.id}
+      revision={revision}
+      data={resource.data}
+      loading={resource.loading}
+      error={resource.error}
+    />
+  );
 }
 
 /** One workspace view owns navigation, source loading, and progress, with optional collaboration controls. */
 export function WorkspaceReviewView(props: {
-  id: string; revision: string; data?: LocalReview; loading?: boolean; error?: string;
-  controls?: ReactNode; children?: ReactNode; viewer?: Pick<ViewerProps, "inlineThreads" | "commentThreads" | "commentContent" | "activeCommentId" | "onResolveComment" | "onReadComment" | "onOpenComments" | "onOpenFollowUpThread" | "followUpThreadsReady">;
+  id: string;
+  revision: string;
+  data?: LocalReview;
+  loading?: boolean;
+  error?: string;
+  controls?: ReactNode;
+  children?: ReactNode;
+  viewer?: Pick<
+    ViewerProps,
+    | "inlineThreads"
+    | "commentThreads"
+    | "commentContent"
+    | "activeCommentId"
+    | "onResolveComment"
+    | "onReadComment"
+    | "onOpenComments"
+    | "onOpenFollowUpThread"
+    | "followUpThreadsReady"
+  >;
 }) {
   const [, navigate] = useLocation();
   const data = props.data;
   const revision = props.revision;
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);
   const [reviewProgressTarget, setReviewProgressTarget] = useState<HTMLDivElement | null>(null);
-  const local = useLocalDiscussion(!props.viewer && data?.identity ? `/api/workspaces/${props.id}/changes/${data.progressScope}` : undefined, { commitId: data?.selected.commit_id, baseCommitId: data?.base?.commit_id });
+  const local = useLocalDiscussion(
+    !props.viewer && data?.identity
+      ? `/api/workspaces/${props.id}/changes/${data.progressScope}`
+      : undefined,
+    { commitId: data?.selected.commit_id, baseCommitId: data?.base?.commit_id },
+  );
 
   /** Keep the review range when inspecting an individual commit. */
   function selectRange(bookmark: string, changes = "all") {
@@ -63,45 +109,180 @@ export function WorkspaceReviewView(props: {
     navigate(`/workspaces/${props.id}?${query}`);
   }
 
-  useReviewTitle(data ? data.bookmark || `${revision} · ${data.selected.change_id.slice(0, 8)}` : "Working copy");
+  useReviewTitle(
+    data ? data.bookmark || `${revision} · ${data.selected.change_id.slice(0, 8)}` : "Working copy",
+  );
 
-  return <SearchControlTarget.Provider value={searchControlTarget}><ReviewProgressTarget.Provider value={reviewProgressTarget}><section className="review-page">
-    <div className="source-toolbar">
-      <BiffBrand />
-      <div className="review-title">
-        <strong>{data?.tip ? <select className="review-title-select" aria-label={data.workspace.vcs === "git" ? "Branch" : "Bookmark"} value={data.bookmark || ""} onChange={(event) => selectRange(event.target.value)}><option value="">@</option>{data.bookmarks?.map((name) => <option key={name}>{name}</option>)}</select>
-        : <select className="review-title-select" aria-label={data?.workspace.vcs === "git" ? "Git revision" : "JJ revision"} value={revision} onChange={(event) => navigate(`/workspaces/${props.id}?rev=${encodeURIComponent(event.target.value)}`)}>
-        <option value="@">@ · {data?.workspace.vcs === "git" ? "working tree" : "working commit"}</option><option value="@-">@- · {data?.workspace.vcs === "git" ? "HEAD" : "previous commit"}</option>
-        {data?.revisions.map((entry) => <option key={entry.commit_id} value={entry.change_id}>{entry.change_id.slice(0, 8)} · {entry.description.trim().split("\n")[0] || "(no description)"}</option>)}
-        {revision !== "@" && revision !== "@-" && !data?.revisions.some((entry) => entry.change_id === revision) && <option value={revision}>{revision}</option>}
-        </select>}</strong>
-        <div className="review-metadata">
-          <span className="muted">{data?.workspace.name || "Working copy"}</span>
-          {data?.tip && <select className="review-range-select" aria-label="Changes" title="Choose all changes or an individual commit" value={data.changes} onChange={(event) => {
-            // The new viewer resumes at its first unreviewed hunk; release the select so review shortcuts reach it.
-            event.currentTarget.blur();
-            selectRange(data.bookmark || "", event.target.value);
-          }}><option value="all">All changes</option>{data.revisions.map((entry) => <option key={entry.commit_id} value={entry.change_id}>{entry.change_id.slice(0, 8)} · {entry.description.trim().split("\n")[0] || "(no description)"}</option>)}</select>}
-          {(data?.tip || revision === "all") && <span className="muted" title={data?.base?.commit_id}>Base: {data?.baseLabel || "automatic"}</span>}
-          {data && <span className="muted" title={data.workingTree ? "Live files checked by modification time" : data.selected.commit_id}>{data.workingTree ? "Working tree" : data.selected.commit_id.slice(0, 8)}</span>}
-        </div>
-      </div>
-      <div className="review-progress-slot" ref={setReviewProgressTarget} />
-      <div className="review-toolbar-actions">
-        {data?.identity && <ActiveTime endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`} head={data.selected.commit_id} />}
-        <span ref={setSearchControlTarget} />
-        {props.controls}
-        {local.controls}
-        {data?.identity && <ReviewLifetime key={data.identity.id} snapshot={data} endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`} />}
-      </div>
-      <ReviewNavigation />
-    </div>
-    {!data && <LoadState loading={Boolean(props.loading)} error={props.error} />}
-    {data && <PatchViewer symbolSource={data.identity ? { endpoint: `/api/workspaces/${props.id}/changes/${data.progressScope}`, head: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined } : undefined} reconciliation={data.reconciliation} comparisonBase={data.base?.commit_id} historicalEndpoint={data.identity && data.changes === "all" && !data.baseOverride ? `/api/workspaces/${props.id}/changes/${data.progressScope}` : undefined} reviewStateReady={!data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready}
-      key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`} inlineThreads={local.threads} commentThreads={local.allThreads} commentContent={local.commentContent} activeCommentId={local.activeThreadId} onReadComment={local.markRead} onResolveComment={local.resolveThread} onOpenComments={data.identity ? local.open : undefined} onOpenFollowUpThread={(id) => { if (id.startsWith("local:")) local.openFollowUp(id); else if (data.identity?.pr) navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`); }} {...props.viewer} progressEndpoint={`/api/workspaces/${props.id}/changes/${data.progressScope || data.selected.change_id}`} progressHead={data.selected.commit_id} patch={data.patch} source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`} loadDiffFiles={(file) => trpc.workspaces.contents.mutate({ id: props.id, commit: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined, path: file.name })} />}
-    {local.content}
-    {props.children}
-  </section></ReviewProgressTarget.Provider></SearchControlTarget.Provider>;
+  return (
+    <SearchControlTarget.Provider value={searchControlTarget}>
+      <ReviewProgressTarget.Provider value={reviewProgressTarget}>
+        <section className="review-page">
+          <div className="source-toolbar">
+            <BiffBrand />
+            <div className="review-title">
+              <strong>
+                {data?.tip ? (
+                  <select
+                    className="review-title-select"
+                    aria-label={data.workspace.vcs === "git" ? "Branch" : "Bookmark"}
+                    value={data.bookmark || ""}
+                    onChange={(event) => selectRange(event.target.value)}
+                  >
+                    <option value="">@</option>
+                    {data.bookmarks?.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    className="review-title-select"
+                    aria-label={data?.workspace.vcs === "git" ? "Git revision" : "JJ revision"}
+                    value={revision}
+                    onChange={(event) =>
+                      navigate(
+                        `/workspaces/${props.id}?rev=${encodeURIComponent(event.target.value)}`,
+                      )
+                    }
+                  >
+                    <option value="@">
+                      @ · {data?.workspace.vcs === "git" ? "working tree" : "working commit"}
+                    </option>
+                    <option value="@-">
+                      @- · {data?.workspace.vcs === "git" ? "HEAD" : "previous commit"}
+                    </option>
+                    {data?.revisions.map((entry) => (
+                      <option key={entry.commit_id} value={entry.change_id}>
+                        {entry.change_id.slice(0, 8)} ·{" "}
+                        {entry.description.trim().split("\n")[0] || "(no description)"}
+                      </option>
+                    ))}
+                    {revision !== "@" &&
+                      revision !== "@-" &&
+                      !data?.revisions.some((entry) => entry.change_id === revision) && (
+                        <option value={revision}>{revision}</option>
+                      )}
+                  </select>
+                )}
+              </strong>
+              <div className="review-metadata">
+                <span className="muted">{data?.workspace.name || "Working copy"}</span>
+                {data?.tip && (
+                  <select
+                    className="review-range-select"
+                    aria-label="Changes"
+                    title="Choose all changes or an individual commit"
+                    value={data.changes}
+                    onChange={(event) => {
+                      // The new viewer resumes at its first unreviewed hunk; release the select so review shortcuts reach it.
+                      event.currentTarget.blur();
+                      selectRange(data.bookmark || "", event.target.value);
+                    }}
+                  >
+                    <option value="all">All changes</option>
+                    {data.revisions.map((entry) => (
+                      <option key={entry.commit_id} value={entry.change_id}>
+                        {entry.change_id.slice(0, 8)} ·{" "}
+                        {entry.description.trim().split("\n")[0] || "(no description)"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {(data?.tip || revision === "all") && (
+                  <span className="muted" title={data?.base?.commit_id}>
+                    Base: {data?.baseLabel || "automatic"}
+                  </span>
+                )}
+                {data && (
+                  <span
+                    className="muted"
+                    title={
+                      data.workingTree
+                        ? "Live files checked by modification time"
+                        : data.selected.commit_id
+                    }
+                  >
+                    {data.workingTree ? "Working tree" : data.selected.commit_id.slice(0, 8)}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="review-progress-slot" ref={setReviewProgressTarget} />
+            <div className="review-toolbar-actions">
+              {data?.identity && (
+                <ActiveTime
+                  endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`}
+                  head={data.selected.commit_id}
+                />
+              )}
+              <span ref={setSearchControlTarget} />
+              {props.controls}
+              {local.controls}
+              {data?.identity && (
+                <ReviewLifetime
+                  key={data.identity.id}
+                  snapshot={data}
+                  endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`}
+                />
+              )}
+            </div>
+            <ReviewNavigation />
+          </div>
+          {!data && <LoadState loading={Boolean(props.loading)} error={props.error} />}
+          {data && (
+            <PatchViewer
+              symbolSource={
+                data.identity
+                  ? {
+                      endpoint: `/api/workspaces/${props.id}/changes/${data.progressScope}`,
+                      head: data.selected.commit_id,
+                      base: data.changes === "all" ? data.base?.commit_id : undefined,
+                    }
+                  : undefined
+              }
+              reconciliation={data.reconciliation}
+              comparisonBase={data.base?.commit_id}
+              historicalEndpoint={
+                data.identity && data.changes === "all" && !data.baseOverride
+                  ? `/api/workspaces/${props.id}/changes/${data.progressScope}`
+                  : undefined
+              }
+              reviewStateReady={
+                !data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready
+              }
+              key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`}
+              inlineThreads={local.threads}
+              commentThreads={local.allThreads}
+              commentContent={local.commentContent}
+              activeCommentId={local.activeThreadId}
+              onReadComment={local.markRead}
+              onResolveComment={local.resolveThread}
+              onOpenComments={data.identity ? local.open : undefined}
+              onOpenFollowUpThread={(id) => {
+                if (id.startsWith("local:")) local.openFollowUp(id);
+                else if (data.identity?.pr)
+                  navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`);
+              }}
+              {...props.viewer}
+              progressEndpoint={`/api/workspaces/${props.id}/changes/${data.progressScope || data.selected.change_id}`}
+              progressHead={data.selected.commit_id}
+              patch={data.patch}
+              source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`}
+              loadDiffFiles={(file) =>
+                trpc.workspaces.contents.mutate({
+                  id: props.id,
+                  commit: data.selected.commit_id,
+                  base: data.changes === "all" ? data.base?.commit_id : undefined,
+                  path: file.name,
+                })
+              }
+            />
+          )}
+          {local.content}
+          {props.children}
+        </section>
+      </ReviewProgressTarget.Provider>
+    </SearchControlTarget.Provider>
+  );
 }
 
 /** One PR view supports the diff, a metadata overview, and the shared comment browser. */
@@ -110,56 +291,139 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const endpoint = `/api/github/pr/${repository}/${props.number}`;
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
-  const resource = useResource<GitHubReview>({ key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`, load: (signal) => trpc.pr.review.query({ pr: { repo: repository, number: Number(props.number) }, commit }, { signal }) });
-  const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ pr: { repo: repository, number: Number(props.number) } }, { signal }) });
-  const status = useResource<PullRequestStatus>({ key: `${endpoint}/status`, cached: (signal, refresh) => trpc.pr.status.query({ pr: { repo: repository, number: Number(props.number) }, refresh }, { signal }) });
-  const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined);
+  const resource = useResource<GitHubReview>({
+    key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`,
+    load: (signal) =>
+      trpc.pr.review.query(
+        { pr: { repo: repository, number: Number(props.number) }, commit },
+        { signal },
+      ),
+  });
+  const stack = useResource<StackPosition | null>({
+    key: `${endpoint}/stack`,
+    load: (signal) =>
+      trpc.pr.stack.query({ pr: { repo: repository, number: Number(props.number) } }, { signal }),
+  });
+  const status = useResource<PullRequestStatus>({
+    key: `${endpoint}/status`,
+    cached: (signal, refresh) =>
+      trpc.pr.status.query(
+        { pr: { repo: repository, number: Number(props.number) }, refresh },
+        { signal },
+      ),
+  });
+  const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(
+    new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
+  );
   const [updateTarget, setUpdateTarget] = useState<HTMLSpanElement | null>(null);
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);
   const [reviewProgressTarget, setReviewProgressTarget] = useState<HTMLDivElement | null>(null);
   const data = resource.data;
 
-  useReviewTitle(`${data?.pr.title || `PR #${props.number}`}${commit === "all" ? "" : ` · ${commit.slice(0, 8)}`}`);
+  useReviewTitle(
+    `${data?.pr.title || `PR #${props.number}`}${commit === "all" ? "" : ` · ${commit.slice(0, 8)}`}`,
+  );
 
   useEffect(() => {
     /** Check mutable status without reloading the diff or disrupting the current review. */
-    function refreshStatus() { if (document.visibilityState === "visible") status.refreshQuiet(); }
+    function refreshStatus() {
+      if (document.visibilityState === "visible") status.refreshQuiet();
+    }
     const timer = window.setInterval(refreshStatus, 120000);
     window.addEventListener("focus", refreshStatus);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshStatus); };
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshStatus);
+    };
   }, [endpoint]);
 
-  return <SearchControlTarget.Provider value={searchControlTarget}><ReviewProgressTarget.Provider value={reviewProgressTarget}><section className="review-page">
-    <div className="source-toolbar">
-      <BiffBrand />
-      <div className="review-title">
-        <div className="pr-review-heading"><strong title={data?.pr.title}>{data?.pr.title || `PR #${props.number}`}</strong><PullRequestStatusIndicators status={status.data} repository={repository} number={props.number} /><span className="pr-update-slot" ref={setUpdateTarget} /></div>
-        <div className="review-metadata">
-          <a className="pr-github-link" href={`https://github.com/${repository}/pull/${props.number}`} target="_blank" rel="noreferrer" title="Open PR on GitHub in a new tab">{repository} #{props.number}</a>
-          <select className="review-range-select" aria-label="PR commit" title="Choose all changes or an individual commit" value={commit} onChange={(event) => {
-            // Return to the compact label and release keyboard focus back to the review.
-            event.currentTarget.blur();
-            navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
-          }}>
-            <option value="all">All changes</option>{data?.commits.map((entry) => <option key={entry.sha} value={entry.sha}>{entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}</option>)}
-            {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && <option value={commit}>{commit.slice(0, 8)}</option>}
-          </select>
-          {stack.data && <PullRequestStack repository={repository} number={props.number} stack={stack.data} status={status.data} />}
-        </div>
-      </div>
-      <div className="review-progress-slot" ref={setReviewProgressTarget} />
-      <div className="review-toolbar-actions">
-        {data && <ActiveTime endpoint={endpoint} head={data.pr.head.sha} />}
-        {data && !resource.loading && <LinkedLocalReview key={resource.version} endpoint={endpoint} />}
-        <span ref={setSearchControlTarget} />
-        <button onClick={() => setPanelOpen("overview")}>PR overview</button>
-        <button onClick={() => setPanelOpen("comments")}>Review comments</button>
-      </div>
-      <ReviewNavigation />
-    </div>
-    {!data && <LoadState loading={resource.loading} error={resource.error} />}
-    {data && <PullRequestContent key={`${endpoint}:${commit}:${resource.version}`} endpoint={endpoint} review={data} status={status.data} source={`${repository} #${props.number} · ${commit === "all" ? "all changes" : commit.slice(0, 8)}`} updateTarget={updateTarget} panelOpen={panelOpen} onClosePanel={() => setPanelOpen(undefined)} onReviewSubmitted={status.refresh} />}
-  </section></ReviewProgressTarget.Provider></SearchControlTarget.Provider>;
+  return (
+    <SearchControlTarget.Provider value={searchControlTarget}>
+      <ReviewProgressTarget.Provider value={reviewProgressTarget}>
+        <section className="review-page">
+          <div className="source-toolbar">
+            <BiffBrand />
+            <div className="review-title">
+              <div className="pr-review-heading">
+                <strong title={data?.pr.title}>{data?.pr.title || `PR #${props.number}`}</strong>
+                <PullRequestStatusIndicators
+                  status={status.data}
+                  repository={repository}
+                  number={props.number}
+                />
+                <span className="pr-update-slot" ref={setUpdateTarget} />
+              </div>
+              <div className="review-metadata">
+                <a
+                  className="pr-github-link"
+                  href={`https://github.com/${repository}/pull/${props.number}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open PR on GitHub in a new tab"
+                >
+                  {repository} #{props.number}
+                </a>
+                <select
+                  className="review-range-select"
+                  aria-label="PR commit"
+                  title="Choose all changes or an individual commit"
+                  value={commit}
+                  onChange={(event) => {
+                    // Return to the compact label and release keyboard focus back to the review.
+                    event.currentTarget.blur();
+                    navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
+                  }}
+                >
+                  <option value="all">All changes</option>
+                  {data?.commits.map((entry) => (
+                    <option key={entry.sha} value={entry.sha}>
+                      {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
+                    </option>
+                  ))}
+                  {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
+                    <option value={commit}>{commit.slice(0, 8)}</option>
+                  )}
+                </select>
+                {stack.data && (
+                  <PullRequestStack
+                    repository={repository}
+                    number={props.number}
+                    stack={stack.data}
+                    status={status.data}
+                  />
+                )}
+              </div>
+            </div>
+            <div className="review-progress-slot" ref={setReviewProgressTarget} />
+            <div className="review-toolbar-actions">
+              {data && <ActiveTime endpoint={endpoint} head={data.pr.head.sha} />}
+              {data && !resource.loading && (
+                <LinkedLocalReview key={resource.version} endpoint={endpoint} />
+              )}
+              <span ref={setSearchControlTarget} />
+              <button onClick={() => setPanelOpen("overview")}>PR overview</button>
+              <button onClick={() => setPanelOpen("comments")}>Review comments</button>
+            </div>
+            <ReviewNavigation />
+          </div>
+          {!data && <LoadState loading={resource.loading} error={resource.error} />}
+          {data && (
+            <PullRequestContent
+              key={`${endpoint}:${commit}:${resource.version}`}
+              endpoint={endpoint}
+              review={data}
+              status={status.data}
+              source={`${repository} #${props.number} · ${commit === "all" ? "all changes" : commit.slice(0, 8)}`}
+              updateTarget={updateTarget}
+              panelOpen={panelOpen}
+              onClosePanel={() => setPanelOpen(undefined)}
+              onReviewSubmitted={status.refresh}
+            />
+          )}
+        </section>
+      </ReviewProgressTarget.Provider>
+    </SearchControlTarget.Provider>
+  );
 }
 
 /**
@@ -168,44 +432,130 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
  * Keep PR-level thread coordinates out of single-commit views, where line numbers
  * can describe a different version of the file.
  */
-function PullRequestContent(props: { endpoint: string; review: GitHubReview; status?: PullRequestStatus; source: string; updateTarget: HTMLSpanElement | null; panelOpen?: "overview" | "comments"; onClosePanel(): void; onReviewSubmitted(): void }) {
-  const draftState = useReviewDraft(props.endpoint, props.review.pr.head.sha, props.review.pr.base.sha);
+function PullRequestContent(props: {
+  endpoint: string;
+  review: GitHubReview;
+  status?: PullRequestStatus;
+  source: string;
+  updateTarget: HTMLSpanElement | null;
+  panelOpen?: "overview" | "comments";
+  onClosePanel(): void;
+  onReviewSubmitted(): void;
+}) {
+  const draftState = useReviewDraft(
+    props.endpoint,
+    props.review.pr.head.sha,
+    props.review.pr.base.sha,
+  );
   const conversation = useConversation(props.endpoint);
-  const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(initialCommentFocus);
+  const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
+    initialCommentFocus,
+  );
   const [active, setActive] = useState<CommentSelection>();
   const [reanchorId, setReanchorId] = useState<string>();
   const [reanchorGitHub, setReanchorGitHub] = useState<number>();
   const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
   const submissions = useRef(new Map<string, CommentSubmission>());
   const stale = draftState.draft.commitId !== props.review.pr.head.sha;
-  const comparisonChanged = Boolean(draftState.draft.currentHead && draftState.draft.currentHead !== props.review.pr.head.sha || draftState.draft.currentBase && draftState.draft.currentBase !== props.review.pr.base.sha);
-  const saves = useSyncExternalStore((listener) => backgroundSaves.subscribe(listener), () => backgroundSaves.getSnapshot());
+  const comparisonChanged = Boolean(
+    (draftState.draft.currentHead && draftState.draft.currentHead !== props.review.pr.head.sha) ||
+    (draftState.draft.currentBase && draftState.draft.currentBase !== props.review.pr.base.sha),
+  );
+  const saves = useSyncExternalStore(
+    (listener) => backgroundSaves.subscribe(listener),
+    () => backgroundSaves.getSnapshot(),
+  );
   const unsaved = saves.some((entry) => entry.status !== "saved");
   const unsent = Object.values(bodies).some((entry) => entry.body.trim());
-  const updateMessage = unsaved ? "Finish saving or retry failed saves before reloading. Your saved comments are kept."
-    : unsent ? "Save or clear your line-comment drafts before reloading. Your saved comments are kept."
-    : "Reload to review the latest code. Your saved comments are kept.";
-  const savedAttachments = useMemo(() => new Map((conversation.data?.inline ?? []).filter((comment) => comment.biffAttachment).map((comment) => [String(comment.id), comment.biffAttachment!])), [conversation.data]);
-  const attachments = useOptimisticSave<CommentAttachment>(`thread-anchors:${props.endpoint}`, savedAttachments);
+  const updateMessage = unsaved
+    ? "Finish saving or retry failed saves before reloading. Your saved comments are kept."
+    : unsent
+      ? "Save or clear your line-comment drafts before reloading. Your saved comments are kept."
+      : "Reload to review the latest code. Your saved comments are kept.";
+  const savedAttachments = useMemo(
+    () =>
+      new Map(
+        (conversation.data?.inline ?? [])
+          .filter((comment) => comment.biffAttachment)
+          .map((comment) => [String(comment.id), comment.biffAttachment!]),
+      ),
+    [conversation.data],
+  );
+  const attachments = useOptimisticSave<CommentAttachment>(
+    `thread-anchors:${props.endpoint}`,
+    savedAttachments,
+  );
   const threads = useMemo(() => {
-    const current = conversation.data ? { ...conversation.data, inline: conversation.data.inline.map((comment) => {
-      const attachment = comment.biffAttachment ? attachments.value(String(comment.id), comment.biffAttachment) : undefined;
-      return attachment ? { ...comment, biffAttachment: { ...attachment, matched: attachment.matched && attachment.commitId === props.review.pr.head.sha && attachment.baseCommitId === props.review.pr.base.sha } } : comment;
-    }) } : undefined;
+    const current = conversation.data
+      ? {
+          ...conversation.data,
+          inline: conversation.data.inline.map((comment) => {
+            const attachment = comment.biffAttachment
+              ? attachments.value(String(comment.id), comment.biffAttachment)
+              : undefined;
+            return attachment
+              ? {
+                  ...comment,
+                  biffAttachment: {
+                    ...attachment,
+                    matched:
+                      attachment.matched &&
+                      attachment.commitId === props.review.pr.head.sha &&
+                      attachment.baseCommitId === props.review.pr.base.sha,
+                  },
+                }
+              : comment;
+          }),
+        }
+      : undefined;
     return buildThreads(current, draftState.draft.comments);
-  }, [conversation.data, draftState.draft.comments, props.review.pr.head.sha, props.review.pr.base.sha, attachments, attachments.version]);
-  const discussionThreads = useMemo(() => buildDiscussionThreads(conversation.data, threads, props.review.pr.user.login), [conversation.data, threads, props.review.pr.user.login]);
+  }, [
+    conversation.data,
+    draftState.draft.comments,
+    props.review.pr.head.sha,
+    props.review.pr.base.sha,
+    attachments,
+    attachments.version,
+  ]);
+  const discussionThreads = useMemo(
+    () => buildDiscussionThreads(conversation.data, threads, props.review.pr.user.login),
+    [conversation.data, threads, props.review.pr.user.login],
+  );
   const thread = discussionThreads.find((entry) => entry.id === active?.threadId);
-  const bodyKey = active ? `${active.line.path}:${active.line.side}:${active.line.line}:${active.threadId ?? "new"}` : "";
+  const bodyKey = active
+    ? `${active.line.path}:${active.line.side}:${active.line.line}:${active.threadId ?? "new"}`
+    : "";
   const bodyEntry = bodies[bodyKey];
   const body = bodyEntry?.body ?? (thread?.draftIndex !== undefined ? thread.comments[0].body : "");
   const loadDiffFiles: FileDiffContentsLoader = loadContents;
-  const symbolSource = { endpoint: props.endpoint, head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all" };
-  const local = useLocalDiscussion(props.review.commit === "all" ? props.endpoint : undefined, { commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha }, conversation.refresh, openLocalThread);
+  const symbolSource = {
+    endpoint: props.endpoint,
+    head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit,
+    base: props.review.pr.base.sha,
+    single: props.review.commit !== "all",
+  };
+  const local = useLocalDiscussion(
+    props.review.commit === "all" ? props.endpoint : undefined,
+    { commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha },
+    conversation.refresh,
+    openLocalThread,
+  );
   const reads = useCommentReads(props.endpoint, discussionThreads, conversation.data?.commentReads);
-  const inlineReads = useMemo(() => reads.threads.filter((entry) => entry.id.startsWith("comment-") || entry.id.startsWith("draft-")), [reads.threads]);
-  const visibleThreads = useMemo(() => [...inlineReads.filter((thread) => !thread.outdated), ...local.threads], [inlineReads, local.threads]);
-  const commentThreads = useMemo(() => [...reads.threads, ...local.allThreads], [reads.threads, local.allThreads]);
+  const inlineReads = useMemo(
+    () =>
+      reads.threads.filter(
+        (entry) => entry.id.startsWith("comment-") || entry.id.startsWith("draft-"),
+      ),
+    [reads.threads],
+  );
+  const visibleThreads = useMemo(
+    () => [...inlineReads.filter((thread) => !thread.outdated), ...local.threads],
+    [inlineReads, local.threads],
+  );
+  const commentThreads = useMemo(
+    () => [...reads.threads, ...local.allThreads],
+    [reads.threads, local.allThreads],
+  );
 
   /** Keep in-flight writes and browser-only line drafts intact; reload only after their owner saves them. */
   function reloadReview() {
@@ -216,7 +566,10 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
   /** Outdated GitHub discussions remain accessible even when their line no longer exists. */
   function openFollowUpThread(id: string) {
     props.onClosePanel();
-    if (id.startsWith("local:")) { local.openFollowUp(id); return; }
+    if (id.startsWith("local:")) {
+      local.openFollowUp(id);
+      return;
+    }
     const target = threads.find((entry) => `github:${entry.comments[0]?.id}` === id);
     if (target) {
       if (!target.outdated) viewLine(target.location);
@@ -226,7 +579,14 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
 
   /** Load context against the SHAs shown by this review, even after a new push. */
   function loadContents(file: Parameters<FileDiffContentsLoader>[0]) {
-    return trpc.pr.contents.mutate({ pr: requirePullRequestRef(props.endpoint), head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all", path: file.name, oldPath: file.prevName ?? file.name });
+    return trpc.pr.contents.mutate({
+      pr: requirePullRequestRef(props.endpoint),
+      head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit,
+      base: props.review.pr.base.sha,
+      single: props.review.commit !== "all",
+      path: file.name,
+      oldPath: file.prevName ?? file.name,
+    });
   }
 
   /** Close the overview so it cannot cover a line's floating composer. */
@@ -236,7 +596,13 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     else {
       if (reanchorId && !selection.threadId) {
         const comment = draftState.draft.comments.find((entry) => entry.id === reanchorId);
-        if (comment) setBodies((current) => ({ ...current, [`${selection.line.path}:${selection.line.side}:${selection.line.line}:new`]: { body: comment.body } }));
+        if (comment)
+          setBodies((current) => ({
+            ...current,
+            [`${selection.line.path}:${selection.line.side}:${selection.line.line}:new`]: {
+              body: comment.body,
+            },
+          }));
       }
       setActive(selection);
     }
@@ -244,12 +610,18 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
 
   /** Acknowledge the saved state before refreshing permissions, so a failed refresh is not a failed write. */
   async function resolveComment(id: string, resolved: boolean, keys?: string[], complete = false) {
-    if (id.startsWith("local:")) { await local.resolveThread(id, resolved, keys); return; }
+    if (id.startsWith("local:")) {
+      await local.resolveThread(id, resolved, keys);
+      return;
+    }
     await saveThreadResolution(props.endpoint, conversation, id, resolved, keys, complete);
   }
 
   /** Carry exact or best-effort discussion navigation into the viewer without opening its composer. */
-  function viewLine(line: CodeLocation) { setFocus({ ...line, request: Date.now() }); props.onClosePanel(); }
+  function viewLine(line: CodeLocation) {
+    setFocus({ ...line, request: Date.now() });
+    props.onClosePanel();
+  }
 
   /** Local threads share the same navigation but retain their local reply composer. */
   function openLocalThread(selection: CommentSelection) {
@@ -260,9 +632,26 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
   /** A review comment remains private in the shared browser draft until submission. */
   function saveReviewComment() {
     if (!active || stale || !body.trim()) return;
-    const existing = reanchorId ? draftState.draft.comments.find((entry) => entry.id === reanchorId) : thread?.draftIndex === undefined ? undefined : draftState.draft.comments[thread.draftIndex];
-    const comment = { ...existing, ...active.line, body, commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha, needsReanchoring: false, ...(reanchorId ? { reanchor: true, anchor: undefined } : {}) };
-    draftState.setDraft((current) => ({ ...current, comments: existing ? current.comments.map((entry) => entry.id === existing.id ? comment : entry) : [...current.comments, comment] }));
+    const existing = reanchorId
+      ? draftState.draft.comments.find((entry) => entry.id === reanchorId)
+      : thread?.draftIndex === undefined
+        ? undefined
+        : draftState.draft.comments[thread.draftIndex];
+    const comment = {
+      ...existing,
+      ...active.line,
+      body,
+      commitId: props.review.pr.head.sha,
+      baseCommitId: props.review.pr.base.sha,
+      needsReanchoring: false,
+      ...(reanchorId ? { reanchor: true, anchor: undefined } : {}),
+    };
+    draftState.setDraft((current) => ({
+      ...current,
+      comments: existing
+        ? current.comments.map((entry) => (entry.id === existing.id ? comment : entry))
+        : [...current.comments, comment],
+    }));
     setReanchorId(undefined);
     clearComposer();
     setActive(undefined);
@@ -273,7 +662,10 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     if (thread?.draftIndex === undefined) return;
     const comment = draftState.draft.comments[thread.draftIndex];
     if (!comment?.id) return;
-    draftState.setDraft((current) => ({ ...current, comments: current.comments.filter((entry) => entry.id !== comment.id) }));
+    draftState.setDraft((current) => ({
+      ...current,
+      comments: current.comments.filter((entry) => entry.id !== comment.id),
+    }));
     clearComposer();
     setActive(undefined);
   }
@@ -284,11 +676,31 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     const id = reanchorGitHub;
     const confirmed = savedAttachments.get(String(id));
     if (!confirmed) return;
-    const location = { ...active.line, commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha, matched: true };
-    attachments.save(String(id), location, confirmed, async (next, previous) => {
-      await trpc.pr.reanchorThread.mutate({ pr: requirePullRequestRef(props.endpoint), path: next.path, line: next.line, side: next.side, commitId: next.commitId, baseCommitId: next.baseCommitId, githubId: id, expected: previous });
-      conversation.refresh();
-    }, `Thread ${id} · ${location.path}:${location.line}`);
+    const location = {
+      ...active.line,
+      commitId: props.review.pr.head.sha,
+      baseCommitId: props.review.pr.base.sha,
+      matched: true,
+    };
+    attachments.save(
+      String(id),
+      location,
+      confirmed,
+      async (next, previous) => {
+        await trpc.pr.reanchorThread.mutate({
+          pr: requirePullRequestRef(props.endpoint),
+          path: next.path,
+          line: next.line,
+          side: next.side,
+          commitId: next.commitId,
+          baseCommitId: next.baseCommitId,
+          githubId: id,
+          expected: previous,
+        });
+        conversation.refresh();
+      },
+      `Thread ${id} · ${location.path}:${location.line}`,
+    );
     setReanchorGitHub(undefined);
     setActive(undefined);
   }
@@ -306,32 +718,71 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     const text = body;
     const line = { ...active.line };
     const head = props.review.pr.head.sha;
-    const savedComment = thread?.draftIndex === undefined ? undefined : draftState.draft.comments[thread.draftIndex];
+    const savedComment =
+      thread?.draftIndex === undefined ? undefined : draftState.draft.comments[thread.draftIndex];
     let submission = submissions.current.get(key);
     if (!submission || submission.entry !== entry || submission.body !== text) {
       submission = { entry, body: text, id: crypto.randomUUID() };
       submissions.current.set(key, submission);
     }
     const requestId = submission.id;
-    const reviewComment = { ...savedComment, ...line, body: text, id: savedComment?.id ?? requestId, commitId: head, baseCommitId: props.review.pr.base.sha };
-    draftState.setDraft((current) => ({ ...current, comments: current.comments.some((entry) => entry.id === reviewComment.id) ? current.comments.map((entry) => entry.id === reviewComment.id ? reviewComment : entry) : [...current.comments, reviewComment] }));
-    commentPublications.add(props.endpoint, requestId, "inline", { ...line, body: text, user: { login: conversation.data?.viewer ?? "You" }, html_url: "", commit_id: head }, reviewComment.id);
+    const reviewComment = {
+      ...savedComment,
+      ...line,
+      body: text,
+      id: savedComment?.id ?? requestId,
+      commitId: head,
+      baseCommitId: props.review.pr.base.sha,
+    };
+    draftState.setDraft((current) => ({
+      ...current,
+      comments: current.comments.some((entry) => entry.id === reviewComment.id)
+        ? current.comments.map((entry) => (entry.id === reviewComment.id ? reviewComment : entry))
+        : [...current.comments, reviewComment],
+    }));
+    commentPublications.add(
+      props.endpoint,
+      requestId,
+      "inline",
+      {
+        ...line,
+        body: text,
+        user: { login: conversation.data?.viewer ?? "You" },
+        html_url: "",
+        commit_id: head,
+      },
+      reviewComment.id,
+    );
     setActive(undefined);
     active.onSubmitted?.();
 
-    backgroundSaves.submit(`github-comments:${props.endpoint}`, `${head}:${line.path}:${line.side}:${line.line}`, requestId, `Comment ${line.path}:${line.line}`, async () => {
-      await draftState.flush();
-      const result = await trpc.pr.postInlineComment.mutate({ pr: requirePullRequestRef(props.endpoint), commitId: head, comment: reviewComment, submissionId: requestId });
-      commentPublications.acknowledge(props.endpoint, requestId, result);
-      draftState.acknowledge({ commitId: head, body: "", comments: [reviewComment] }, result.biffDraft);
-      setBodies((current) => {
-        if (current[key] !== entry) return current;
-        const next = { ...current };
-        delete next[key];
-        return next;
-      });
-      conversation.refresh();
-    });
+    backgroundSaves.submit(
+      `github-comments:${props.endpoint}`,
+      `${head}:${line.path}:${line.side}:${line.line}`,
+      requestId,
+      `Comment ${line.path}:${line.line}`,
+      async () => {
+        await draftState.flush();
+        const result = await trpc.pr.postInlineComment.mutate({
+          pr: requirePullRequestRef(props.endpoint),
+          commitId: head,
+          comment: reviewComment,
+          submissionId: requestId,
+        });
+        commentPublications.acknowledge(props.endpoint, requestId, result);
+        draftState.acknowledge(
+          { commitId: head, body: "", comments: [reviewComment] },
+          result.biffDraft,
+        );
+        setBodies((current) => {
+          if (current[key] !== entry) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+        conversation.refresh();
+      },
+    );
   }
 
   /** Save a PR-side note to the same durable local discussion without a GitHub write. */
@@ -352,26 +803,189 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
   }
 
   const readThread = reads.threads.find((entry) => entry.id === thread?.id);
-  const composer = active && (readThread && readThread.draftIndex === undefined ? <GitHubCommentThread key={readThread.id} endpoint={props.endpoint} selection={active} thread={readThread} reads={reads} onClose={() => setActive(undefined)} onChanged={conversation.refresh} onReanchor={!readThread.kind && savedAttachments.has(String(readThread.comments[0].id)) ? () => { setReanchorId(undefined); setReanchorGitHub(readThread.comments[0].id); setActive(undefined); } : undefined} /> : <CommentOverlay key={bodyKey} endpoint={props.endpoint} selection={active} thread={thread} reads={reads} body={body} onBodyChange={(value) => setBodies((current) => ({ ...current, [bodyKey]: { body: value } }))} stale={stale} storageError={draftState.storageError} onClose={() => setActive(undefined)} onSaveComment={saveComment} onSaveReviewComment={saveReviewComment} onDeleteReviewComment={deleteReviewComment} onSaveLocalComment={saveLocalComment} onCommentChanged={conversation.refresh} onAttachThread={reanchorGitHub !== undefined ? attachPublishedThread : undefined} />);
+  const composer =
+    active &&
+    (readThread && readThread.draftIndex === undefined ? (
+      <GitHubCommentThread
+        key={readThread.id}
+        endpoint={props.endpoint}
+        selection={active}
+        thread={readThread}
+        reads={reads}
+        onClose={() => setActive(undefined)}
+        onChanged={conversation.refresh}
+        onReanchor={
+          !readThread.kind && savedAttachments.has(String(readThread.comments[0].id))
+            ? () => {
+                setReanchorId(undefined);
+                setReanchorGitHub(readThread.comments[0].id);
+                setActive(undefined);
+              }
+            : undefined
+        }
+      />
+    ) : (
+      <CommentOverlay
+        key={bodyKey}
+        endpoint={props.endpoint}
+        selection={active}
+        thread={thread}
+        reads={reads}
+        body={body}
+        onBodyChange={(value) =>
+          setBodies((current) => ({ ...current, [bodyKey]: { body: value } }))
+        }
+        stale={stale}
+        storageError={draftState.storageError}
+        onClose={() => setActive(undefined)}
+        onSaveComment={saveComment}
+        onSaveReviewComment={saveReviewComment}
+        onDeleteReviewComment={deleteReviewComment}
+        onSaveLocalComment={saveLocalComment}
+        onCommentChanged={conversation.refresh}
+        onAttachThread={reanchorGitHub !== undefined ? attachPublishedThread : undefined}
+      />
+    ));
 
-  return <>
-    {comparisonChanged && props.updateTarget && createPortal(<span className="pr-update-notice" role="status" aria-label="PR update" title={updateMessage}>
-      <button type="button" disabled={unsaved || unsent} onClick={reloadReview}>
-        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 7v4m0-7v.5" /></svg>
-        Update available
-      </button>
-      <span className="sr-only">{updateMessage}</span>
-    </span>, props.updateTarget)}
-    {local.content}
-    <BackgroundSaveStatus scope={`thread-anchors:${props.endpoint}`} />
-    {reanchorId && <p role="status">Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved comment. <button onClick={() => setReanchorId(undefined)}>Cancel re-anchoring</button></p>}
-    {reanchorGitHub !== undefined && <p role="status">Select the new line and press <kbd>c</kbd>, then Attach thread here. This moves the thread only in Biff. <button onClick={() => setReanchorGitHub(undefined)}>Cancel re-anchoring</button></p>}
-    {props.review.patch.trim() ? props.review.commit === "all" ? <GitHubViewer symbolSource={symbolSource} reconciliation={props.review.reconciliation} comparisonBase={props.review.pr.base.sha} reviewStateReady={!props.review.reconciliation || Boolean(conversation.data) && local.ready && draftState.loaded} endpoint={props.endpoint} progressEndpoint={props.endpoint} progressHead={props.review.pr.head.sha} patch={props.review.patch} source={props.source} allowImport={false} focus={focus} inlineThreads={visibleThreads} commentThreads={commentThreads} commentContent={active?.embedded ? composer : local.commentContent} activeCommentId={active?.embedded ? active.threadId : local.activeThreadId} onReadComment={(thread) => { if (thread.id.startsWith("local:")) local.markRead(thread); else reads.markRead(thread); }} onResolveComment={resolveComment} onOpenComments={openComments} onOpenFollowUpThread={openFollowUpThread} followUpThreadsReady={Boolean(conversation.data) && local.ready} loadDiffFiles={loadDiffFiles} whitespaceHidden /> : <Viewer symbolSource={symbolSource} patch={props.review.patch} source={props.source} allowImport={false} loadDiffFiles={loadDiffFiles} whitespaceHidden /> : <div className="empty-state"><h2>No changes</h2><p>This revision has an empty diff.</p></div>}
-    <ActivityStatus scope={`load:${props.endpoint}/review-draft`} label="Load review draft" loading={!draftState.loaded} error={draftState.storageError} retry={() => void draftState.retryLoad()} />
-    {props.panelOpen === "overview" && <PullRequestOverview endpoint={props.endpoint} pr={props.review.pr} status={props.status} onClose={props.onClosePanel} draftState={draftState} onSubmitted={() => { conversation.refresh(); props.onReviewSubmitted(); }} onReanchor={(id) => { setReanchorGitHub(undefined); setReanchorId(id); props.onClosePanel(); }} />}
-    {props.panelOpen === "comments" && <PullRequestComments endpoint={props.endpoint} pr={props.review.pr} conversation={conversation} local={local} drafts={draftState.draft.comments} onOpenDraft={(selection) => { setActive({ ...selection, embedded: false }); props.onClosePanel(); }} onReanchorDraft={(id) => { setReanchorGitHub(undefined); setReanchorId(id); props.onClosePanel(); }} unreadOnly={new URLSearchParams(window.location.search).get("comments") === "unread"} onGoToCode={viewLine} onClose={props.onClosePanel} onChooseLine={(id) => { setReanchorId(undefined); setReanchorGitHub(id); props.onClosePanel(); }} />}
-    {!active?.embedded && composer}
-  </>;
+  return (
+    <>
+      {comparisonChanged &&
+        props.updateTarget &&
+        createPortal(
+          <span
+            className="pr-update-notice"
+            role="status"
+            aria-label="PR update"
+            title={updateMessage}
+          >
+            <button type="button" disabled={unsaved || unsent} onClick={reloadReview}>
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 7v4m0-7v.5" />
+              </svg>
+              Update available
+            </button>
+            <span className="sr-only">{updateMessage}</span>
+          </span>,
+          props.updateTarget,
+        )}
+      {local.content}
+      <BackgroundSaveStatus scope={`thread-anchors:${props.endpoint}`} />
+      {reanchorId && (
+        <p role="status">
+          Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
+          comment. <button onClick={() => setReanchorId(undefined)}>Cancel re-anchoring</button>
+        </p>
+      )}
+      {reanchorGitHub !== undefined && (
+        <p role="status">
+          Select the new line and press <kbd>c</kbd>, then Attach thread here. This moves the thread
+          only in Biff.{" "}
+          <button onClick={() => setReanchorGitHub(undefined)}>Cancel re-anchoring</button>
+        </p>
+      )}
+      {props.review.patch.trim() ? (
+        props.review.commit === "all" ? (
+          <GitHubViewer
+            symbolSource={symbolSource}
+            reconciliation={props.review.reconciliation}
+            comparisonBase={props.review.pr.base.sha}
+            reviewStateReady={
+              !props.review.reconciliation ||
+              (Boolean(conversation.data) && local.ready && draftState.loaded)
+            }
+            endpoint={props.endpoint}
+            progressEndpoint={props.endpoint}
+            progressHead={props.review.pr.head.sha}
+            patch={props.review.patch}
+            source={props.source}
+            allowImport={false}
+            focus={focus}
+            inlineThreads={visibleThreads}
+            commentThreads={commentThreads}
+            commentContent={active?.embedded ? composer : local.commentContent}
+            activeCommentId={active?.embedded ? active.threadId : local.activeThreadId}
+            onReadComment={(thread) => {
+              if (thread.id.startsWith("local:")) local.markRead(thread);
+              else reads.markRead(thread);
+            }}
+            onResolveComment={resolveComment}
+            onOpenComments={openComments}
+            onOpenFollowUpThread={openFollowUpThread}
+            followUpThreadsReady={Boolean(conversation.data) && local.ready}
+            loadDiffFiles={loadDiffFiles}
+            whitespaceHidden
+          />
+        ) : (
+          <Viewer
+            symbolSource={symbolSource}
+            patch={props.review.patch}
+            source={props.source}
+            allowImport={false}
+            loadDiffFiles={loadDiffFiles}
+            whitespaceHidden
+          />
+        )
+      ) : (
+        <div className="empty-state">
+          <h2>No changes</h2>
+          <p>This revision has an empty diff.</p>
+        </div>
+      )}
+      <ActivityStatus
+        scope={`load:${props.endpoint}/review-draft`}
+        label="Load review draft"
+        loading={!draftState.loaded}
+        error={draftState.storageError}
+        retry={() => void draftState.retryLoad()}
+      />
+      {props.panelOpen === "overview" && (
+        <PullRequestOverview
+          endpoint={props.endpoint}
+          pr={props.review.pr}
+          status={props.status}
+          onClose={props.onClosePanel}
+          draftState={draftState}
+          onSubmitted={() => {
+            conversation.refresh();
+            props.onReviewSubmitted();
+          }}
+          onReanchor={(id) => {
+            setReanchorGitHub(undefined);
+            setReanchorId(id);
+            props.onClosePanel();
+          }}
+        />
+      )}
+      {props.panelOpen === "comments" && (
+        <PullRequestComments
+          endpoint={props.endpoint}
+          pr={props.review.pr}
+          conversation={conversation}
+          local={local}
+          drafts={draftState.draft.comments}
+          onOpenDraft={(selection) => {
+            setActive({ ...selection, embedded: false });
+            props.onClosePanel();
+          }}
+          onReanchorDraft={(id) => {
+            setReanchorGitHub(undefined);
+            setReanchorId(id);
+            props.onClosePanel();
+          }}
+          unreadOnly={new URLSearchParams(window.location.search).get("comments") === "unread"}
+          onGoToCode={viewLine}
+          onClose={props.onClosePanel}
+          onChooseLine={(id) => {
+            setReanchorId(undefined);
+            setReanchorGitHub(id);
+            props.onClosePanel();
+          }}
+        />
+      )}
+      {!active?.embedded && composer}
+    </>
+  );
 }
 
 /** Carry an inbox comment's source coordinate into the newly mounted review. */
@@ -380,18 +994,30 @@ function initialCommentFocus(): (CodeLocation & { request: number }) | undefined
   const path = query.get("path");
   const line = Number(query.get("line"));
   const side = query.get("side");
-  if (path && Number.isSafeInteger(line) && line > 0 && (side === "LEFT" || side === "RIGHT")) return { path, line, side, approximate: query.get("approximate") === "1", request: Date.now() };
+  if (path && Number.isSafeInteger(line) && line > 0 && (side === "LEFT" || side === "RIGHT"))
+    return { path, line, side, approximate: query.get("approximate") === "1", request: Date.now() };
 }
 
 /** Empty working commits are normal and should not be reported as invalid patches. */
 function PatchViewer(props: ViewerProps & { patch: string; source: string }) {
-  if (!props.patch.trim()) return <div className="empty-state"><h2>No changes</h2><p>This revision has an empty diff. Choose another revision or refresh after editing.</p></div>;
+  if (!props.patch.trim())
+    return (
+      <div className="empty-state">
+        <h2>No changes</h2>
+        <p>This revision has an empty diff. Choose another revision or refresh after editing.</p>
+      </div>
+    );
   return <Viewer {...props} allowImport={false} whitespaceHidden />;
 }
 
 function LoadState(props: { loading: boolean; error?: string }) {
-  if (props.error) return <p className="empty-state">This review could not be loaded. Open Activity to retry.</p>;
-  return props.loading ? <p className="loading-state" role="status">Loading review…</p> : null;
+  if (props.error)
+    return <p className="empty-state">This review could not be loaded. Open Activity to retry.</p>;
+  return props.loading ? (
+    <p className="loading-state" role="status">
+      Loading review…
+    </p>
+  ) : null;
 }
 
 /** Keep each review tab identifiable and restore the app title on leaving it. */
@@ -399,7 +1025,9 @@ function useReviewTitle(title: string) {
   useEffect(() => {
     const previous = document.title;
     document.title = `${title} — Biff`;
-    return () => { document.title = previous; };
+    return () => {
+      document.title = previous;
+    };
   }, [title]);
 }
 
@@ -410,5 +1038,11 @@ function useReviewTitle(title: string) {
  */
 function workspaceReviewQuery(id: string, search: string) {
   const params = new URLSearchParams(search);
-  return { id, rev: params.get("rev") || undefined, bookmark: params.get("bookmark") ?? undefined, changes: params.get("changes") || undefined, follow: params.get("follow") === "1" };
+  return {
+    id,
+    rev: params.get("rev") || undefined,
+    bookmark: params.get("bookmark") ?? undefined,
+    changes: params.get("changes") || undefined,
+    follow: params.get("follow") === "1",
+  };
 }

@@ -6,7 +6,8 @@ import { runCommand, type RunCommand } from "./commands";
 export async function workspaceRoot(path: string, run: RunCommand = runCommand): Promise<string> {
   let directory = await realpath(path);
   while (true) {
-    if (await isJjWorkspace(directory)) return realpath((await run(["jj", "root", "--no-pager"], { cwd: directory })).trim());
+    if (await isJjWorkspace(directory))
+      return realpath((await run(["jj", "root", "--no-pager"], { cwd: directory })).trim());
     if (await stat(join(directory, ".git")).catch(() => undefined)) break;
     const parent = dirname(directory);
     if (parent === directory) break;

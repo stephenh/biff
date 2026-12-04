@@ -10,7 +10,10 @@ import { backgroundSaves } from "./optimisticSave";
 export function useSaveFeedback(scope: string, label: string, retry: () => void) {
   const current = useRef({ label, retry });
   current.current = { label, retry };
-  const receipts = useSyncExternalStore((listener) => backgroundSaves.subscribe(listener), () => backgroundSaves.getSnapshot());
+  const receipts = useSyncExternalStore(
+    (listener) => backgroundSaves.subscribe(listener),
+    () => backgroundSaves.getSnapshot(),
+  );
   const id = `foreground:${scope}`;
   const receipt = receipts.find((entry) => entry.id === id);
 
@@ -18,13 +21,27 @@ export function useSaveFeedback(scope: string, label: string, retry: () => void)
   function setBusy(busy: boolean) {
     const previous = backgroundSaves.getSnapshot().find((entry) => entry.id === id);
     if (!busy && previous?.status === "error") return;
-    backgroundSaves.update({ id, scope, label: current.current.label, status: busy ? "saving" : "saved", savedAt: busy ? undefined : Date.now(), retry: () => current.current.retry() });
+    backgroundSaves.update({
+      id,
+      scope,
+      label: current.current.label,
+      status: busy ? "saving" : "saved",
+      savedAt: busy ? undefined : Date.now(),
+      retry: () => current.current.retry(),
+    });
   }
 
   /** Validation can fail before a request starts, so it also needs a durable receipt. */
   function setError(error: string) {
     if (!error) return;
-    backgroundSaves.update({ id, scope, label: current.current.label, status: "error", error, retry: () => current.current.retry() });
+    backgroundSaves.update({
+      id,
+      scope,
+      label: current.current.label,
+      status: "error",
+      error,
+      retry: () => current.current.retry(),
+    });
   }
 
   return { busy: receipt?.status === "saving", error: receipt?.error ?? "", setBusy, setError };

@@ -5,7 +5,10 @@ import { backgroundSaves } from "./optimisticSave";
 export function useOptimisticSave<Value>(scope: string, saved: ReadonlyMap<string, Value>) {
   const queue = useMemo(() => backgroundSaves.queue<Value>(scope), [scope]);
   const loadedScope = useRef<string | undefined>(undefined);
-  const version = useSyncExternalStore((listener) => queue.subscribe(listener), () => queue.version);
+  const version = useSyncExternalStore(
+    (listener) => queue.subscribe(listener),
+    () => queue.version,
+  );
   useLayoutEffect(() => {
     const fresh = loadedScope.current !== scope && saved.size > 0;
     queue.reconcile(saved, fresh);

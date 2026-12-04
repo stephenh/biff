@@ -58,7 +58,7 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 [![The Needs Review inbox with triage tabs, author filters, unread reply badges, and PR review and CI status](docs/screenshots/pr-inbox.png)](docs/screenshots/pr-inbox.png)
 
-### 6. Local Reviews with Agents 
+### 6. Local Reviews with Agents
 
 Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your local machine, as a `jj diff` / `git diff` replacement.
 

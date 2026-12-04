@@ -10,7 +10,10 @@ import { useStableCallback } from "./useStableCallback";
  */
 export function useDiffVirtualizer(beforeMeasure?: () => void) {
   const typography = useContext(ReadingTypographyContext);
-  const virtualMetrics = useMemo(() => ({ ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: Math.round(typography.size * 1.6) }), [typography.size]);
+  const virtualMetrics = useMemo(
+    () => ({ ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: Math.round(typography.size * 1.6) }),
+    [typography.size],
+  );
   const viewport = useRef<HTMLDivElement>(null);
   const diffInstance = useRef<VirtualizedFileDiff | undefined>(undefined);
   const [virtualizer] = useState(() => new Virtualizer({ overscrollSize: 600 }));

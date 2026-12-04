@@ -53,7 +53,9 @@ export function useReviewNavigation(options: NavigationOptions) {
     // needs popstate even when only the hash or entry ID changed.
     const events = ["popstate", "pushState", "replaceState", "hashchange"];
     for (const event of events) window.addEventListener(event, locationChanged);
-    return () => { for (const event of events) window.removeEventListener(event, locationChanged); };
+    return () => {
+      for (const event of events) window.removeEventListener(event, locationChanged);
+    };
   }, [scope, locationChanged]);
 
   /** Keep the last rendered source coordinate without touching the URL or Forward. */
@@ -90,20 +92,32 @@ export function useReviewNavigation(options: NavigationOptions) {
     writing.current = true;
     try {
       window.history.replaceState({ ...window.history.state, [stateKey]: entryId.current }, "");
-    } finally { lastLocation.current = locationKey(); writing.current = false; }
+    } finally {
+      lastLocation.current = locationKey();
+      writing.current = false;
+    }
   }
 
   /** Own writes move the viewer directly; their URL events must not restore it twice. */
   function write(target: ReviewNavigationTarget, replace: boolean) {
     const fileIndex = options.files.findIndex((file) => file.name === target.path);
     if (fileIndex < 0) return;
-    const anchor = target.line ? `#${target.line.side === "LEFT" ? "L" : "R"}${target.line.line}` : "";
+    const anchor = target.line
+      ? `#${target.line.side === "LEFT" ? "L" : "R"}${target.line.line}`
+      : "";
     const url = `${options.base}/f/${encodeURIComponent(options.routeNames[fileIndex])}${options.search}${anchor}`;
     writing.current = true;
     try {
       const state = replace ? window.history.state : null;
-      window.history[replace ? "replaceState" : "pushState"]({ ...state, [stateKey]: entryId.current }, "", url);
-    } finally { lastLocation.current = locationKey(); writing.current = false; }
+      window.history[replace ? "replaceState" : "pushState"](
+        { ...state, [stateKey]: entryId.current },
+        "",
+        url,
+      );
+    } finally {
+      lastLocation.current = locationKey();
+      writing.current = false;
+    }
   }
 
   return { initialTarget, remember, jump, syncFile };
@@ -111,14 +125,23 @@ export function useReviewNavigation(options: NavigationOptions) {
 
 /** Limit an old, still-mounted viewer to its own review and comparison. */
 function inScope(options: NavigationOptions): boolean {
-  return Boolean(options.base) && reviewFileRoute(window.location.pathname)?.base === options.base
-    && window.location.search === options.search;
+  return (
+    Boolean(options.base) &&
+    reviewFileRoute(window.location.pathname)?.base === options.base &&
+    window.location.search === options.search
+  );
 }
 
 /** Ignore foreign or malformed history state. */
 function readEntryId(): string | undefined {
   const state: unknown = window.history.state;
-  if (state && typeof state === "object" && stateKey in state && typeof state[stateKey] === "string") return state[stateKey];
+  if (
+    state &&
+    typeof state === "object" &&
+    stateKey in state &&
+    typeof state[stateKey] === "string"
+  )
+    return state[stateKey];
 }
 
 /** Same-URL entries are distinct, but popstate and hashchange can describe the same entry. */

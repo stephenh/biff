@@ -31,7 +31,10 @@ export type ReviewRef = typeof ReviewRef.infer;
  *
  * Unlike `ReviewRef`, a jj change ID is not accepted: discussions and reconciliation belong to a review lifetime.
  */
-export const DurableReviewRef = PullRequestRef.or({ workspace: "string > 0", id: /^[a-f0-9]{64}$/ });
+export const DurableReviewRef = PullRequestRef.or({
+  workspace: "string > 0",
+  id: /^[a-f0-9]{64}$/,
+});
 export type DurableReviewRef = typeof DurableReviewRef.infer;
 
 /**
@@ -55,7 +58,10 @@ export async function ensureReviewId(ctx: ProcedureContext, ref: ReviewRef): Pro
 }
 
 /** The lifetime a request names, if it has one. Reads use this, so looking never creates a lifetime. */
-export async function findReviewId(ctx: ProcedureContext, ref: ReviewRef): Promise<ReviewId | undefined> {
+export async function findReviewId(
+  ctx: ProcedureContext,
+  ref: ReviewRef,
+): Promise<ReviewId | undefined> {
   return findAliasReviewId(ctx, await reviewAlias(ctx, ref));
 }
 
@@ -67,9 +73,14 @@ export async function ensureAliasReviewId(ctx: ProcedureContext, alias: string):
 }
 
 /** `findReviewId` for an alias the procedure already holds. */
-export async function findAliasReviewId(ctx: ProcedureContext, alias: string): Promise<ReviewId | undefined> {
+export async function findAliasReviewId(
+  ctx: ProcedureContext,
+  alias: string,
+): Promise<ReviewId | undefined> {
   // Serialize behind admitted writes, so a lifetime created by an earlier request is visible.
-  const review = await ctx.services.storage.serialize("review", async () => findReview(ctx.services.storage.db, alias));
+  const review = await ctx.services.storage.serialize("review", async () =>
+    findReview(ctx.services.storage.db, alias),
+  );
   if (review) ctx.resolvedReviews.add(review.id);
   return review?.id;
 }

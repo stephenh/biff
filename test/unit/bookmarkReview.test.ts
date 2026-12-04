@@ -28,16 +28,26 @@ describe("bookmarkReview", () => {
     workspaces = new Workspaces(storage);
     id = (await workspaces.add(directory)).id;
   });
-  afterEach(async () => { await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterEach(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   /** Run JJ against the isolated workspace. */
-  function jj(...args: string[]) { return runCommand(["jj", ...args], { cwd: directory }); }
+  function jj(...args: string[]) {
+    return runCommand(["jj", ...args], { cwd: directory });
+  }
 
   test("all changes loads full source from the trunk base across multiple commits", async () => {
     // Given a bookmark containing two commits
     const review = await workspaces.bookmarkReview(id);
     // When full source is loaded for its aggregate diff
-    const contents = await workspaces.contents(id, review.selected.commit_id, "file.ts", review.base!.commit_id);
+    const contents = await workspaces.contents(
+      id,
+      review.selected.commit_id,
+      "file.ts",
+      review.base!.commit_id,
+    );
     // Then the old source precedes both edits
     expect(contents.oldFile.contents).toBe("const first = 0;\nconst second = 0;\n");
   });
@@ -68,7 +78,12 @@ describe("bookmarkReview", () => {
     // Given a stacked bookmark with its first commit as the parent base
     const all = await workspaces.bookmarkReview(id, "feature/test");
     // When the parent commit is chosen as the base
-    const review = await workspaces.bookmarkReview(id, "feature/test", "all", all.revisions[1].commit_id);
+    const review = await workspaces.bookmarkReview(
+      id,
+      "feature/test",
+      "all",
+      all.revisions[1].commit_id,
+    );
     // Then only the tip commit belongs to the review
     expect(review.revisions.map((entry) => entry.commit_id)).toEqual([all.tip!.commit_id]);
   });
@@ -115,7 +130,9 @@ describe("bookmarkReview", () => {
     const review = await workspaces.bookmarkReview(id, "feature/test", "all", "main");
 
     // Then both feature commits remain in the review
-    expect(review.revisions.map((entry) => entry.commit_id)).toEqual(all.revisions.map((entry) => entry.commit_id));
+    expect(review.revisions.map((entry) => entry.commit_id)).toEqual(
+      all.revisions.map((entry) => entry.commit_id),
+    );
   });
 
   test("an empty working commit above a bookmark opens its full range against main", async () => {
@@ -126,7 +143,11 @@ describe("bookmarkReview", () => {
     const review = await workspaces.bookmarkReview(id);
 
     // Then its inferred bookmark and base describe the full feature range
-    expect(review).toMatchObject({ bookmark: "feature/test", baseLabel: "main", revisions: [{}, {}] });
+    expect(review).toMatchObject({
+      bookmark: "feature/test",
+      baseLabel: "main",
+      revisions: [{}, {}],
+    });
   });
 
   test("explicit WIP still compares working changes against the parent bookmark", async () => {
@@ -181,13 +202,20 @@ describe("bookmarkReview", () => {
   test("starting an agent review selects @ instead of the parent bookmark", async () => {
     // Given the /biff startup API and an empty working commit above the feature
     await jj("new");
-    const caller = createCaller({ services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage } });
+    const caller = createCaller({
+      services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage },
+    });
 
     // When /biff starts its review without an explicit revision
-    const review = await caller.agentReview.start({ path: directory, agentSession: "bookmark-inference-test" });
+    const review = await caller.agentReview.start({
+      path: directory,
+      agentSession: "bookmark-inference-test",
+    });
 
     // Then the agent review opens only the working commit above the feature
-    expect(review).toMatchObject({ snapshot: { bookmark: "", baseLabel: "feature/test", revisions: [{}], patch: "" } });
+    expect(review).toMatchObject({
+      snapshot: { bookmark: "", baseLabel: "feature/test", revisions: [{}], patch: "" },
+    });
   });
 
   test("an explicit main base uses the fork point when main has advanced", async () => {
@@ -229,10 +257,18 @@ describe("bookmarkReview", () => {
     // When the agent edits @ and refreshes its review
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
     const refreshed = await caller.agentReview.refresh({ id: session.id });
-    const contents = await workspaces.contents(id, refreshed.snapshot.selected.commit_id, "file.ts", refreshed.snapshot.base!.commit_id);
+    const contents = await workspaces.contents(
+      id,
+      refreshed.snapshot.selected.commit_id,
+      "file.ts",
+      refreshed.snapshot.base!.commit_id,
+    );
 
     // Then the reviewed range includes both the original feature and the new agent edit
-    expect(contents).toEqual({ oldFile: { name: "file.ts", contents: "const first = 0;\nconst second = 0;\n" }, newFile: { name: "file.ts", contents: "const first = 1;\nconst second = 3;\n" } });
+    expect(contents).toEqual({
+      oldFile: { name: "file.ts", contents: "const first = 0;\nconst second = 0;\n" },
+      newFile: { name: "file.ts", contents: "const first = 1;\nconst second = 3;\n" },
+    });
   });
 
   test("following working edits preserves the inferred bookmark's durable identity", async () => {
@@ -302,7 +338,9 @@ describe("bookmarkReview", () => {
     await jj("new");
     const caller = collaborationCaller();
     const session = await inferredSession();
-    await new Reviews(storage).update(session.id, false, (review) => { delete review.snapshot.followWorkingCopy; });
+    await new Reviews(storage).update(session.id, false, (review) => {
+      delete review.snapshot.followWorkingCopy;
+    });
 
     // When the agent edits @ and refreshes that existing session
     await writeFile(`${directory}/file.ts`, "updatedLegacyReview();\n");
@@ -321,7 +359,12 @@ describe("bookmarkReview", () => {
     const session = await caller.agentReview.start({ path: directory });
 
     // When the toolbar opens the working commit from that range
-    const review = await caller.workspaces.review({ id, bookmark: "feature/test", changes: session.snapshot.selected.change_id, follow: true });
+    const review = await caller.workspaces.review({
+      id,
+      bookmark: "feature/test",
+      changes: session.snapshot.selected.change_id,
+      follow: true,
+    });
 
     // Then the selected commit is still part of the range
     expect(review).toMatchObject({ selected: { commit_id: session.snapshot.selected.commit_id } });
@@ -352,12 +395,17 @@ describe("bookmarkReview", () => {
   /** Preserve coverage for inferred sessions created before startup defaulted to @. */
   async function inferredSession() {
     const snapshot = await workspaces.bookmarkReview(id);
-    return new Reviews(storage).start(await prepareLocalReview(storage, snapshot, new GitHub(), workspaces), "legacy-inferred-agent");
+    return new Reviews(storage).start(
+      await prepareLocalReview(storage, snapshot, new GitHub(), workspaces),
+      "legacy-inferred-agent",
+    );
   }
 
   /** Exercise startup, durable identity preparation, and refresh through the actual session procedures. */
   function collaborationCaller() {
-    return createCaller({ services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage } });
+    return createCaller({
+      services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage },
+    });
   }
 });
 import { prepareLocalReview } from "../../server/localReview";

@@ -40,13 +40,35 @@ describe("localReviews", () => {
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, fetch: api });
     biff = biffClient(server.url.origin);
     // Serve source through Vite so fresh checkouts do not need a pre-existing dist/.
-    uiServer = Bun.spawn(["bun", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5176", "--strictPort"], { cwd: new URL("../..", import.meta.url).pathname, env: { ...process.env, BIFF_PORT: String(server.port) }, stdout: "ignore", stderr: "inherit" });
+    uiServer = Bun.spawn(
+      [
+        "bun",
+        "node_modules/vite/bin/vite.js",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5176",
+        "--strictPort",
+      ],
+      {
+        cwd: new URL("../..", import.meta.url).pathname,
+        env: { ...process.env, BIFF_PORT: String(server.port) },
+        stdout: "ignore",
+        stderr: "inherit",
+      },
+    );
     for (let attempt = 0; attempt < 100; attempt++) {
       if (uiServer.exitCode !== null) throw new Error("Review test UI exited");
-      try { if ((await fetch(uiOrigin)).ok) break; } catch { /* Vite is starting. */ }
+      try {
+        if ((await fetch(uiOrigin)).ok) break;
+      } catch {
+        /* Vite is starting. */
+      }
       await Bun.sleep(50);
     }
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
   });
   beforeEach(async () => {
     await writeFile(join(repo, "example.ts"), "export const value = 2;\n");
@@ -56,7 +78,14 @@ describe("localReviews", () => {
     await startReview(workspace.id);
     review = await biff.agentReview.start.mutate({ path: repo, agentSession: crypto.randomUUID() });
   });
-  afterAll(async () => { await browser?.close(); uiServer?.kill(); await uiServer?.exited; await server?.stop(true); await storage.close(); await rm(directory, { recursive: true, force: true }); });
+  afterAll(async () => {
+    await browser?.close();
+    uiServer?.kill();
+    await uiServer?.exited;
+    await server?.stop(true);
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   /** Start a fresh review lifetime for the working copy's default bookmark, as the toolbar's New review does. */
   async function startReview(id: string): Promise<void> {
@@ -65,7 +94,15 @@ describe("localReviews", () => {
 
   /** Post an anchored comment through real JJ content lookup. */
   async function comment(body = "Please explain this value") {
-    return biff.agentReview.createThread.mutate({ id: review.id, path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, baseCommitId: review.snapshot.base?.commit_id, body });
+    return biff.agentReview.createThread.mutate({
+      id: review.id,
+      path: "example.ts",
+      side: "RIGHT",
+      line: 1,
+      commitId: review.snapshot.selected.commit_id,
+      baseCommitId: review.snapshot.base?.commit_id,
+      body,
+    });
   }
 
   test("posted comments survive daemon restart with their original code excerpt", async () => {
@@ -74,16 +111,38 @@ describe("localReviews", () => {
     // When the store is reopened
     const restored = await new Reviews(storage).get(review.id);
     // Then the original immutable anchor and message remain available
-    expect(restored.threads[0]).toMatchObject({ anchor: { path: "example.ts", side: "RIGHT", line: 1, commitId: review.snapshot.selected.commit_id, excerpt: "export const value = 2;\n" }, messages: [{ author: "user", body: "Please explain this value" }] });
+    expect(restored.threads[0]).toMatchObject({
+      anchor: {
+        path: "example.ts",
+        side: "RIGHT",
+        line: 1,
+        commitId: review.snapshot.selected.commit_id,
+        excerpt: "export const value = 2;\n",
+      },
+      messages: [{ author: "user", body: "Please explain this value" }],
+    });
   });
 
   test("concurrent replies do not overwrite one another", async () => {
     // Given a posted thread
     const posted = await comment();
     // When two clients reply concurrently
-    await Promise.all(["One", "Two"].map((body) => biff.agentReview.reply.mutate({ id: review.id, threadId: posted.threads[0].id, body, author: "agent" })));
+    await Promise.all(
+      ["One", "Two"].map((body) =>
+        biff.agentReview.reply.mutate({
+          id: review.id,
+          threadId: posted.threads[0].id,
+          body,
+          author: "agent",
+        }),
+      ),
+    );
     // Then both messages are persisted
-    expect((await biff.agentReview.get.query({ id: review.id })).threads[0].messages.map((message) => message.body).sort()).toEqual(["One", "Please explain this value", "Two"]);
+    expect(
+      (await biff.agentReview.get.query({ id: review.id })).threads[0].messages
+        .map((message) => message.body)
+        .sort(),
+    ).toEqual(["One", "Please explain this value", "Two"]);
   });
 
   test("waiting delivers a newly posted comment without consuming it", async () => {
@@ -93,18 +152,30 @@ describe("localReviews", () => {
     await comment("Change this");
     const delivered = await waiting;
     // Then delivery has not acknowledged the feedback
-    expect(delivered).toMatchObject({ acknowledged: 0, humanSequence: 1, threads: [{ messages: [{ body: "Change this" }] }] });
+    expect(delivered).toMatchObject({
+      acknowledged: 0,
+      humanSequence: 1,
+      threads: [{ messages: [{ body: "Change this" }] }],
+    });
   });
 
   test("acknowledging an older batch does not skip a concurrent user reply", async () => {
     // Given an agent handling the first feedback batch
     const first = await comment();
     // And a user reply arriving before the agent acknowledges that batch
-    await biff.agentReview.reply.mutate({ id: review.id, threadId: first.threads[0].id, author: "user", body: "Also check zero" });
+    await biff.agentReview.reply.mutate({
+      id: review.id,
+      threadId: first.threads[0].id,
+      author: "user",
+      body: "Also check zero",
+    });
     // When the original batch is acknowledged
     await biff.agentReview.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
     // Then the newer feedback is still delivered
-    expect(await biff.agentReview.wait.query({ id: review.id })).toMatchObject({ acknowledged: 1, humanSequence: 2 });
+    expect(await biff.agentReview.wait.query({ id: review.id })).toMatchObject({
+      acknowledged: 1,
+      humanSequence: 2,
+    });
   });
 
   test("agent replies do not wake the agent as new user feedback", async () => {
@@ -112,7 +183,12 @@ describe("localReviews", () => {
     const first = await comment();
     await biff.agentReview.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
     // When the agent replies
-    const replied = await biff.agentReview.reply.mutate({ id: review.id, threadId: first.threads[0].id, author: "agent", body: "Fixed" });
+    const replied = await biff.agentReview.reply.mutate({
+      id: review.id,
+      threadId: first.threads[0].id,
+      author: "agent",
+      body: "Fixed",
+    });
     // Then the user-feedback cursor stays acknowledged
     expect(replied.humanSequence).toBe(replied.acknowledged);
   });
@@ -142,7 +218,10 @@ describe("localReviews", () => {
     // Given an existing review with feedback
     await comment();
     // When the same conversation starts again
-    const resumed = await biff.agentReview.start.mutate({ path: repo, agentSession: review.agentSession });
+    const resumed = await biff.agentReview.start.mutate({
+      path: repo,
+      agentSession: review.agentSession,
+    });
     // Then it retains the review identity
     expect(resumed.id).toBe(review.id);
   });
@@ -171,17 +250,33 @@ describe("localReviews", () => {
       const posted = await biff.agentReview.get.query({ id: review.id });
       await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 1$/ }).click();
       const cli = new URL("../../bin/biff.ts", import.meta.url).pathname;
-      const child = Bun.spawn(["bun", cli, "review", "reply", review.id, posted.threads[0].id, "--body", "It is the new default"], { env: { ...process.env, BIFF_PORT: String(server.port) }, stdout: "pipe", stderr: "pipe" });
+      const child = Bun.spawn(
+        [
+          "bun",
+          cli,
+          "review",
+          "reply",
+          review.id,
+          posted.threads[0].id,
+          "--body",
+          "It is the new default",
+        ],
+        { env: { ...process.env, BIFF_PORT: String(server.port) }, stdout: "pipe", stderr: "pipe" },
+      );
       await new Response(child.stdout).text();
-      if (await child.exited !== 0) throw new Error(await new Response(child.stderr).text());
+      if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
       // Then the reply appears through the live event stream without a page reload
       await browserExpect(page.getByText("It is the new default", { exact: true })).toBeVisible();
-    } finally { await page.close(); }
+    } finally {
+      await page.close();
+    }
   }, 20_000);
 
   test("old review sessions are pruned when another review starts", async () => {
     // Given an abandoned review
-    storage.db.query("UPDATE agent_sessions SET updated_at=? WHERE id=?").run(new Date(Date.now() - 8 * 86400_000).toISOString(), review.id);
+    storage.db
+      .query("UPDATE agent_sessions SET updated_at=? WHERE id=?")
+      .run(new Date(Date.now() - 8 * 86400_000).toISOString(), review.id);
     // When a fresh review starts
     await biff.agentReview.start.mutate({ path: repo });
     // Then the expired session is gone
@@ -192,7 +287,15 @@ describe("localReviews", () => {
     // Given posted feedback for an OpenCode conversation
     await comment();
     // When host admission fails
-    await forwardReview({ review, signal: new AbortController().signal, read: () => biff.agentReview.get.query({ id: review.id }), acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }), deliver: async () => { throw new Error("Host disconnected"); } }).catch(() => {});
+    await forwardReview({
+      review,
+      signal: new AbortController().signal,
+      read: () => biff.agentReview.get.query({ id: review.id }),
+      acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+      deliver: async () => {
+        throw new Error("Host disconnected");
+      },
+    }).catch(() => {});
     // Then the batch remains unacknowledged
     expect((await biff.agentReview.get.query({ id: review.id })).acknowledged).toBe(0);
   });
@@ -203,13 +306,22 @@ describe("localReviews", () => {
     const prompts: FeedbackPrompt[] = [];
     // When admission succeeds but its response is lost, followed by retry
     for (let attempt = 0; attempt < 2; attempt++) {
-      await forwardReview({ review, signal: new AbortController().signal, read: () => biff.agentReview.get.query({ id: review.id }), acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }), deliver: async (prompt) => {
-        prompts.push(prompt);
-        if (attempt === 0) throw new Error("Response lost after admission");
-      } }).catch(() => {});
+      await forwardReview({
+        review,
+        signal: new AbortController().signal,
+        read: () => biff.agentReview.get.query({ id: review.id }),
+        acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+        deliver: async (prompt) => {
+          prompts.push(prompt);
+          if (attempt === 0) throw new Error("Response lost after admission");
+        },
+      }).catch(() => {});
     }
     // Then the host can deduplicate the retry by ID
-    expect(prompts.map((prompt) => prompt.id)).toEqual([`msg_biff_${review.id}_1`, `msg_biff_${review.id}_1`]);
+    expect(prompts.map((prompt) => prompt.id)).toEqual([
+      `msg_biff_${review.id}_1`,
+      `msg_biff_${review.id}_1`,
+    ]);
   });
 
   test("the bridge acknowledges only its admitted batch when more feedback arrives", async () => {
@@ -217,12 +329,25 @@ describe("localReviews", () => {
     const posted = await comment();
     const controller = new AbortController();
     // When another user reply arrives during admission
-    await forwardReview({ review, signal: controller.signal, read: () => biff.agentReview.get.query({ id: review.id }), acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }), deliver: async () => {
-      await biff.agentReview.reply.mutate({ id: review.id, threadId: posted.threads[0].id, body: "One more thing" });
-      controller.abort();
-    } });
+    await forwardReview({
+      review,
+      signal: controller.signal,
+      read: () => biff.agentReview.get.query({ id: review.id }),
+      acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+      deliver: async () => {
+        await biff.agentReview.reply.mutate({
+          id: review.id,
+          threadId: posted.threads[0].id,
+          body: "One more thing",
+        });
+        controller.abort();
+      },
+    });
     // Then the next batch is still unacknowledged
-    expect(await biff.agentReview.get.query({ id: review.id })).toMatchObject({ acknowledged: 1, humanSequence: 2 });
+    expect(await biff.agentReview.get.query({ id: review.id })).toMatchObject({
+      acknowledged: 1,
+      humanSequence: 2,
+    });
   });
 
   test("attached collaboration uses workspace revision navigation", async () => {
@@ -232,8 +357,12 @@ describe("localReviews", () => {
       // When the link is opened
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
       // Then the shared workspace revision picker is available
-      await browserExpect(page.getByRole("combobox", { name: "Changes", exact: true })).toHaveValue("all");
-    } finally { await page.close(); }
+      await browserExpect(page.getByRole("combobox", { name: "Changes", exact: true })).toHaveValue(
+        "all",
+      );
+    } finally {
+      await page.close();
+    }
   });
 
   test("completion in a workspace is shared with its attached collaboration session", async () => {
@@ -244,14 +373,22 @@ describe("localReviews", () => {
       await page.goto(workspace);
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
 
       // When the same workspace is opened with collaboration attached
       await page.goto(`${workspace}?review=${review.id}`);
 
       // Then both entry points use the same durable completion
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
-    } finally { await page.close(); }
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
+    } finally {
+      await page.close();
+    }
   });
 
   test("reloading collaboration picks up edits and preserves completion", async () => {
@@ -261,22 +398,35 @@ describe("localReviews", () => {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
 
       // And another file is edited while the reviewed edit stays unchanged
       await writeFile(join(repo, "other.ts"), "export const other = true;\n");
 
       // When the browser tab is reloaded
       await page.reload();
-      await browserExpect.poll(async () => (await biff.agentReview.get.query({ id: review.id })).snapshot.selected.commit_id).not.toBe(review.snapshot.selected.commit_id);
+      await browserExpect
+        .poll(
+          async () =>
+            (await biff.agentReview.get.query({ id: review.id })).snapshot.selected.commit_id,
+        )
+        .not.toBe(review.snapshot.selected.commit_id);
       const refreshed = await biff.agentReview.get.query({ id: review.id });
       await page.getByTitle(refreshed.snapshot.selected.commit_id, { exact: true }).waitFor();
       // Reload keeps the original edit selected even when another file now needs review.
       await page.getByLabel("Current file").filter({ hasText: "example.ts" }).waitFor();
 
       // Then completion remains visible in the shared workspace viewer
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
-    } finally { await page.close(); }
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
+    } finally {
+      await page.close();
+    }
   });
 
   test("reviewing a local file persists all of its blocks across reload", async () => {
@@ -289,12 +439,20 @@ describe("localReviews", () => {
 
       // When the whole file is reviewed and the page reloads
       await page.getByRole("button", { name: "File reviewed" }).click();
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
       await page.reload();
 
       // Then every block remains reviewed
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "1 of 1 changes reviewed");
-    } finally { await page.close(); }
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "1 of 1 changes reviewed",
+      );
+    } finally {
+      await page.close();
+    }
   });
 
   test("unmarking a reviewed file clears its block approvals", async () => {
@@ -306,14 +464,22 @@ describe("localReviews", () => {
       await page.locator("[data-biff-focused]").waitFor();
       await browserExpect(page.getByRole("button", { name: "File reviewed" })).toBeEnabled();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByRole("button", { name: "File reviewed" })).toHaveAttribute("aria-pressed", "true");
+      await browserExpect(page.getByRole("button", { name: "File reviewed" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
 
       // When the file is marked unreviewed
       await page.getByRole("button", { name: "File reviewed" }).click();
 
       // Then its blocks need review again
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute("aria-valuetext", "0 of 1 changes reviewed");
-    } finally { await page.close(); }
+      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "0 of 1 changes reviewed",
+      );
+    } finally {
+      await page.close();
+    }
   });
 
   test("ordinary bookmark reviews can save visibly local comments", async () => {
@@ -334,8 +500,12 @@ describe("localReviews", () => {
       await page.getByRole("button", { name: "example.ts:1 · Open", exact: true }).click();
 
       // Then the saved thread explicitly says it has not been published
-      await browserExpect(page.getByRole("dialog").getByText("Local", { exact: true }).first()).toBeVisible();
-    } finally { await page.close(); }
+      await browserExpect(
+        page.getByRole("dialog").getByText("Local", { exact: true }).first(),
+      ).toBeVisible();
+    } finally {
+      await page.close();
+    }
   });
 
   test("a local comment edit survives reloading the bookmark", async () => {
@@ -349,15 +519,21 @@ describe("localReviews", () => {
 
       // When the user edits it and reloads
       await page.getByRole("button", { name: "Edit", exact: true }).click();
-      await page.getByRole("textbox", { name: "Edit comment", exact: true }).fill("Updated local note.");
+      await page
+        .getByRole("textbox", { name: "Edit comment", exact: true })
+        .fill("Updated local note.");
       await page.getByRole("button", { name: "Save changes", exact: true }).click();
-      await page.getByRole("textbox", { name: "Edit comment", exact: true }).waitFor({ state: "detached" });
+      await page
+        .getByRole("textbox", { name: "Edit comment", exact: true })
+        .waitFor({ state: "detached" });
       await page.reload();
       await page.getByRole("button", { name: "Local comments (1)", exact: true }).click();
 
       // Then the saved thread contains the revised body
       await browserExpect(page.getByText("Updated local note.", { exact: true })).toBeVisible();
-    } finally { await page.close(); }
+    } finally {
+      await page.close();
+    }
   });
 
   test("an agent-session comment can be deleted from its dialog", async () => {
@@ -374,32 +550,47 @@ describe("localReviews", () => {
 
       // Then the agent's saved discussion no longer contains the thread
       expect((await biff.agentReview.get.query({ id: review.id })).threads).toEqual([]);
-    } finally { await page.close(); }
+    } finally {
+      await page.close();
+    }
   });
 
-  test.each(["working copy", "agent review"])("%s places the comment overlay beside the focused line", async (view) => {
-    // Given a multi-line working diff with room below the focused line for a composer
-    await writeFile(join(repo, "example.ts"), Array.from({ length: 30 }, (_, i) => `export const value${i} = ${i};`).join("\n") + "\n");
-    await biff.agentReview.refresh.mutate({ id: review.id });
-    // This checks dialog placement, not spring timing; cached renders can reach it mid-animation.
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1400 }, reducedMotion: "reduce" });
-    try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}${view === "agent review" ? `?review=${review.id}` : ""}`);
-      await browserExpect(page.locator("[data-biff-focused]")).toBeVisible();
-      // And keyboard navigation has selected a line below the first diff row
-      for (let i = 0; i < 8; i++) await page.keyboard.press("j");
-      const line = await page.locator("[data-biff-focused]").boundingBox();
+  test.each(["working copy", "agent review"])(
+    "%s places the comment overlay beside the focused line",
+    async (view) => {
+      // Given a multi-line working diff with room below the focused line for a composer
+      await writeFile(
+        join(repo, "example.ts"),
+        Array.from({ length: 30 }, (_, i) => `export const value${i} = ${i};`).join("\n") + "\n",
+      );
+      await biff.agentReview.refresh.mutate({ id: review.id });
+      // This checks dialog placement, not spring timing; cached renders can reach it mid-animation.
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 1400 },
+        reducedMotion: "reduce",
+      });
+      try {
+        await page.goto(
+          `${uiOrigin}/workspaces/${review.snapshot.workspace.id}${view === "agent review" ? `?review=${review.id}` : ""}`,
+        );
+        await browserExpect(page.locator("[data-biff-focused]")).toBeVisible();
+        // And keyboard navigation has selected a line below the first diff row
+        for (let i = 0; i < 8; i++) await page.keyboard.press("j");
+        const line = await page.locator("[data-biff-focused]").boundingBox();
 
-      // When the user opens a comment on that line
-      await page.keyboard.press("c");
-      await browserExpect(page.getByRole("dialog")).toBeVisible();
-      const overlay = await page.getByRole("dialog").boundingBox();
+        // When the user opens a comment on that line
+        await page.keyboard.press("c");
+        await browserExpect(page.getByRole("dialog")).toBeVisible();
+        const overlay = await page.getByRole("dialog").boundingBox();
 
-      // Then the overlay starts just below the selected row instead of at a fixed page offset.
-      // commentOverlayStyle leaves an 8px gap so the dialog never touches the source line.
-      expect(overlay!.y).toBeCloseTo(line!.y + line!.height + 8, 0);
-    } finally { await page.close(); }
-  });
+        // Then the overlay starts just below the selected row instead of at a fixed page offset.
+        // commentOverlayStyle leaves an 8px gap so the dialog never touches the source line.
+        expect(overlay!.y).toBeCloseTo(line!.y + line!.height + 8, 0);
+      } finally {
+        await page.close();
+      }
+    },
+  );
   test("the same conversation starts a new session for a new review lifetime", async () => {
     // Given an unfinished session with feedback on the old review lifetime
     await comment();
@@ -408,7 +599,10 @@ describe("localReviews", () => {
     await startReview(review.snapshot.workspace.id);
 
     // When the same conversation invokes Biff again
-    const started = await biff.agentReview.start.mutate({ path: repo, agentSession: review.agentSession });
+    const started = await biff.agentReview.start.mutate({
+      path: repo,
+      agentSession: review.agentSession,
+    });
 
     // Then the previous session is not resumed
     expect(started.id).not.toEqual(review.id);
@@ -418,7 +612,11 @@ describe("localReviews", () => {
     // Given an unfinished review on the first bookmark
     await runCommand(["jj", "bookmark", "create", "first-review", "-r", "@"], { cwd: repo });
     try {
-      review = await biff.agentReview.start.mutate({ path: repo, bookmark: "first-review", agentSession: review.agentSession });
+      review = await biff.agentReview.start.mutate({
+        path: repo,
+        bookmark: "first-review",
+        agentSession: review.agentSession,
+      });
       await comment();
 
       // And the conversation has moved on to a second bookmarked change
@@ -427,12 +625,18 @@ describe("localReviews", () => {
       await runCommand(["jj", "bookmark", "create", "second-review", "-r", "@"], { cwd: repo });
 
       // When the same conversation invokes Biff again
-      const started = await biff.agentReview.start.mutate({ path: repo, bookmark: "second-review", agentSession: review.agentSession });
+      const started = await biff.agentReview.start.mutate({
+        path: repo,
+        bookmark: "second-review",
+        agentSession: review.agentSession,
+      });
 
       // Then it opens the new bookmark with its own discussion
       expect(started).toMatchObject({ snapshot: { bookmark: "second-review" }, threads: [] });
     } finally {
-      await runCommand(["jj", "bookmark", "delete", "first-review", "second-review"], { cwd: repo });
+      await runCommand(["jj", "bookmark", "delete", "first-review", "second-review"], {
+        cwd: repo,
+      });
     }
   });
 
@@ -440,7 +644,9 @@ describe("localReviews", () => {
     // Given a collaborative review with an active event stream
     const page = await browser.newPage();
     try {
-      const connected = page.waitForResponse((response) => response.url().startsWith(`${uiOrigin}/api/trpc/agentReview.updates`));
+      const connected = page.waitForResponse((response) =>
+        response.url().startsWith(`${uiOrigin}/api/trpc/agentReview.updates`),
+      );
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
       const stream = (await connected).request();
 
@@ -460,8 +666,12 @@ describe("localReviews", () => {
       });
 
       // Then the comment that arrived while away appears without reloading
-      await browserExpect(page.getByRole("button", { name: "Discussion (1)", exact: true })).toBeVisible();
-    } finally { await page.close(); }
+      await browserExpect(
+        page.getByRole("button", { name: "Discussion (1)", exact: true }),
+      ).toBeVisible();
+    } finally {
+      await page.close();
+    }
   });
 
   test("a saved diff opens before the event stream or working-copy refresh responds", async () => {
@@ -470,18 +680,27 @@ describe("localReviews", () => {
     const release = Promise.withResolvers<void>();
     const refreshing = Promise.withResolvers<void>();
     try {
-      await page.route("**/api/trpc/agentReview.updates**", async () => { await release.promise; });
+      await page.route("**/api/trpc/agentReview.updates**", async () => {
+        await release.promise;
+      });
       await page.route("**/api/trpc/agentReview.refresh**", async () => {
         refreshing.resolve();
         await release.promise;
       });
 
       // When the reader follows a link to a line in the saved snapshot
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}/f/example.ts?review=${review.id}#R1`);
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workspace.id}/f/example.ts?review=${review.id}#R1`,
+      );
       await refreshing.promise;
 
       // Then the requested line is readable without waiting for either request
-      await browserExpect(page.locator('[data-line="1"]').filter({ hasText: "export const value = 2;" })).toBeVisible();
-    } finally { release.resolve(); await page.close(); }
+      await browserExpect(
+        page.locator('[data-line="1"]').filter({ hasText: "export const value = 2;" }),
+      ).toBeVisible();
+    } finally {
+      release.resolve();
+      await page.close();
+    }
   });
 });

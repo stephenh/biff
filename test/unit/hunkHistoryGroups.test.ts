@@ -8,7 +8,9 @@ describe("hunkHistoryGroups", () => {
     // When grouping at read time
     const groups = groupHunkHistory(observations);
     // Then the transitive range is one navigable group
-    expect(groups).toMatchObject([{ start: 10, end: 16, versions: [{ head: "head1" }, { head: "head2" }, { head: "head3" }] }]);
+    expect(groups).toMatchObject([
+      { start: 10, end: 16, versions: [{ head: "head1" }, { head: "head2" }, { head: "head3" }] },
+    ]);
   });
 
   test("separate ranges produce separate ordered groups", () => {
@@ -28,7 +30,10 @@ describe("hunkHistoryGroups", () => {
     // When overlap grouping collects the comparison's edits
     const groups = groupHunkHistory([bridge, left, right]);
     // Then the split comparison is one page containing both hunks
-    expect(groups[0].versions.map((version) => version.hunks.map((hunk) => hunk.id))).toEqual([[1], [2, 3]]);
+    expect(groups[0].versions.map((version) => version.hunks.map((hunk) => hunk.id))).toEqual([
+      [1],
+      [2, 3],
+    ]);
   });
 
   test("deletion-only hunks use their old-side range", () => {
@@ -59,7 +64,11 @@ describe("hunkHistoryGroups", () => {
     // When deriving the region's timeline
     const groups = groupHunkHistory([first, changed, returned]);
     // Then recurrence is retained rather than globally deduplicated
-    expect(groups[0].versions.map((version) => version.head)).toEqual([first.head, changed.head, returned.head]);
+    expect(groups[0].versions.map((version) => version.head)).toEqual([
+      first.head,
+      changed.head,
+      returned.head,
+    ]);
   });
 
   test("moving identical edits within a group does not create another version", () => {
@@ -75,6 +84,18 @@ describe("hunkHistoryGroups", () => {
 
 /** Build observations with explicit source ranges and chronological ordering. */
 function observation(id: number, line: number, count: number): HunkObservation {
-  return { id, hunkId: `hunk${id}`, path: "example.ts", kind: "", head: `head${id}`, base: "base", observedAt: `2026-11-0${id}`, oldLine: line, newLine: line,
-    diffText: Array.from({ length: count }, (_, index) => `-old${index}\n`).join("") + Array.from({ length: count }, (_, index) => `+new${id}_${index}\n`).join("") };
+  return {
+    id,
+    hunkId: `hunk${id}`,
+    path: "example.ts",
+    kind: "",
+    head: `head${id}`,
+    base: "base",
+    observedAt: `2026-11-0${id}`,
+    oldLine: line,
+    newLine: line,
+    diffText:
+      Array.from({ length: count }, (_, index) => `-old${index}\n`).join("") +
+      Array.from({ length: count }, (_, index) => `+new${id}_${index}\n`).join(""),
+  };
 }

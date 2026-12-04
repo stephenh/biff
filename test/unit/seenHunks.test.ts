@@ -5,11 +5,19 @@ import { identifyChanges } from "../../shared/changeProgress";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { Storage } from "../../server/storage";
 import { ensureReview } from "../../server/reviewStore";
-import { beginHunkReconciliation, hunkApprovals, recordLatestHunks, mergeLogicalHunks } from "../../server/logicalHunks";
+import {
+  beginHunkReconciliation,
+  hunkApprovals,
+  recordLatestHunks,
+  mergeLogicalHunks,
+} from "../../server/logicalHunks";
 import { readHunkHistory, readSeenHunks, seeHunk } from "../../server/hunkHistory";
 import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
-import { settleReviewReconciliations, startReviewReconciliation } from "../../server/reviewReconciliation";
+import {
+  settleReviewReconciliations,
+  startReviewReconciliation,
+} from "../../server/reviewReconciliation";
 import type { HunkComparison } from "../../shared/hunkHistory";
 import { createCaller } from "../../server/trpc/router";
 
@@ -18,8 +26,14 @@ describe("seenHunks", () => {
   const scope = "example/repo/1";
   const comparison = { head: "a".repeat(40), base: "b".repeat(40) };
   const next = { ...comparison, head: "c".repeat(40) };
-  beforeEach(() => { storage = new Storage(); ensureReview(storage.db, scope); });
-  afterEach(async () => { await settleReviewReconciliations(storage); await storage.close(); });
+  beforeEach(() => {
+    storage = new Storage();
+    ensureReview(storage.db, scope);
+  });
+  afterEach(async () => {
+    await settleReviewReconciliations(storage);
+    await storage.close();
+  });
 
   test("server observations alone do not retain disappeared hunks", async () => {
     // Given a comparison that nobody encountered
@@ -27,7 +41,10 @@ describe("seenHunks", () => {
     // When a replacement comparison arrives
     await reconcile("second", next);
     // Then Historical excludes the unseen edit
-    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next)).toEqual({ observations: [], missing: 0 });
+    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next)).toEqual({
+      observations: [],
+      missing: 0,
+    });
   });
 
   test("an encounter retains old code without a submitted review", async () => {
@@ -37,7 +54,9 @@ describe("seenHunks", () => {
     // When different content replaces it
     await reconcile("second", next);
     // Then the old code is available without claiming an ancestor for the replacement
-    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next).observations).toMatchObject([
+    expect(
+      readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next).observations,
+    ).toMatchObject([
       { head: comparison.head, base: comparison.base, diffText: "-before\n+first\n" },
     ]);
   });
@@ -70,8 +89,13 @@ describe("seenHunks", () => {
     // When the old encounter reaches the server
     await seeHunk(storage, reviewIdFor(storage, scope), unit, comparison);
     // Then only the encountered content is marked seen
-    expect(storage.db.query("SELECT diff_text,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY rowid").all()).toEqual([
-      { diff_text: "-before\n+first\n", seen: 1 }, { diff_text: "-before\n+second\n", seen: 0 },
+    expect(
+      storage.db
+        .query("SELECT diff_text,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY rowid")
+        .all(),
+    ).toEqual([
+      { diff_text: "-before\n+first\n", seen: 1 },
+      { diff_text: "-before\n+second\n", seen: 0 },
     ]);
   });
 
@@ -82,7 +106,12 @@ describe("seenHunks", () => {
     const rebased = { ...comparison, base: "d".repeat(40) };
     await reconcile("second", rebased);
     // When the old comparison is still displayed
-    const history = readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", comparison);
+    const history = readHunkHistory(
+      storage.db,
+      reviewIdFor(storage, scope),
+      "example.ts",
+      comparison,
+    );
     // Then its own seen content is not incorrectly shown as historical
     expect(history).toEqual({ observations: [], missing: 0 });
   });
@@ -113,8 +142,13 @@ describe("seenHunks", () => {
     // When only the first occurrence is encountered
     await seeHunk(storage, reviewIdFor(storage, scope), first, comparison);
     // Then duplicate disambiguation keeps the second occurrence unseen
-    expect(storage.db.query("SELECT old_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY old_line").all()).toEqual([
-      { old_line: 1, seen: 1 }, { old_line: 20, seen: 0 },
+    expect(
+      storage.db
+        .query("SELECT old_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY old_line")
+        .all(),
+    ).toEqual([
+      { old_line: 1, seen: 1 },
+      { old_line: 20, seen: 0 },
     ]);
   });
 
@@ -127,7 +161,9 @@ describe("seenHunks", () => {
     // When the local review merges into the PR review
     mergeLogicalHunks(storage.db, local.id, ensureReview(storage.db, scope).id);
     // Then the canonical hunk keeps its encounter evidence
-    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([{ hash: unit.hash, present: true }]);
+    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
+      { hash: unit.hash, present: true },
+    ]);
   });
 
   test("an early focus request waits for complete comparison evidence without blocking reads", async () => {
@@ -141,14 +177,22 @@ describe("seenHunks", () => {
       await held.promise;
       await reconcile("first", comparison);
     });
-    const caller = createCaller({ services: { storage, workspaces: new Workspaces(storage), github: new GitHub() } });
-    const pending = caller.review.seeHunk({ review: { repo: "example/repo", number: 1 }, identity: unit, ...comparison });
+    const caller = createCaller({
+      services: { storage, workspaces: new Workspaces(storage), github: new GitHub() },
+    });
+    const pending = caller.review.seeHunk({
+      review: { repo: "example/repo", number: 1 },
+      identity: unit,
+      ...comparison,
+    });
     await hunkApprovals(storage, reviewIdFor(storage, scope));
     // When finalization commits the server-observed comparison
     held.resolve();
     await pending;
     // Then the original encounter is retained rather than failing the early request
-    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([{ hash: unit.hash, present: true }]);
+    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
+      { hash: unit.hash, present: true },
+    ]);
   });
 
   test("duplicate addition-only hunks retain the focused occurrence by its added-line coordinate", async () => {
@@ -157,8 +201,13 @@ describe("seenHunks", () => {
     // When the first addition-only hunk is encountered
     await seeHunk(storage, reviewIdFor(storage, scope), first, comparison);
     // Then only its logical identity is seen, despite the old side having no changed lines
-    expect(storage.db.query("SELECT new_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY new_line").all()).toEqual([
-      { new_line: 2, seen: 1 }, { new_line: 21, seen: 0 },
+    expect(
+      storage.db
+        .query("SELECT new_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY new_line")
+        .all(),
+    ).toEqual([
+      { new_line: 2, seen: 1 },
+      { new_line: 21, seen: 0 },
     ]);
   });
 
@@ -168,8 +217,13 @@ describe("seenHunks", () => {
     // When the first deletion-only hunk is encountered
     await seeHunk(storage, reviewIdFor(storage, scope), first, comparison);
     // Then only its logical identity is seen, despite the new side having no changed lines
-    expect(storage.db.query("SELECT old_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY old_line").all()).toEqual([
-      { old_line: 2, seen: 1 }, { old_line: 21, seen: 0 },
+    expect(
+      storage.db
+        .query("SELECT old_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY old_line")
+        .all(),
+    ).toEqual([
+      { old_line: 2, seen: 1 },
+      { old_line: 21, seen: 0 },
     ]);
   });
 
@@ -178,12 +232,20 @@ describe("seenHunks", () => {
     await reconcilePatch(additionOrDeletionPatch("addition", [1]), comparison);
     const [moved] = await reconcilePatch(additionOrDeletionPatch("addition", [20]), next);
     // And a newer comparison makes the original identity position-dependent
-    await reconcilePatch(additionOrDeletionPatch("addition", [1, 40]), { ...comparison, head: "d".repeat(40) });
+    await reconcilePatch(additionOrDeletionPatch("addition", [1, 40]), {
+      ...comparison,
+      head: "d".repeat(40),
+    });
     // When the delayed encounter of the moved version reaches the server
     await seeHunk(storage, reviewIdFor(storage, scope), moved, next);
     // Then its captured position resolves back to the original logical identity
-    expect(storage.db.query("SELECT new_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY new_line").all()).toEqual([
-      { new_line: 2, seen: 1 }, { new_line: 41, seen: 0 },
+    expect(
+      storage.db
+        .query("SELECT new_line,seen_at IS NOT NULL AS seen FROM logical_hunks ORDER BY new_line")
+        .all(),
+    ).toEqual([
+      { new_line: 2, seen: 1 },
+      { new_line: 41, seen: 0 },
     ]);
   });
 
@@ -191,22 +253,51 @@ describe("seenHunks", () => {
     // Given duplicate addition-only hunks with known added-line coordinates
     const [first] = await reconcilePatch(additionOrDeletionPatch("addition", [1, 20]), comparison);
     // When an encounter claims a different changed line with the same text
-    const result = seeHunk(storage, reviewIdFor(storage, scope), { ...first, newLine: first.newLine + 1 }, comparison);
+    const result = seeHunk(
+      storage,
+      reviewIdFor(storage, scope),
+      { ...first, newLine: first.newLine + 1 },
+      comparison,
+    );
     // Then captured-comparison validation still rejects the invented occurrence
     await expect(result).rejects.toThrow("This hunk is not in the captured comparison.");
   });
 
   /** Keep classification real while controlling source/comparison ordering independently. */
-  async function reconcile(content: string, version: HunkComparison, source: "pr" | "local" = "pr", reviewScope = scope, duplicate = false) {
-    return reconcilePatch(patch(content) + (duplicate ? "@@ -20 +20 @@\n-before\n+first\n" : ""), version, source, reviewScope);
+  async function reconcile(
+    content: string,
+    version: HunkComparison,
+    source: "pr" | "local" = "pr",
+    reviewScope = scope,
+    duplicate = false,
+  ) {
+    return reconcilePatch(
+      patch(content) + (duplicate ? "@@ -20 +20 @@\n-before\n+first\n" : ""),
+      version,
+      source,
+      reviewScope,
+    );
   }
 
   /** Run production identity and text capture together so header offsets remain realistic. */
-  async function reconcilePatch(patch: string, version: HunkComparison, source: "pr" | "local" = "pr", reviewScope = scope) {
+  async function reconcilePatch(
+    patch: string,
+    version: HunkComparison,
+    source: "pr" | "local" = "pr",
+    reviewScope = scope,
+  ) {
     const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
     const blocks = await identifyChanges(files);
     const texts = captureHunkTexts(files, blocks);
-    await recordLatestHunks(storage, reviewIdFor(storage, reviewScope), blocks.map((block) => ({ ...block, text: texts.get(block) })), version.head, source, beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), source), version.base);
+    await recordLatestHunks(
+      storage,
+      reviewIdFor(storage, reviewScope),
+      blocks.map((block) => ({ ...block, text: texts.get(block) })),
+      version.head,
+      source,
+      beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), source),
+      version.base,
+    );
     return blocks;
   }
 });
@@ -218,7 +309,14 @@ function patch(content: string): string {
 
 /** Addition-only and deletion-only hunks use insertion-point coordinates on the side with no changed lines. */
 function additionOrDeletionPatch(change: "addition" | "deletion", starts: number[]): string {
-  return "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n" + starts.map((line) => change === "addition"
-    ? `@@ -${line},2 +${line},3 @@\n before\n+repeated\n after\n`
-    : `@@ -${line},3 +${line},2 @@\n before\n-repeated\n after\n`).join("");
+  return (
+    "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n" +
+    starts
+      .map((line) =>
+        change === "addition"
+          ? `@@ -${line},2 +${line},3 @@\n before\n+repeated\n after\n`
+          : `@@ -${line},3 +${line},2 @@\n before\n-repeated\n after\n`,
+      )
+      .join("")
+  );
 }

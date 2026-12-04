@@ -1,36 +1,96 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../../shared/types";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
-import { cachedRead, fakeApi, prReviewFixture, rejectWith, type ApiHandlers } from "./fixtures/fakeApi";
+import {
+  cachedRead,
+  fakeApi,
+  prReviewFixture,
+  rejectWith,
+  type ApiHandlers,
+} from "./fixtures/fakeApi";
 import { activity, shellActivity } from "./fixtures/activity";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
   let page: Page;
   let api: ApiHandlers;
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     let keys: string[] = [];
-    const pr = { title: "My change", body: "Description belongs in overview", user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } };
+    const pr = {
+      title: "My change",
+      body: "Description belongs in overview",
+      user: { login: "me" },
+      head: { sha: "a".repeat(40), ref: "feature" },
+      base: { sha: "b".repeat(40), ref: "main" },
+    };
     const conversation: Conversation = {
-      viewer: "me", comments: [{ id: 3, user: { login: "alice" }, body: "Please update the description", html_url: "" }],
-      reviews: [{ id: 4, user: { login: "alice" }, body: "One more concern", state: "COMMENTED", html_url: "" }],
-      inline: [{ id: 1, path: "file.ts", line: 1, side: "RIGHT", user: { login: "alice" }, body: "Check this constant", html_url: "", reviewThread: { id: "T1", resolved: false, canResolve: true, canReopen: true } }],
+      viewer: "me",
+      comments: [
+        { id: 3, user: { login: "alice" }, body: "Please update the description", html_url: "" },
+      ],
+      reviews: [
+        {
+          id: 4,
+          user: { login: "alice" },
+          body: "One more concern",
+          state: "COMMENTED",
+          html_url: "",
+        },
+      ],
+      inline: [
+        {
+          id: 1,
+          path: "file.ts",
+          line: 1,
+          side: "RIGHT",
+          user: { login: "alice" },
+          body: "Check this constant",
+          html_url: "",
+          reviewThread: { id: "T1", resolved: false, canResolve: true, canReopen: true },
+        },
+      ],
     };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     // The inbox counts a thread unread until all its messages have read receipts.
-    const queue = () => inboxQueue([{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }]);
-    api = await fakeApi(page, { "pr.review": () => prReviewFixture({ pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" }),
+    const queue = () =>
+      inboxQueue([
+        {
+          ...inboxPR(1, "My change"),
+          repository: { nameWithOwner: "example/repo" },
+          author: { login: "me" },
+          unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key))
+            .length,
+        },
+      ]);
+    api = await fakeApi(page, {
+      "pr.review": () =>
+        prReviewFixture({
+          pr,
+          commit: "all",
+          commits: [],
+          patch:
+            "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n",
+        }),
       "inbox.queue": queue,
       "inbox.refresh": queue,
-      "pr.metadata": () => cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
+      "pr.metadata": () =>
+        cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
       "pr.conversation": () => cachedRead(conversation),
       "pr.resolveThread": (input) => {
         if (!input.complete) conversation.inline[0].reviewThread!.resolved = input.resolved!;
-        if (input.resolved || input.complete) keys = [...new Set([...keys, ...input.keys ?? []])];
+        if (input.resolved || input.complete) keys = [...new Set([...keys, ...(input.keys ?? [])])];
         return { ...conversation, version: 1, commentReads: keys };
       },
       "review.commentReads": () => keys,
@@ -49,9 +109,15 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "3 unread threads on PR 1", exact: true }).click();
 
     // Then the shared browser presents three thread previews, with no overview content
-    await expect(page.getByRole("dialog", { name: "Review comments", exact: true }).locator(".file-comment-thread")).toHaveCount(3);
+    await expect(
+      page
+        .getByRole("dialog", { name: "Review comments", exact: true })
+        .locator(".file-comment-thread"),
+    ).toHaveCount(3);
     await expect(page.getByText("Description belongs in overview", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveCount(
+      0,
+    );
   });
 
   test("acknowledging general discussion updates the dashboard after dismissal", async () => {
@@ -64,7 +130,9 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
 
     // Then only the other two conversations remain unread
-    await expect(page.getByRole("button", { name: "2 unread threads on PR 1", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "2 unread threads on PR 1", exact: true }),
+    ).toBeVisible();
   });
 
   test("opening a thread does not acknowledge it", async () => {
@@ -77,7 +145,9 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
 
     // Then all conversations still need acknowledgement
-    await expect(page.getByRole("button", { name: "3 unread threads on PR 1", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "3 unread threads on PR 1", exact: true }),
+    ).toBeVisible();
   });
 
   test("review author tabs summarize unread conversations", async () => {
@@ -85,7 +155,9 @@ test.describe("Unread comment inbox", () => {
     await page.goto("/needs-review");
 
     // When the author tabs load
-    const author = page.getByRole("navigation", { name: "Review authors" }).getByRole("link", { name: /^me / });
+    const author = page
+      .getByRole("navigation", { name: "Review authors" })
+      .getByRole("link", { name: /^me / });
 
     // Then its badge carries the conversation count
     await expect(author.locator(".unread-thread-badge")).toHaveText("3");
@@ -94,7 +166,10 @@ test.describe("Unread comment inbox", () => {
   test("an inbox badge opens comments without navigating or loading the diff", async () => {
     // Given a filtered list with diff requests recorded
     const diffRequests: string[] = [];
-    page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/trpc/pr.review") diffRequests.push(request.url()); });
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/trpc/pr.review")
+        diffRequests.push(request.url());
+    });
     await page.goto("/needs-review?author=me");
     await page.getByRole("textbox", { name: "Filter PRs" }).fill("My change");
 
@@ -135,7 +210,9 @@ test.describe("Unread comment inbox", () => {
     await openThread(page, "Check this constant");
 
     // Then the original reply text remains available
-    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue("Keep this reply");
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Keep this reply",
+    );
   });
 
   test("a failed background reply can retry after the comment browser closes", async () => {
@@ -177,7 +254,11 @@ test.describe("Unread comment inbox", () => {
     await openInboxComments(page);
 
     // When each thread is acknowledged and the modal closed
-    for (const body of ["Please update the description", "One more concern", "Check this constant"]) {
+    for (const body of [
+      "Please update the description",
+      "One more concern",
+      "Check this constant",
+    ]) {
       await openThread(page, body);
       await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
       await page.getByRole("button", { name: "Back to review comments", exact: true }).click();
@@ -204,7 +285,12 @@ test.describe("Unread comment inbox", () => {
 
   test("the list retains its scroll position while comments are open", async () => {
     // Given a PR below the fold in a long inbox
-    const items = Array.from({ length: 30 }, (_, index) => ({ ...inboxPR(index + 1, `Change ${index + 1}`), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 3 }));
+    const items = Array.from({ length: 30 }, (_, index) => ({
+      ...inboxPR(index + 1, `Change ${index + 1}`),
+      repository: { nameWithOwner: "example/repo" },
+      author: { login: "me" },
+      unreadThreads: 3,
+    }));
     api["inbox.queue"] = () => inboxQueue(items);
     await page.goto("/prs");
     const badge = page.getByRole("button", { name: "3 unread threads on PR 20", exact: true });
@@ -226,7 +312,10 @@ test.describe("Unread comment inbox", () => {
   test("PR overview contains metadata and review submission without fetching comments", async () => {
     // Given the inbox with comment requests recorded
     const requests: string[] = [];
-    page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/trpc/pr.conversation") requests.push(request.url()); });
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/trpc/pr.conversation")
+        requests.push(request.url());
+    });
     await page.goto("/prs");
 
     // When PR overview is opened from the row menu
@@ -234,7 +323,11 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then metadata and submission are separate from the comment browser
-    await expect(page.getByRole("dialog", { name: "My change" }).getByText("Description belongs in overview", { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog", { name: "My change" })
+        .getByText("Description belongs in overview", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toBeVisible();
     expect(requests).toEqual([]);
   });
@@ -266,7 +359,9 @@ test.describe("Unread comment inbox", () => {
     await openThread(page, "Please update the description");
 
     // Then it uses the same embedded PR conversation and explicit read control
-    await expect(page.getByRole("button", { name: "Back to review comments", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Back to review comments", exact: true }),
+    ).toBeVisible();
     await expect(page.locator('[data-comment-message][data-selected="true"]')).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(1);
   });
@@ -302,7 +397,9 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("checkbox", { name: /^Unread/ }).uncheck();
 
     // Then the retried resolution is retained in the reopened browser
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Check this constant" })).toHaveAttribute("data-resolved", "");
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Check this constant" }),
+    ).toHaveAttribute("data-resolved", "");
   });
 
   test("opening the full diff sends no PR-level read acknowledgement", async () => {
@@ -316,29 +413,55 @@ test.describe("Unread comment inbox", () => {
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await openThread(page, "Check this constant");
-    await expect(page.getByRole("button", { name: "Mark comment read", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Mark comment read", exact: true }),
+    ).toBeVisible();
 
     // Then navigation has not acknowledged PR activity
     expect(writes).toEqual([]);
   });
   test("GitHub thread reading excludes own replies and restricts edit controls", async () => {
     // Given an unread root, an own reply, and another unread reply in one thread
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", comments: [], reviews: [], inline: [
-        { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" },
-        { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My reply", html_url: "" },
-        { id: 5, in_reply_to_id: 1, user: { login: "alice" }, body: "Another question", html_url: "" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: 1,
+            user: { login: "alice" },
+            body: "Check this constant",
+            html_url: "",
+          },
+          { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My reply", html_url: "" },
+          {
+            id: 5,
+            in_reply_to_id: 1,
+            user: { login: "alice" },
+            body: "Another question",
+            html_url: "",
+          },
+        ],
+      });
     await openInboxComments(page);
 
     // When opening the thread without acknowledging any message
     await openThread(page, "Check this constant");
 
     // Then only other authors' messages need reading and only the own reply is editable
-    await expect(page.getByRole("button", { name: "Mark comment read", exact: true })).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Mark comment read", exact: true })).toHaveCount(
+      2,
+    );
     await expect(page.getByRole("button", { name: "Comment read", exact: true })).toHaveCount(0);
-    await expect(page.locator("[data-comment-message]").filter({ has: page.getByRole("button", { name: "Edit", exact: true }) }).locator(".markdown-text")).toHaveText("My reply");
+    await expect(
+      page
+        .locator("[data-comment-message]")
+        .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) })
+        .locator(".markdown-text"),
+    ).toHaveText("My reply");
   });
   test("Space reads a whole inbox thread and retains its row while advancing", async () => {
     // Given the unread-only inbox browser
@@ -352,7 +475,9 @@ test.describe("Unread comment inbox", () => {
     await expect(page.locator(".file-comment-thread")).toHaveCount(3);
     await expect(page.locator(".file-comment-thread").nth(1)).toBeFocused();
     await expect(page.locator(".comment-detail")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "2 unread threads on PR 1", exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "2 unread threads on PR 1", exact: true }),
+    ).toHaveCount(1);
   });
 
   test("a list acknowledgement can retry after the browser closes", async () => {
@@ -376,22 +501,45 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the retried thread receipt updates the inbox
-    await expect(page.getByRole("button", { name: "2 unread threads on PR 1", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "2 unread threads on PR 1", exact: true }),
+    ).toBeVisible();
   });
   test("GitHub arrows align after read status and own editing controls", async () => {
     // Given another author's comment followed by an own reply
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", comments: [], reviews: [], inline: [
-        { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "https://github.com/example/repo/pull/1#discussion_r1" },
-        { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My reply", html_url: "https://github.com/example/repo/pull/1#discussion_r2" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: 1,
+            user: { login: "alice" },
+            body: "Check this constant",
+            html_url: "https://github.com/example/repo/pull/1#discussion_r1",
+          },
+          {
+            id: 2,
+            in_reply_to_id: 1,
+            user: { login: "me" },
+            body: "My reply",
+            html_url: "https://github.com/example/repo/pull/1#discussion_r2",
+          },
+        ],
+      });
     await openInboxComments(page);
 
     // When viewing both message headers
     await openThread(page, "Check this constant");
-    const arrows = await page.locator(".comment-message-actions > a").evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().right));
-    const unread = await page.getByRole("button", { name: "Mark comment read", exact: true }).boundingBox();
+    const arrows = await page
+      .locator(".comment-message-actions > a")
+      .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().right));
+    const unread = await page
+      .getByRole("button", { name: "Mark comment read", exact: true })
+      .boundingBox();
     const arrow = await page.locator(".comment-message-actions > a").first().boundingBox();
 
     // Then the arrows share the right edge, after the read indicator
@@ -400,11 +548,24 @@ test.describe("Unread comment inbox", () => {
   });
   test("PR overview renders screenshot tags without executing their HTML attributes", async () => {
     // Given a description with a large screenshot and an untrusted event handler
-    api["pr.metadata"] = () => cachedRead({ number: 1, html_url: "", state: "open", draft: false, ...{
-      title: "My change", body: 'Before screenshot\n<img width="1600" alt="Updated screen" src="https://github.com/user-attachments/assets/e056a94d-514e-4fe6-af87-25c2d09a1ca0" onload="document.title=\'unsafe\'">\nAfter screenshot',
-      user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } });
-    await page.route("**/api/github/attachment/e056a94d-514e-4fe6-af87-25c2d09a1ca0", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="green"/></svg>' }));
+    api["pr.metadata"] = () =>
+      cachedRead({
+        number: 1,
+        html_url: "",
+        state: "open",
+        draft: false,
+        title: "My change",
+        body: 'Before screenshot\n<img width="1600" alt="Updated screen" src="https://github.com/user-attachments/assets/e056a94d-514e-4fe6-af87-25c2d09a1ca0" onload="document.title=\'unsafe\'">\nAfter screenshot',
+        user: { login: "me" },
+        head: { sha: "a".repeat(40), ref: "feature" },
+        base: { sha: "b".repeat(40), ref: "main" },
+      });
+    await page.route("**/api/github/attachment/e056a94d-514e-4fe6-af87-25c2d09a1ca0", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="green"/></svg>',
+      }),
+    );
 
     // When the overview opens
     await page.goto("/prs");
@@ -414,17 +575,35 @@ test.describe("Unread comment inbox", () => {
     await expect(image).toBeVisible();
 
     // Then the screenshot fits the description and only safe image attributes are rendered
-    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toEqual(1600);
-    expect(await image.evaluate((element) => element.getBoundingClientRect().width <= element.parentElement!.getBoundingClientRect().width)).toEqual(true);
+    await expect
+      .poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+      .toEqual(1600);
+    expect(
+      await image.evaluate(
+        (element) =>
+          element.getBoundingClientRect().width <=
+          element.parentElement!.getBoundingClientRect().width,
+      ),
+    ).toEqual(true);
     expect(await image.getAttribute("onload")).toEqual(null);
-    await expect(page.locator(".pr-description")).toHaveText("Before screenshot\n\nAfter screenshot");
+    await expect(page.locator(".pr-description")).toHaveText(
+      "Before screenshot\n\nAfter screenshot",
+    );
   });
   test("PR descriptions render GitHub Markdown and discard executable HTML", async () => {
     // Given a description containing common GitHub formatting and untrusted HTML
-    api["pr.metadata"] = () => cachedRead({ number: 1, html_url: "", state: "open", draft: false, ...{
-      title: "My change", body: '# Summary\n\n**Important** with `code` and [details](https://github.com/example/repo).\n\n- [x] Tested\n\n| Column | Value |\n| --- | --- |\n| Status | Ready |\n\n```ts\nconst ready = true;\n```\n\n<script>alert("unsafe")</script>\n<a href="javascript:alert(1)">Unsafe link</a>',
-      user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
-    } });
+    api["pr.metadata"] = () =>
+      cachedRead({
+        number: 1,
+        html_url: "",
+        state: "open",
+        draft: false,
+        title: "My change",
+        body: '# Summary\n\n**Important** with `code` and [details](https://github.com/example/repo).\n\n- [x] Tested\n\n| Column | Value |\n| --- | --- |\n| Status | Ready |\n\n```ts\nconst ready = true;\n```\n\n<script>alert("unsafe")</script>\n<a href="javascript:alert(1)">Unsafe link</a>',
+        user: { login: "me" },
+        head: { sha: "a".repeat(40), ref: "feature" },
+        base: { sha: "b".repeat(40), ref: "main" },
+      });
 
     // When the overview opens
     await page.goto("/prs");
@@ -435,7 +614,10 @@ test.describe("Unread comment inbox", () => {
     // Then the description has semantic formatting without executable content
     await expect(description.getByRole("heading", { name: "Summary" })).toBeVisible();
     await expect(description.locator("strong")).toHaveText("Important");
-    await expect(description.getByRole("link", { name: "details" })).toHaveAttribute("href", "https://github.com/example/repo");
+    await expect(description.getByRole("link", { name: "details" })).toHaveAttribute(
+      "href",
+      "https://github.com/example/repo",
+    );
     await expect(description.getByRole("checkbox")).toBeChecked();
     await expect(description.getByRole("checkbox")).toBeDisabled();
     await expect(description.getByRole("cell")).toHaveText(["Status", "Ready"]);
@@ -446,19 +628,37 @@ test.describe("Unread comment inbox", () => {
   test("GitHub comments render Markdown while editing retains the original source", async () => {
     // Given a thread with Markdown in another author's root and my own reply
     const body = "My **formatted** reply with `code`";
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", comments: [], reviews: [], inline: [
-        { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check **this constant** and [reference](https://github.com/example/repo)", html_url: "" },
-        { id: 2, in_reply_to_id: 1, user: { login: "me" }, body, html_url: "" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: 1,
+            user: { login: "alice" },
+            body: "Check **this constant** and [reference](https://github.com/example/repo)",
+            html_url: "",
+          },
+          { id: 2, in_reply_to_id: 1, user: { login: "me" }, body, html_url: "" },
+        ],
+      });
     await openInboxComments(page);
 
     // When opening the rendered preview and editing my reply
-    await expect(page.locator(".file-comment-thread strong")).toHaveText(["alice", "this constant", "me", "formatted"]);
+    await expect(page.locator(".file-comment-thread strong")).toHaveText([
+      "alice",
+      "this constant",
+      "me",
+      "formatted",
+    ]);
     await expect(page.locator(".file-comment-thread a")).toHaveCount(0);
     await openThread(page, "Check this constant");
-    await expect(page.locator(".comment-detail").getByRole("link", { name: "reference" })).toHaveAttribute("href", "https://github.com/example/repo");
+    await expect(
+      page.locator(".comment-detail").getByRole("link", { name: "reference" }),
+    ).toHaveAttribute("href", "https://github.com/example/repo");
     await page.getByRole("button", { name: "Edit", exact: true }).click();
 
     // Then editing operates on the original Markdown rather than rendered text
@@ -467,16 +667,41 @@ test.describe("Unread comment inbox", () => {
 
   test("g carries an outdated inbox comment to the closest current hunk", async () => {
     // Given an outdated comment between two current hunks
-    api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline: [
-      { id: 1, path: "file.ts", line: null, original_line: 18, side: "RIGHT", user: { login: "alice" }, body: "Outdated inbox comment", html_url: "" },
-    ] });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: null,
+            original_line: 18,
+            side: "RIGHT",
+            user: { login: "alice" },
+            body: "Outdated inbox comment",
+            html_url: "",
+          },
+        ],
+      });
     // And the review will mount only after leaving the inbox
-    api["pr.review"] = () => prReviewFixture({
-      pr: { title: "My change", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } },
-      patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n",
-    });
+    api["pr.review"] = () =>
+      prReviewFixture({
+        pr: {
+          title: "My change",
+          user: { login: "me" },
+          head: { sha: "a".repeat(40) },
+          base: { sha: "b".repeat(40) },
+        },
+        patch:
+          "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n",
+      });
     await openInboxComments(page);
-    await page.locator(".file-comment-thread").filter({ hasText: "Outdated inbox comment" }).focus();
+    await page
+      .locator(".file-comment-thread")
+      .filter({ hasText: "Outdated inbox comment" })
+      .focus();
 
     // When going to code from the inbox modal
     await page.keyboard.press("g");
@@ -487,28 +712,48 @@ test.describe("Unread comment inbox", () => {
 
   test("independent PR comments from the same author have separate cards", async () => {
     // Given two unrelated top-level bot comments
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", reviews: [], inline: [], comments: [
-        { id: 3, user: { login: "bot" }, body: "Audit passed", html_url: "" },
-        { id: 5, user: { login: "bot" }, body: "Preview deployed", html_url: "" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        reviews: [],
+        inline: [],
+        comments: [
+          { id: 3, user: { login: "bot" }, body: "Audit passed", html_url: "" },
+          { id: 5, user: { login: "bot" }, body: "Preview deployed", html_url: "" },
+        ],
+      });
 
     // When the review comments list opens
     await openInboxComments(page);
 
     // Then each card contains only its own top-level message
-    await expect.poll(() => page.locator(".file-comment-card").evaluateAll((cards) => cards.map((card) => Array.from(card.querySelectorAll(".markdown-text"), (message) => message.textContent?.trim())))).toEqual([["Audit passed"], ["Preview deployed"]]);
+    await expect
+      .poll(() =>
+        page
+          .locator(".file-comment-card")
+          .evaluateAll((cards) =>
+            cards.map((card) =>
+              Array.from(card.querySelectorAll(".markdown-text"), (message) =>
+                message.textContent?.trim(),
+              ),
+            ),
+          ),
+      )
+      .toEqual([["Audit passed"], ["Preview deployed"]]);
   });
 
   test("acknowledging one top-level PR comment leaves the other unread", async () => {
     // Given two independent unread PR comments
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", reviews: [], inline: [], comments: [
-        { id: 3, user: { login: "alice" }, body: "First concern", html_url: "" },
-        { id: 5, user: { login: "alice" }, body: "Second concern", html_url: "" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        reviews: [],
+        inline: [],
+        comments: [
+          { id: 3, user: { login: "alice" }, body: "First concern", html_url: "" },
+          { id: 5, user: { login: "alice" }, body: "Second concern", html_url: "" },
+        ],
+      });
     await openInboxComments(page);
     await openThread(page, "First concern");
 
@@ -517,21 +762,54 @@ test.describe("Unread comment inbox", () => {
     await page.keyboard.press("Escape");
 
     // Then the other comment still needs reading
-    await expect(page.locator(".file-comment-card").filter({ has: page.getByText("Unread", { exact: true }) }).locator(".markdown-text")).toHaveText(["Second concern"]);
+    await expect(
+      page
+        .locator(".file-comment-card")
+        .filter({ has: page.getByText("Unread", { exact: true }) })
+        .locator(".markdown-text"),
+    ).toHaveText(["Second concern"]);
   });
 
   test("replying reads every earlier message in that thread only", async () => {
     // Given a thread with two unread messages and one own reply
-    api["pr.conversation"] = () => cachedRead({
-      viewer: "me", comments: [], reviews: [], inline: [
-        { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" },
-        { id: 2, in_reply_to_id: 1, user: { login: "me" }, body: "My earlier reply", html_url: "" },
-        { id: 5, in_reply_to_id: 1, user: { login: "alice" }, body: "Another question", html_url: "" },
-      ],
-    });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: 1,
+            user: { login: "alice" },
+            body: "Check this constant",
+            html_url: "",
+          },
+          {
+            id: 2,
+            in_reply_to_id: 1,
+            user: { login: "me" },
+            body: "My earlier reply",
+            html_url: "",
+          },
+          {
+            id: 5,
+            in_reply_to_id: 1,
+            user: { login: "alice" },
+            body: "Another question",
+            html_url: "",
+          },
+        ],
+      });
     // And published replies succeed while receipt writes are recorded
     const receipts: string[][] = [];
-    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
+    api["pr.postComment"] = (input) => ({
+      id: 6,
+      body: input.body,
+      user: { login: "me" },
+      html_url: "",
+    });
     const saveReads = api["review.saveCommentReads"];
     api["review.saveCommentReads"] = (input) => {
       receipts.push(input.keys);
@@ -539,7 +817,9 @@ test.describe("Unread comment inbox", () => {
     };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Here is my answer");
+    await page
+      .getByRole("combobox", { name: "Thread reply", exact: true })
+      .fill("Here is my answer");
 
     // When the reply is published
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
@@ -550,7 +830,16 @@ test.describe("Unread comment inbox", () => {
 
   test("a reply arriving during publication remains unread", async () => {
     // Given an unread thread and a held publication request
-    const inline: Conversation["inline"] = [{ id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "Check this constant", html_url: "" }];
+    const inline: Conversation["inline"] = [
+      {
+        id: 1,
+        path: "file.ts",
+        line: 1,
+        user: { login: "alice" },
+        body: "Check this constant",
+        html_url: "",
+      },
+    ];
     api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline });
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
@@ -566,15 +855,28 @@ test.describe("Unread comment inbox", () => {
     // When another message arrives before publication finishes
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await started.promise;
-    inline.push({ id: 7, in_reply_to_id: 1, user: { login: "alice" }, body: "A later question", html_url: "" });
-    const receipt = page.waitForResponse((response) => response.url().includes("/api/trpc/review.saveCommentReads"));
+    inline.push({
+      id: 7,
+      in_reply_to_id: 1,
+      user: { login: "alice" },
+      body: "A later question",
+      html_url: "",
+    });
+    const receipt = page.waitForResponse((response) =>
+      response.url().includes("/api/trpc/review.saveCommentReads"),
+    );
     pending.resolve();
     await receipt;
     // And the updated thread is reopened
     await openThread(page, "Check this constant");
 
     // Then only the later message still needs reading
-    await expect(page.locator("[data-comment-message]").filter({ has: page.getByRole("button", { name: "Mark comment read", exact: true }) }).locator(".markdown-text")).toHaveText(["A later question"]);
+    await expect(
+      page
+        .locator("[data-comment-message]")
+        .filter({ has: page.getByRole("button", { name: "Mark comment read", exact: true }) })
+        .locator(".markdown-text"),
+    ).toHaveText(["A later question"]);
   });
 
   test("failed replies do not acknowledge messages", async () => {
@@ -630,10 +932,30 @@ test.describe("Unread comment inbox", () => {
 
   test("replying selects the next inbox thread without waiting for publication", async () => {
     // Given two unread threads and a held reply request
-    api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline: [
-      { id: 1, path: "file.ts", line: 1, user: { login: "alice" }, body: "First question", html_url: "" },
-      { id: 5, path: "file.ts", line: 2, user: { login: "alice" }, body: "Next question", html_url: "" },
-    ] });
+    api["pr.conversation"] = () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        reviews: [],
+        inline: [
+          {
+            id: 1,
+            path: "file.ts",
+            line: 1,
+            user: { login: "alice" },
+            body: "First question",
+            html_url: "",
+          },
+          {
+            id: 5,
+            path: "file.ts",
+            line: 2,
+            user: { login: "alice" },
+            body: "Next question",
+            html_url: "",
+          },
+        ],
+      });
     const held = Promise.withResolvers<void>();
     api["pr.postComment"] = async (input) => {
       await held.promise;
@@ -647,13 +969,22 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     try {
       // Then the next thread is selected in the still-open browser while publication is pending
-      await expect(page.locator(".file-comment-thread").filter({ hasText: "Next question" })).toBeFocused();
-    } finally { held.resolve(); }
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Next question" }),
+      ).toBeFocused();
+    } finally {
+      held.resolve();
+    }
   });
 
   test("replying to the final thread keeps the comments browser open", async () => {
     // Given the final unread thread in the inbox browser
-    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
+    api["pr.postComment"] = (input) => ({
+      id: 6,
+      body: input.body,
+      user: { login: "me" },
+      html_url: "",
+    });
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -663,15 +994,24 @@ test.describe("Unread comment inbox", () => {
     await activity(page, "Activity: Saved").waitFor();
 
     // Then the final row stays selected instead of dismissing the browser
-    await expect(page.locator(".file-comment-thread").filter({ hasText: "Check this constant" })).toBeFocused();
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Check this constant" }),
+    ).toBeFocused();
   });
 
   test("a new PR comment returns to the existing comments list", async () => {
     // Given a new PR comment composed from the comments browser
-    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
+    api["pr.postComment"] = (input) => ({
+      id: 6,
+      body: input.body,
+      user: { login: "me" },
+      html_url: "",
+    });
     await openInboxComments(page);
     await page.getByRole("button", { name: "New PR comment", exact: true }).click();
-    await page.getByRole("combobox", { name: "Discussion comment", exact: true }).fill("One more thought");
+    await page
+      .getByRole("combobox", { name: "Discussion comment", exact: true })
+      .fill("One more thought");
 
     // When the comment is submitted
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();

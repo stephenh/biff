@@ -42,44 +42,44 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 
 ### Module map
 
-| Module | Actual responsibility |
-| --- | --- |
-| `server/api.ts` | Routing, origin checks, parsing, validation, response mapping, plus several domain workflows and thread serialization |
-| `server/discussionApi.ts` | Local thread commands, anchor validation, publication orchestration, GitHub edits/resolution, SSE |
-| `server/trpc/agentReview.ts` | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
-| `server/threadResolution.ts` | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts |
-| `server/progress.ts` (`Progress`) | Review lifetimes, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping |
-| `server/reviews.ts` (`Reviews`) | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling |
-| `server/inbox.ts` | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination |
-| `server/github.ts` | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior |
-| `server/pullRequestReads.ts` | SQLite-backed overview/status/conversation queries, per-PR background refresh deduplication, last-good snapshots and retry feedback |
-| `server/workspaces.ts` | Workspace registrations, JJ queries, bookmark/base selection, immutable source loading |
-| `server/githubViewedSync.ts` | Daemon-driven reconciliation of Biff progress to GitHub Viewed, persisted acknowledgements/errors on the existing review record |
-| `server/storage.ts` | SQLite schema setup/evolution, connection ownership, asynchronous serialization |
-| `server/hunkApprovals.ts`, `server/migrations.ts` | Targeted approval persistence and ordered upgrades from legacy JSON progress |
-| `server/discussionThreads.ts` | Relational threads, messages, logical hunks, anchor evidence, and current attachments |
-| `server/threadSync.ts` | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates |
+| Module                                            | Actual responsibility                                                                                                                                             |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/api.ts`                                   | Routing, origin checks, parsing, validation, response mapping, plus several domain workflows and thread serialization                                             |
+| `server/discussionApi.ts`                         | Local thread commands, anchor validation, publication orchestration, GitHub edits/resolution, SSE                                                                 |
+| `server/trpc/agentReview.ts`                      | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
+| `server/threadResolution.ts`                      | Shared resolve/reopen behavior for standalone and agent-session local threads, including GitHub updates and human read receipts                                   |
+| `server/progress.ts` (`Progress`)                 | Review lifetimes, alias discovery/merge, progress, follow-ups, discussions, read receipts, publication coordination, GitHub file-review bookkeeping               |
+| `server/reviews.ts` (`Reviews`)                   | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling                                                                 |
+| `server/inbox.ts`                                 | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination                                                              |
+| `server/github.ts`                                | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior                                        |
+| `server/pullRequestReads.ts`                      | SQLite-backed overview/status/conversation queries, per-PR background refresh deduplication, last-good snapshots and retry feedback                               |
+| `server/workspaces.ts`                            | Workspace registrations, JJ queries, bookmark/base selection, immutable source loading                                                                            |
+| `server/githubViewedSync.ts`                      | Daemon-driven reconciliation of Biff progress to GitHub Viewed, persisted acknowledgements/errors on the existing review record                                   |
+| `server/storage.ts`                               | SQLite schema setup/evolution, connection ownership, asynchronous serialization                                                                                   |
+| `server/hunkApprovals.ts`, `server/migrations.ts` | Targeted approval persistence and ordered upgrades from legacy JSON progress                                                                                      |
+| `server/discussionThreads.ts`                     | Relational threads, messages, logical hunks, anchor evidence, and current attachments                                                                             |
+| `server/threadSync.ts`                            | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates                                                                |
 
 These are concrete service classes and functions, not a layered entity model. `Progress` is effectively the review domain and repository combined. `Reviews` means agent sessions rather than the same reviews that `Progress` stores. Those names obscure the model.
 
 ### The domain model hiding inside the implementation
 
-| Concept | Identity and lifetime | Current storage/source |
-| --- | --- | --- |
-| Workspace | Registered working-copy ID/path | `workspaces` |
-| Review lifetime | Opaque review ID; spans related commits and may link local work to a PR | JSON in `review_records` |
-| Local lookup / alias | Bookmark lookup selects a lifetime; aliases address the canonical lifetime | `local_reviews`, `review_aliases` |
-| Review snapshot | Immutable base/head, file versions, and selected change range; distinct from lifetime | Response DTOs and agent-session snapshots |
-| Hunk/non-text approval | Content identity within a lifetime; coordinates disambiguate duplicate edits | `hunk_approvals`; file completion is derived |
-| Thread/message | Stable UUIDs owned by the review lifetime; local, review-draft, or imported GitHub thread | `review_threads`, `review_messages`; local threads are projected into agent sessions |
-| Logical hunk / anchor | Content identity plus a side-relative line offset; original evidence survives head changes | `logical_hunks`, append-only `thread_anchors`, mutable `thread_attachments` |
-| GitHub thread/comment | GitHub identities and permissions; Biff may attach the thread elsewhere without changing GitHub coordinates | GitHub plus message-level publication receipts and Biff attachments |
-| Review draft | PR-wide summary and optimistic concurrency version; comments are independent threads | `review_draft_state`; browser copies provide unsaved-text recovery |
-| Comment read receipt | Exact message identity, not a thread-wide read bit | `ReviewRecord.commentReads` |
-| Follow-up | Personal flag on a block or canonical thread | `ReviewRecord.followUps` |
-| GitHub file-review synchronization | Head/file classification, last acknowledged remote state, errors | `ReviewRecord.githubFileReview`; no standalone `viewed_sync` table |
-| Agent session | Conversation attachment, delivery sequences/acknowledgement, expiration | `sessions` |
-| Inbox | Cached remote facts plus separate personal decisions | `prs`, `queues`, `inbox_tracked_prs`, `pr_user_state`, `undo`, `preferences` |
+| Concept                            | Identity and lifetime                                                                                       | Current storage/source                                                               |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Workspace                          | Registered working-copy ID/path                                                                             | `workspaces`                                                                         |
+| Review lifetime                    | Opaque review ID; spans related commits and may link local work to a PR                                     | JSON in `review_records`                                                             |
+| Local lookup / alias               | Bookmark lookup selects a lifetime; aliases address the canonical lifetime                                  | `local_reviews`, `review_aliases`                                                    |
+| Review snapshot                    | Immutable base/head, file versions, and selected change range; distinct from lifetime                       | Response DTOs and agent-session snapshots                                            |
+| Hunk/non-text approval             | Content identity within a lifetime; coordinates disambiguate duplicate edits                                | `hunk_approvals`; file completion is derived                                         |
+| Thread/message                     | Stable UUIDs owned by the review lifetime; local, review-draft, or imported GitHub thread                   | `review_threads`, `review_messages`; local threads are projected into agent sessions |
+| Logical hunk / anchor              | Content identity plus a side-relative line offset; original evidence survives head changes                  | `logical_hunks`, append-only `thread_anchors`, mutable `thread_attachments`          |
+| GitHub thread/comment              | GitHub identities and permissions; Biff may attach the thread elsewhere without changing GitHub coordinates | GitHub plus message-level publication receipts and Biff attachments                  |
+| Review draft                       | PR-wide summary and optimistic concurrency version; comments are independent threads                        | `review_draft_state`; browser copies provide unsaved-text recovery                   |
+| Comment read receipt               | Exact message identity, not a thread-wide read bit                                                          | `ReviewRecord.commentReads`                                                          |
+| Follow-up                          | Personal flag on a block or canonical thread                                                                | `ReviewRecord.followUps`                                                             |
+| GitHub file-review synchronization | Head/file classification, last acknowledged remote state, errors                                            | `ReviewRecord.githubFileReview`; no standalone `viewed_sync` table                   |
+| Agent session                      | Conversation attachment, delivery sequences/acknowledgement, expiration                                     | `sessions`                                                                           |
+| Inbox                              | Cached remote facts plus separate personal decisions                                                        | `prs`, `queues`, `inbox_tracked_prs`, `pr_user_state`, `undo`, `preferences`         |
 
 The important distinction is **review lifetime ≠ code snapshot ≠ agent session ≠ GitHub PR**. A bookmark name is a lookup, not durable proof of identity. A GitHub Viewed flag is a coarse remote projection, not a replacement for content-based Biff progress.
 
@@ -90,6 +90,7 @@ The important distinction is **review lifetime ≠ code snapshot ≠ agent sessi
 `Progress.transaction()` currently loads the complete review registry, approvals, and aliases, runs an asynchronous callback, and writes changed rows in a SQLite transaction. Several reads use this path and can allocate a review. Approval reads and batch writes now use targeted queries instead; approval reads do not allocate a lifetime. The `progress` serialization key still protects both paths. A callback that awaits GitHub does not hold a SQLite transaction open, but **does hold the application-wide progress queue**.
 
 **Review IDs and aliases.** A request names a review by an alias: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review. `review_aliases` maps each alias to a `reviews.id`, which server code types as `ReviewId` so an alias cannot be passed in its place.
+
 - Procedures look the ID up once and pass it to storage functions. `ensureReviewId` (writes) and `findReviewId` (reads, which never allocate a lifetime) live in `server/trpc/refs.ts`.
 - Linking a PR to a local bookmark merges the PR's lifetime into the bookmark's and deletes the PR's row. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving lifetime.
 - Some work spans GitHub calls, or must not allocate a lifetime until it commits. It stays keyed by alias and looks the ID up inside each transaction:
@@ -139,12 +140,12 @@ Comment surfaces adapt local, GitHub, and session data into `LineThread` UI mode
 
 ### Four kinds of state
 
-| State | Current examples | Intended owner |
-| --- | --- | --- |
-| Authoritative domain state | Progress, receipts, threads, follow-ups, inbox decisions | Backend; FE holds a projection |
-| Pending intent | Queued resolution/read actions and comment submissions | Shared FE mutation registry until backend acknowledgement |
-| Drafts/preferences | Unposted composer text, typography; browser recovery copies of review drafts | Composer/preferences remain browser-local; saved review comments and summaries belong to the backend |
-| Interaction/render state | Focus, selected line, scrolling, peeks, folded regions, open panel | FE component/controller; URL where navigation should be shareable |
+| State                      | Current examples                                                             | Intended owner                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Authoritative domain state | Progress, receipts, threads, follow-ups, inbox decisions                     | Backend; FE holds a projection                                                                       |
+| Pending intent             | Queued resolution/read actions and comment submissions                       | Shared FE mutation registry until backend acknowledgement                                            |
+| Drafts/preferences         | Unposted composer text, typography; browser recovery copies of review drafts | Composer/preferences remain browser-local; saved review comments and summaries belong to the backend |
+| Interaction/render state   | Focus, selected line, scrolling, peeks, folded regions, open panel           | FE component/controller; URL where navigation should be shareable                                    |
 
 The source diff is immutable input. A hydrated renderer object is not a new authoritative review snapshot. Async parsing/hydration must not restore obsolete navigation or selection.
 
@@ -163,20 +164,20 @@ The convention is **acknowledged resource snapshot + optimistic domain intent = 
 
 ## 4. Responsibility rules (the target contract)
 
-| Concern | Backend responsibility | Frontend responsibility |
-| --- | --- | --- |
-| Identity | Resolve canonical lifetime/thread/message IDs and aliases | Use returned IDs; retain route/source context separately |
-| Snapshot validity | Validate base/head, source membership, anchors, and content identities | Send the exact displayed snapshot; explain stale-snapshot errors |
-| Permissions | Enforce author/actor and GitHub capabilities | Hide/disable unavailable actions; never make enforcement optional |
-| Read state | Persist exact displayed-message receipts and bot policy | Decide when the reader explicitly acknowledges; preview only those IDs |
-| Resolve/complete | Execute combined domain effects; owned completion may resolve when permitted | Optimistically preview, advance immediately, retain retry intent |
-| Hunk completion | Own per-hunk reviewed state; derive file completion from its hunks; a file-level action batches hunk updates | Select the target and preview those hunk updates and derived file state immediately |
-| Follow-up | Persist flag and coupled completion as one command | Preview both effects and retain selection on failure |
-| Publication | Validate snapshot, deduplicate submission, recover remote receipts | Preserve each submitted draft and show pending vs published honestly |
-| External sync | Persist intent/status, schedule/retry, reconcile remote acknowledgements | Display status and request retry; mounting a screen must not perform the job |
-| Inbox | Own eligibility, read/activity policy, archive/snooze/undo and refresh policy | Filter/sort presentation, keyboard focus, stable row order |
-| Agent delivery | Own session attachment, cursor ordering, acknowledgement and replay semantics | Agent adapter transports feedback; UI displays shared discussion |
-| Rendering | Supply immutable inputs and domain classification | Own pixels, virtualization, selection, focus, URL navigation, animations |
+| Concern           | Backend responsibility                                                                                       | Frontend responsibility                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Identity          | Resolve canonical lifetime/thread/message IDs and aliases                                                    | Use returned IDs; retain route/source context separately                            |
+| Snapshot validity | Validate base/head, source membership, anchors, and content identities                                       | Send the exact displayed snapshot; explain stale-snapshot errors                    |
+| Permissions       | Enforce author/actor and GitHub capabilities                                                                 | Hide/disable unavailable actions; never make enforcement optional                   |
+| Read state        | Persist exact displayed-message receipts and bot policy                                                      | Decide when the reader explicitly acknowledges; preview only those IDs              |
+| Resolve/complete  | Execute combined domain effects; owned completion may resolve when permitted                                 | Optimistically preview, advance immediately, retain retry intent                    |
+| Hunk completion   | Own per-hunk reviewed state; derive file completion from its hunks; a file-level action batches hunk updates | Select the target and preview those hunk updates and derived file state immediately |
+| Follow-up         | Persist flag and coupled completion as one command                                                           | Preview both effects and retain selection on failure                                |
+| Publication       | Validate snapshot, deduplicate submission, recover remote receipts                                           | Preserve each submitted draft and show pending vs published honestly                |
+| External sync     | Persist intent/status, schedule/retry, reconcile remote acknowledgements                                     | Display status and request retry; mounting a screen must not perform the job        |
+| Inbox             | Own eligibility, read/activity policy, archive/snooze/undo and refresh policy                                | Filter/sort presentation, keyboard focus, stable row order                          |
+| Agent delivery    | Own session attachment, cursor ordering, acknowledgement and replay semantics                                | Agent adapter transports feedback; UI displays shared discussion                    |
+| Rendering         | Supply immutable inputs and domain classification                                                            | Own pixels, virtualization, selection, focus, URL navigation, animations            |
 
 Shared pure code is appropriate for deterministic projections and optimistic previews. Sharing a function does not give the browser authority to invent its inputs or bypass server validation.
 
@@ -291,26 +292,26 @@ Domain DTOs should not expose a renderer's mutable internal object graph. Mainta
 
 These are observed code paths or design limitations, not hypothetical reasons to change stacks. The corresponding cleanup IDs are in [TODO.md](TODO.md).
 
-| Finding | Evidence and consequence | Cleanup |
-| --- | --- | --- |
-| Business rules still live in some transport handlers | `api.ts` owns GitHub complete/resolve and `discussionApi.ts` owns publication; local resolution and edit/delete now use shared functions | B1 |
-| Thread ownership cleanup is partial | Standalone and session resolve/reopen and edit/delete share implementations; reply/publication coordination remains separate | C1/B1 |
-| Read snapshot contract is permissive | `receiptSnapshot(undefined, available)` acknowledges all fetched messages; general receipt POST validates shape, not membership | C2 |
-| Broad registry lock and full-registry reads | `Progress.transaction()` scans all reviews even for common reads; remote work inside discussion edits blocks unrelated progress | B2 |
-| Split session/discussion ownership | `Reviews.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners | B3 |
-| Shared classification still carries render coordinates | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates | B4 |
-| Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required | C3 (complete) |
-| Optimistic convention only partially adopted | Progress is migrated; `useFollowUps`, local/session composers, and `ThreadResolution` retain independent busy/error logic | F1–F2 |
-| Commands squeezed into a value queue | `useThreadResolutions` serializes intent to JSON with a random request field and empty-string confirmed values | F3 |
-| Multiple caches and invalidation conventions | `useResource`, `useConversation`, `useLocalDiscussion`, receipts, inbox, broadcasts, and SSE each handle freshness differently | F4 |
-| Queue identity follows routes | Endpoint-scoped pending state can split one linked review/thread across local, PR, and session views | F3 |
-| Viewed worker is an initial implementation | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy | C4 |
-| Append retry guarantees vary | GitHub comments have marker recovery; local create/reply and whole-review submission lack the same submission-ID contract | C5 |
-| Composition and lifecycle are implicit | Optional production services, nested `new Progress` in Inbox, and no shutdown wiring in `index.ts` | B5 |
-| Wire contracts and errors are ad hoc | Per-route parsing, `unknown` payloads, generic casts, broad 400 catch | B6 |
-| Original schema evolution is still constructor logic | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts` | B7 |
-| Viewer is a cross-feature coordinator | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation | F5 |
-| Tests/docs have drifted from behavior | Browser expectations still reference old comment counts/toolbar labels; README still mentions filesystem progress storage | Q1–Q2 |
+| Finding                                                     | Evidence and consequence                                                                                                                 | Cleanup       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Business rules still live in some transport handlers        | `api.ts` owns GitHub complete/resolve and `discussionApi.ts` owns publication; local resolution and edit/delete now use shared functions | B1            |
+| Thread ownership cleanup is partial                         | Standalone and session resolve/reopen and edit/delete share implementations; reply/publication coordination remains separate             | C1/B1         |
+| Read snapshot contract is permissive                        | `receiptSnapshot(undefined, available)` acknowledges all fetched messages; general receipt POST validates shape, not membership          | C2            |
+| Broad registry lock and full-registry reads                 | `Progress.transaction()` scans all reviews even for common reads; remote work inside discussion edits blocks unrelated progress          | B2            |
+| Split session/discussion ownership                          | `Reviews.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                        | B3            |
+| Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates   | B4            |
+| Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required       | C3 (complete) |
+| Optimistic convention only partially adopted                | Progress is migrated; `useFollowUps`, local/session composers, and `ThreadResolution` retain independent busy/error logic                | F1–F2         |
+| Commands squeezed into a value queue                        | `useThreadResolutions` serializes intent to JSON with a random request field and empty-string confirmed values                           | F3            |
+| Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, receipts, inbox, broadcasts, and SSE each handle freshness differently           | F4            |
+| Queue identity follows routes                               | Endpoint-scoped pending state can split one linked review/thread across local, PR, and session views                                     | F3            |
+| Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy           | C4            |
+| Append retry guarantees vary                                | GitHub comments have marker recovery; local create/reply and whole-review submission lack the same submission-ID contract                | C5            |
+| Composition and lifecycle are implicit                      | Optional production services, nested `new Progress` in Inbox, and no shutdown wiring in `index.ts`                                       | B5            |
+| Wire contracts and errors are ad hoc                        | Per-route parsing, `unknown` payloads, generic casts, broad 400 catch                                                                    | B6            |
+| Original schema evolution is still constructor logic        | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts`                                | B7            |
+| Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation                                     | F5            |
+| Tests/docs have drifted from behavior                       | Browser expectations still reference old comment counts/toolbar labels; README still mentions filesystem progress storage                | Q1–Q2         |
 
 ## 7. Eventual Joist / GraphQL / React direction
 

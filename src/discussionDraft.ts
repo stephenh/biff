@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from "react";
 
-interface Entry { body: string }
-interface DiscussionDraft { bodies: Record<string, Entry>; error?: string }
+interface Entry {
+  body: string;
+}
+interface DiscussionDraft {
+  bodies: Record<string, Entry>;
+  error?: string;
+}
 const drafts = new Map<string, DiscussionDraft>();
 const listeners = new Set<() => void>();
 
@@ -29,7 +34,12 @@ export function useDiscussionDraft(endpoint: string, key: string) {
 }
 
 /** Subscribe independently of any one modal's lifetime. */
-function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 /** Restore a stored draft once; subsequent consumers share its immutable snapshot. */
 function readDraft(endpoint: string): DiscussionDraft {
@@ -37,17 +47,33 @@ function readDraft(endpoint: string): DiscussionDraft {
   if (existing) return existing;
   let draft: DiscussionDraft = { bodies: {} };
   try {
-    const saved = JSON.parse(localStorage.getItem(`biff:discussion:${endpoint}`) ?? "null") as DiscussionDraft | null;
-    if (saved?.bodies && Object.values(saved.bodies).every((entry) => entry && typeof entry.body === "string")) draft = saved;
-  } catch { /* Invalid stored drafts must not prevent reading discussion. */ }
+    const saved = JSON.parse(
+      localStorage.getItem(`biff:discussion:${endpoint}`) ?? "null",
+    ) as DiscussionDraft | null;
+    if (
+      saved?.bodies &&
+      Object.values(saved.bodies).every((entry) => entry && typeof entry.body === "string")
+    )
+      draft = saved;
+  } catch {
+    /* Invalid stored drafts must not prevent reading discussion. */
+  }
   drafts.set(endpoint, draft);
   return draft;
 }
 
 /** Publish local state before notifying mounted readers. */
 function saveDraft(endpoint: string, draft: DiscussionDraft) {
-  try { localStorage.setItem(`biff:discussion:${endpoint}`, JSON.stringify(draft)); draft = { ...draft, error: undefined }; }
-  catch { draft = { ...draft, error: "Draft retained in this tab, but browser storage failed. Avoid reloading before publishing." }; }
+  try {
+    localStorage.setItem(`biff:discussion:${endpoint}`, JSON.stringify(draft));
+    draft = { ...draft, error: undefined };
+  } catch {
+    draft = {
+      ...draft,
+      error:
+        "Draft retained in this tab, but browser storage failed. Avoid reloading before publishing.",
+    };
+  }
   drafts.set(endpoint, draft);
   listeners.forEach((listener) => listener());
 }

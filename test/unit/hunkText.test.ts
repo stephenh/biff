@@ -43,8 +43,9 @@ describe("hunkText", () => {
 
   test("keeps changes matched across context, hunks, and files", async () => {
     // Given multiple changes and a second file whose unified row indexes restart
-    const patch = textPatch("@@ -1,3 +1,3 @@\n-a\n+A\n context\n-b\n+B\n@@ -20 +20 @@\n-c\n+C\n")
-      + textPatch("@@ -1 +1 @@\n-d\n+D\n", "second.ts");
+    const patch =
+      textPatch("@@ -1,3 +1,3 @@\n-a\n+A\n context\n-b\n+B\n@@ -20 +20 @@\n-c\n+C\n") +
+      textPatch("@@ -1 +1 @@\n-d\n+D\n", "second.ts");
     // When capturing all changes
     const texts = await capture(patch);
     // Then each block receives its own source text and position
@@ -82,11 +83,19 @@ describe("hunkText", () => {
 
   test("captures absent final newlines on both sides", async () => {
     // Given old and new source that both end without a newline
-    const patch = textPatch("@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n");
+    const patch = textPatch(
+      "@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
+    );
     // When capturing source text from the parser
     const texts = await capture(patch);
     // Then both missing-newline markers survive capture
-    expect(texts).toEqual([{ diffText: "-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n", oldLine: 1, newLine: 1 }]);
+    expect(texts).toEqual([
+      {
+        diffText: "-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
+        oldLine: 1,
+        newLine: 1,
+      },
+    ]);
   });
 
   test("does not add a missing-newline marker to the other side", async () => {
@@ -95,7 +104,9 @@ describe("hunkText", () => {
     // When capturing the replacement
     const texts = await capture(patch);
     // Then the old source retains its normal newline
-    expect(texts).toEqual([{ diffText: "-old\n+new\n\\ No newline at end of file\n", oldLine: 1, newLine: 1 }]);
+    expect(texts).toEqual([
+      { diffText: "-old\n+new\n\\ No newline at end of file\n", oldLine: 1, newLine: 1 },
+    ]);
   });
 
   test("preserves tabs and trailing spaces in captured text", async () => {
@@ -109,11 +120,14 @@ describe("hunkText", () => {
 
   test("captures a rename-only change", async () => {
     // Given a file renamed without text changes
-    const patch = "diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n";
+    const patch =
+      "diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n";
     // When capturing metadata identities
     const texts = await capture(patch);
     // Then the rename is retained independently of source coordinates
-    expect(texts).toEqual([{ diffText: "rename from old.ts\nrename to new.ts\n", oldLine: 0, newLine: 0 }]);
+    expect(texts).toEqual([
+      { diffText: "rename from old.ts\nrename to new.ts\n", oldLine: 0, newLine: 0 },
+    ]);
   });
 
   test("captures executable-mode changes", async () => {
@@ -122,31 +136,41 @@ describe("hunkText", () => {
     // When capturing metadata identities
     const texts = await capture(patch);
     // Then both modes are retained
-    expect(texts).toEqual([{ diffText: "old mode 100644\nnew mode 100755\n", oldLine: 0, newLine: 0 }]);
+    expect(texts).toEqual([
+      { diffText: "old mode 100644\nnew mode 100755\n", oldLine: 0, newLine: 0 },
+    ]);
   });
 
   test("captures an empty new file's metadata and blob identity", async () => {
     // Given a newly added empty file
-    const patch = "diff --git a/empty.ts b/empty.ts\nnew file mode 100644\nindex 0000000..e69de29\n";
+    const patch =
+      "diff --git a/empty.ts b/empty.ts\nnew file mode 100644\nindex 0000000..e69de29\n";
     // When capturing metadata identities
     const texts = await capture(patch);
     // Then file creation remains representable without text hunks
-    expect(texts).toEqual([{ diffText: "new file mode 100644\nindex 0000000..e69de29\n", oldLine: 0, newLine: 0 }]);
+    expect(texts).toEqual([
+      { diffText: "new file mode 100644\nindex 0000000..e69de29\n", oldLine: 0, newLine: 0 },
+    ]);
   });
 
   test("captures an empty deleted file's metadata and blob identity", async () => {
     // Given a deleted empty file
-    const patch = "diff --git a/empty.ts b/empty.ts\ndeleted file mode 100644\nindex e69de29..0000000\n";
+    const patch =
+      "diff --git a/empty.ts b/empty.ts\ndeleted file mode 100644\nindex e69de29..0000000\n";
     // When capturing metadata identities
     const texts = await capture(patch);
     // Then file deletion remains representable without text hunks
-    expect(texts).toEqual([{ diffText: "deleted file mode 100644\nindex e69de29..0000000\n", oldLine: 0, newLine: 0 }]);
+    expect(texts).toEqual([
+      { diffText: "deleted file mode 100644\nindex e69de29..0000000\n", oldLine: 0, newLine: 0 },
+    ]);
   });
 });
 
 /** Exercise the production parser, semantic boundaries, and identity matching before capture. */
 async function capture(patch: string) {
-  const files = splitSemanticChanges(parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files));
+  const files = splitSemanticChanges(
+    parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files),
+  );
   const blocks = await identifyChanges(files);
   const metadata = await identifyMetadata(files, "head");
   const texts = captureHunkTexts(files, blocks, metadata);

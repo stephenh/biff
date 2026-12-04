@@ -10,8 +10,13 @@ import type { ReviewThread } from "../../shared/localReview";
 describe("agentSessions", () => {
   let storage: Storage;
   let reviews: Reviews;
-  beforeEach(() => { storage = new Storage(); reviews = new Reviews(storage); });
-  afterEach(async () => { await storage.close(); });
+  beforeEach(() => {
+    storage = new Storage();
+    reviews = new Reviews(storage);
+  });
+  afterEach(async () => {
+    await storage.close();
+  });
 
   test("identical paths on different workspace identities do not resume the same session", async () => {
     // Given a conversation on a desktop workspace
@@ -41,11 +46,14 @@ describe("agentSessions", () => {
   test("acknowledging feedback does not rewrite the accepted snapshot", async () => {
     // Given a captured review and a database rejecting snapshot writes
     const session = await reviews.start(snapshot("workspace"), "conversation");
-    storage.db.exec(`CREATE TRIGGER immutable_snapshot BEFORE UPDATE ON review_snapshots BEGIN SELECT RAISE(ABORT,'immutable'); END;
+    storage.db
+      .exec(`CREATE TRIGGER immutable_snapshot BEFORE UPDATE ON review_snapshots BEGIN SELECT RAISE(ABORT,'immutable'); END;
       CREATE TRIGGER no_extra_snapshot BEFORE INSERT ON review_snapshots BEGIN SELECT RAISE(ABORT,'unexpected capture'); END;`);
 
     // When the agent acknowledges its current delivery cursor
-    await reviews.update(session.id, false, (current) => { current.acknowledged = current.humanSequence; });
+    await reviews.update(session.id, false, (current) => {
+      current.acknowledged = current.humanSequence;
+    });
 
     // Then it still refers to the original capture
     expect((await reviews.get(session.id)).snapshot.snapshotId).toBe(session.snapshot.snapshotId);
@@ -56,7 +64,10 @@ describe("agentSessions", () => {
     const session = await reviews.start(snapshot("workspace"), "conversation");
     const held = Promise.withResolvers<LocalReview>();
     const entered = Promise.withResolvers<void>();
-    const older = reviews.refresh(session.id, async () => { entered.resolve(); return held.promise; });
+    const older = reviews.refresh(session.id, async () => {
+      entered.resolve();
+      return held.promise;
+    });
     const outcome = older.catch((error: Error) => error.message);
     await entered.promise;
 
@@ -66,12 +77,18 @@ describe("agentSessions", () => {
       appendMessage(current, posted, "user", "Keep this feedback");
       current.threads.push(posted);
     });
-    await reviews.refresh(session.id, async () => ({ ...snapshot("workspace"), patch: "newest capture" }));
+    await reviews.refresh(session.id, async () => ({
+      ...snapshot("workspace"),
+      patch: "newest capture",
+    }));
     held.resolve({ ...snapshot("workspace"), patch: "superseded capture" });
     await outcome;
 
     // Then the latest capture and independently saved feedback remain visible
-    expect(await reviews.get(session.id)).toMatchObject({ snapshot: { patch: "newest capture" }, threads: [{ messages: [{ body: "Keep this feedback" }] }] });
+    expect(await reviews.get(session.id)).toMatchObject({
+      snapshot: { patch: "newest capture" },
+      threads: [{ messages: [{ body: "Keep this feedback" }] }],
+    });
   });
 
   test("a failed capture leaves the accepted snapshot intact", async () => {
@@ -79,7 +96,11 @@ describe("agentSessions", () => {
     const session = await reviews.start(snapshot("workspace"), "conversation");
 
     // When the provider disconnects during refresh
-    await reviews.refresh(session.id, async () => { throw new Error("Provider offline"); }).catch(() => {});
+    await reviews
+      .refresh(session.id, async () => {
+        throw new Error("Provider offline");
+      })
+      .catch(() => {});
 
     // Then the previous immutable capture remains selected
     expect((await reviews.get(session.id)).snapshot).toEqual(session.snapshot);
@@ -90,7 +111,10 @@ describe("agentSessions", () => {
     const session = await reviews.start(snapshot("workspace"), "conversation");
 
     // When a new snapshot is accepted
-    await reviews.refresh(session.id, async () => ({ ...snapshot("workspace"), patch: "new patch" }));
+    await reviews.refresh(session.id, async () => ({
+      ...snapshot("workspace"),
+      patch: "new patch",
+    }));
 
     // Then the original snapshot is independently readable
     expect(readSnapshot(storage.db, session.snapshot.snapshotId!)).toEqual(session.snapshot);
@@ -104,29 +128,45 @@ describe("agentSessions", () => {
     const first = await reviews.start(captured, "first");
     const second = await reviews.start(captured, "second");
     // And a browser comment in the shared discussion
-    await updateDiscussion(storage, first.discussionScope!, (discussion) => { discussion.threads.push(thread("Feedback")); });
+    await updateDiscussion(storage, first.discussionScope!, (discussion) => {
+      discussion.threads.push(thread("Feedback"));
+    });
 
     // When only the first agent acknowledges it
     const delivered = await reviews.get(first.id);
-    await reviews.update(first.id, false, (current) => { current.acknowledged = delivered.humanSequence; });
+    await reviews.update(first.id, false, (current) => {
+      current.acknowledged = delivered.humanSequence;
+    });
     const pending = await reviews.get(second.id);
 
     // Then the other agent still has pending feedback from the one canonical message
-    expect(pending).toMatchObject({ acknowledged: 0, humanSequence: 1, threads: [{ messages: [{ id: "message", body: "Feedback" }] }] });
-    expect(storage.db.query("SELECT id,body FROM review_messages").all()).toEqual([{ id: "message", body: "Feedback" }]);
+    expect(pending).toMatchObject({
+      acknowledged: 0,
+      humanSequence: 1,
+      threads: [{ messages: [{ id: "message", body: "Feedback" }] }],
+    });
+    expect(storage.db.query("SELECT id,body FROM review_messages").all()).toEqual([
+      { id: "message", body: "Feedback" },
+    ]);
   });
 
   test("message edits and deletions advance feedback without copying message bodies", async () => {
     // Given delivered canonical feedback
     const session = await reviews.start(snapshot("workspace"), "conversation");
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => { discussion.threads.push(thread("Original")); });
+    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+      discussion.threads.push(thread("Original"));
+    });
     await reviews.get(session.id);
     // And an edit delivered before deletion
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => { discussion.threads[0].messages[0].body = "Revised"; });
+    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+      discussion.threads[0].messages[0].body = "Revised";
+    });
     const edited = await reviews.get(session.id);
 
     // When the browser deletes the last message
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => { discussion.threads = []; });
+    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+      discussion.threads = [];
+    });
     const deleted = await reviews.get(session.id);
 
     // Then deletion remains deliverable despite no remaining message row
@@ -137,11 +177,17 @@ describe("agentSessions", () => {
   test("finished sessions retain their historical discussion", async () => {
     // Given a finished conversation with feedback
     const session = await reviews.start(snapshot("workspace"), "conversation");
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => { discussion.threads.push(thread("Original")); });
-    const finished = await reviews.update(session.id, true, (current) => { current.finished = true; });
+    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+      discussion.threads.push(thread("Original"));
+    });
+    const finished = await reviews.update(session.id, true, (current) => {
+      current.finished = true;
+    });
 
     // When the underlying shared discussion changes later
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => { discussion.threads[0].messages[0].body = "Later edit"; });
+    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+      discussion.threads[0].messages[0].body = "Later edit";
+    });
 
     // Then reopening the ended conversation retains its frozen view
     expect((await reviews.get(session.id)).threads).toEqual(finished.threads);
@@ -150,13 +196,36 @@ describe("agentSessions", () => {
 
 /** Two providers may use the same filesystem path; the central ID distinguishes them. */
 function snapshot(workspace: string): LocalReview {
-  const selected = { commit_id: "a".repeat(40), change_id: "change", description: "Review", author: { name: "Author", email: "author@example.com", timestamp: "2026-10-26T00:00:00Z" } };
-  return { workspace: { id: workspace, name: "Project", path: "/home/stephen/project" }, selected, revisions: [selected], patch: "captured patch" };
+  const selected = {
+    commit_id: "a".repeat(40),
+    change_id: "change",
+    description: "Review",
+    author: { name: "Author", email: "author@example.com", timestamp: "2026-10-26T00:00:00Z" },
+  };
+  return {
+    workspace: { id: workspace, name: "Project", path: "/home/stephen/project" },
+    selected,
+    revisions: [selected],
+    patch: "captured patch",
+  };
 }
 
 /** Supply a canonical comment with stable IDs for independent delivery projections. */
 function thread(body?: string): ReviewThread {
-  return { id: "thread", humanSequence: 0, resolved: false,
-    anchor: { path: "file.ts", line: 1, endLine: 1, side: "RIGHT", commitId: "a".repeat(40), excerpt: "code" },
-    messages: body ? [{ id: "message", author: "user", body, createdAt: "today", sequence: 1 }] : [] };
+  return {
+    id: "thread",
+    humanSequence: 0,
+    resolved: false,
+    anchor: {
+      path: "file.ts",
+      line: 1,
+      endLine: 1,
+      side: "RIGHT",
+      commitId: "a".repeat(40),
+      excerpt: "code",
+    },
+    messages: body
+      ? [{ id: "message", author: "user", body, createdAt: "today", sequence: 1 }]
+      : [],
+  };
 }

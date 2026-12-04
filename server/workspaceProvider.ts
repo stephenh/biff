@@ -8,6 +8,18 @@ export interface SnapshotContents {
 /** Source operations use registered workspaces; review state always belongs to the server. */
 export interface WorkspaceProvider {
   review(workspace: WorkingCopy, revision: string): Promise<LocalReview>;
-  bookmarkReview(workspace: WorkingCopy, bookmark?: string, changes?: string, baseOverride?: string, followWorkingCopy?: boolean): Promise<LocalReview>;
-  contents(workspace: WorkingCopy, commit: string, path: string, base?: string, workingTree?: GitWorkingTree): Promise<SnapshotContents>;
+  bookmarkReview(
+    workspace: WorkingCopy,
+    bookmark?: string,
+    changes?: string,
+    baseOverride?: string,
+    followWorkingCopy?: boolean,
+  ): Promise<LocalReview>;
+  contents(
+    workspace: WorkingCopy,
+    commit: string,
+    path: string,
+    base?: string,
+    workingTree?: GitWorkingTree,
+  ): Promise<SnapshotContents>;
 }

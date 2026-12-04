@@ -9,8 +9,14 @@ describe("discussionUpdates", () => {
   const scope = "example/repo/1";
   let storage: Storage;
   let stop: AbortController;
-  beforeEach(() => { storage = new Storage(); stop = new AbortController(); });
-  afterEach(async () => { stop.abort(); await storage.close(); });
+  beforeEach(() => {
+    storage = new Storage();
+    stop = new AbortController();
+  });
+  afterEach(async () => {
+    stop.abort();
+    await storage.close();
+  });
 
   test("a follower receives the current discussion, then each change", async () => {
     // Given a reader following an empty discussion
@@ -19,7 +25,9 @@ describe("discussionUpdates", () => {
 
     // When another tab adds a thread
     const next = updates.next();
-    await updateDiscussion(storage, scope, (discussion) => { discussion.threads.push(thread("added")); });
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(thread("added"));
+    });
 
     // Then the follower receives the discussion with that thread
     const discussion: Discussion = (await next).value;
@@ -42,7 +50,20 @@ describe("discussionUpdates", () => {
 
 /** A minimal local thread with one message from the reader. */
 function thread(id: string): ReviewThread {
-  return { id, resolved: false, humanSequence: 1,
-    anchor: { path: "file.ts", side: "RIGHT", line: 1, endLine: 1, commitId: "head", excerpt: "after();" },
-    messages: [{ id: `${id}-message`, author: "user", body: "Original", sequence: 1, createdAt: "today" }] };
+  return {
+    id,
+    resolved: false,
+    humanSequence: 1,
+    anchor: {
+      path: "file.ts",
+      side: "RIGHT",
+      line: 1,
+      endLine: 1,
+      commitId: "head",
+      excerpt: "after();",
+    },
+    messages: [
+      { id: `${id}-message`, author: "user", body: "Original", sequence: 1, createdAt: "today" },
+    ],
+  };
 }

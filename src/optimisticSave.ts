@@ -31,15 +31,25 @@ export class BackgroundSaveRegistry {
   /** A scope names one API mutation contract and must always use the same value type. */
   queue<Value>(scope: string): OptimisticSaveQueue<Value> {
     let queue = this.queues.get(scope) as OptimisticSaveQueue<Value> | undefined;
-    if (!queue) { queue = new OptimisticSaveQueue<Value>(scope, this); this.queues.set(scope, queue); }
+    if (!queue) {
+      queue = new OptimisticSaveQueue<Value>(scope, this);
+      this.queues.set(scope, queue);
+    }
     return queue;
   }
 
   /** Subscribe without coupling background work to a particular view's lifetime. */
-  subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 
   /** React requires a stable snapshot until a receipt changes. */
-  getSnapshot() { return this.snapshot; }
+  getSnapshot() {
+    return this.snapshot;
+  }
 
   /** Replace only this entity's receipt; other saves and failures remain visible. */
   update(receipt: BackgroundSave) {
@@ -57,19 +67,32 @@ export class BackgroundSaveRegistry {
     const key = `${scope}:${id}`;
     const existing = this.submissions.get(key);
     if (existing) return existing;
-    const receipt = { id: key, scope, label, retry: () => this.submit(scope, entity, id, label, persist) };
+    const receipt = {
+      id: key,
+      scope,
+      label,
+      retry: () => this.submit(scope, entity, id, label, persist),
+    };
     this.update({ ...receipt, status: "saving" });
     const queueKey = `${scope}:${entity}`;
     const task = (this.submissionQueues.get(queueKey) ?? Promise.resolve()).then(async () => {
-      try { await persist(); this.update({ ...receipt, status: "saved", savedAt: Date.now() }); }
-      catch (cause) {
+      try {
+        await persist();
+        this.update({ ...receipt, status: "saved", savedAt: Date.now() });
+      } catch (cause) {
         this.submissions.delete(key);
-        this.update({ ...receipt, status: "error", error: cause instanceof Error ? cause.message : String(cause) });
+        this.update({
+          ...receipt,
+          status: "error",
+          error: cause instanceof Error ? cause.message : String(cause),
+        });
       }
     });
     this.submissions.set(key, task);
     this.submissionQueues.set(queueKey, task);
-    void task.then(() => { if (this.submissionQueues.get(queueKey) === task) this.submissionQueues.delete(queueKey); });
+    void task.then(() => {
+      if (this.submissionQueues.get(queueKey) === task) this.submissionQueues.delete(queueKey);
+    });
     return task;
   }
 
@@ -85,14 +108,18 @@ export class BackgroundSaveRegistry {
   /** Successful feedback expires; errors remain until a new attempt succeeds. */
   clearSaved(before: number) {
     for (const receipt of this.receipts.values()) {
-      if (receipt.status === "saved" && receipt.savedAt! <= before) this.receipts.delete(receipt.id);
+      if (receipt.status === "saved" && receipt.savedAt! <= before)
+        this.receipts.delete(receipt.id);
     }
     if (this.receipts.size === this.snapshot.length) return;
     this.notify();
   }
 
   /** Publish a stable snapshot when receipts change. */
-  private notify() { this.snapshot = [...this.receipts.values()]; this.listeners.forEach((listener) => listener()); }
+  private notify() {
+    this.snapshot = [...this.receipts.values()];
+    this.listeners.forEach((listener) => listener());
+  }
 }
 
 export const backgroundSaves = new BackgroundSaveRegistry();
@@ -108,32 +135,53 @@ export class OptimisticSaveQueue<Value> {
   private listeners = new Set<() => void>();
   version = 0;
 
-  constructor(private scope: string, private registry: BackgroundSaveRegistry = backgroundSaves) {}
+  constructor(
+    private scope: string,
+    private registry: BackgroundSaveRegistry = backgroundSaves,
+  ) {}
 
   /** Subscribe to optimistic values independently of global save receipts. */
-  subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 
   /** Retain acknowledged overrides until the owner's server snapshot catches up. */
-  value(key: string, fallback: Value): Value { const entry = this.values.get(key); return entry ? entry.value : fallback; }
+  value(key: string, fallback: Value): Value {
+    const entry = this.values.get(key);
+    return entry ? entry.value : fallback;
+  }
 
   /** Additive actions must retain a failed intent when another action follows the rollback. */
-  intent(key: string, fallback: Value): Value { const entry = this.values.get(key); return entry ? entry.failed?.value ?? entry.value : fallback; }
+  intent(key: string, fallback: Value): Value {
+    const entry = this.values.get(key);
+    return entry ? (entry.failed?.value ?? entry.value) : fallback;
+  }
 
   /** Pending permissions can allow reversing a change before refreshed metadata arrives. */
-  pending(key: string): boolean { return this.values.get(key)?.pending ?? false; }
+  pending(key: string): boolean {
+    return this.values.get(key)?.pending ?? false;
+  }
 
   /** Wait only for this entity when another operation requires its durable acknowledgement. */
   settled(key: string): Promise<void> {
-    const queue = this;
+    const values = this.values;
     return new Promise((resolve, reject) => {
       const unsubscribe = this.subscribe(check);
       check();
       /** Failures keep their retry receipt; dependent operations must not pretend the value was saved. */
       function check() {
-        const entry = queue.values.get(key);
+        const entry = values.get(key);
         if (entry?.pending) return;
         unsubscribe();
-        if (entry?.failed) reject(new Error("Save the review draft before publishing. Your text is kept; retry the failed save."));
+        if (entry?.failed)
+          reject(
+            new Error(
+              "Save the review draft before publishing. Your text is kept; retry the failed save.",
+            ),
+          );
         else resolve();
       }
     });
@@ -143,7 +191,12 @@ export class OptimisticSaveQueue<Value> {
   reconcile(saved: ReadonlyMap<string, Value>, fresh = false) {
     let changed = false;
     for (const [key, entry] of this.values) {
-      if (!entry.pending && !entry.failed && saved.has(key) && (fresh || Object.is(saved.get(key), entry.confirmed))) {
+      if (
+        !entry.pending &&
+        !entry.failed &&
+        saved.has(key) &&
+        (fresh || Object.is(saved.get(key), entry.confirmed))
+      ) {
         this.values.delete(key);
         changed = true;
       }
@@ -152,12 +205,35 @@ export class OptimisticSaveQueue<Value> {
   }
 
   /** Record the latest intent before starting I/O; unrelated keys never share a write lock. */
-  save(key: string, value: Value, confirmed: Value, persist: (value: Value, confirmed: Value, attempted?: Value) => Promise<void>, label: string) {
+  save(
+    key: string,
+    value: Value,
+    confirmed: Value,
+    persist: (value: Value, confirmed: Value, attempted?: Value) => Promise<void>,
+    label: string,
+  ) {
     const previous = this.values.get(key);
-    if (previous ? !previous.failed && Object.is(previous.value, value) : Object.is(confirmed, value)) return;
-    const entry = previous ?? { value: confirmed, confirmed, version: 0, pending: false, persist, label };
+    if (
+      previous ? !previous.failed && Object.is(previous.value, value) : Object.is(confirmed, value)
+    )
+      return;
+    const entry = previous ?? {
+      value: confirmed,
+      confirmed,
+      version: 0,
+      pending: false,
+      persist,
+      label,
+    };
     const running = entry.pending;
-    Object.assign(entry, { value, persist, label, failed: undefined, pending: true, version: entry.version + 1 });
+    Object.assign(entry, {
+      value,
+      persist,
+      label,
+      failed: undefined,
+      pending: true,
+      version: entry.version + 1,
+    });
     this.values.set(key, entry);
     this.publish(key, entry, "saving");
     if (!running) void this.flush(key, entry);
@@ -195,15 +271,30 @@ export class OptimisticSaveQueue<Value> {
   }
 
   /** Keep retries attached to the failed value, not the rolled-back value shown in the UI. */
-  private publish(key: string, entry: PendingValue<Value>, status: BackgroundSave["status"], error?: string) {
+  private publish(
+    key: string,
+    entry: PendingValue<Value>,
+    status: BackgroundSave["status"],
+    error?: string,
+  ) {
     this.registry.update({
-      id: `${this.scope}:${key}`, scope: this.scope, label: entry.label, status, error,
+      id: `${this.scope}:${key}`,
+      scope: this.scope,
+      label: entry.label,
+      status,
+      error,
       savedAt: status === "saved" ? Date.now() : undefined,
-      retry: () => { if (entry.failed) this.save(key, entry.failed.value, entry.confirmed, entry.persist, entry.label); },
+      retry: () => {
+        if (entry.failed)
+          this.save(key, entry.failed.value, entry.confirmed, entry.persist, entry.label);
+      },
     });
     this.notify();
   }
 
   /** Notify React only after both the optimistic value and its receipt are consistent. */
-  private notify() { this.version++; this.listeners.forEach((listener) => listener()); }
+  private notify() {
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
 }

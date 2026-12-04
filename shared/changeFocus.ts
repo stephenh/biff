@@ -1,10 +1,25 @@
 import type { ChangeContent, FileDiffMetadata } from "@pierre/diffs";
 
 /** Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable. */
-export function firstChangeLine(file: FileDiffMetadata, content: ChangeContent, start: number, visible?: (index: number) => boolean): number | undefined {
+export function firstChangeLine(
+  file: FileDiffMetadata,
+  content: ChangeContent,
+  start: number,
+  visible?: (index: number) => boolean,
+): number | undefined {
   const ranges = [
-    { start: start + content.deletions, count: content.additions, lines: file.additionLines, source: content.additionLineIndex },
-    { start, count: content.deletions, lines: file.deletionLines, source: content.deletionLineIndex },
+    {
+      start: start + content.deletions,
+      count: content.additions,
+      lines: file.additionLines,
+      source: content.additionLineIndex,
+    },
+    {
+      start,
+      count: content.deletions,
+      lines: file.deletionLines,
+      source: content.deletionLineIndex,
+    },
   ];
   for (const range of ranges) {
     let first: number | undefined;

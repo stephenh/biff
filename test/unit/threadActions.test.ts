@@ -30,20 +30,57 @@ describe("threadActions", () => {
         if (query.includes("mutation")) {
           if (fail) throw new Error("GitHub unavailable");
           resolved = !query.includes("unresolveReviewThread");
-          return JSON.stringify({ data: { [resolved ? "resolveReviewThread" : "unresolveReviewThread"]: { thread: { id: "THREAD", isResolved: resolved, viewerCanResolve: !resolved, viewerCanUnresolve: resolved } } } });
+          return JSON.stringify({
+            data: {
+              [resolved ? "resolveReviewThread" : "unresolveReviewThread"]: {
+                thread: {
+                  id: "THREAD",
+                  isResolved: resolved,
+                  viewerCanResolve: !resolved,
+                  viewerCanUnresolve: resolved,
+                },
+              },
+            },
+          });
         }
-        return JSON.stringify([{ data: { repository: { pullRequest: { reviewThreads: { nodes: [{ id: "THREAD", isResolved: resolved, viewerCanResolve: canResolve, viewerCanUnresolve: true, comments: { nodes: [{ databaseId: 1 }] } }] } } } } }]);
+        return JSON.stringify([
+          {
+            data: {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    nodes: [
+                      {
+                        id: "THREAD",
+                        isResolved: resolved,
+                        viewerCanResolve: canResolve,
+                        viewerCanUnresolve: true,
+                        comments: { nodes: [{ databaseId: 1 }] },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ]);
       }
       const comments: DiscussionComment[] = [
         { id: 1, body: "Root", user: { login: owner }, html_url: "", path: "file.ts", line: 1 },
         { id: 2, body: "Reply", user: { login: "reader" }, html_url: "", in_reply_to_id: 1 },
         { id: 3, body: "New reply", user: { login: "teammate" }, html_url: "", in_reply_to_id: 1 },
       ];
-      return JSON.stringify([args[2].includes("/pulls/1/comments?") ? comments.filter((comment) => !deleted.includes(comment.id)) : []]);
+      return JSON.stringify([
+        args[2].includes("/pulls/1/comments?")
+          ? comments.filter((comment) => !deleted.includes(comment.id))
+          : [],
+      ]);
     });
     api = createApi({ github, storage, workspaces: new Workspaces(storage) });
   });
-  afterEach(async () => { await storage.close(); });
+  afterEach(async () => {
+    await storage.close();
+  });
 
   it("resolving directly through the API records the displayed message receipts", async () => {
     // Given a thread with a reply newer than the reader's snapshot
@@ -113,7 +150,12 @@ describe("threadActions", () => {
     const response = await act({ resolved: true, keys: ["github:1"] });
 
     // Then the client receives authoritative post-mutation permissions
-    expect(response.inline[0].reviewThread).toEqual({ id: "THREAD", resolved: true, canResolve: false, canReopen: true });
+    expect(response.inline[0].reviewThread).toEqual({
+      id: "THREAD",
+      resolved: true,
+      canResolve: false,
+      canReopen: true,
+    });
   });
 
   it("a deleted displayed reply does not reject the remaining read receipts", async () => {
@@ -131,6 +173,10 @@ describe("threadActions", () => {
 
   /** Exercise the real API contract, validation, GitHub adapter, and SQLite receipt store. */
   function act(input: { resolved?: boolean; complete?: boolean; keys?: string[] }) {
-    return apiClient(api).pr.resolveThread.mutate({ pr: { repo: "example/repo", number: 1 }, id: "THREAD", ...input });
+    return apiClient(api).pr.resolveThread.mutate({
+      pr: { repo: "example/repo", number: 1 },
+      id: "THREAD",
+      ...input,
+    });
   }
 });

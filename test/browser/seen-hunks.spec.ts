@@ -2,7 +2,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyChanges } from "../../shared/changeProgress";
 import { captureHunkTexts } from "../../shared/hunkText";
-import { matchesChange, type ChangeIdentity } from "../../shared/progress";
+import { matchesChange } from "../../shared/progress";
 import type { HunkObservation, SeenHunk } from "../../shared/hunkHistory";
 import { localReviewFixture, fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
@@ -19,11 +19,23 @@ test.describe("Seen hunks", () => {
   const base = "b".repeat(40);
   const scope = "d".repeat(64);
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1600, height: 1000 },
+      reducedMotion: "reduce",
+    });
     head = "a".repeat(40);
     patch = filePatch("first.ts", "first", "second") + filePatch("second.ts", "other file");
     seen = [];
@@ -32,11 +44,35 @@ test.describe("Seen hunks", () => {
     reject = false;
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await fakeApi(page, {
-      "pr.review": () => prReviewFixture({ pr: { number: 1, title: "Encounter history", html_url: "https://github.com/example/repo/pull/1", user: { login: "author" }, head: { sha: head }, base: { sha: base } }, patch }),
+      "pr.review": () =>
+        prReviewFixture({
+          pr: {
+            number: 1,
+            title: "Encounter history",
+            html_url: "https://github.com/example/repo/pull/1",
+            user: { login: "author" },
+            head: { sha: head },
+            base: { sha: base },
+          },
+          patch,
+        }),
       "workspaces.review": () => {
-        const selected = { commit_id: head, change_id: "k".repeat(32), description: "Local changes" };
-        return localReviewFixture({ workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected, tip: selected,
-          base: { commit_id: base, change_id: "base", description: "Base" }, bookmark: "", changes: "all", identity: { id: scope, closed: false }, progressScope: scope, patch });
+        const selected = {
+          commit_id: head,
+          change_id: "k".repeat(32),
+          description: "Local changes",
+        };
+        return localReviewFixture({
+          workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" },
+          selected,
+          tip: selected,
+          base: { commit_id: base, change_id: "base", description: "Base" },
+          bookmark: "",
+          changes: "all",
+          identity: { id: scope, closed: false },
+          progressScope: scope,
+          patch,
+        });
       },
       "review.seeHunk": async (input) => {
         const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
@@ -49,14 +85,30 @@ test.describe("Seen hunks", () => {
         const seenAt = "2026-11-07T12:00:00Z";
         if (!seen.some((unit) => matchesChange(unit, input.identity))) {
           seen.push({ ...input.identity, seenAt, present: true });
-          observations.push({ ...text, path: block.path, kind: "", id: observations.length + 1, hunkId: block.hash, head: input.head, base: input.base, observedAt: seenAt });
+          observations.push({
+            ...text,
+            path: block.path,
+            kind: "",
+            id: observations.length + 1,
+            hunkId: block.hash,
+            head: input.head,
+            base: input.base,
+            observedAt: seenAt,
+          });
         }
         return { seenAt };
       },
       "review.seenHunks": async () => ({ head, base, hunks: await presentSeenHunks() }),
       "review.historicalHunks": async (input) => {
         const hunks = await presentSeenHunks();
-        return { observations: observations.filter((old) => old.path === input.path && hunks.some((unit) => unit.hash === old.hunkId && !unit.present)), missing: 0 };
+        return {
+          observations: observations.filter(
+            (old) =>
+              old.path === input.path &&
+              hunks.some((unit) => unit.hash === old.hunkId && !unit.present),
+          ),
+          missing: 0,
+        };
       },
       "pr.sinceReview": () => ({ head, base, hunks: [] }),
     });
@@ -64,7 +116,10 @@ test.describe("Seen hunks", () => {
     /** Mark each seen hunk present only while the current patch still contains it. */
     async function presentSeenHunks() {
       const units = await identifyChanges(parsePatchFiles(patch).flatMap((entry) => entry.files));
-      return seen.map((unit) => ({ ...unit, present: units.some((current) => matchesChange(unit, current)) }));
+      return seen.map((unit) => ({
+        ...unit,
+        present: units.some((current) => matchesChange(unit, current)),
+      }));
     }
   });
 
@@ -73,7 +128,9 @@ test.describe("Seen hunks", () => {
     // When its initial hunk is focused
     await open("pr");
     // Then loading the comparison does not mark every hunk seen
-    await expect.poll(() => seen.map((unit) => [unit.path, unit.newLine])).toEqual([["first.ts", 1]]);
+    await expect
+      .poll(() => seen.map((unit) => [unit.path, unit.newLine]))
+      .toEqual([["first.ts", 1]]);
   });
 
   test("j/k retain an entered hunk without marking it reviewed", async () => {
@@ -84,7 +141,10 @@ test.describe("Seen hunks", () => {
     await page.keyboard.press("j");
     await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1, 3]);
     // Then explicit review completion remains unchanged
-    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 
   test("held encounter saves do not block reading or saves in another file", async () => {
@@ -171,7 +231,11 @@ test.describe("Seen hunks", () => {
     await open("local");
     await expect.poll(() => seen.length).toBe(1);
     // When the reader clicks its changed source row
-    await page.getByRole("main", { name: "Diff reading surface", exact: true }).locator('[data-line-type="change-addition"][data-line]').filter({ hasText: "second" }).click();
+    await page
+      .getByRole("main", { name: "Diff reading surface", exact: true })
+      .locator('[data-line-type="change-addition"][data-line]')
+      .filter({ hasText: "second" })
+      .click();
     // Then that hunk is kept just as it would be through keyboard navigation
     await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1, 3]);
   });
@@ -185,20 +249,26 @@ test.describe("Seen hunks", () => {
   /** Reload only the snapshot; the fixture retains server-side seen evidence across iterations. */
   async function iterate() {
     head = "c".repeat(40);
-    patch = filePatch("first.ts", "replacement", "unseen replacement") + filePatch("second.ts", "other file");
+    patch =
+      filePatch("first.ts", "replacement", "unseen replacement") +
+      filePatch("second.ts", "other file");
     await page.reload();
     await expect(page.locator("[data-biff-focused]")).toHaveText("replacement");
   }
 
   /** Ignore deletion rows and navigation controls in the historical pane. */
   function historicalAdditions() {
-    return page.getByRole("complementary", { name: "Historical hunks", exact: true }).locator('[data-line-type="change-addition"][data-line]');
+    return page
+      .getByRole("complementary", { name: "Historical hunks", exact: true })
+      .locator('[data-line-type="change-addition"][data-line]');
   }
 });
 
 /** Context separates logical edits while keeping j/k navigation small and deterministic. */
 function filePatch(path: string, first: string, second?: string): string {
-  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${second
-    ? `@@ -1,3 +1,3 @@\n-before\n+${first}\n middle\n-before next\n+${second}\n`
-    : `@@ -1 +1 @@\n-before\n+${first}\n`}`;
+  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${
+    second
+      ? `@@ -1,3 +1,3 @@\n-before\n+${first}\n middle\n-before next\n+${second}\n`
+      : `@@ -1 +1 @@\n-before\n+${first}\n`
+  }`;
 }

@@ -3,7 +3,10 @@
  *
  * Leave text-selection drags and inline comment controls to their native handlers.
  */
-export function installClickSelection(viewport: HTMLElement, select: (lineIndex: number) => void): () => void {
+export function installClickSelection(
+  viewport: HTMLElement,
+  select: (lineIndex: number) => void,
+): () => void {
   let start: { x: number; y: number } | undefined;
 
   /** Remember the drag origin without interfering with native text selection. */
@@ -15,10 +18,23 @@ export function installClickSelection(viewport: HTMLElement, select: (lineIndex:
   function onClick(event: MouseEvent) {
     const origin = start;
     start = undefined;
-    if (!origin || event.button !== 0 || event.detail > 1 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (
+      !origin ||
+      event.button !== 0 ||
+      event.detail > 1 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    )
+      return;
     if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 4) return;
     const target = event.composedPath()[0];
-    if (!(target instanceof Element) || target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+    if (
+      !(target instanceof Element) ||
+      target.closest("button, a, input, textarea, select, [contenteditable]")
+    )
+      return;
     const row = target.closest<HTMLElement>("[data-line-index]");
     const root = viewport.querySelector("diffs-container")?.shadowRoot;
     if (!row || !root?.contains(row) || !row.dataset.lineIndex) return;

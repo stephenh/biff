@@ -25,7 +25,13 @@ export interface CommentSelection {
   threadId?: string;
   /** A gutter shared by several roots asks the viewer to choose before opening a thread. */
   threadIds?: string[];
-  anchor?: { top: number; bottom: number; row?: HTMLElement; viewport?: HTMLElement; above?: boolean };
+  anchor?: {
+    top: number;
+    bottom: number;
+    row?: HTMLElement;
+    viewport?: HTMLElement;
+    above?: boolean;
+  };
   /** File comments owns the dialog when navigating into a thread from its list. */
   embedded?: boolean;
   reviewWide?: boolean;
@@ -39,7 +45,12 @@ export interface CommentSelection {
  * Pierre owns separate code and gutter subgrids. Shared row coordinates keep counts attached
  * to the same file line after context expansion and renderer updates.
  */
-export function syncLineComments(container: HTMLElement, file: FileDiffMetadata, threads: LineThread[], open?: (selection: CommentSelection) => void) {
+export function syncLineComments(
+  container: HTMLElement,
+  file: FileDiffMetadata,
+  threads: LineThread[],
+  open?: (selection: CommentSelection) => void,
+) {
   const root = container.shadowRoot;
   if (!root || !open) return;
   const restoreAnchor = captureLineAnchor(root);
@@ -78,20 +89,32 @@ export function syncLineComments(container: HTMLElement, file: FileDiffMetadata,
     root.append(style);
   }
 
-  const gutters = new Map(Array.from(root.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]")).map((gutter) => [gutter.dataset.lineIndex, gutter]));
+  const gutters = new Map(
+    Array.from(root.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]")).map(
+      (gutter) => [gutter.dataset.lineIndex, gutter],
+    ),
+  );
   for (const row of root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")) {
     const index = Number(row.dataset.lineIndex!.split(",")[0]);
     const location = lineLocation(file, index);
     const gutter = gutters.get(row.dataset.lineIndex);
     if (!location || !gutter) continue;
     const oldLocation = lineLocation(file, index, "LEFT");
-    const matches = threads.filter((thread) => sameLine(thread.location, location) || (oldLocation && sameLine(thread.location, oldLocation)));
+    const matches = threads.filter(
+      (thread) =>
+        sameLine(thread.location, location) ||
+        (oldLocation && sameLine(thread.location, oldLocation)),
+    );
     const unresolved = matches.filter((thread) => !thread.resolved);
     let button = gutter.querySelector<HTMLButtonElement>("[data-biff-comments]");
     let preview = row.querySelector<HTMLButtonElement>("[data-biff-comment-preview]");
     row.toggleAttribute("data-biff-comment-row", unresolved.length > 0);
     gutter.toggleAttribute("data-biff-comment-row", unresolved.length > 0);
-    if (!matches.length) { button?.remove(); preview?.remove(); continue; }
+    if (!matches.length) {
+      button?.remove();
+      preview?.remove();
+      continue;
+    }
 
     // Reuse the button so refreshes and read acknowledgements preserve keyboard focus.
     if (!button) {
@@ -103,23 +126,41 @@ export function syncLineComments(container: HTMLElement, file: FileDiffMetadata,
     const unread = matches.reduce((count, thread) => count + (thread.unreadCount ?? 0), 0);
     const total = matches.reduce((count, thread) => count + thread.comments.length, 0);
     const count = unread || total;
-    button.textContent = matches.length > 1 ? `${matches.length}▾` : count > 99 ? "99+" : String(count);
+    button.textContent =
+      matches.length > 1 ? `${matches.length}▾` : count > 99 ? "99+" : String(count);
     button.toggleAttribute("data-unread", unread > 0);
     button.toggleAttribute("data-unresolved", unresolved.length > 0);
     button.title = `${matches.length > 1 ? `Choose from ${matches.length} threads · ` : ""}${unread ? `${unread} unread · ` : ""}${total} ${total === 1 ? "comment" : "comments"}`;
-    button.setAttribute("aria-label", matches.length > 1 ? `${matches.length} threads on line ${location.line}` : `${count} ${unread ? "unread " : ""}${count === 1 ? "comment" : "comments"} on line ${location.line}`);
+    button.setAttribute(
+      "aria-label",
+      matches.length > 1
+        ? `${matches.length} threads on line ${location.line}`
+        : `${count} ${unread ? "unread " : ""}${count === 1 ? "comment" : "comments"} on line ${location.line}`,
+    );
     button.onclick = (event) => {
       event.stopPropagation();
       if (matches.length > 1) {
         const bounds = row.getBoundingClientRect();
-        open({ line: matches[0].location, threadIds: matches.map((thread) => thread.id), anchor: { top: bounds.top, bottom: bounds.bottom, row, viewport: container.closest<HTMLElement>(".viewport") ?? undefined } });
+        open({
+          line: matches[0].location,
+          threadIds: matches.map((thread) => thread.id),
+          anchor: {
+            top: bounds.top,
+            bottom: bounds.bottom,
+            row,
+            viewport: container.closest<HTMLElement>(".viewport") ?? undefined,
+          },
+        });
         return;
       }
       const thread = matches.find((entry) => (entry.unreadCount ?? 0) > 0) ?? matches[0];
       open({ line: thread.location, threadId: thread.id, anchor: prepareCommentAnchor(row) });
     };
     // Resolved discussions stay in the gutter, but no longer take space beneath code.
-    if (!unresolved.length) { preview?.remove(); continue; }
+    if (!unresolved.length) {
+      preview?.remove();
+      continue;
+    }
     if (!preview) {
       preview = document.createElement("button");
       preview.type = "button";
@@ -128,15 +169,32 @@ export function syncLineComments(container: HTMLElement, file: FileDiffMetadata,
     // Generated text keeps the preview out of source copying and search highlights.
     const excerpt = commentExcerpt(unresolved[0].comments[0]?.body ?? "");
     preview.dataset.biffCommentPreview = excerpt;
-    preview.toggleAttribute("data-unread", unresolved.some((thread) => (thread.unreadCount ?? 0) > 0));
+    preview.toggleAttribute(
+      "data-unread",
+      unresolved.some((thread) => (thread.unreadCount ?? 0) > 0),
+    );
     preview.title = button.title;
     preview.setAttribute("aria-label", `Open comments on line ${location.line}: ${excerpt}`);
     preview.onclick = (event) => {
       event.stopPropagation();
       if (unresolved.length > 1) {
         const bounds = row.getBoundingClientRect();
-        open({ line: unresolved[0].location, threadIds: unresolved.map((thread) => thread.id), anchor: { top: bounds.top, bottom: bounds.bottom, row, viewport: container.closest<HTMLElement>(".viewport") ?? undefined } });
-      } else open({ line: unresolved[0].location, threadId: unresolved[0].id, anchor: prepareCommentAnchor(row) });
+        open({
+          line: unresolved[0].location,
+          threadIds: unresolved.map((thread) => thread.id),
+          anchor: {
+            top: bounds.top,
+            bottom: bounds.bottom,
+            row,
+            viewport: container.closest<HTMLElement>(".viewport") ?? undefined,
+          },
+        });
+      } else
+        open({
+          line: unresolved[0].location,
+          threadId: unresolved[0].id,
+          anchor: prepareCommentAnchor(row),
+        });
     };
   }
   restoreAnchor?.();
@@ -150,7 +208,9 @@ export function sameLine(left: ReviewLine, right: ReviewLine): boolean {
 /** Keep the opening sentence recognizable without turning a comment strip into another code row. */
 function commentExcerpt(body: string): string {
   const text = body.trim().replace(/\s+/g, " ");
-  const sentence = new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)[Symbol.iterator]().next().value?.segment ?? "";
+  const sentence =
+    new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)[Symbol.iterator]().next()
+      .value?.segment ?? "";
   const words = sentence.trim().split(/\s+/);
   return words.slice(0, 4).join(" ") + (words.length > 4 ? "…" : "") || "Comment";
 }

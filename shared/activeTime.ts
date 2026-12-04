@@ -24,7 +24,8 @@ export interface ActiveTimeSummary {
 export function summarizeActiveTime(segments: ActiveTimeSegment[]): ActiveTimeSummary {
   const sorted = [...segments].sort((a, b) => a.startedAt - b.startedAt);
   const byHead = new Map<string | null, ActiveTimeSegment[]>();
-  for (const segment of sorted) byHead.set(segment.head, [...(byHead.get(segment.head) ?? []), segment]);
+  for (const segment of sorted)
+    byHead.set(segment.head, [...(byHead.get(segment.head) ?? []), segment]);
   return {
     totalMs: unionMs(sorted),
     lastActiveAt: sorted.length ? Math.max(...sorted.map((segment) => segment.endedAt)) : null,

@@ -1,14 +1,34 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { cachedRead, localReviewFixture, fakeApi, prReviewFixture, serveContents } from "./fixtures/fakeApi";
+import {
+  cachedRead,
+  localReviewFixture,
+  fakeApi,
+  prReviewFixture,
+  serveContents,
+} from "./fixtures/fakeApi";
 
 test.describe("Native diff virtualization", () => {
   let browser: Browser;
   let page: Page;
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.beforeEach(async () => { page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" }); });
-  test.afterEach(async () => { await page.close(); });
-  test.afterAll(async () => { await browser.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.beforeEach(async () => {
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
 
   test("multiplying file length does not multiply mounted source rows", async () => {
     // Given two reviews with the same viewport and different source lengths
@@ -59,7 +79,37 @@ test.describe("Native diff virtualization", () => {
   test("a comment jump from a deep-linked file reveals its offscreen source coordinate", async () => {
     // Given a PR discussion on an unmounted line in a deep-linked file
     const patch = await openLargeReview(page, 100);
-    await fakeApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "Virtual review", user: { login: "author" }, state: "open", head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch }), "pr.conversation": () => cachedRead({ comments: [], reviews: [], inline: [{ id: 1, path: "large.ts", line: 1981, side: "RIGHT", body: "Offscreen discussion", user: { login: "reviewer" }, html_url: "" }] }) });
+    await fakeApi(page, {
+      "pr.review": () =>
+        prReviewFixture({
+          pr: {
+            title: "Virtual review",
+            user: { login: "author" },
+            state: "open",
+            head: { sha: "a".repeat(40), ref: "feature" },
+            base: { sha: "b".repeat(40), ref: "main" },
+          },
+          commit: "all",
+          commits: [],
+          patch,
+        }),
+      "pr.conversation": () =>
+        cachedRead({
+          comments: [],
+          reviews: [],
+          inline: [
+            {
+              id: 1,
+              path: "large.ts",
+              line: 1981,
+              side: "RIGHT",
+              body: "Offscreen discussion",
+              user: { login: "reviewer" },
+              html_url: "",
+            },
+          ],
+        }),
+    });
     await page.goto("/pr/example/repo/1/f/large.ts");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -115,7 +165,11 @@ test.describe("Native diff virtualization", () => {
 
   test("large import folds expand into a bounded window with original source coordinates", async () => {
     // Given an import replacement much larger than a viewport
-    const oldSource = Array.from({ length: 300 }, (_, index) => `import { Old${index} } from "module${index}";`).join("\n") + "\n\nconst body = 1;\n";
+    const oldSource =
+      Array.from(
+        { length: 300 },
+        (_, index) => `import { Old${index} } from "module${index}";`,
+      ).join("\n") + "\n\nconst body = 1;\n";
     const newSource = oldSource.replaceAll("Old", "New").replace("body = 1", "body = 2");
     await openSourceReview(page, oldSource, newSource);
 
@@ -127,13 +181,17 @@ test.describe("Native diff virtualization", () => {
 
     // Then native folding and virtualization preserve the new-file coordinate
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "251");
-    await expect(page.locator("[data-biff-focused]")).toHaveText('import { New250 } from "module250";');
+    await expect(page.locator("[data-biff-focused]")).toHaveText(
+      'import { New250 } from "module250";',
+    );
     expect(await page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
   test("collapsed imports do not duplicate boundary rows during incremental scrolling", async () => {
     // Given a folded import header followed by several virtual windows of additions
-    const source = 'import { value } from "module";\n\n' + Array.from({ length: 300 }, (_, index) => `const value${index} = ${index};\n`).join("");
+    const source =
+      'import { value } from "module";\n\n' +
+      Array.from({ length: 300 }, (_, index) => `const value${index} = ${index};\n`).join("");
     await openSourceReview(page, "", source);
 
     // When the window grows, shrinks, and crosses the collapsed header in both directions
@@ -148,18 +206,27 @@ test.describe("Native diff virtualization", () => {
 
   test("a short final source block stays visible when scrolling to the bottom", async () => {
     // Given a file whose final function crosses the last 50-row virtualization boundary
-    const source = Array.from({ length: 254 }, (_, index) => `const value${index} = ${index};\n`).join("")
-      + "/** The last helper must remain readable at the bottom. */\nfunction sqlTableSources() {\n  return [];\n}\n";
+    const source =
+      Array.from({ length: 254 }, (_, index) => `const value${index} = ${index};\n`).join("") +
+      "/** The last helper must remain readable at the bottom. */\nfunction sqlTableSources() {\n  return [];\n}\n";
     await openSourceReview(page, "", source);
     // When scrolling down through overlapping windows and reaching the bottom padding
     const viewport = page.getByRole("main", { name: "Diff reading surface" });
     const height = await viewport.evaluate((element) => element.scrollHeight);
     for (let top = 0; top < height; top += 400) {
-      await viewport.evaluate((element, offset) => { element.scrollTop = offset; }, top);
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await viewport.evaluate((element, offset) => {
+        element.scrollTop = offset;
+      }, top);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
     }
     // Then the final function remains in the visible source instead of becoming an empty buffer
-    await expect(page.locator('[data-content] > [data-line]').filter({ hasText: "function sqlTableSources()" })).toBeInViewport();
+    await expect(
+      page
+        .locator("[data-content] > [data-line]")
+        .filter({ hasText: "function sqlTableSources()" }),
+    ).toBeInViewport();
   });
 });
 
@@ -167,14 +234,21 @@ test.describe("Native diff virtualization", () => {
 async function openLargeReview(page: Page, blocks: number) {
   await page.unroute("**/api/**");
   const lines = Array.from({ length: blocks }, (_, index) => [
-    `-const oldValue${index} = ${index};`, `+const newValue${index} = ${index};`,
+    `-const oldValue${index} = ${index};`,
+    `+const newValue${index} = ${index};`,
     ...Array.from({ length: 19 }, (_, offset) => ` const context${index}_${offset} = ${offset};`),
   ]).flat();
   const patch = `diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n@@ -1,${blocks * 20} +1,${blocks * 20} @@\n${lines.join("\n")}\n`;
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Virtualization fixture" };
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Virtualization fixture",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+  await fakeApi(page, {
+    "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+  });
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
   return patch;
@@ -184,10 +258,22 @@ async function openLargeReview(page: Page, blocks: number) {
 async function openSourceReview(page: Page, oldSource: string, newSource: string) {
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Source fixture" };
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Source fixture",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
   // This catch-all replaces earlier routes, so typed procedures need their own mock after it.
-  serveContents(await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
+  serveContents(
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    }),
+    () => ({
+      oldFile: { name: "large.ts", contents: oldSource },
+      newFile: { name: "large.ts", contents: newSource },
+    }),
+  );
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }

@@ -3,7 +3,7 @@ import { createTwoFilesPatch } from "diff";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
 import { isContents, localReviewFixture, fakeApi, serveContents } from "./fixtures/fakeApi";
 
-const declarationTokens = ['it', '(', '"hides proposed fields"', ',', 'async', '()', '=>', '{'];
+const declarationTokens = ["it", "(", '"hides proposed fields"', ",", "async", "()", "=>", "{"];
 
 test.describe("Syntax highlighting", () => {
   let browser: Browser;
@@ -12,24 +12,46 @@ test.describe("Syntax highlighting", () => {
   let failSource: boolean;
   const contents = syntaxContextFixture();
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
     heldSource = undefined;
     failSource = false;
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Syntax context fixture" };
-    const other = { oldFile: { name: "other.ts", contents: "const other = 1;\n" }, newFile: { name: "other.ts", contents: "const other = 2;\n" } };
-    const patch = contents.patch + createTwoFilesPatch("other.ts", "other.ts", other.oldFile.contents, other.newFile.contents);
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Syntax context fixture",
+    };
+    const other = {
+      oldFile: { name: "other.ts", contents: "const other = 1;\n" },
+      newFile: { name: "other.ts", contents: "const other = 2;\n" },
+    };
+    const patch =
+      contents.patch +
+      createTwoFilesPatch("other.ts", "other.ts", other.oldFile.contents, other.newFile.contents);
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    serveContents(await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), async (path) => {
-      if (path === "other.ts") return other;
-      await heldSource;
-      if (failSource) throw new Error("Source unavailable");
-      return contents;
-    });
+    serveContents(
+      await fakeApi(page, {
+        "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+      }),
+      async (path) => {
+        if (path === "other.ts") return other;
+        await heldSource;
+        if (failSource) throw new Error("Source unavailable");
+        return contents;
+      },
+    );
   });
 
   test("a hunk beginning with a closing backtick retains normal syntax highlighting", async () => {
@@ -59,7 +81,9 @@ test.describe("Syntax highlighting", () => {
 
       // Then it does not undo the reader's latest line selection
       await expect(selected).toHaveText(text!);
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
   });
 
   test("loading syntax context does not expand unchanged source", async () => {
@@ -70,7 +94,9 @@ test.describe("Syntax highlighting", () => {
     await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
 
     // Then omitted snapshot content stays collapsed
-    await expect(page.locator("[data-content] > [data-line]").filter({ hasText: "Snapshot line 0" })).toHaveCount(0);
+    await expect(
+      page.locator("[data-content] > [data-line]").filter({ hasText: "Snapshot line 0" }),
+    ).toHaveCount(0);
   });
 
   test("the frozen reference shares complete syntax context", async () => {
@@ -83,7 +109,9 @@ test.describe("Syntax highlighting", () => {
     await page.keyboard.press("f");
 
     // Then the frozen declaration has the same complete syntax tokens
-    await expect(page.locator("[data-biff-pinned]").locator(":scope > span")).toHaveText(declarationTokens);
+    await expect(page.locator("[data-biff-pinned]").locator(":scope > span")).toHaveText(
+      declarationTokens,
+    );
   });
 
   test("unavailable syntax context leaves the cached diff navigable", async () => {
@@ -96,7 +124,9 @@ test.describe("Syntax highlighting", () => {
     await page.keyboard.press("j");
 
     // Then source loading does not block normal review navigation
-    await expect(page.locator("[data-biff-focused]")).toHaveText("    const view = await render(<Component />);");
+    await expect(page.locator("[data-biff-focused]")).toHaveText(
+      "    const view = await render(<Component />);",
+    );
   });
 
   test("late syntax context for a previous file does not change the current file", async () => {
@@ -111,15 +141,25 @@ test.describe("Syntax highlighting", () => {
 
     try {
       // When the previous file's response arrives
-      const loaded = page.waitForResponse((response) => isContents(response.url()) && response.request().postDataJSON().path !== "other.ts");
+      const loaded = page.waitForResponse(
+        (response) =>
+          isContents(response.url()) && response.request().postDataJSON().path !== "other.ts",
+      );
       held.resolve();
       await loaded;
 
       // Then the current reading file remains selected
       await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
-    } finally { held.resolve(); }
+    } finally {
+      held.resolve();
+    }
   });
 });
 
 /** Find the source declaration without depending on its syntax span boundaries. */
-function declaration(page: Page) { return page.getByRole("main", { name: "Diff reading surface", exact: true }).locator("[data-content] > [data-line]").filter({ hasText: 'it("hides proposed fields"' }); }
+function declaration(page: Page) {
+  return page
+    .getByRole("main", { name: "Diff reading surface", exact: true })
+    .locator("[data-content] > [data-line]")
+    .filter({ hasText: 'it("hides proposed fields"' });
+}

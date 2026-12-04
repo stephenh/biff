@@ -11,7 +11,10 @@ export class LocalPrLinks {
   private running?: Promise<void>;
   private timer?: ReturnType<typeof setInterval>;
 
-  constructor(private storage: Storage, private workspaces: Pick<Workspaces, "localRepositories" | "localChangeId">) {}
+  constructor(
+    private storage: Storage,
+    private workspaces: Pick<Workspaces, "localRepositories" | "localChangeId">,
+  ) {}
 
   /** Retry missing local objects and recover previously opened PRs after a server upgrade. */
   start(): void {
@@ -35,16 +38,29 @@ export class LocalPrLinks {
     if (previous?.head === head && Date.now() - previous.at < retryInterval) return;
     this.attempted.set(pr, { head, at: Date.now() });
     this.pending.set(pr, head);
-    this.running ??= Promise.resolve().then(() => this.process()).finally(() => { this.running = undefined; });
+    this.running ??= Promise.resolve()
+      .then(() => this.process())
+      .finally(() => {
+        this.running = undefined;
+      });
   }
 
   /** Only PR heads and bookmark tips can link; shared ancestors are deliberately excluded. */
   wake(): void {
-    if (!this.storage.db.query("SELECT id FROM reviews WHERE local_workspace IS NOT NULL AND pr IS NULL AND closed=0 LIMIT 1").get()) return;
-    const heads = this.storage.db.query<{ pr: string; head: string }, []>(`SELECT r.pr,c.commit_sha AS head
+    if (
+      !this.storage.db
+        .query(
+          "SELECT id FROM reviews WHERE local_workspace IS NOT NULL AND pr IS NULL AND closed=0 LIMIT 1",
+        )
+        .get()
+    )
+      return;
+    const heads = this.storage.db
+      .query<{ pr: string; head: string }, []>(`SELECT r.pr,c.commit_sha AS head
       FROM reviews r JOIN review_commits c ON c.review_id=r.id
       WHERE r.pr IS NOT NULL AND r.local_workspace IS NULL AND r.closed=0
-        AND c.pr_head_position=(SELECT max(pr_head_position) FROM review_commits WHERE review_id=r.id)`).all();
+        AND c.pr_head_position=(SELECT max(pr_head_position) FROM review_commits WHERE review_id=r.id)`)
+      .all();
     for (const row of heads) this.schedule(row.pr, row.head);
   }
 
@@ -56,20 +72,28 @@ export class LocalPrLinks {
   private async process(): Promise<void> {
     while (this.pending.size) {
       const observations: PrHeadChange[] = [];
-      const candidates = this.storage.db.query<{ workspace: string }, []>(`SELECT DISTINCT local_workspace AS workspace FROM reviews
-        WHERE local_workspace IS NOT NULL AND pr IS NULL AND closed=0`).all();
-      const repositories = await this.workspaces.localRepositories(candidates.map((row) => row.workspace));
+      const candidates = this.storage.db
+        .query<{ workspace: string }, []>(`SELECT DISTINCT local_workspace AS workspace FROM reviews
+        WHERE local_workspace IS NOT NULL AND pr IS NULL AND closed=0`)
+        .all();
+      const repositories = await this.workspaces.localRepositories(
+        candidates.map((row) => row.workspace),
+      );
       while (this.pending.size) {
         const [pr, head] = this.pending.entries().next().value!;
         this.pending.delete(pr);
         const repository = pr.slice(0, pr.lastIndexOf("/"));
         const matches = new Map<string, string[]>();
-        for (const candidate of repositories.filter((entry) => entry.repositories.includes(repository))) {
+        for (const candidate of repositories.filter((entry) =>
+          entry.repositories.includes(repository),
+        )) {
           try {
             const change = await this.workspaces.localChangeId(candidate, head);
             if (!change) continue;
-            matches.set(change, [...matches.get(change) ?? [], ...candidate.workspaces]);
-          } catch { /* Missing objects, removed workspaces, and unavailable providers leave SHA linking intact. */ }
+            matches.set(change, [...(matches.get(change) ?? []), ...candidate.workspaces]);
+          } catch {
+            /* Missing objects, removed workspaces, and unavailable providers leave SHA linking intact. */
+          }
         }
         // One immutable commit must not acquire conflicting metadata from different providers.
         if (matches.size !== 1) continue;
@@ -77,8 +101,11 @@ export class LocalPrLinks {
         observations.push({ pr, head, changeId, workspaces });
       }
       if (!observations.length) continue;
-      try { await recordPrChangeIds(this.storage, observations); }
-      catch (cause) { console.warn("Could not link local PR progress:", cause); }
+      try {
+        await recordPrChangeIds(this.storage, observations);
+      } catch (cause) {
+        console.warn("Could not link local PR progress:", cause);
+      }
     }
   }
 }

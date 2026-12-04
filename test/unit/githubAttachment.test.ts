@@ -8,10 +8,21 @@ describe("githubAttachment", () => {
     // Given GitHub redirects an authenticated request to a signed asset URL
     const requests: { url: string; authorization: string | null }[] = [];
     async function request(url: string | URL | Request, options?: RequestInit) {
-      requests.push({ url: String(url), authorization: new Headers(options?.headers).get("Authorization") });
+      requests.push({
+        url: String(url),
+        authorization: new Headers(options?.headers).get("Authorization"),
+      });
       return requests.length === 1
-        ? new Response(null, { status: 302, headers: { location: "https://github-production-user-asset.s3.amazonaws.com/screenshot.png?signature=fixture" } })
-        : new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } });
+        ? new Response(null, {
+            status: 302,
+            headers: {
+              location:
+                "https://github-production-user-asset.s3.amazonaws.com/screenshot.png?signature=fixture",
+            },
+          })
+        : new Response(new Uint8Array([137, 80, 78, 71]), {
+            headers: { "content-type": "image/png" },
+          });
     }
 
     // When Biff loads the attachment
@@ -21,15 +32,23 @@ describe("githubAttachment", () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
     expect(response.headers.get("content-type")).toEqual("image/png");
     expect(requests).toEqual([
-      { url: `https://github.com/user-attachments/assets/${id}`, authorization: "Bearer fixture-token" },
-      { url: "https://github-production-user-asset.s3.amazonaws.com/screenshot.png?signature=fixture", authorization: null },
+      {
+        url: `https://github.com/user-attachments/assets/${id}`,
+        authorization: "Bearer fixture-token",
+      },
+      {
+        url: "https://github-production-user-asset.s3.amazonaws.com/screenshot.png?signature=fixture",
+        authorization: null,
+      },
     ]);
   });
 
   test("attachment paths cannot select arbitrary authenticated URLs", async () => {
     // Given an untrusted URL in place of an attachment ID
     // When it reaches the attachment loader
-    const result = githubAttachment("https://example.com", async () => { throw new Error("Must not request credentials"); });
+    const result = githubAttachment("https://example.com", async () => {
+      throw new Error("Must not request credentials");
+    });
 
     // Then validation rejects it before credential lookup
     await expect(result).rejects.toThrow("Invalid GitHub attachment");
@@ -37,7 +56,9 @@ describe("githubAttachment", () => {
 
   test("HTML responses are not served from Biff's origin", async () => {
     // Given GitHub returns a non-image response
-    async function request() { return new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } }); }
+    async function request() {
+      return new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } });
+    }
 
     // When Biff loads it as a screenshot
     const result = githubAttachment(id, async () => "fixture-token", request);

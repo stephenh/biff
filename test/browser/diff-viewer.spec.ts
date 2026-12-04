@@ -18,17 +18,25 @@ test.describe("viewer", () => {
 
   test.beforeEach(async () => {
     // Keep layout assertions immediate; reduced motion is also a supported UI mode.
-    page = await browser!.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    page = await browser!.newPage({
+      viewport: { width: 1440, height: 1000 },
+      reducedMotion: "reduce",
+    });
     await openFixtureReview(page, patch);
     // Wait for syntax highlighting as well as the native folded rows.
     await page.locator('[data-line] span[style*="color"]').first().waitFor({ state: "attached" });
     // Font swaps resize the viewport; allow its layout observers to run before freezing browser time.
-    await page.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+    });
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 1000));
   });
 
-  test.afterEach(async () => { await page?.close(); });
+  test.afterEach(async () => {
+    await page?.close();
+  });
 
   test("a quick pass over a deletion never expands it", async () => {
     // Given a collapsed block of two deleted lines
@@ -66,7 +74,11 @@ test.describe("viewer", () => {
 
     // Then both rows expand with the same typography as new code
     expect(await rowHeights(rows)).toEqual([35, 35]);
-    expect(await rows.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).fontSize))).toEqual(["22px", "22px"]);
+    expect(
+      await rows.evaluateAll((elements) =>
+        elements.map((element) => getComputedStyle(element).fontSize),
+      ),
+    ).toEqual(["22px", "22px"]);
   });
 
   test("moving away collapses the whole revealed block", async () => {
@@ -115,12 +127,14 @@ test.describe("viewer", () => {
 
     // Then the second change in reviews.ts is selected and visually centered
     expect(await page!.getByLabel("Current file").textContent()).toBe("reviews.ts");
-    const hunk = page!.locator('[data-line][data-biff-focused]');
+    const hunk = page!.locator("[data-line][data-biff-focused]");
     await hunk.waitFor({ state: "attached" });
     const viewport = await page!.locator("main").boundingBox();
     const bounds = await hunk.boundingBox();
     expect(await hunk.getAttribute("data-line-index")).toBe("10,7");
-    expect(Math.abs(bounds!.y + bounds!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(2);
+    expect(
+      Math.abs(bounds!.y + bounds!.height / 2 - viewport!.y - viewport!.height / 2),
+    ).toBeLessThan(2);
   });
 
   test("n crosses the last change into the next file", async () => {
@@ -145,7 +159,9 @@ test.describe("viewer", () => {
 
     // Then the previous file opens at its last hunk
     expect(await page!.getByLabel("Current file").textContent()).toBe("reviews.ts");
-    await expect(page!.locator("[data-biff-focused]")).toHaveText("const fileCount = review.files.length;");
+    await expect(page!.locator("[data-biff-focused]")).toHaveText(
+      "const fileCount = review.files.length;",
+    );
   });
 
   test("l skips remaining hunks and opens the next file", async () => {
@@ -181,7 +197,9 @@ test.describe("viewer", () => {
     // Then the first added line is centered, not clamped to the viewport top
     const line = await page!.locator("[data-biff-focused]").boundingBox();
     const viewport = await page!.locator("main").boundingBox();
-    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(2);
+    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
+      2,
+    );
   });
 
   test("the last change can be centered near the end of a file", async () => {
@@ -194,7 +212,9 @@ test.describe("viewer", () => {
     // Then the final change is centered rather than clamped to the viewport bottom
     const line = await page!.locator("[data-biff-focused]").boundingBox();
     const viewport = await page!.locator("main").boundingBox();
-    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(2);
+    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
+      2,
+    );
   });
 
   test("j moves to the next context line and centers it", async () => {
@@ -208,7 +228,9 @@ test.describe("viewer", () => {
     expect(await focused.getAttribute("data-line-index")).toBe("4,3");
     const line = await focused.boundingBox();
     const viewport = await page!.locator("main").boundingBox();
-    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(2);
+    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
+      2,
+    );
   });
 
   test("k skips the preceding collapsed deletion and centers the context line", async () => {
@@ -222,7 +244,9 @@ test.describe("viewer", () => {
     expect(await focused.getAttribute("data-line-index")).toBe("1,1");
     const line = await focused.boundingBox();
     const viewport = await page!.locator("main").boundingBox();
-    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(2);
+    expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
+      2,
+    );
   });
 
   test("line navigation skips an entire collapsed deletion block", async () => {
@@ -333,7 +357,9 @@ test.describe("viewer", () => {
     await page!.keyboard.press("d");
 
     // Then the deleted blocks return to thin strips
-    expect(await rowHeights(page!.locator('[data-content] > [data-host-fold-collapsed]'))).toEqual([10, 10, 10]);
+    expect(await rowHeights(page!.locator("[data-content] > [data-host-fold-collapsed]"))).toEqual([
+      10, 10, 10,
+    ]);
   });
 
   test("holding Shift+D reveals deletions immediately", async () => {
@@ -344,7 +370,9 @@ test.describe("viewer", () => {
     await page!.clock.runFor(300);
 
     // Then nearby old code is readable during the hold
-    expect(await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]'))).toEqual([35, 35, 35, 35]);
+    expect(
+      await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]')),
+    ).toEqual([35, 35, 35, 35]);
   });
 
   test("releasing Shift+D restores collapsed deletions", async () => {
@@ -357,7 +385,9 @@ test.describe("viewer", () => {
     await page!.keyboard.up("D");
 
     // Then the original collapsed state returns
-    expect(await rowHeights(page!.locator('[data-content] > [data-host-fold-collapsed]'))).toEqual([10, 10, 10]);
+    expect(await rowHeights(page!.locator("[data-content] > [data-host-fold-collapsed]"))).toEqual([
+      10, 10, 10,
+    ]);
   });
 
   test("holding Shift+D preserves a previously latched-open state", async () => {
@@ -371,7 +401,9 @@ test.describe("viewer", () => {
     await page!.keyboard.up("D");
 
     // Then the toggle remains open
-    expect(await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]'))).toEqual([35, 35, 35, 35]);
+    expect(
+      await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]')),
+    ).toEqual([35, 35, 35, 35]);
   });
 
   test("losing window focus cancels a temporary deletion peek", async () => {
@@ -384,12 +416,17 @@ test.describe("viewer", () => {
     await page!.evaluate(() => window.dispatchEvent(new Event("blur")));
 
     // Then temporary deletions close
-    expect(await rowHeights(page!.locator('[data-content] > [data-host-fold-collapsed]'))).toEqual([10, 10, 10]);
+    expect(await rowHeights(page!.locator("[data-content] > [data-host-fold-collapsed]"))).toEqual([
+      10, 10, 10,
+    ]);
   });
 
   test("d reveals only the current block and three blocks on each side", async () => {
     // Given nine replacement blocks separated by unchanged lines
-    const body = Array.from({ length: 9 }, (_, index) => `-const old${index} = 0;\n+const new${index} = 0;\n const keep${index} = 1;`).join("\n");
+    const body = Array.from(
+      { length: 9 },
+      (_, index) => `-const old${index} = 0;\n+const new${index} = 0;\n const keep${index} = 1;`,
+    ).join("\n");
     const patch = `diff --git a/nearby.ts b/nearby.ts\n--- a/nearby.ts\n+++ b/nearby.ts\n@@ -1,18 +1,18 @@\n${body}\n`;
     // Native virtual rendering is frame-driven, including the first mounted window.
     await page!.clock.resume();
@@ -402,7 +439,13 @@ test.describe("viewer", () => {
     await page!.keyboard.press("k");
 
     // Then the farthest block on each side stays collapsed
-    expect(await rowHeights(page!.locator('[data-content] > :is([data-line-type="change-deletion"], [data-host-fold-collapsed])'))).toEqual([10, 35, 35, 35, 35, 35, 35, 35, 10]);
+    expect(
+      await rowHeights(
+        page!.locator(
+          '[data-content] > :is([data-line-type="change-deletion"], [data-host-fold-collapsed])',
+        ),
+      ),
+    ).toEqual([10, 35, 35, 35, 35, 35, 35, 35, 10]);
   });
 
   test("changing files clears the deletion toggle and opens code near the picker", async () => {
@@ -414,12 +457,16 @@ test.describe("viewer", () => {
     await page!.locator("[data-biff-focused]").waitFor({ state: "visible" });
 
     // Then the new file uses collapsed deletions and starts near the picker
-    expect(await page!.locator('[data-content] > [data-line-type="change-deletion"]').count()).toBe(0);
-    await expect.poll(async () => {
-      const code = await page!.locator("diffs-container").boundingBox();
-      const viewport = await page!.locator("main").boundingBox();
-      return code && viewport ? Math.abs(code.y - viewport.y - 8) : Infinity;
-    }).toBeLessThan(2);
+    expect(await page!.locator('[data-content] > [data-line-type="change-deletion"]').count()).toBe(
+      0,
+    );
+    await expect
+      .poll(async () => {
+        const code = await page!.locator("diffs-container").boundingBox();
+        const viewport = await page!.locator("main").boundingBox();
+        return code && viewport ? Math.abs(code.y - viewport.y - 8) : Infinity;
+      })
+      .toBeLessThan(2);
   });
 
   test("plain d stays toggled regardless of how long it is held", async () => {
@@ -431,13 +478,17 @@ test.describe("viewer", () => {
     await page!.keyboard.up("d");
 
     // Then the toggle remains open
-    expect(await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]'))).toEqual([35, 35, 35, 35]);
+    expect(
+      await rowHeights(page!.locator('[data-content] > [data-line-type="change-deletion"]')),
+    ).toEqual([35, 35, 35, 35]);
   });
 
   test("opening nearby deletions preserves an off-center selected line", async () => {
     // Given the second change with the selection manually scrolled off-center
     await page!.keyboard.press("n");
-    await page!.locator("main").evaluate((element) => { element.scrollTop += 80; });
+    await page!.locator("main").evaluate((element) => {
+      element.scrollTop += 80;
+    });
     const focused = page!.locator("[data-biff-focused]");
     const before = await focused.boundingBox();
 
@@ -453,7 +504,9 @@ test.describe("viewer", () => {
     // Given expanded deletions around an off-center selected line
     await page!.keyboard.press("n");
     await page!.keyboard.press("d");
-    await page!.locator("main").evaluate((element) => { element.scrollTop += 80; });
+    await page!.locator("main").evaluate((element) => {
+      element.scrollTop += 80;
+    });
     const focused = page!.locator("[data-biff-focused]");
     const before = await focused.boundingBox();
 
@@ -512,8 +565,10 @@ test.describe("viewer", () => {
     await page!.keyboard.press("u");
 
     // Then context is readable while deleted blocks stay collapsed
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toBeVisible();
-    expect(await rowHeights(page!.locator('[data-content] > [data-deletion-fold="deletion:42"]'))).toEqual([10]);
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toBeVisible();
+    expect(
+      await rowHeights(page!.locator('[data-content] > [data-deletion-fold="deletion:42"]')),
+    ).toEqual([10]);
   });
 
   test("Shift+U restores collapsed context when released", async () => {
@@ -529,8 +584,10 @@ test.describe("viewer", () => {
     await page!.keyboard.up("Shift");
 
     // Then the omitted middle context is hidden again, while surrounding context stays visible
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toHaveCount(0);
-    await expect.poll(() => rowHeights(page!.locator('[data-line][data-line-type="context"]').first())).toEqual([35]);
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toHaveCount(0);
+    await expect
+      .poll(() => rowHeights(page!.locator('[data-line][data-line-type="context"]').first()))
+      .toEqual([35]);
   });
 
   test("u recenters the selected line after expanding context", async () => {
@@ -539,17 +596,21 @@ test.describe("viewer", () => {
     await page!.locator("main").focus();
     await page!.mouse.move(0, 0);
     await page!.keyboard.press("n");
-    await page!.locator("main").evaluate((element) => { element.scrollTop += 40; });
+    await page!.locator("main").evaluate((element) => {
+      element.scrollTop += 40;
+    });
     const focused = page!.locator("[data-biff-focused]");
 
     // When nearby context expands
     await page!.keyboard.press("u");
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toBeVisible();
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toBeVisible();
 
     // Then the selected line returns to the viewport center, allowing one pixel of scroll rounding
     const line = (await focused.boundingBox())!;
     const viewport = (await page!.locator("main").boundingBox())!;
-    expect(Math.abs(line.y + line.height / 2 - viewport.y - viewport.height / 2)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(line.y + line.height / 2 - viewport.y - viewport.height / 2),
+    ).toBeLessThanOrEqual(1);
   });
 
   test("holding Shift+U reveals context immediately", async () => {
@@ -563,7 +624,7 @@ test.describe("viewer", () => {
     await page!.keyboard.down("U");
 
     // Then the previously omitted middle context is readable
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toBeVisible();
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toBeVisible();
   });
 
   test("u toggles expanded context closed again", async () => {
@@ -577,7 +638,7 @@ test.describe("viewer", () => {
     await page!.keyboard.press("u");
 
     // Then only the middle context returns to its native collapsed section
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toHaveCount(0);
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toHaveCount(0);
   });
 
   test("dragging to select text does not move the review cursor", async () => {
@@ -611,11 +672,11 @@ test.describe("viewer", () => {
   test("the first u keeps the clicked line selected after context loads", async () => {
     // Given a selected context line after an omitted section
     await openLongContext(page!);
-    await page!.locator('[data-line]').filter({ hasText: "context 39" }).click();
+    await page!.locator("[data-line]").filter({ hasText: "context 39" }).click();
 
     // When the first expansion loads full file contents and renumbers renderer rows
     await page!.keyboard.press("u");
-    await expect(page!.locator('[data-line]').filter({ hasText: "context 20" })).toBeVisible();
+    await expect(page!.locator("[data-line]").filter({ hasText: "context 20" })).toBeVisible();
 
     // Then the clicked file line remains selected
     await expect(page!.locator("[data-biff-focused]")).toHaveText("context 39");
@@ -645,7 +706,10 @@ test.describe("viewer", () => {
 
     // Then repeats continue moving after the initial frame, whose sub-pixel
     // movement can round to zero in scrollTop.
-    expect(samples.slice(2).every((top, index) => top > samples[index + 1]), JSON.stringify(samples)).toBe(true);
+    expect(
+      samples.slice(2).every((top, index) => top > samples[index + 1]),
+      JSON.stringify(samples),
+    ).toBe(true);
   });
 
   test("smooth navigation settles on the latest line after reversing direction", async () => {
@@ -666,7 +730,9 @@ test.describe("viewer", () => {
     const viewport = await page!.locator("main").boundingBox();
 
     // Then the final line stays near the middle without being forced to its exact center
-    expect(Math.abs(focused!.y + focused!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThanOrEqual(viewport!.height * 0.1 + 1);
+    expect(
+      Math.abs(focused!.y + focused!.height / 2 - viewport!.y - viewport!.height / 2),
+    ).toBeLessThanOrEqual(viewport!.height * 0.1 + 1);
   });
 
   test("manual scrolling cancels an unfinished keyboard animation", async () => {
@@ -677,7 +743,10 @@ test.describe("viewer", () => {
 
     // When wheel input takes over the reading position
     await page!.locator("main").dispatchEvent("wheel", { deltaY: 80 });
-    const manual = await page!.locator("main").evaluate((element) => { element.scrollTop += 80; return element.scrollTop; });
+    const manual = await page!.locator("main").evaluate((element) => {
+      element.scrollTop += 80;
+      return element.scrollTop;
+    });
     await page!.clock.runFor(500);
 
     // Then the old keyboard target no longer pulls the viewport back
@@ -687,7 +756,10 @@ test.describe("viewer", () => {
   test("small selection movements near the middle leave the text at rest", async () => {
     // Given a centered line with motion enabled
     await openScrollingReview(page!);
-    const before = await page!.locator("main").evaluate((element) => { element.scrollTop += element.clientHeight * 0.1; return element.scrollTop; });
+    const before = await page!.locator("main").evaluate((element) => {
+      element.scrollTop += element.clientHeight * 0.1;
+      return element.scrollTop;
+    });
 
     // When the reader takes one step within the comfortable reading region
     await page!.keyboard.press("j");
@@ -707,7 +779,9 @@ test.describe("viewer", () => {
     await page!.clock.runFor(96);
 
     // Then most of the line's movement is still ahead, rather than snapping into place
-    expect((await page!.locator("main").evaluate((element) => element.scrollTop)) - before).toBeLessThan(12);
+    expect(
+      (await page!.locator("main").evaluate((element) => element.scrollTop)) - before,
+    ).toBeLessThan(12);
   });
 
   test("holding j rebuilds code only at native window boundaries", async () => {
@@ -716,9 +790,28 @@ test.describe("viewer", () => {
     await page!.locator('[data-line] span[style*="color"]').first().waitFor();
     const mutations = await page!.evaluateHandle(() => {
       let changes = 0;
-      const observer = new MutationObserver((records) => { if (records.some((record) => record.type === "childList" && record.target instanceof Element && record.target.hasAttribute("data-content"))) changes++; });
-      observer.observe(document.querySelector("diffs-container")!.shadowRoot!, { childList: true, characterData: true, subtree: true });
-      return { stop() { observer.disconnect(); return changes; } };
+      const observer = new MutationObserver((records) => {
+        if (
+          records.some(
+            (record) =>
+              record.type === "childList" &&
+              record.target instanceof Element &&
+              record.target.hasAttribute("data-content"),
+          )
+        )
+          changes++;
+      });
+      observer.observe(document.querySelector("diffs-container")!.shadowRoot!, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      return {
+        stop() {
+          observer.disconnect();
+          return changes;
+        },
+      };
     });
 
     // When the cursor advances repeatedly through the same rendered file
@@ -737,9 +830,25 @@ test.describe("viewer", () => {
     await page!.keyboard.press("d");
     const mutations = await page!.evaluateHandle(() => {
       let changes = 0;
-      const observer = new MutationObserver((records) => { if (records.some((record) => record.target instanceof Element && record.target.hasAttribute("data-content"))) changes++; });
-      observer.observe(document.querySelector("diffs-container")!.shadowRoot!, { childList: true, subtree: true });
-      return { stop() { observer.disconnect(); return changes; } };
+      const observer = new MutationObserver((records) => {
+        if (
+          records.some(
+            (record) =>
+              record.target instanceof Element && record.target.hasAttribute("data-content"),
+          )
+        )
+          changes++;
+      });
+      observer.observe(document.querySelector("diffs-container")!.shadowRoot!, {
+        childList: true,
+        subtree: true,
+      });
+      return {
+        stop() {
+          observer.disconnect();
+          return changes;
+        },
+      };
     });
     // When the cursor moves without changing the effective fold state
     await page!.keyboard.press("j");
@@ -752,15 +861,29 @@ test.describe("viewer", () => {
 
 /** Start at the lower follow boundary so animation tests do not depend on the file-load position. */
 async function openScrollingReview(page: Page) {
-  const lines = Array.from({ length: 100 }, (_, index) => `+const value${index} = ${index};`).join("\n");
+  const lines = Array.from({ length: 100 }, (_, index) => `+const value${index} = ${index};`).join(
+    "\n",
+  );
   await page.clock.resume();
-  await openFixtureReview(page, `diff --git a/long.ts b/long.ts\nnew file mode 100644\n--- /dev/null\n+++ b/long.ts\n@@ -0,0 +1,100 @@\n${lines}\n`);
+  await openFixtureReview(
+    page,
+    `diff --git a/long.ts b/long.ts\nnew file mode 100644\n--- /dev/null\n+++ b/long.ts\n@@ -0,0 +1,100 @@\n${lines}\n`,
+  );
   await page.locator("[data-biff-focused]").waitFor();
-  await page.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   await page.locator("main").focus();
   for (let step = 0; step < 10; step++) await page.keyboard.press("j");
-  await page.locator("main").evaluate((element) => { element.scrollTop -= element.clientHeight * 0.1; });
-  await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
+  await page.locator("main").evaluate((element) => {
+    element.scrollTop -= element.clientHeight * 0.1;
+  });
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
 }
@@ -768,9 +891,15 @@ async function openScrollingReview(page: Page) {
 /** Open supplied patch data through the working-copy API rather than demo controls. */
 async function openFixtureReview(page: Page, patch: string) {
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Viewer fixture" };
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Viewer fixture",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+  await fakeApi(page, {
+    "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+  });
   await page.goto("http://127.0.0.1:5173/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }
@@ -780,17 +909,32 @@ async function openLongContext(page: Page) {
   // Let the native virtualizer mount its first window before freezing animation time.
   await page.clock.resume();
   const context = Array.from({ length: 40 }, (_, index) => `context ${index}\n`).join("");
-  const patch = "diff --git a/context.txt b/context.txt\n--- a/context.txt\n+++ b/context.txt\n@@ -1,2 +1,2 @@\n-old first\n+new first\n context 0\n@@ -41,2 +41,2 @@\n context 39\n-old last\n+new last\n";
+  const patch =
+    "diff --git a/context.txt b/context.txt\n--- a/context.txt\n+++ b/context.txt\n@@ -1,2 +1,2 @@\n-old first\n+new first\n context 0\n@@ -41,2 +41,2 @@\n context 39\n-old last\n+new last\n";
   const workspace = { id: "context", name: "context", path: "/context" };
-  const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Context fixture" };
+  const revision = {
+    commit_id: "a".repeat(40),
+    change_id: "qwerty",
+    description: "Context fixture",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  serveContents(await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), () => ({ oldFile: { name: "context.txt", contents: `old first\n${context}old last\n` }, newFile: { name: "context.txt", contents: `new first\n${context}new last\n` } }));
+  serveContents(
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    }),
+    () => ({
+      oldFile: { name: "context.txt", contents: `old first\n${context}old last\n` },
+      newFile: { name: "context.txt", contents: `new first\n${context}new last\n` },
+    }),
+  );
   await page.goto("http://127.0.0.1:5173/workspaces/context");
-  await expect(page.locator('[data-line]').filter({ hasText: "new first" })).toBeVisible();
-  await expect(page.locator('[data-line]').filter({ hasText: "context 20" })).toHaveCount(0);
+  await expect(page.locator("[data-line]").filter({ hasText: "new first" })).toBeVisible();
+  await expect(page.locator("[data-line]").filter({ hasText: "context 20" })).toHaveCount(0);
 }
 
 /** Measure rendered rows in Chromium: DOM emulators cannot verify grid collapse. */
 async function rowHeights(rows: Locator): Promise<number[]> {
-  return rows.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
+  return rows.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().height),
+  );
 }

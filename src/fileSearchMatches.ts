@@ -1,14 +1,26 @@
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { searchLines, type SearchLine } from "./search";
 
-export interface FileSearchMatch extends SearchLine { start: number; end: number }
-interface MatchRange { start: number; end: number }
+export interface FileSearchMatch extends SearchLine {
+  start: number;
+  end: number;
+}
+interface MatchRange {
+  start: number;
+  end: number;
+}
 
 /** Find literal occurrences with Vim-style smart case, including removed and omitted lines. */
-export function fileSearchMatches(file: FileDiffMetadata, query: string, contents?: FileDiffLoadedFiles): FileSearchMatch[] {
+export function fileSearchMatches(
+  file: FileDiffMetadata,
+  query: string,
+  contents?: FileDiffLoadedFiles,
+): FileSearchMatch[] {
   if (!query) return [];
   const pattern = literalPattern(query);
-  return searchLines(file, contents).flatMap((line) => literalMatches(line.text, pattern).map((match) => ({ ...line, ...match })));
+  return searchLines(file, contents).flatMap((line) =>
+    literalMatches(line.text, pattern).map((match) => ({ ...line, ...match })),
+  );
 }
 
 /** Paint source text across syntax tokens without changing Pierre's DOM or line coordinates. */
@@ -21,7 +33,8 @@ export function paintFileSearch(container: HTMLElement, query: string): void {
   if (!root.querySelector("[data-file-search-style]")) {
     const style = document.createElement("style");
     style.dataset.fileSearchStyle = "";
-    style.textContent = "::highlight(biff-file-search) { background-color: #f6d365; color: #1b1b1f; }";
+    style.textContent =
+      "::highlight(biff-file-search) { background-color: #f6d365; color: #1b1b1f; }";
     root.append(style);
   }
 
@@ -45,7 +58,10 @@ function literalPattern(query: string): RegExp {
 
 /** Match original text: lowercasing Unicode source can change its length and corrupt DOM offsets. */
 function literalMatches(text: string, pattern: RegExp): MatchRange[] {
-  return Array.from(text.matchAll(pattern), (match) => ({ start: match.index, end: match.index + match[0].length }));
+  return Array.from(text.matchAll(pattern), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
 }
 
 /** A symbol can span multiple syntax spans; DOM ranges preserve their original styling. */

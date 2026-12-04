@@ -7,17 +7,34 @@ test.describe("Settings", () => {
   let browser: Browser;
   let page: Page;
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
   test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 } });
+    page = await browser.newPage({
+      baseURL: "http://127.0.0.1:5173",
+      viewport: { width: 1440, height: 900 },
+    });
     const patch = await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Settings fixture" };
+    const revision = {
+      commit_id: "a".repeat(40),
+      change_id: "qwerty",
+      description: "Settings fixture",
+    };
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
+    await fakeApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    });
   });
-  test.afterEach(async () => { await page.close(); });
-  test.afterAll(async () => { await browser.close(); });
+  test.afterEach(async () => {
+    await page.close();
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
 
   test("the code font setting survives reload", async () => {
     // Given a working-copy review and the top-navigation settings
@@ -94,10 +111,17 @@ test.describe("Settings", () => {
 
     // When the file picker opens
     await page.keyboard.press("Control+p");
-    await page.getByRole("dialog", { name: "Go to file" }).getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Go to file" })
+      .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+      .click();
 
     // Then its compact strip describes result navigation
-    await expect(page.getByRole("dialog", { name: "Go to file" }).getByRole("button", { name: "↓ shortcut", exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Go to file" })
+        .getByRole("button", { name: "↓ shortcut", exact: true }),
+    ).toBeVisible();
   });
 
   test("shortcut hints are available to keyboard focus", async () => {
@@ -122,7 +146,11 @@ test.describe("Settings", () => {
     await page.keyboard.press("Control+p");
 
     // Then its help is collapsed
-    await expect(page.getByRole("dialog", { name: "Go to file" }).getByRole("button", { name: "Keyboard shortcuts", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      page
+        .getByRole("dialog", { name: "Go to file" })
+        .getByRole("button", { name: "Keyboard shortcuts", exact: true }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   test("question mark toggles only the active modal's help", async () => {
@@ -152,7 +180,11 @@ test.describe("Settings", () => {
 
     // Then the input receives it without expanding help
     await expect(page.getByRole("combobox", { name: "Search files" })).toHaveValue("?");
-    await expect(page.getByRole("dialog", { name: "Go to file" }).getByRole("button", { name: "Keyboard shortcuts", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      page
+        .getByRole("dialog", { name: "Go to file" })
+        .getByRole("button", { name: "Keyboard shortcuts", exact: true }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   test("settings has an explicit close control", async () => {
@@ -181,7 +213,9 @@ test.describe("Settings", () => {
     await openSettings(page);
 
     // Then help starts collapsed again
-    await expect(dialog.getByRole("button", { name: "Keyboard shortcuts", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      dialog.getByRole("button", { name: "Keyboard shortcuts", exact: true }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   test("diff navigation works after clicking page shortcut help", async () => {
@@ -194,7 +228,9 @@ test.describe("Settings", () => {
     await page.keyboard.press("j");
 
     // Then the diff takes focus without a separate click or Escape
-    await expect(page.getByRole("main", { name: "Diff reading surface", exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("main", { name: "Diff reading surface", exact: true }),
+    ).toBeFocused();
   });
 
   test("file picker navigation works from its help button", async () => {
@@ -216,20 +252,24 @@ test.describe("Settings", () => {
     // Given a rich-text editor inside the reading surface
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
-    await page.getByRole("main", { name: "Diff reading surface", exact: true }).evaluate((surface) => {
-      const editor = document.createElement("div");
-      editor.contentEditable = "true";
-      editor.setAttribute("aria-label", "Rich-text draft");
-      editor.setAttribute("role", "textbox");
-      surface.append(editor);
-      editor.focus();
-    });
+    await page
+      .getByRole("main", { name: "Diff reading surface", exact: true })
+      .evaluate((surface) => {
+        const editor = document.createElement("div");
+        editor.contentEditable = "true";
+        editor.setAttribute("aria-label", "Rich-text draft");
+        editor.setAttribute("role", "textbox");
+        surface.append(editor);
+        editor.focus();
+      });
 
     // When the reader types navigation keys
     await page.keyboard.type("jk");
 
     // Then the editor receives text rather than navigating the diff
-    await expect(page.getByRole("textbox", { name: "Rich-text draft", exact: true })).toHaveText("jk");
+    await expect(page.getByRole("textbox", { name: "Rich-text draft", exact: true })).toHaveText(
+      "jk",
+    );
   });
 
   test("Geist Mono can be selected and survives reload", async () => {
@@ -240,7 +280,10 @@ test.describe("Settings", () => {
     await page.getByLabel("Code font", { exact: true }).selectOption({ label: "Geist Mono" });
     await page.reload();
     // Then the diff uses the bundled variable font family
-    await expect(page.locator("[data-line]").first()).toHaveCSS("font-family", '"Geist Mono Variable", monospace');
+    await expect(page.locator("[data-line]").first()).toHaveCSS(
+      "font-family",
+      '"Geist Mono Variable", monospace',
+    );
   });
 
   test("Escape collapses page shortcut help and unfocuses its toggle", async () => {
@@ -337,7 +380,9 @@ test.describe("Settings", () => {
     // When the reader opens settings
     await openSettings(page);
     // Then the text size starts at the configured default
-    await expect(page.getByLabel("Text size", { exact: true })).toHaveValue(String(readingDefaults.size));
+    await expect(page.getByLabel("Text size", { exact: true })).toHaveValue(
+      String(readingDefaults.size),
+    );
   });
 
   test("a fresh browser uses the configured code font", async () => {

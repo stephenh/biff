@@ -9,5 +9,12 @@ import type { AppRouter } from "../../server/trpc/router";
  * messages, and retries. Tests of domain behavior can call `createCaller` instead.
  */
 export function apiClient(api: ReturnType<typeof createApi>, origin = "http://127.0.0.1:4567") {
-  return createTRPCClient<AppRouter>({ links: [httpLink({ url: `${origin}/api/trpc`, fetch: (url, init) => api(new Request(url, init as RequestInit)) })] });
+  return createTRPCClient<AppRouter>({
+    links: [
+      httpLink({
+        url: `${origin}/api/trpc`,
+        fetch: (url, init) => api(new Request(url, init as RequestInit)),
+      }),
+    ],
+  });
 }

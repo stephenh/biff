@@ -23,30 +23,88 @@ describe("sinceReview", () => {
 
   beforeEach(async () => {
     storage = new Storage();
-    new PrActivity(storage.db).summary({ number: 1, title: "Review", url: "https://github.com/example/repo/pull/1", repository: { nameWithOwner: "example/repo" }, author: { login: "author" }, isDraft: false, updatedAt: "2026-11-04" });
+    new PrActivity(storage.db).summary({
+      number: 1,
+      title: "Review",
+      url: "https://github.com/example/repo/pull/1",
+      repository: { nameWithOwner: "example/repo" },
+      author: { login: "author" },
+      isDraft: false,
+      updatedAt: "2026-11-04",
+    });
     registerReviewChanges(storage.db, scope, "me");
     await reconcile(firstHead, "first");
   });
-  afterEach(async () => { await storage.close(); });
+  afterEach(async () => {
+    await storage.close();
+  });
 
   /** Reconcile real patches, including identities nobody has checked. */
   async function reconcile(head: string, contents: string, comparisonBase = base) {
-    current = { pr: { number: 1, title: "Review", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", draft: false, user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: comparisonBase, ref: "main" }, changed_files: 1 }, commit: "all", commits: [],
-      patch: `diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-before\n+${contents}\n` };
+    current = {
+      pr: {
+        number: 1,
+        title: "Review",
+        body: "",
+        html_url: "https://github.com/example/repo/pull/1",
+        state: "open",
+        draft: false,
+        user: { login: "author" },
+        head: { sha: head, ref: "feature" },
+        base: { sha: comparisonBase, ref: "main" },
+        changed_files: 1,
+      },
+      commit: "all",
+      commits: [],
+      patch: `diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-before\n+${contents}\n`,
+    };
     await recordPullRequest(storage, scope, [head], false, head);
-    await recordPrHunks(storage, { pullRequest: async () => current.pr, contents: async () => ({ oldFile: { name: "example.ts", contents: "before" }, newFile: { name: "example.ts", contents } }) }, scope, current, beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"));
+    await recordPrHunks(
+      storage,
+      {
+        pullRequest: async () => current.pr,
+        contents: async () => ({
+          oldFile: { name: "example.ts", contents: "before" },
+          newFile: { name: "example.ts", contents },
+        }),
+      },
+      scope,
+      current,
+      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+    );
   }
 
   /** Publish a real receipt and advance membership using its admitted inventory. */
   function submit() {
-    const captured = captureSinceReview(storage.db, reviewIdFor(storage, scope), current.pr.head.sha, base)!;
+    const captured = captureSinceReview(
+      storage.db,
+      reviewIdFor(storage, scope),
+      current.pr.head.sha,
+      base,
+    )!;
     observe(1, "me");
-    recordSinceReview(storage.db, reviewIdFor(storage, scope), "me", 1, current.pr.head.sha, captured.base, captured.units);
+    recordSinceReview(
+      storage.db,
+      reviewIdFor(storage, scope),
+      "me",
+      1,
+      current.pr.head.sha,
+      captured.base,
+      captured.units,
+    );
   }
 
   /** Imported reviews deliberately have no invented historical base. */
   function observe(id: number, login: string, state = "APPROVED", body = "Reviewed") {
-    new PrActivity(storage.db).review(scope, { id, user: { login }, state, body, commit_id: current.pr.head.sha, submitted_at: `2026-11-04T12:00:0${id}Z`, html_url: current.pr.html_url });
+    new PrActivity(storage.db).review(scope, {
+      id,
+      user: { login },
+      state,
+      body,
+      commit_id: current.pr.head.sha,
+      submitted_at: `2026-11-04T12:00:0${id}Z`,
+      html_url: current.pr.html_url,
+    });
   }
 
   test("unchecked hunks are existing after a successful submission", () => {
@@ -54,7 +112,9 @@ describe("sinceReview", () => {
     // When the review is submitted
     submit();
     // Then the complete inventory belongs to that review
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([{ sinceReview: "existing", present: true }]);
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([
+      { sinceReview: "existing", present: true },
+    ]);
   });
 
   test("replacement keeps the old hunk discoverable and accents the new one", async () => {
@@ -63,18 +123,27 @@ describe("sinceReview", () => {
     // When a push replaces its only hunk
     await reconcile(secondHead, "replacement");
     // Then identities express membership without claiming ancestry
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([{ sinceReview: "existing", present: false }, { sinceReview: "new", present: true }]);
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([
+      { sinceReview: "existing", present: false },
+      { sinceReview: "new", present: true },
+    ]);
   });
 
   test("checkbox approvals do not clear historical classification", async () => {
     // Given a new hunk after submission
     submit();
     await reconcile(secondHead, "replacement");
-    const hunk = readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks.find((unit) => unit.present)!;
+    const hunk = readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks.find(
+      (unit) => unit.present,
+    )!;
     // When it is checked
     await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, secondHead);
     // Then it remains new
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks.find((unit) => unit.present)?.sinceReview).toEqual("new");
+    expect(
+      readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks.find(
+        (unit) => unit.present,
+      )?.sinceReview,
+    ).toEqual("new");
   });
 
   test("another reviewer's submission does not invalidate my membership", () => {
@@ -92,7 +161,10 @@ describe("sinceReview", () => {
     // When my newer external review has no historical base evidence
     observe(2, "ME");
     // Then old flags cannot be described as relative to the newer review
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me")).toMatchObject({ review: undefined, hunks: [] });
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me")).toMatchObject({
+      review: undefined,
+      hunks: [],
+    });
   });
 
   test("an implicit review from a standalone comment does not advance history", () => {
@@ -109,7 +181,15 @@ describe("sinceReview", () => {
     const captured = captureSinceReview(storage.db, reviewIdFor(storage, scope), firstHead, base)!;
     // When Biff confirms a comment-only review with no summary
     observe(1, "me", "COMMENTED", "");
-    recordSinceReview(storage.db, reviewIdFor(storage, scope), "me", 1, firstHead, base, captured.units);
+    recordSinceReview(
+      storage.db,
+      reviewIdFor(storage, scope),
+      "me",
+      1,
+      firstHead,
+      base,
+      captured.units,
+    );
     // Then the submission receipt distinguishes it from a standalone comment
     expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").review?.id).toEqual(1);
   });
@@ -120,20 +200,39 @@ describe("sinceReview", () => {
     const started = Promise.withResolvers<void>();
     const github = new GitHub(async (args) => {
       if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
-      if (args[2] !== "repos/example/repo/pulls/1/reviews") throw new Error(`Unexpected request: ${args.join(" ")}`);
+      if (args[2] !== "repos/example/repo/pulls/1/reviews")
+        throw new Error(`Unexpected request: ${args.join(" ")}`);
       started.resolve();
       await held.promise;
-      return JSON.stringify({ id: 1, state: "APPROVED", body: "", user: { login: "me" }, commit_id: firstHead, submitted_at: "2026-11-04T12:00:01Z", html_url: current.pr.html_url });
+      return JSON.stringify({
+        id: 1,
+        state: "APPROVED",
+        body: "",
+        user: { login: "me" },
+        commit_id: firstHead,
+        submitted_at: "2026-11-04T12:00:01Z",
+        html_url: current.pr.html_url,
+      });
     }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    const pending = apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "APPROVE", commitId: firstHead, baseCommitId: base, body: "", comments: [] });
+    const pending = apiClient(api).pr.submitReview.mutate({
+      pr: { repo: "example/repo", number: 1 },
+      event: "APPROVE",
+      commitId: firstHead,
+      baseCommitId: base,
+      body: "",
+      comments: [],
+    });
     await started.promise;
     // When the base changes the diff before GitHub returns success
     await reconcile(firstHead, "replacement", "d".repeat(40));
     held.resolve();
     await pending;
     // Then the old submitted inventory is existing and the later hunk stays new
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([{ sinceReview: "existing", present: false }, { sinceReview: "new", present: true }]);
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([
+      { sinceReview: "existing", present: false },
+      { sinceReview: "new", present: true },
+    ]);
   });
 
   test("a failed API submission preserves the previous review", async () => {
@@ -142,9 +241,20 @@ describe("sinceReview", () => {
     await reconcile(secondHead, "replacement");
     const before = readSinceReview(storage.db, reviewIdFor(storage, scope), "me");
     // When GitHub rejects the next submission
-    const github = new GitHub(async () => { throw new Error("Submission rejected"); }, storage);
+    const github = new GitHub(async () => {
+      throw new Error("Submission rejected");
+    }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    await apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "APPROVE", commitId: secondHead, baseCommitId: base, body: "", comments: [] }).catch(() => undefined);
+    await apiClient(api)
+      .pr.submitReview.mutate({
+        pr: { repo: "example/repo", number: 1 },
+        event: "APPROVE",
+        commitId: secondHead,
+        baseCommitId: base,
+        body: "",
+        comments: [],
+      })
+      .catch(() => undefined);
     // Then neither membership nor the submitted review changes
     expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me")).toEqual(before);
   });
@@ -156,9 +266,19 @@ describe("sinceReview", () => {
     const captured = captureSinceReview(storage.db, reviewIdFor(storage, scope), secondHead, base)!;
     // When the replacement is submitted in the next review
     observe(2, "me");
-    recordSinceReview(storage.db, reviewIdFor(storage, scope), "me", 2, secondHead, base, captured.units);
+    recordSinceReview(
+      storage.db,
+      reviewIdFor(storage, scope),
+      "me",
+      2,
+      secondHead,
+      base,
+      captured.units,
+    );
     // Then only the submitted current identity remains classified
-    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([{ sinceReview: "existing", present: true }]);
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks).toMatchObject([
+      { sinceReview: "existing", present: true },
+    ]);
   });
 
   test("replaying a successful receipt does not clear later new hunks", async () => {
@@ -168,7 +288,15 @@ describe("sinceReview", () => {
     await reconcile(secondHead, "replacement");
     const before = readSinceReview(storage.db, reviewIdFor(storage, scope), "me");
     // When a retry recovers the original successful receipt
-    recordSinceReview(storage.db, reviewIdFor(storage, scope), "me", 1, firstHead, base, captured.units);
+    recordSinceReview(
+      storage.db,
+      reviewIdFor(storage, scope),
+      "me",
+      1,
+      firstHead,
+      base,
+      captured.units,
+    );
     // Then its original reset is not repeated
     expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me")).toEqual(before);
   });

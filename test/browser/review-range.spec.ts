@@ -8,21 +8,70 @@ test.describe("Review range selector", () => {
   const base = "b".repeat(40);
   const change = "k".repeat(32);
 
-  test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
-  test.afterAll(async () => { await browser.close(); });
-  test.afterEach(async () => { await page.close(); });
+  test.beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    });
+  });
+  test.afterAll(async () => {
+    await browser.close();
+  });
+  test.afterEach(async () => {
+    await page.close();
+  });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    const revision = { commit_id: head, change_id: change, description: "A deliberately long local commit description" };
+    const revision = {
+      commit_id: head,
+      change_id: change,
+      description: "A deliberately long local commit description",
+    };
     await fakeApi(page, {
-      "pr.review": (input) => prReviewFixture({
-        pr: { number: 1, title: "Keep the review toolbar quiet", html_url: "https://github.com/example/repo/pull/1", user: { login: "author" }, head: { sha: head }, base: { sha: base } },
-        commit: input.commit ?? "all", commits: [{ sha: head, commit: { message: "A deliberately long commit description that should not widen the inactive All changes control", author: { name: "author", date: "2026-10-15" } } }], patch: "",
+      "pr.review": (input) =>
+        prReviewFixture({
+          pr: {
+            number: 1,
+            title: "Keep the review toolbar quiet",
+            html_url: "https://github.com/example/repo/pull/1",
+            user: { login: "author" },
+            head: { sha: head },
+            base: { sha: base },
+          },
+          commit: input.commit ?? "all",
+          commits: [
+            {
+              sha: head,
+              commit: {
+                message:
+                  "A deliberately long commit description that should not widen the inactive All changes control",
+                author: { name: "author", date: "2026-10-15" },
+              },
+            },
+          ],
+          patch: "",
+        }),
+      "workspaces.review": (input) =>
+        localReviewFixture({
+          workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" },
+          selected: revision,
+          tip: revision,
+          base: { commit_id: base, change_id: "base", description: "Base" },
+          baseLabel: "trunk",
+          bookmark: "feature",
+          bookmarks: ["feature"],
+          changes: input.changes ?? "all",
+          patch: "",
+        }),
+      "pr.reviewDraft": () => ({
+        commitId: head,
+        currentHead: head,
+        currentBase: base,
+        body: "",
+        comments: [],
+        version: 0,
       }),
-      "workspaces.review": (input) => localReviewFixture({ workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected: revision, tip: revision,
-        base: { commit_id: base, change_id: "base", description: "Base" }, baseLabel: "trunk", bookmark: "feature", bookmarks: ["feature"], changes: input.changes ?? "all", patch: "" }),
-      "pr.reviewDraft": () => ({ commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 }) });
+    });
   });
 
   test("the inactive PR selector looks like compact text instead of a dropdown", async () => {
@@ -41,7 +90,9 @@ test.describe("Review range selector", () => {
     // When the inactive All changes control is measured
     const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
     // Then the visible selection determines its compact width, not the longest option
-    expect(await picker.evaluate((select) => select.getBoundingClientRect().width < 100)).toBe(true);
+    expect(await picker.evaluate((select) => select.getBoundingClientRect().width < 100)).toBe(
+      true,
+    );
   });
 
   test("clicking the PR range reveals the normal native dropdown", async () => {
@@ -93,7 +144,9 @@ test.describe("Review range selector", () => {
     await picker.focus();
     // When a local revision is chosen
     await picker.selectOption(change);
-    await expect(page).toHaveURL(`http://127.0.0.1:5173/workspaces/fixture?bookmark=feature&changes=${change}`);
+    await expect(page).toHaveURL(
+      `http://127.0.0.1:5173/workspaces/fixture?bookmark=feature&changes=${change}`,
+    );
     // Then the local selector collapses without trapping keyboard focus
     await expect(picker).toHaveCSS("appearance", "none");
   });
@@ -153,7 +206,11 @@ test.describe("Review range selector", () => {
     await page.goto("/workspaces/fixture");
     await page.getByRole("combobox", { name: "Changes", exact: true }).waitFor();
     // Then the toolbar fits without horizontal overflow
-    expect(await page.locator(".source-toolbar").evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth)).toBe(true);
+    expect(
+      await page
+        .locator(".source-toolbar")
+        .evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth),
+    ).toBe(true);
     await page.screenshot({ path: "/tmp/opencode/biff-local-review-metadata-narrow.png" });
   });
 });

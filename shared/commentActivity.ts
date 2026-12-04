@@ -10,18 +10,50 @@ export function commentReadKey(event: Activity): string {
 /** General comments form one conversation; review summaries have no reply API. */
 export function conversationActivity(conversation: Conversation): Activity[] {
   return [
-    ...conversation.comments.map((comment) => ({ key: `general:${comment.id}`, thread: "general", actor: comment.user.login, at: comment.created_at || "", kind: "reply" as const })),
-    ...conversation.inline.map((comment) => ({ key: `inline:${comment.id}`, thread: `inline:${comment.in_reply_to_id ?? comment.id}`, actor: comment.user.login, at: comment.created_at || "", kind: "reply" as const })),
-    ...conversation.reviews.filter((review) => review.state !== "PENDING").map((review) => ({ key: `review:${review.id}`, actor: review.user.login, at: review.submitted_at || "", kind: "review" as const, hasBody: Boolean(review.body?.trim()) })),
+    ...conversation.comments.map((comment) => ({
+      key: `general:${comment.id}`,
+      thread: "general",
+      actor: comment.user.login,
+      at: comment.created_at || "",
+      kind: "reply" as const,
+    })),
+    ...conversation.inline.map((comment) => ({
+      key: `inline:${comment.id}`,
+      thread: `inline:${comment.in_reply_to_id ?? comment.id}`,
+      actor: comment.user.login,
+      at: comment.created_at || "",
+      kind: "reply" as const,
+    })),
+    ...conversation.reviews
+      .filter((review) => review.state !== "PENDING")
+      .map((review) => ({
+        key: `review:${review.id}`,
+        actor: review.user.login,
+        at: review.submitted_at || "",
+        kind: "review" as const,
+        hasBody: Boolean(review.body?.trim()),
+      })),
   ];
 }
 
 /** Authors read all feedback; reviewers read replies to conversations they joined. */
 export function relevantComments(events: Activity[], viewer: string, author: string): Activity[] {
   const login = viewer.toLowerCase();
-  const participated = new Set(events.filter((event) => event.actor.toLowerCase() === login && event.thread).map((event) => event.thread));
-  return events.filter((event) => event.actor.toLowerCase() !== login && (event.kind !== "review" || event.hasBody) &&
-    (login === author.toLowerCase() || (event.kind === "reply" && event.thread && event.key !== event.thread && participated.has(event.thread))));
+  const participated = new Set(
+    events
+      .filter((event) => event.actor.toLowerCase() === login && event.thread)
+      .map((event) => event.thread),
+  );
+  return events.filter(
+    (event) =>
+      event.actor.toLowerCase() !== login &&
+      (event.kind !== "review" || event.hasBody) &&
+      (login === author.toLowerCase() ||
+        (event.kind === "reply" &&
+          event.thread &&
+          event.key !== event.thread &&
+          participated.has(event.thread))),
+  );
 }
 
 /** Automated bookkeeping and audit comments stay visible without requiring reader acknowledgement. */
@@ -31,5 +63,10 @@ export function isAutoReadAuthor(login: string): boolean {
 
 /** Explicit reopen choices override the default collapse of automated PR-level comments. */
 export function isCommentResolved(comment: DiscussionComment): boolean {
-  return comment.biffResolved ?? (comment.user.type === "Bot" || comment.user.login.toLowerCase().endsWith("[bot]") || isAutoReadAuthor(comment.user.login));
+  return (
+    comment.biffResolved ??
+    (comment.user.type === "Bot" ||
+      comment.user.login.toLowerCase().endsWith("[bot]") ||
+      isAutoReadAuthor(comment.user.login))
+  );
 }

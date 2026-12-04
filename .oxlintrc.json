@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "dist/**",
+    "fixtures/**",
+    "patches/**",
+    "test-results/**",
+    "playwright-report/**"
+  ],
+  "rules": {
+    "no-unused-vars": ["warn", { "ignoreRestSiblings": true }]
+  }
+}

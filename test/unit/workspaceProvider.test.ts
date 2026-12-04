@@ -8,9 +8,13 @@ describe("workspaceProvider", () => {
   let storage: Storage;
   beforeEach(() => {
     storage = new Storage();
-    storage.db.exec("INSERT INTO workspaces VALUES ('workspace','Project','/provider-only/project')");
+    storage.db.exec(
+      "INSERT INTO workspaces VALUES ('workspace','Project','/provider-only/project')",
+    );
   });
-  afterEach(async () => { await storage.close(); });
+  afterEach(async () => {
+    await storage.close();
+  });
 
   test("accepted snapshots remain readable without a provider or registration", async () => {
     // Given a capture returned by a provider whose path does not exist on this server
@@ -46,7 +50,9 @@ describe("workspaceProvider", () => {
 
     // When another workspace URL requests it
     // Then the mismatched scope is rejected
-    expect(() => workspaces.snapshot("another-workspace", accepted.snapshotId!)).toThrow("Snapshot belongs to another workspace");
+    expect(() => workspaces.snapshot("another-workspace", accepted.snapshotId!)).toThrow(
+      "Snapshot belongs to another workspace",
+    );
   });
 
   test("provider failure leaves earlier captures intact", async () => {
@@ -60,7 +66,9 @@ describe("workspaceProvider", () => {
     await workspaces.review("workspace", "@").catch(() => {});
 
     // Then the previous capture remains the only accepted snapshot
-    expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([{ id: accepted.snapshotId }]);
+    expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([
+      { id: accepted.snapshotId },
+    ]);
   });
 });
 
@@ -72,13 +80,27 @@ class CapturedProvider implements WorkspaceProvider {
   /** Return immutable source data rather than executing any local JJ command. */
   async review(workspace: WorkingCopy): Promise<LocalReview> {
     if (this.offline) throw new Error("Provider offline");
-    const selected = { commit_id: "a".repeat(40), change_id: "change", description: "Captured", author: { name: "Author", email: "a@example.com", timestamp: "today" } };
-    return { workspace: { ...workspace, id: this.workspaceOverride ?? workspace.id }, selected, revisions: [selected], patch: "immutable diff" };
+    const selected = {
+      commit_id: "a".repeat(40),
+      change_id: "change",
+      description: "Captured",
+      author: { name: "Author", email: "a@example.com", timestamp: "today" },
+    };
+    return {
+      workspace: { ...workspace, id: this.workspaceOverride ?? workspace.id },
+      selected,
+      revisions: [selected],
+      patch: "immutable diff",
+    };
   }
 
   /** The provider contract also supports bookmark selection. */
-  async bookmarkReview(workspace: WorkingCopy): Promise<LocalReview> { return this.review(workspace); }
+  async bookmarkReview(workspace: WorkingCopy): Promise<LocalReview> {
+    return this.review(workspace);
+  }
 
   /** Content capture is a separate source operation, not implicit in reading a stored snapshot. */
-  async contents(): Promise<never> { throw new Error("Contents unavailable"); }
+  async contents(): Promise<never> {
+    throw new Error("Contents unavailable");
+  }
 }
