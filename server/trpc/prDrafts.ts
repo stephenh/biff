@@ -5,7 +5,7 @@ import { registerReviewChanges } from "../reviewChanges";
 import { acknowledgeReview, readReviewDraft } from "../reviewDrafts";
 import { reviewReconciliation, waitForReviewState } from "../reviewReconciliation";
 import { captureSinceReview, recordSinceReview } from "../sinceReview";
-import { CommitSha, DraftCommentInput, SubmissionId } from "./comments";
+import { CommitSha, DraftCommentInput, SubmissionId } from "./schemas";
 import { procedure } from "./init";
 import { ensureReviewId, findReviewId, PullRequestRef } from "./refs";
 import { findReview } from "../reviewStore";

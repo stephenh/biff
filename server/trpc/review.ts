@@ -13,9 +13,9 @@ import { reviewIdentity } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
 import type { ReviewId } from "../reviewStore";
-import { commentReadProcedures } from "./comments";
-import { discussionProcedures } from "./discussion";
-import { reviewFileProcedures } from "./files";
+import { reviewCommentProcedures } from "./reviewComments";
+import { reviewDiscussionProcedures } from "./reviewDiscussion";
+import { reviewFileProcedures } from "./reviewFiles";
 import { procedure, router } from "./init";
 import { ensureReviewId, findReviewId, PullRequestRef, reviewAlias, ReviewRef, WorkspaceReviewRef } from "./refs";
 import { ActiveTimeSegment, HunkComparison, HunkIdentity, UnitIdentity } from "./schemas";
@@ -33,8 +33,8 @@ export type FollowUpTarget = typeof FollowUpTarget.infer;
 
 /** Procedures that work for both GitHub PRs and local working-copy reviews. */
 export const reviewRouter = router({
-  ...commentReadProcedures,
-  ...discussionProcedures,
+  ...reviewCommentProcedures,
+  ...reviewDiscussionProcedures,
   ...reviewFileProcedures,
 
   /** The durable review lifetime, created on first read, with its linked PR or local bookmark. */
