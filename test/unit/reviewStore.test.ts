@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
 import { ReviewStore } from "../../server/reviewStore";
+import { seedReview } from "./seedReview";
 
 describe("reviewStore", () => {
   let directory: string;
@@ -30,7 +31,7 @@ describe("reviewStore", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-review-metadata-");
     storage = new Storage(`${directory}/biff.sqlite`);
-    new ReviewStore(storage.db).save(metadata);
+    seedReview(storage.db, metadata);
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(metadata.pr, id);
   });
   afterEach(async () => {

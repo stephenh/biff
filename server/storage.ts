@@ -9,7 +9,8 @@ export class Storage {
   readonly db: Database;
   private writes = new Map<string, Promise<unknown>>();
 
-  constructor(file: string = ":memory:") {
+  /** Open `file`, or an in-memory database for `":memory:"`. */
+  constructor(file: string) {
     if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     this.db = new Database(file, { create: true });
     if (file !== ":memory:") chmodSync(file, 0o600);

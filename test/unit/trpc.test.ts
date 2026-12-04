@@ -11,7 +11,7 @@ describe("trpc", () => {
   const origin = "http://127.0.0.1:4567";
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     api = createApi(testServices(storage, githubFixture));
   });
   afterEach(async () => {

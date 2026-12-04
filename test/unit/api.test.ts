@@ -11,7 +11,7 @@ describe("api", () => {
   let services: Services;
 
   beforeEach(() => {
-    services = testServices(new Storage(), offlineGitHub, "me");
+    services = testServices(new Storage(":memory:"), offlineGitHub, "me");
   });
   afterEach(async () => {
     await stopServices(services);

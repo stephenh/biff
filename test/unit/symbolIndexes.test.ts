@@ -16,7 +16,7 @@ describe("symbolIndexes", () => {
   let storage: Storage;
   let indexes: SymbolIndexes;
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     indexes = new SymbolIndexes(storage);
   });
   afterEach(async () => {

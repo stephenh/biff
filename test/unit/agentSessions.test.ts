@@ -11,7 +11,7 @@ describe("agentSessions", () => {
   let storage: Storage;
   let sessions: AgentSessions;
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     sessions = new AgentSessions(storage);
   });
   afterEach(async () => {

@@ -32,7 +32,7 @@ describe("gitWorkspaces", () => {
     await git("add", ".");
     await git("commit", "-m", "Initial commit");
     await git("switch", "-c", "feature/test");
-    storage = new Storage();
+    storage = new Storage(":memory:");
     services = testServices(storage);
     workspaces = services.workspaces;
   });

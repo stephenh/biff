@@ -17,7 +17,7 @@ describe("threadActions", () => {
   let deleted: number[];
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     resolved = false;
     fail = false;
     owner = "reader";

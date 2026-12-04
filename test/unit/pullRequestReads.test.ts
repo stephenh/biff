@@ -17,7 +17,7 @@ describe("pullRequestReads", () => {
   const scope = "example/repo/1";
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     now = Date.now();
     source = fixture();
     reads = new PullRequestReads(storage, source, () => now);
@@ -316,7 +316,7 @@ describe("pullRequestReads", () => {
     } finally {
       await reads.drain();
       await storage.close();
-      storage = new Storage();
+      storage = new Storage(":memory:");
       await rm(directory, { recursive: true, force: true });
     }
   });

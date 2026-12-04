@@ -8,7 +8,7 @@ import { readSnapshot } from "../../server/reviewSnapshots";
 describe("workspaceProvider", () => {
   let storage: Storage;
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     storage.db.exec(
       "INSERT INTO workspaces VALUES ('workspace','Project','/provider-only/project')",
     );

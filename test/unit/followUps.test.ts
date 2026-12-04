@@ -31,7 +31,7 @@ const patch =
 describe("followUps", () => {
   test("the API durably flags and completes a hunk together", async () => {
     // Given a PR hunk and the real persistence API
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     const services = testServices(storage);
     try {
       const caller = createCaller(services);
@@ -56,7 +56,7 @@ describe("followUps", () => {
 
   test("clearing a follow-up preserves hunk completion", async () => {
     // Given a flagged and reviewed hunk
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(
@@ -88,7 +88,7 @@ describe("followUps", () => {
 
   test("reconciliation retains moved exact edits", async () => {
     // Given a flagged hunk
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(
@@ -118,7 +118,7 @@ describe("followUps", () => {
 
   test("a complete new diff drops a changed hunk", async () => {
     // Given a flagged hunk
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(
@@ -146,7 +146,7 @@ describe("followUps", () => {
 
   test("a remote diff preserves unpublished local hunks", async () => {
     // Given a local flag sharing a review
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const identity = await reviewIdentity(storage, "example/project/12");
       storage.db
@@ -175,7 +175,7 @@ describe("followUps", () => {
 
   test("deleted GitHub threads lose their personal flags", async () => {
     // Given two flagged threads
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const location = { path: "file.ts", line: 1, side: "RIGHT" as const };
       await followUpThread(
@@ -205,7 +205,7 @@ describe("followUps", () => {
 
   test("a flag added during a diff fetch survives its older snapshot", async () => {
     // Given the candidates captured before a remote fetch
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const [block] = await identifyChanges(parseInput(patch));
       await followUpHunk(
@@ -249,7 +249,7 @@ describe("relational followUps", () => {
   const local = "jj/workspace/local";
 
   beforeEach(async () => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     const [change] = await identifyChanges(parseInput(patch));
     block = {
       path: change.path,

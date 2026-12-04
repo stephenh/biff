@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
 import { PrActivity } from "../../server/prActivity";
-import { ReviewStore } from "../../server/reviewStore";
+import { seedReview } from "./seedReview";
 
 describe("followUpPersistence", () => {
   let directory: string;
@@ -18,7 +18,7 @@ describe("followUpPersistence", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-follow-up-persistence-");
     storage = new Storage(`${directory}/biff.sqlite`);
-    new ReviewStore(storage.db).save({ id: review, pr, closed: false, commits: [], changes: [] });
+    seedReview(storage.db, { id: review, pr, closed: false, commits: [], changes: [] });
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(pr, review);
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run("jj/workspace/local", review);
     await updateDiscussion(storage, pr, (discussion) => {

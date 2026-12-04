@@ -27,7 +27,7 @@ describe("reviewReconciliation", () => {
   const base = "b".repeat(40);
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
   });
   afterEach(async () => {
     await settleReviewReconciliations(storage);

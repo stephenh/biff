@@ -1,19 +1,15 @@
 import type { ReviewIdentity } from "../../shared/progress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import {
-  ReviewStore,
-  recordPullRequest,
-  reviewIdentity,
-  type ReviewId,
-} from "../../server/reviewStore";
+import { recordPullRequest, reviewIdentity, type ReviewId } from "../../server/reviewStore";
 import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
 import type { ReviewThread } from "../../shared/discussion";
+import { seedReview } from "./seedReview";
 
 describe("reviewPersistence", () => {
   let storage: Storage;
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
   });
   afterEach(async () => {
     await storage.close();
@@ -129,8 +125,7 @@ describe("reviewPersistence", () => {
 
   /** Seed independently persisted identities without triggering linking before the test operation. */
   function seedLink(): void {
-    const store = new ReviewStore(storage.db);
-    store.save({
+    seedReview(storage.db, {
       id: "local" as ReviewId,
       closed: false,
       local: { workspace: "workspace", bookmark: "feature" },
@@ -138,7 +133,7 @@ describe("reviewPersistence", () => {
       changes: ["change"],
       bookmarkTips: ["shared"],
     });
-    store.save({
+    seedReview(storage.db, {
       id: "remote" as ReviewId,
       closed: false,
       pr: "example/repo/1",

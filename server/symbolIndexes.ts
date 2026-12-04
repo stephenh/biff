@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewSymbol, SymbolFile, SymbolIndex } from "../shared/symbols";
-import { runCommand, type RunCommand } from "./commands";
+import { runCommand } from "./commands";
 import { findReview, reviewIdentity } from "./reviewStore";
 import type { Storage } from "./storage";
 
@@ -49,10 +49,7 @@ export class SymbolIndexes {
   private work?: Promise<void>;
   private version?: Promise<string>;
 
-  constructor(
-    private storage: Storage,
-    private run: RunCommand = runCommand,
-  ) {}
+  constructor(private storage: Storage) {}
 
   /** Return immediately; neither source loading nor parsing belongs in this response's critical path. */
   read(source: SymbolSource, retry = false): SymbolIndex {
@@ -136,7 +133,7 @@ export class SymbolIndexes {
         if (cached) symbols = JSON.parse(cached.symbols_json);
         else {
           const contents = await source.load(file);
-          symbols = await outlineSymbols(file, contents, this.run);
+          symbols = await outlineSymbols(file, contents);
           review = findReview(this.storage.db, source.alias)!;
           this.storage.db
             .query(`INSERT INTO symbol_indexes (review_id,revision,path,old_path,indexer_version,symbols_json)
@@ -164,7 +161,7 @@ export class SymbolIndexes {
   /** Include both the pinned binary and our mapping rules in cache identity. */
   private async executableVersion(): Promise<string> {
     try {
-      const version = await this.run([astGrep, "--version"]);
+      const version = await runCommand([astGrep, "--version"]);
       if (!version.startsWith("ast-grep ")) throw new Error("Unexpected ast-grep version output");
       return `biff-symbols-1:${version.trim()}`;
     } catch (error) {
@@ -184,7 +181,6 @@ export class SymbolIndexes {
 export async function outlineSymbols(
   file: SymbolFile,
   contents: FileDiffLoadedFiles,
-  run: RunCommand = runCommand,
 ): Promise<ReviewSymbol[]> {
   const sources = [
     {
@@ -212,7 +208,7 @@ export async function outlineSymbols(
       await mkdir(join(directory, source.folder));
       await writeFile(join(directory, source.folder, basename(source.name)), source.contents);
     }
-    const output = await run(
+    const output = await runCommand(
       [
         astGrep,
         "outline",

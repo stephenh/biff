@@ -29,7 +29,7 @@ describe("PrActivity", () => {
   };
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     activities = new PrActivity(storage.db);
     activities.summary(summary);
   });

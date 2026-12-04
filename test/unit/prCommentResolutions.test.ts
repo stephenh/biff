@@ -21,7 +21,7 @@ describe("prCommentResolutions", () => {
   ];
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     const activities = new PrActivity(storage.db);
     activities.summary({
       number: 1,

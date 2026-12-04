@@ -9,7 +9,7 @@ describe("discussionUpdates", () => {
   let storage: Storage;
   let stop: AbortController;
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     stop = new AbortController();
   });
   afterEach(async () => {

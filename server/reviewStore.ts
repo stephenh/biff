@@ -49,7 +49,7 @@ export interface PrHeadChange {
   workspaces: string[];
 }
 
-/** Persist identity and linking evidence in the caller's atomic review transaction. */
+/** Read a review's identity, linking evidence, and read receipts inside the caller's transaction. */
 export class ReviewStore {
   constructor(private db: Database) {}
 
@@ -83,76 +83,6 @@ export class ReviewStore {
       )
       .all(id)
       .map((row) => row.receipt_key);
-  }
-
-  /**
-   * Keep synthetic child IDs stable while replacing each collection's current membership.
-   *
-   * The caller owns the transaction so metadata, aliases, and discussion changes commit together.
-   */
-  save(review: ReviewMetadata): void {
-    this.db
-      .query(`INSERT INTO reviews (id,pr,local_workspace,local_bookmark,closed,discussion_version) VALUES (?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET pr=excluded.pr,local_workspace=excluded.local_workspace,
-      local_bookmark=excluded.local_bookmark,closed=excluded.closed,discussion_version=excluded.discussion_version`)
-      .run(
-        review.id,
-        review.pr ?? null,
-        review.local?.workspace ?? null,
-        review.local?.bookmark ?? null,
-        Number(review.closed),
-        review.discussionVersion ?? 0,
-      );
-
-    const commits = new Set([
-      ...review.commits,
-      ...(review.bookmarkTips ?? []),
-      ...(review.prHeads ?? []),
-    ]);
-    for (const sha of commits)
-      this.db
-        .query(`INSERT INTO review_commits (review_id,commit_sha,commit_position,bookmark_tip_position,pr_head_position) VALUES (?,?,?,?,?)
-      ON CONFLICT(review_id,commit_sha) DO UPDATE SET commit_position=excluded.commit_position,bookmark_tip_position=excluded.bookmark_tip_position,pr_head_position=excluded.pr_head_position`)
-        .run(
-          review.id,
-          sha,
-          position(review.commits, sha),
-          position(review.bookmarkTips ?? [], sha),
-          position(review.prHeads ?? [], sha),
-        );
-    for (const row of this.db
-      .query<{ id: number; commit_sha: string }, [string]>(
-        "SELECT id,commit_sha FROM review_commits WHERE review_id=?",
-      )
-      .all(review.id)) {
-      if (!commits.has(row.commit_sha))
-        this.db.query("DELETE FROM review_commits WHERE id=?").run(row.id);
-    }
-    this.saveKeys("review_changes", "change_id", review.id, review.changes);
-    this.saveKeys("review_comment_reads", "receipt_key", review.id, review.commentReads ?? []);
-  }
-
-  /** Domain keys are unique within a review; row IDs survive unrelated saves. */
-  private saveKeys(
-    table: "review_changes" | "review_comment_reads",
-    column: "change_id" | "receipt_key",
-    review: ReviewId,
-    keys: string[],
-  ): void {
-    const unique = [...new Set(keys)];
-    for (const [index, key] of unique.entries())
-      this.db
-        .query(`INSERT INTO ${table} (review_id,${column},position) VALUES (?,?,?)
-      ON CONFLICT(review_id,${column}) DO UPDATE SET position=excluded.position`)
-        .run(review, key, index);
-    const retained = new Set(unique);
-    for (const row of this.db
-      .query<{ id: number; key: string }, [string]>(
-        `SELECT id,${column} AS key FROM ${table} WHERE review_id=?`,
-      )
-      .all(review)) {
-      if (!retained.has(row.key)) this.db.query(`DELETE FROM ${table} WHERE id=?`).run(row.id);
-    }
   }
 }
 
@@ -533,12 +463,6 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   db.query("DELETE FROM reviews WHERE id=?").run(from);
   invalidateReconciliations(storage, from);
   invalidateReconciliations(storage, to);
-}
-
-/** NULL means this SHA was never observed in this particular history. */
-function position(values: string[], value: string): number | null {
-  const index = values.indexOf(value);
-  return index < 0 ? null : index;
 }
 
 /** A bookmark tip can be outside a selected range, so membership cannot be inferred from another role. */
