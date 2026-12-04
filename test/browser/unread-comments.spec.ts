@@ -4,6 +4,7 @@ import { inboxPR, inboxQueue } from "./inbox-fixture";
 import {
   cachedRead,
   fakeApi,
+  holdUntil,
   prReviewFixture,
   rejectWith,
   type ApiHandlers,
@@ -1018,6 +1019,20 @@ test.describe("Unread comment inbox", () => {
 
     // Then the comments list remains available with its original selection
     await expect(page.locator(".file-comment-thread").first()).toBeFocused();
+  });
+
+  test("the unread badge shows the Unread filter on while the PR is still loading", async () => {
+    // Given a PR whose metadata has not arrived yet
+    const metadata = Promise.withResolvers<void>();
+    holdUntil(api, "pr.metadata", metadata.promise);
+    await page.goto("/prs");
+
+    // When its unread badge is opened
+    await page.getByRole("button", { name: "3 unread threads on PR 1", exact: true }).click();
+
+    // Then the loading comment browser already filters to unread threads
+    await expect(page.getByRole("checkbox", { name: /^Unread/ })).toBeChecked();
+    metadata.resolve();
   });
 });
 

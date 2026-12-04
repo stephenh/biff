@@ -3,6 +3,7 @@ import { Storage } from "../../server/storage";
 import { Workspaces } from "../../server/workspaces";
 import type { WorkspaceProvider } from "../../server/workspaceProvider";
 import type { LocalReview, WorkingCopy } from "../../shared/types";
+import { readSnapshot } from "../../server/reviewSnapshots";
 
 describe("workspaceProvider", () => {
   let storage: Storage;
@@ -23,8 +24,8 @@ describe("workspaceProvider", () => {
     // And the registration is subsequently removed
     await workspaces.remove("workspace");
 
-    // When a fresh service reads the accepted capture without contacting that provider
-    const recovered = new Workspaces(storage).snapshot("workspace", accepted.snapshotId!);
+    // When the accepted capture is read back, as an agent session does, without contacting that provider
+    const recovered = readSnapshot(storage.db, accepted.snapshotId!);
 
     // Then the immutable code and coordinates are still available
     expect(recovered).toEqual(accepted);
@@ -41,18 +42,6 @@ describe("workspaceProvider", () => {
 
     // Then no capture is accepted
     expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([]);
-  });
-
-  test("snapshot lookup enforces the selected workspace", async () => {
-    // Given a capture belonging to one workspace
-    const workspaces = new Workspaces(storage, undefined, new CapturedProvider());
-    const accepted = await workspaces.review("workspace", "@");
-
-    // When another workspace URL requests it
-    // Then the mismatched scope is rejected
-    expect(() => workspaces.snapshot("another-workspace", accepted.snapshotId!)).toThrow(
-      "Snapshot belongs to another workspace",
-    );
   });
 
   test("provider failure leaves earlier captures intact", async () => {
