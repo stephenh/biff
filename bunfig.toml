@@ -2,5 +2,5 @@
 # test/unit and test/e2e run here. test/browser holds Playwright specs, which `bun test` would also match.
 root = "./test"
 pathIgnorePatterns = ["test/browser/**"]
+# Also sets the default test timeout; bunfig.toml has no timeout key.
 preload = ["./test/unit/setup.ts"]
-timeout = 15000

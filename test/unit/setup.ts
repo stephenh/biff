@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { preloadHighlighter } from "@pierre/diffs";
 import { diffHighlightOptions } from "../../src/diffHighlights";
@@ -12,3 +13,8 @@ await preloadHighlighter({
 
 // Tests create their temporary databases and repositories under this directory; fresh CI runners lack it.
 await mkdir("/tmp/opencode", { recursive: true });
+
+// Bun's default is 5 seconds for tests and hooks alike. The e2e suite's beforeEach runs jj and starts an agent
+// session, which can take longer on a busy CI runner. When a hook times out, Bun kills processes the suite
+// spawned, including its shared Chromium and Vite, so every later test fails too.
+setDefaultTimeout(15_000);
