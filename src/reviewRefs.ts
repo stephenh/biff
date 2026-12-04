@@ -4,7 +4,7 @@ import type { PullRequestRef, ReviewRef, WorkspaceReviewRef } from "../server/tr
  * Parse the endpoint strings components still pass around into typed review references.
  *
  * I.e. `/api/github/pr/acme/app/12` is `{ repo: "acme/app", number: 12 }`, and
- * `/api/workspaces/ws1/changes/<id>` is `{ workspace: "ws1", review: "<id>" }`. This bridges the
+ * `/api/workspaces/ws1/changes/<id>` is `{ workspace: "ws1", id: "<id>" }`. This bridges the
  * tRPC migration: once callers hold references instead of URLs, it can go.
  */
 export function reviewRef(endpoint: string): ReviewRef | undefined {
@@ -46,5 +46,5 @@ export function agentReviewId(endpoint: string): string | undefined {
 /** The local review an endpoint names, or undefined for PRs. */
 export function workspaceReviewRef(endpoint: string): WorkspaceReviewRef | undefined {
   const match = /^\/api\/workspaces\/([^/]+)\/changes\/([^/]+)$/.exec(endpoint);
-  return match ? { workspace: decodeURIComponent(match[1]), review: decodeURIComponent(match[2]) } : undefined;
+  return match ? { workspace: decodeURIComponent(match[1]), id: decodeURIComponent(match[2]) } : undefined;
 }

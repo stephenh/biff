@@ -14,7 +14,7 @@ import { trpc } from "./trpc";
 export function useHunkHistory(endpoint: string | undefined, head: string | undefined, base: string, complete: boolean) {
   const query = new URLSearchParams({ head: head ?? "", base }).toString();
   const ref = endpoint ? reviewRef(endpoint) : undefined;
-  const resource = useResource<SeenHunks>(ref && head && complete ? { key: `${endpoint}/history?${query}`, load: (signal) => trpc.review.seenHunks.query({ ...ref, head, base }, { signal }) } : null);
+  const resource = useResource<SeenHunks>(ref && head && complete ? { key: `${endpoint}/history?${query}`, load: (signal) => trpc.review.seenHunks.query({ review: ref, head, base }, { signal }) } : null);
   const scope = `seen:${endpoint}`;
   const saved = useMemo(() => new Map((resource.data?.hunks ?? []).map((unit) => [changeKey(unit), true])), [resource.data]);
   const queue = useOptimisticSave(scope, saved);
@@ -39,7 +39,7 @@ export function useHunkHistory(endpoint: string | undefined, head: string | unde
     queue.save(key, true, confirmed, async () => {
       // The queue retains this acknowledgement until polling catches up. A focus save
       // must not replace an in-flight summary containing other historical hunks.
-      await trpc.review.seeHunk.mutate({ ...ref, identity, head, base });
+      await trpc.review.seeHunk.mutate({ review: ref, identity, head, base });
     }, `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`);
   }
 

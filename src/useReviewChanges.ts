@@ -18,7 +18,7 @@ export function useReviewChanges(endpoint: string, status?: PullRequestStatus) {
     if (!status?.viewerNewChanges || status.newChangesVersion === undefined) return;
     const version = status.newChangesVersion;
     saves.save(key, version, reviewChangesValue(status), async () => {
-      await trpc.inbox.acknowledgeChanges.mutate({ ...requirePullRequestRef(endpoint), head, version });
+      await trpc.inbox.acknowledgeChanges.mutate({ pr: requirePullRequestRef(endpoint), head, version });
       // Refresh failures cannot undo the acknowledged write.
       onSaved?.();
     }, `Mark changes reviewed · ${endpoint.replace("/api/github/pr/", "")}`);

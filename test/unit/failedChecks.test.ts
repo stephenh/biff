@@ -82,7 +82,7 @@ describe("failedChecks", () => {
     const caller = createCaller({ services: { github, workspaces: new Workspaces(storage), storage } });
 
     // When the failure chooser opens
-    const checks = await caller.pr.failedChecks({ repo: "example/repo", number: 12 });
+    const checks = await caller.pr.failedChecks({ pr: { repo: "example/repo", number: 12 } });
     await storage.close();
 
     // Then it receives actionable check details

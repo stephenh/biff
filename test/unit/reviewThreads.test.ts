@@ -222,13 +222,13 @@ describe("reviewThreads", () => {
     const requestId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
     state.loseWriteResponse = true;
-    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: requestId }).catch(() => undefined);
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, ...body, submissionId: requestId }).catch(() => undefined);
     // And the hunk subsequently changes
     state.head = second;
     state.patches.set(second, patch(40).replace("new first", "changed first"));
 
     // When publication is retried with its original submission ID
-    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: requestId });
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, ...body, submissionId: requestId });
 
     // Then the existing GitHub message is recovered rather than reposted
     expect(state.writes.length).toEqual(1);
@@ -427,7 +427,7 @@ describe("reviewThreads", () => {
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
 
     // When publication cannot locate the original code
-    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: first, comment: draft().comments[0] }).catch(() => undefined);
+    await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({ pr: { repo: "example/project", number: 12 }, commitId: first, comment: draft().comments[0] }).catch(() => undefined);
 
     // Then the backend still exposes the pending comment for recovery
     expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([{ id, body: "Keep this comment.", needsReanchoring: true }]);
@@ -512,5 +512,5 @@ function patch(line: number): string {
 
 /** Submit a retryable review through the HTTP boundary, never against real GitHub. */
 function submitReview(api: ReturnType<typeof createApi>, draft: ReviewDraft, submissionId: string) {
-  return apiClient(api, "http://127.0.0.1").pr.submitReview.mutate({ repo: "example/project", number: 12, ...draft, event: "COMMENT", submissionId });
+  return apiClient(api, "http://127.0.0.1").pr.submitReview.mutate({ pr: { repo: "example/project", number: 12 }, ...draft, event: "COMMENT", submissionId });
 }

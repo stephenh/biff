@@ -13,12 +13,12 @@ export type PullRequestRef = typeof PullRequestRef.infer;
 /**
  * A local review lifetime in one registered working copy.
  *
- * `review` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z),
+ * `id` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z),
  * matching the two forms `/api/workspaces/:id/changes/:review` has always accepted.
  */
 export const WorkspaceReviewRef = type({
   workspace: "string > 0",
-  review: /^(?:[k-z]{32}|[a-f0-9]{64})$/,
+  id: /^(?:[k-z]{32}|[a-f0-9]{64})$/,
 });
 export type WorkspaceReviewRef = typeof WorkspaceReviewRef.infer;
 
@@ -31,7 +31,7 @@ export type ReviewRef = typeof ReviewRef.infer;
  *
  * Unlike `ReviewRef`, a jj change ID is not accepted: discussions and reconciliation belong to a review lifetime.
  */
-export const DurableReviewRef = PullRequestRef.or({ workspace: "string > 0", review: /^[a-f0-9]{64}$/ });
+export const DurableReviewRef = PullRequestRef.or({ workspace: "string > 0", id: /^[a-f0-9]{64}$/ });
 export type DurableReviewRef = typeof DurableReviewRef.infer;
 
 /**
@@ -46,7 +46,7 @@ export async function reviewAlias(ctx: ApiContext, ref: ReviewRef): Promise<stri
   if (!(await ctx.services.workspaces.list()).some((workspace) => workspace.id === ref.workspace)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Working copy not found" });
   }
-  return `jj/${ref.workspace}/${ref.review}`;
+  return `jj/${ref.workspace}/${ref.id}`;
 }
 
 /** The lifetime a request names, created on first use. Writes use this. */

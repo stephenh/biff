@@ -24,7 +24,7 @@ describe("followUps", () => {
       const caller = createCaller({ services: { github: new GitHub(undefined, storage), workspaces: new Workspaces(storage), storage } });
       const [block] = await identifyChanges(parseInput(patch));
       // When the user flags the hunk
-      await caller.review.setFollowUp({ repo: "example/project", number: 12, enabled: true, target: { type: "hunk", identity: block, head: "a".repeat(40) } });
+      await caller.review.setFollowUp({ review: { repo: "example/project", number: 12 }, enabled: true, target: { type: "hunk", identity: block, head: "a".repeat(40) } });
       // Then both personal state and reviewed progress are durable
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([{ type: "hunk", hash: block.hash }]);
       expect(await hunkApprovals(storage, reviewIdFor(storage, "example/project/12"))).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);

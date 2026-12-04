@@ -164,7 +164,7 @@ describe("symbolIndexes", () => {
     const api = createApi({ storage, github, workspaces: new Workspaces(storage), symbols: indexes });
     try {
       // When the displayed comparison is admitted
-      const index = await apiClient(api).review.symbols.mutate({ repo: "example/repo", number: 1, head: "a".repeat(40), base: "b".repeat(40), files: [{ path: "review.ts", oldPath: "review.ts" }] });
+      const index = await apiClient(api).review.symbols.mutate({ review: { repo: "example/repo", number: 1 }, head: "a".repeat(40), base: "b".repeat(40), files: [{ path: "review.ts", oldPath: "review.ts" }] });
       // Then the HTTP response is available without waiting for the held source
       expect(index).toEqual({ symbols: [], completed: 0, total: 1, state: "indexing", errors: [] });
     } finally { held.resolve(contents("", "function saved() {}\n")); }

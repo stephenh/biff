@@ -1,3 +1,4 @@
+import { type } from "arktype";
 import { registerReviewChanges } from "../reviewChanges";
 import { parsePatchFiles } from "@pierre/diffs";
 import { startReviewReconciliation, waitForReviewState } from "../reviewReconciliation";
@@ -17,7 +18,7 @@ import type { SinceReview } from "../../shared/sinceReview";
  * `refresh` asks the shared background refresh to run now. It never waits for GitHub: the
  * answer is the saved snapshot with `sync.refreshing`, and later polls see the result.
  */
-const CachedPullRequestRead = PullRequestRef.merge({ "refresh?": "boolean" });
+const CachedPullRequestRead = type({ pr: PullRequestRef, "refresh?": "boolean" });
 
 /** Procedures scoped to one GitHub PR. */
 export const prRouter = router({
@@ -32,10 +33,10 @@ export const prRouter = router({
    * With storage and Viewed sync, thread sync and Viewed preparation run in the background reconciliation,
    * and the answer says so with `reconciliation: true`.
    */
-  review: procedure.input(PullRequestRef.and({ "commit?": "string <= 200" })).query(async (options): Promise<GitHubReview> => {
+  review: procedure.input(type({ pr: PullRequestRef, "commit?": "string <= 200" })).query(async (options): Promise<GitHubReview> => {
     const services = options.ctx.services;
-    const repo = options.input.repo;
-    const number = String(options.input.number);
+    const repo = options.input.pr.repo;
+    const number = String(options.input.pr.number);
     const prKey = `${repo.toLowerCase()}/${number}`;
     const review = await services.github.review(repo, number, options.input.commit || "all");
     await recordPullRequest(services.storage, prKey, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
@@ -54,33 +55,33 @@ export const prRouter = router({
   }),
 
   /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */
-  stack: procedure.input(PullRequestRef).query((options): Promise<StackPosition | null> => options.ctx.services.github.stack(options.input.repo, String(options.input.number))),
+  stack: procedure.input(type({ pr: PullRequestRef })).query((options): Promise<StackPosition | null> => options.ctx.services.github.stack(options.input.pr.repo, String(options.input.pr.number))),
 
   /** Failed CI checks with links, read when the reader opens the CI popover. */
-  failedChecks: procedure.input(PullRequestRef).query((options): Promise<FailedCheck[]> => options.ctx.services.github.failedChecks(options.input.repo, String(options.input.number))),
+  failedChecks: procedure.input(type({ pr: PullRequestRef })).query((options): Promise<FailedCheck[]> => options.ctx.services.github.failedChecks(options.input.pr.repo, String(options.input.pr.number))),
 
   /** Repository users matching an @mention being typed in a comment. */
-  mentions: procedure.input(PullRequestRef.merge({ query: "string <= 100" })).query((options): Promise<MentionUser[]> => {
-    return options.ctx.services.github.mentionUsers(options.input.repo, String(options.input.number), options.input.query);
+  mentions: procedure.input(type({ pr: PullRequestRef, query: "string <= 100" })).query((options): Promise<MentionUser[]> => {
+    return options.ctx.services.github.mentionUsers(options.input.pr.repo, String(options.input.pr.number), options.input.query);
   }),
 
   /** Review decision, approvers, and CI summary from SQLite, refreshed from GitHub in the background. */
-  status: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequestStatus>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "status", options.input.refresh === true)),
+  status: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequestStatus>> => options.ctx.services.prReads.read(options.input.pr.repo, String(options.input.pr.number), "status", options.input.refresh === true)),
 
   /** Title, description, and branches from SQLite, refreshed from GitHub in the background. */
-  metadata: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequest>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "metadata", options.input.refresh === true)),
+  metadata: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequest>> => options.ctx.services.prReads.read(options.input.pr.repo, String(options.input.pr.number), "metadata", options.input.refresh === true)),
 
   /** Comments, reviews, and threads from SQLite, refreshed from GitHub in the background. */
-  conversation: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<Conversation>> => options.ctx.services.prReads.read(options.input.repo, String(options.input.number), "conversation", options.input.refresh === true)),
+  conversation: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<Conversation>> => options.ctx.services.prReads.read(options.input.pr.repo, String(options.input.pr.number), "conversation", options.input.refresh === true)),
 
   /** Hunks added or kept since the reader's last submitted review, once shared reconciliation settles. */
-  sinceReview: procedure.input(PullRequestRef).query(async (options): Promise<SinceReview> => {
+  sinceReview: procedure.input(type({ pr: PullRequestRef })).query(async (options): Promise<SinceReview> => {
     const storage = options.ctx.services.storage;
-    const pr = await reviewAlias(options.ctx, options.input);
+    const pr = await reviewAlias(options.ctx, options.input.pr);
     await waitForReviewState(storage, pr);
     const viewer = await options.ctx.services.github.viewerLogin();
     registerReviewChanges(storage.db, pr, viewer);
-    const reviewId = await findReviewId(options.ctx, options.input);
+    const reviewId = await findReviewId(options.ctx, options.input.pr);
     return reviewId ? readSinceReview(storage.db, reviewId, viewer) : { head: null, base: null, hunks: [] };
   }),
 });

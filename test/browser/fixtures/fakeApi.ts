@@ -67,7 +67,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "pr.failedChecks": () => [],
     "pr.mentions": () => [],
     "pr.status": () => cachedRead({ reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
-    "pr.metadata": (input) => cachedRead({ number: input.number, title: "Fixture PR", body: "", html_url: `https://github.com/${input.repo}/pull/${input.number}`, state: "open", draft: false,
+    "pr.metadata": (input) => cachedRead({ number: input.pr.number, title: "Fixture PR", body: "", html_url: `https://github.com/${input.pr.repo}/pull/${input.pr.number}`, state: "open", draft: false,
       user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
     "pr.conversation": () => cachedRead({ viewer: "me", comments: [], inline: [], reviews: [] }),
     "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
@@ -152,7 +152,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "pr.viewed": () => ({ files: {} }),
     "pr.retryViewedSync": () => ({ files: {} }),
     "workspaces.contents": () => noSource(),
-    "pr.review": (input) => prReviewFixture({ pr: { number: input.number, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "", commit: input.commit || "all" }),
+    "pr.review": (input) => prReviewFixture({ pr: { number: input.pr.number, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "", commit: input.commit || "all" }),
     "workspaces.review": (input) => localReviewFixture({ workspace: { id: input.id, name: input.id, path: `/${input.id}` }, selected: { commit_id: "a".repeat(40), change_id: "k".repeat(32), description: "Fixture" }, patch: "" }),
     "workspaces.startReview": () => ({ id: "f".repeat(64), closed: false }),
     "review.approvals": () => state.approvals,
@@ -169,14 +169,14 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       const target = input.target;
       state.followUps = state.followUps.filter((item) => target.type === "hunk" ? item.type !== "hunk" || !matchesChange(item, target.identity) : item.type !== "thread" || item.id !== target.id);
       if (input.enabled && target.type === "hunk") {
-        state.followUps.push({ ...target.identity, type: "hunk", head: target.head, source: "repo" in input ? "pr" : "local" });
+        state.followUps.push({ ...target.identity, type: "hunk", head: target.head, source: "repo" in input.review ? "pr" : "local" });
         state.approvals = [...state.approvals.filter((item) => !matchesChange(item, target.identity)), { ...target.identity, head: target.head, reviewedAt: new Date().toISOString() }];
       }
       if (input.enabled && target.type === "thread") state.followUps.push({ type: "thread", id: target.id, label: target.id, location: { path: "", line: 1, side: "RIGHT" } });
       return state.followUps;
     },
     // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
-    "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
+    "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input.review ? { pr: `${input.review.repo.toLowerCase()}/${input.review.number}` } : {}) }),
   };
 }
 

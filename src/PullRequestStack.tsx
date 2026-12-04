@@ -68,7 +68,7 @@ function StackProgress(props: { progress?: { reviewed: number; total: number } }
 function StackStatus(props: { repository: string; number: number; current: boolean; status?: PullRequestStatus }) {
   // Neighbors read their saved status once while the stack is open; nothing saved yet shows no indicators.
   const status = useResource<PullRequestStatus | undefined>(props.current ? null : { key: `/api/github/pr/${props.repository}/${props.number}/status`,
-    load: async (signal) => (await trpc.pr.status.query({ repo: props.repository, number: props.number }, { signal })).data });
+    load: async (signal) => (await trpc.pr.status.query({ pr: { repo: props.repository, number: props.number } }, { signal })).data });
   return <span className="pr-stack-status"><PullRequestStatusIndicators status={props.current ? props.status : status.data} repository={props.repository} number={props.number} /></span>;
 }
 

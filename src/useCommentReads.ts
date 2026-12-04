@@ -56,8 +56,8 @@ function commentReadsApi(endpoint: string) {
   const ref = reviewRef(endpoint);
   if (!ref) return undefined;
   return {
-    load: (signal: AbortSignal) => trpc.review.commentReads.query(ref, { signal }),
-    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ ...ref, keys }),
+    load: (signal: AbortSignal) => trpc.review.commentReads.query({ review: ref }, { signal }),
+    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ review: ref, keys }),
   };
 }
 

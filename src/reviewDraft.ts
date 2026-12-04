@@ -76,7 +76,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       }
       let result: ReviewDraft;
       try {
-        result = await trpc.pr.saveReviewDraft.mutate({ ...requirePullRequestRef(endpoint), ...value, version: store.serverVersion });
+        result = await trpc.pr.saveReviewDraft.mutate({ pr: requirePullRequestRef(endpoint), ...value, version: store.serverVersion });
       } catch (cause) {
         const confirmed = store.snapshot.confirmed;
         const removed = confirmed.comments.filter((comment) => !value.comments.some((entry) => entry.id === comment.id));
@@ -172,14 +172,14 @@ async function loadDraft(endpoint: string, store: DraftStore, head: string, base
   const task = (async () => {
     try {
       const ref = requirePullRequestRef(endpoint);
-      let remote = await trpc.pr.reviewDraft.query(ref);
+      let remote = await trpc.pr.reviewDraft.query({ pr: ref });
       const legacy = [store.snapshot.draft, ...store.snapshot.olderDrafts];
       for (const source of legacy) {
         if (source.version !== undefined) continue;
         const comments = await Promise.all(source.comments.map(async (comment, index) => ({ ...comment, id: comment.id ?? await legacyCommentId(endpoint, source.commitId, comment, index), commitId: comment.commitId ?? source.commitId,
           baseCommitId: comment.baseCommitId ?? (source.commitId === head ? base : undefined) })));
         const body = source.commitId === head ? source.body : "";
-        if (comments.length || body.trim()) remote = await trpc.pr.saveReviewDraft.mutate({ ...ref, ...source, comments, body, version: remote.version ?? 0, importing: true });
+        if (comments.length || body.trim()) remote = await trpc.pr.saveReviewDraft.mutate({ pr: ref, ...source, comments, body, version: remote.version ?? 0, importing: true });
       }
       const dirty = store.snapshot.dirty && !sameDraftIntent(store.snapshot.draft, remote);
       if (!dirty || store.snapshot.draft.version === undefined) store.serverVersion = remote.version ?? 0;

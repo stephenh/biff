@@ -40,19 +40,19 @@ export const inboxRouter = router({
   }),
 
   /** Keep a PR opened by URL in the inbox, even when no queue would include it. */
-  track: procedure.input(PullRequestRef).mutation(async (options): Promise<void> => {
-    await requireInbox(options.ctx).track(options.input.repo, String(options.input.number));
+  track: procedure.input(type({ pr: PullRequestRef })).mutation(async (options): Promise<void> => {
+    await requireInbox(options.ctx).track(options.input.pr.repo, String(options.input.pr.number));
   }),
 
   /** Archive, restore, snooze, or set a PR's personal state; `undo` reverts one earlier command by its token. */
-  triage: procedure.input(PullRequestRef.and({ change: InboxAction })).mutation((options): Promise<TriageReceipt> => {
-    return requireInbox(options.ctx).save(`${options.input.repo.toLowerCase()}/${options.input.number}`, options.input.change);
+  triage: procedure.input(type({ pr: PullRequestRef, change: InboxAction })).mutation((options): Promise<TriageReceipt> => {
+    return requireInbox(options.ctx).save(`${options.input.pr.repo.toLowerCase()}/${options.input.pr.number}`, options.input.change);
   }),
 
   /** Mark a PR's new changes reviewed, up to the changes version the reader saw. */
-  acknowledgeChanges: procedure.input(PullRequestRef.and({ head: "0 < string <= 200", version: "number.integer >= 0" })).mutation(async (options): Promise<void> => {
+  acknowledgeChanges: procedure.input(type({ pr: PullRequestRef, head: "0 < string <= 200", version: "number.integer >= 0" })).mutation(async (options): Promise<void> => {
     const input = options.input;
-    await requireInbox(options.ctx).acknowledgeChanges(`${input.repo.toLowerCase()}/${input.number}`, { head: input.head, version: input.version });
+    await requireInbox(options.ctx).acknowledgeChanges(`${input.pr.repo.toLowerCase()}/${input.pr.number}`, { head: input.head, version: input.version });
   }),
 });
 

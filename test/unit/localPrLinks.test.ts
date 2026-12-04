@@ -191,7 +191,7 @@ describe("localPrLinks", () => {
 
     try {
       // When the PR is opened before the local lookup finishes
-      const review = await apiClient(api).pr.review.query({ repo: "example/project", number: 12 });
+      const review = await apiClient(api).pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
       // Then the diff response is independent of background linking
       expect(review.pr.head.sha).toBe(head);

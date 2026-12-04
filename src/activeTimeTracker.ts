@@ -95,7 +95,7 @@ export async function flushActiveTime(storage: Storage = localStorage, now = Dat
   const sent = await Promise.allSettled([...groups].map(async ([endpoint, entries]) => {
     const ref = reviewRef(endpoint);
     if (!ref) throw new Error(`Unknown review endpoint ${endpoint}`);
-    await trpcKeepalive.review.recordActiveTime.mutate({ ...ref, segments: entries.map((entry) => entry.segment) });
+    await trpcKeepalive.review.recordActiveTime.mutate({ review: ref, segments: entries.map((entry) => entry.segment) });
     for (const entry of entries) {
       if (readEntry(storage, outboxPrefix + entry.segment.id)?.segment.endedAt === entry.segment.endedAt) storage.removeItem(outboxPrefix + entry.segment.id);
     }

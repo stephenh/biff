@@ -32,7 +32,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
       clearTimeout(timer);
       busy = true;
       try {
-        const next = await trpc.review.reconciliation.query(requireReviewRef(endpoint!), { signal: controller.signal });
+        const next = await trpc.review.reconciliation.query({ review: requireReviewRef(endpoint!) }, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (next.head !== head || next.base !== base) {
           setError("This review comparison changed. Refresh the page to load the latest diff.");
@@ -57,7 +57,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
   async function retry() {
     if (!endpoint) return;
     try {
-      await trpc.review.retryReconciliation.mutate(requireReviewRef(endpoint));
+      await trpc.review.retryReconciliation.mutate({ review: requireReviewRef(endpoint) });
       window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: endpoint }));
       setAttempt((value) => value + 1);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }

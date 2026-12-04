@@ -134,7 +134,7 @@ export function Viewer(props: ViewerProps) {
   const sinceReviewPr = props.sinceReviewEndpoint ? pullRequestRef(props.sinceReviewEndpoint) : undefined;
   // The head and base only make the key unique per comparison; the server reads the latest review.
   const sinceReview = useResource<SinceReview>(sinceReviewPr && reconciliation.complete
-    ? { key: `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`, load: (signal) => trpc.pr.sinceReview.query(sinceReviewPr, { signal }) } : null);
+    ? { key: `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`, load: (signal) => trpc.pr.sinceReview.query({ pr: sinceReviewPr }, { signal }) } : null);
   const historicalHunks = sinceReview.data && sinceReview.data.head === props.progressHead && sinceReview.data.base === props.comparisonBase ? sinceReview.data.hunks : [];
   useEffect(() => {
     if (!props.sinceReviewEndpoint) return;

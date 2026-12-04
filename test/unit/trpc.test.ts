@@ -20,7 +20,7 @@ describe("trpc", () => {
   test("pr.stack answers through the tRPC endpoint", async () => {
     // Given PR 12 stacked on PR 11
     // When the browser asks for PR 12's stack
-    const response = await api(new Request(`${origin}/api/trpc/pr.stack?input=${encodeURIComponent(JSON.stringify({ repo: "example/project", number: 12 }))}`));
+    const response = await api(new Request(`${origin}/api/trpc/pr.stack?input=${encodeURIComponent(JSON.stringify({ pr: { repo: "example/project", number: 12 } }))}`));
 
     // Then the position comes back in tRPC's result envelope
     expect(await response.json()).toEqual({ result: { data: { position: 2, total: 2, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Top change" }] } } });
@@ -28,20 +28,20 @@ describe("trpc", () => {
 
   test("invalid procedure input reports one readable line per problem", async () => {
     // Given a PR number that is not positive
-    const input = encodeURIComponent(JSON.stringify({ repo: "example/project", number: 0 }));
+    const input = encodeURIComponent(JSON.stringify({ pr: { repo: "example/project", number: 0 } }));
 
     // When the browser asks for its stack
     const response = await api(new Request(`${origin}/api/trpc/pr.stack?input=${input}`));
 
     // Then the error message is ArkType's line rather than serialized issues
-    expect((await response.json()).error.message).toEqual("number must be positive");
+    expect((await response.json()).error.message).toEqual("pr.number must be positive");
   });
 
   test("a domain rejection answers 400 with its message, like the hand-written routes", async () => {
     // Given review storage and an active-time segment that ends before it starts
     const now = Date.now();
     api = createApi({ storage, workspaces: new Workspaces(storage), github: new GitHub(githubFixture) });
-    const body = JSON.stringify({ repo: "example/project", number: 12, segments: [{ id: "a", head: null, startedAt: now, endedAt: now - 1 }] });
+    const body = JSON.stringify({ review: { repo: "example/project", number: 12 }, segments: [{ id: "a", head: null, startedAt: now, endedAt: now - 1 }] });
 
     // When the browser records it
     const response = await api(new Request(`${origin}/api/trpc/review.recordActiveTime`, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
@@ -53,7 +53,7 @@ describe("trpc", () => {
 
   test("tRPC procedures keep the API's cross-origin protection", async () => {
     // Given a request from another site
-    const request = new Request(`${origin}/api/trpc/pr.stack?input=${encodeURIComponent(JSON.stringify({ repo: "example/project", number: 12 }))}`, { headers: { Origin: "https://evil.example" } });
+    const request = new Request(`${origin}/api/trpc/pr.stack?input=${encodeURIComponent(JSON.stringify({ pr: { repo: "example/project", number: 12 } }))}`, { headers: { Origin: "https://evil.example" } });
 
     // When it reaches the API
     const response = await api(request);
@@ -65,7 +65,7 @@ describe("trpc", () => {
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
     const api = createApi({ workspaces: new Workspaces(storage), github: new GitHub(githubFixture), storage });
-    const input = encodeURIComponent(JSON.stringify({ repo: "example/project", number: 12 }));
+    const input = encodeURIComponent(JSON.stringify({ review: { repo: "example/project", number: 12 } }));
 
     // When the browser follows its discussion
     const response = await api(new Request(`${origin}/api/trpc/review.discussionUpdates?input=${input}`, { headers: { Accept: "text/event-stream" } }));
@@ -91,7 +91,7 @@ describe("trpc", () => {
       }
       return task();
     });
-    const body = JSON.stringify({ repo: "example/project", number: 12, segments: [{ id: "a", head: null, startedAt: now - 1000, endedAt: now }] });
+    const body = JSON.stringify({ review: { repo: "example/project", number: 12 }, segments: [{ id: "a", head: null, startedAt: now - 1000, endedAt: now }] });
 
     // When the browser records active time
     const response = await api(new Request(`${origin}/api/trpc/review.recordActiveTime`, { method: "POST", headers: { "Content-Type": "application/json" }, body }));

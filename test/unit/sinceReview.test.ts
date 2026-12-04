@@ -126,7 +126,7 @@ describe("sinceReview", () => {
       return JSON.stringify({ id: 1, state: "APPROVED", body: "", user: { login: "me" }, commit_id: firstHead, submitted_at: "2026-11-04T12:00:01Z", html_url: current.pr.html_url });
     }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    const pending = apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: firstHead, baseCommitId: base, body: "", comments: [] });
+    const pending = apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "APPROVE", commitId: firstHead, baseCommitId: base, body: "", comments: [] });
     await started.promise;
     // When the base changes the diff before GitHub returns success
     await reconcile(firstHead, "replacement", "d".repeat(40));
@@ -144,7 +144,7 @@ describe("sinceReview", () => {
     // When GitHub rejects the next submission
     const github = new GitHub(async () => { throw new Error("Submission rejected"); }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    await apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: secondHead, baseCommitId: base, body: "", comments: [] }).catch(() => undefined);
+    await apiClient(api).pr.submitReview.mutate({ pr: { repo: "example/repo", number: 1 }, event: "APPROVE", commitId: secondHead, baseCommitId: base, body: "", comments: [] }).catch(() => undefined);
     // Then neither membership nor the submitted review changes
     expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me")).toEqual(before);
   });

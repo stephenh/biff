@@ -43,7 +43,7 @@ export function PullRequestOverview(props: { endpoint: string; pr: PullRequest; 
       reviewIntents.set(`${scope}:${id}`, { id, scope, event, draft: sent });
       backgroundSaves.submit(scope, props.endpoint, id, `Submit review ${props.pr.number}`, async () => {
         await props.draftState.flush();
-        const result = await trpc.pr.submitReview.mutate({ ...requirePullRequestRef(props.endpoint), ...sent, event, submissionId: id });
+        const result = await trpc.pr.submitReview.mutate({ pr: requirePullRequestRef(props.endpoint), ...sent, event, submissionId: id });
         props.draftState.acknowledge(sent, result.biffDraft);
         acknowledgeCoveredReviews({ id, scope, event, draft: sent });
         try { if (localStorage.getItem(submission.key) === id) localStorage.removeItem(submission.key); } catch { /* Publication is acknowledged even if browser cleanup fails. */ }

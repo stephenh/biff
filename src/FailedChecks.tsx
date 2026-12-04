@@ -13,7 +13,7 @@ import { trpc } from "./trpc";
 export function FailedChecks(props: { repository: string; number: string | number }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const checks = useResource<FailedCheck[]>(open ? { key: `/api/github/pr/${props.repository}/${props.number}/failed-checks`, load: (signal) => trpc.pr.failedChecks.query({ repo: props.repository, number: Number(props.number) }, { signal }) } : null);
+  const checks = useResource<FailedCheck[]>(open ? { key: `/api/github/pr/${props.repository}/${props.number}/failed-checks`, load: (signal) => trpc.pr.failedChecks.query({ pr: { repo: props.repository, number: Number(props.number) } }, { signal }) } : null);
 
   return <>
     <button className="pr-ci-failing" aria-label="CI failing" title="Show failed CI checks" popoverTarget={id}>×</button>
