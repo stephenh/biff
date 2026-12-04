@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewDraft } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Staged review comment deletion", () => {
   let browser: Browser;
@@ -21,14 +21,8 @@ test.describe("Staged review comment deletion", () => {
       { id: "first", path: "file.ts", line: 1, side: "RIGHT", body: "Delete this staged comment", commitId: head, baseCommitId: base },
       { id: "second", path: "file.ts", line: 2, side: "RIGHT", body: "Keep this staged comment", commitId: head, baseCommitId: base },
     ] };
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { number: 1, title: "Staged comments", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [],
-        patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-old\n+new\n context\n untouched\n" };
-      await route.fulfill({ json });
-    });
-    await mockApi(page, {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { number: 1, title: "Staged comments", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-old\n+new\n context\n untouched\n" }),
       "pr.reviewDraft": () => draft,
       "pr.saveReviewDraft": async (input) => {
         await held.promise;

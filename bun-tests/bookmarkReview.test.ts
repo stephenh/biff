@@ -323,12 +323,10 @@ describe("bookmarkReview", () => {
     const session = await requestSession(api, "", { path: directory });
 
     // When the toolbar opens the working commit from that range
-    const query = new URLSearchParams({ bookmark: "feature/test", changes: session.snapshot.selected.change_id, follow: "1" });
-    const response = await api(new Request(`http://127.0.0.1:4567/api/workspaces/${id}/review?${query}`));
-    if (!response.ok) throw new Error(await response.text());
+    const review = await apiClient(api).workspaces.review.query({ id, bookmark: "feature/test", changes: session.snapshot.selected.change_id, follow: true });
 
     // Then the selected commit is still part of the range
-    expect(await response.json()).toMatchObject({ selected: { commit_id: session.snapshot.selected.commit_id } });
+    expect(review).toMatchObject({ selected: { commit_id: session.snapshot.selected.commit_id } });
   });
 
   test("a stale ancestor bookmark below the trunk fork is not the review base", async () => {
@@ -372,3 +370,4 @@ describe("bookmarkReview", () => {
   }
 });
 import { prepareLocalReview } from "../server/localReview";
+import { apiClient } from "./apiClient";

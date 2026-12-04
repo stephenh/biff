@@ -41,8 +41,8 @@ describe("reviewReconciliation", () => {
 
     try {
       // When the review route returns before the slow source and the first file finishes
-      const response = await api(new Request(`http://localhost/api/github/pr/${scope}/review`));
-      expect((await response.json()).reconciliation).toEqual(true);
+      const loaded = await apiClient(api, "http://localhost").pr.review.query({ repo: "example/repo", number: 1 });
+      expect(loaded.reconciliation).toEqual(true);
       await until(() => reviewReconciliation(storage, scope)?.files["first.ts"] === "ready");
       const status = await apiClient(api, "http://localhost").review.reconciliation.query({ repo: "example/repo", number: 1 });
 

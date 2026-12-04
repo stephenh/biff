@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { beforeContents, isContents, localReviewFixture, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unmodified context expansion", () => {
   let browser: Browser;
@@ -127,8 +127,8 @@ async function openContextReview(page: Page): Promise<ApiHandlers> {
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Context expansion fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
-  const api = await mockApi(page);
+  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+  const api = await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
   serveContents(api, () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
   const loaded = page.waitForResponse((response) => isContents(response.url()));
   await page.goto("/workspaces/fixture");

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewThread } from "../shared/localReview";
-import { holdUntil, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
+import { holdUntil, localReviewFixture, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 import type { Discussion } from "../shared/discussion";
 
 test.describe("Line comments", () => {
@@ -32,10 +32,7 @@ test.describe("Line comments", () => {
         if (route.request().method() === "POST") readKeys = [...new Set([...readKeys, ...route.request().postDataJSON().keys])];
         return route.fulfill({ json: readKeys });
       }
-      const data = url.includes("/review?")
-        ? { workspace, selected: revision, revisions: [revision], patch, identity: { id: "fixture" } }
-        : [];
-      return route.fulfill({ json: data });
+      return route.fulfill({ json: [] });
     });
 
     /** Every change bumps the discussion version, but only resolving changes a thread; replies are not added. */
@@ -47,6 +44,7 @@ test.describe("Line comments", () => {
       return { identity: { id: "fixture", closed: false }, threads, version: discussionVersion };
     }
     api = await mockApi(page, {
+      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch, identity: { id: "fixture", closed: false } }),
       "review.discussion": () => discussion(),
       "review.createThread": () => changed(),
       "review.replyToThread": () => changed(),
@@ -299,7 +297,7 @@ test.describe("Line comments", () => {
 
   test("c keeps a new comment's source line above the composer", async () => {
     // Given a selected line near the bottom of the reading surface
-    await positionBottomLine(page);
+    await positionBottomLine(page, api);
 
     // When the comment composer opens
     await page.keyboard.press("c");
@@ -315,7 +313,7 @@ test.describe("Line comments", () => {
     // Given an existing thread on a line near the bottom of the reading surface
     threads[0].anchor.line = 60;
     threads[0].anchor.endLine = 60;
-    await positionBottomLine(page);
+    await positionBottomLine(page, api);
 
     // When its existing thread opens through the c shortcut
     await page.keyboard.press("c");
@@ -331,7 +329,7 @@ test.describe("Line comments", () => {
   test("short viewports retain a visible source line when commenting", async () => {
     // Given a shorter window with a selected line at the bottom
     await page.setViewportSize({ width: 1440, height: 600 });
-    await positionBottomLine(page);
+    await positionBottomLine(page, api);
 
     // When the comment composer opens
     await page.keyboard.press("c");
@@ -347,7 +345,7 @@ test.describe("Line comments", () => {
 
   test("comment placement animates with the line while keeping it unobscured", async () => {
     // Given a bottom-of-viewport line with normal animation preferences
-    await positionBottomLine(page);
+    await positionBottomLine(page, api);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const before = await page.locator("[data-biff-focused]").evaluate((element) => element.getBoundingClientRect().bottom);
 
@@ -788,13 +786,11 @@ async function addSecondThread(page: Page, threads: ReviewThread[]) {
 }
 
 /** Put a real virtualized source row at the bottom, rather than mocking its geometry. */
-async function positionBottomLine(page: Page) {
+async function positionBottomLine(page: Page, api: ApiHandlers) {
   const lines = Array.from({ length: 100 }, (_, index) => `+const line${index + 1} = ${index + 1};`).join("\n");
   const patch = `diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -0,0 +1,100 @@\n${lines}\n`;
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment placement" };
-  await page.route("**/review?**", (route) => route.fulfill({ json: {
-    workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision, revisions: [revision], patch, identity: { id: "fixture" },
-  } }));
+  api["workspaces.review"] = () => localReviewFixture({ selected: revision, patch, identity: { id: "fixture", closed: false } });
   await page.reload();
   await page.locator("[data-biff-focused]").waitFor();
   await page.getByRole("main", { name: "Diff reading surface" }).evaluate((element) => { element.scrollTop = 57 * 35; });

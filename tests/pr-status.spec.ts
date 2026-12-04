@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { PullRequestStatus } from "../shared/types";
-import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, prReviewFixture, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("PR header status", () => {
   let browser: Browser;
@@ -19,13 +19,9 @@ test.describe("PR header status", () => {
     failedCheckRequests = 0;
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/review")) return route.fulfill({ json: {
-        pr: { number: 22, title: "Expose the review API", body: "", state: "open", user: { login: "author" }, head: { sha: draft.commitId, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
-        commit: "all", commits: [], patch: "",
-      } });
       return route.fulfill({ json: null });
     });
-    api = await mockApi(page, { "pr.reviewDraft": () => draft, "pr.status": () => cachedRead(status), "pr.failedChecks": () => {
+    api = await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { number: 22, title: "Expose the review API", body: "", state: "open", user: { login: "author" }, head: { sha: draft.commitId, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "", }), "pr.reviewDraft": () => draft, "pr.status": () => cachedRead(status), "pr.failedChecks": () => {
       failedCheckRequests++;
       return [
         { name: "CircleCI / tests", url: "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123" },

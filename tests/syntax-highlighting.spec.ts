@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import { syntaxContextFixture } from "../fixtures/syntaxContext";
-import { isContents, mockApi, serveContents } from "./fixtures/mockApi";
+import { isContents, localReviewFixture, mockApi, serveContents } from "./fixtures/mockApi";
 
 const declarationTokens = ['it', '(', '"hides proposed fields"', ',', 'async', '()', '=>', '{'];
 
@@ -23,11 +23,8 @@ test.describe("Syntax highlighting", () => {
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Syntax context fixture" };
     const other = { oldFile: { name: "other.ts", contents: "const other = 1;\n" }, newFile: { name: "other.ts", contents: "const other = 2;\n" } };
     const patch = contents.patch + createTwoFilesPatch("other.ts", "other.ts", other.oldFile.contents, other.newFile.contents);
-    await page.route("**/api/**", async (route) => {
-      const url = route.request().url();
-      return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
-    });
-    serveContents(await mockApi(page), async (path) => {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    serveContents(await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), async (path) => {
       if (path === "other.ts") return other;
       await heldSource;
       if (failSource) throw new Error("Source unavailable");

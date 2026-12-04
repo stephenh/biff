@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReconciliationStatus } from "../shared/reconciliation";
 import type { ViewedFiles } from "../shared/types";
-import { mockApi, serveContents } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, prReviewFixture, serveContents } from "./fixtures/mockApi";
 
 test.describe("Review reconciliation", () => {
   const head = "a".repeat(40);
@@ -21,16 +21,12 @@ test.describe("Review reconciliation", () => {
     viewed = { files: {}, syncErrors: [] };
     status = { head, base, state: "running", files: { "first.txt": "ready", "second.txt": "running" } };
     const patch = ["first.txt", "second.txt"].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`).join("");
-    await page.route("**/api/**", async (route) => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      if (path.endsWith("/review")) return route.fulfill({ json: path.includes("/github/") ? {
-        reconciliation: true, commit: "all", commits: [], patch,
-        pr: { number: 1, title: "Progressive fixture", body: "", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } },
-      } : { reconciliation: true, workspace: { id: "fixture", name: "fixture" }, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" }, base: { commit_id: base }, revisions: [], patch, progressScope: "review" } });
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     const api = await mockApi(page, {
+      // Both kinds of review report that the server is still reconciling their files.
+      "pr.review": () => prReviewFixture({ reconciliation: true, pr: { number: 1, title: "Progressive fixture", user: { login: "author" }, head: { sha: head }, base: { sha: base } }, patch }),
+      "workspaces.review": () => localReviewFixture({ reconciliation: true, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" },
+        base: { commit_id: base, change_id: "base", description: "Base" }, revisions: [], patch, progressScope: "review" }),
       "review.reconciliation": () => {
         polls++;
         return status;

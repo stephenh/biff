@@ -321,7 +321,9 @@ This is the API contract decision above, and it addresses debt B6. GraphQL stays
 
 - **What:** procedures live in `server/trpc/`, validate input with ArkType 3 through Standard Schema, and serve `/api/trpc/*` behind the same host and origin checks as every other route. The browser calls them through `src/trpc.ts`, which imports only the `AppRouter` type.
 - **Why now:** fixtures in browser tests stubbed URLs with untyped JSON. When endpoints changed shape, nothing failed until specs timed out weeks later. Router types now flow to the client and to `tests/fixtures/mockApi.ts`, so a changed procedure fails `tsc` instead.
-- **Migration:** endpoints move one group per PR. Each PR moves the server route, its client call sites, the bun API tests (to `createCaller`), and the specs that stub it (to `mockApi`). The hand-written router in `server/api.ts` shrinks until it can be deleted.
+- **Migration:** endpoints moved one group per PR. Each PR moved the server route, its client call sites, the bun API tests (to `createCaller` or the typed `apiClient`), and the specs that stub it (to `mockApi`).
+- **What stays HTTP:** `server/api.ts` keeps only routes for clients other than the SPA: the `biff` CLI (`/api/health`, `POST /api/workspaces`), agent sessions (`/api/reviews/*`, including their own SSE stream), and `<img>` tags in rendered Markdown (`/api/github/attachment/*`). Those clients cannot use a tRPC client, and their URLs are their contract.
+- **Live updates:** the local discussion streams over SSE as a tRPC subscription (`review.discussionUpdates`), through `httpSubscriptionLink`. Hidden tabs still close their streams, through `subscribeVisible` in `src/resourceEvents.ts`.
 - **Unchanged:** reads still go through `useResource`, and writes through the background-save conventions in `AGENTS.md`. tRPC replaces the transport, not Biff's caching, Activity, or optimistic-save behavior.
 
 ## 8. How to use this document

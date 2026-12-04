@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { stackPosition, type StackPullRequest } from "../server/prStack";
-import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, prReviewFixture, type ApiHandlers } from "./fixtures/mockApi";
 import type { PullRequestStatus } from "../shared/types";
 
 const pulls = [
@@ -24,18 +24,11 @@ test.describe("PR stack navigation", () => {
   test.beforeEach(async () => {
     forked = false;
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      const number = Number(path.split("/")[6]);
-      const entries = forked ? forkedPulls : linearPulls;
-      if (path.endsWith("/review")) return route.fulfill({ json: {
-        pr: { ...entries.find((pr) => pr.number === number), user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
-        commit: "all", commits: [], patch: "",
-      } });
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     statuses = new Map();
-    api = await mockApi(page, { "pr.status": (input) => cachedRead(statuses.get(input.number) ?? neutralStatus), "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
+    api = await mockApi(page, {
+      "pr.review": (input) => prReviewFixture({ pr: { ...(forked ? forkedPulls : linearPulls).find((pr) => pr.number === input.number), user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, patch: "" }),
+      "pr.status": (input) => cachedRead(statuses.get(input.number) ?? neutralStatus), "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
   });
 
   test("one click reveals every PR title", async () => {

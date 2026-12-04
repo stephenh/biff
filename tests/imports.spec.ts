@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
+import { beforeContents, isContents, localReviewFixture, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 const stanzaPatch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,6 +1,7 @@\n+import { Added } from "added";\n import { Unchanged } from "unchanged";\n-import { Removed } from "removed";\n+import { Replacement } from "replacement";\n import { Last } from "last";\n-import { Before } from "changed";\n+import { After } from "changed";\n \n-const body = 1;\n+const body = 2;\n';
 
@@ -19,10 +19,8 @@ test.describe("Import folding", () => {
     newContents = 'import { Added } from "added";\nimport { Unchanged } from "unchanged";\nimport { Replacement } from "replacement";\nimport { Last } from "last";\nimport { After } from "changed";\n\nconst body = 2;\n';
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Imports fixture" };
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    api = await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    api = await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
     serveContents(api, () => ({ oldFile: { name: "file.ts", contents: oldContents }, newFile: { name: "file.ts", contents: newContents } }));
   });
   test.afterEach(async () => { await page.close(); });

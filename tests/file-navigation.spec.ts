@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi } from "./fixtures/mockApi";
 
 test.describe("File navigation", () => {
   let browser: Browser;
@@ -12,10 +12,8 @@ test.describe("File navigation", () => {
     const patch = await readFile(new URL("../fixtures/demo.diff", import.meta.url), "utf8");
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Navigation fixture" };
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
   });
@@ -114,10 +112,8 @@ test.describe("File navigation", () => {
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Companion fixture" };
     // And the API supplies those files in one review
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
 
     // When the file picker opens
     await page.reload();
@@ -139,10 +135,8 @@ test.describe("File navigation", () => {
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Moved line fixture" };
     // And the API supplies that diff
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
 
     // When the diff opens with deleted lines expanded
     await page.reload();
@@ -328,10 +322,8 @@ test.describe("File navigation", () => {
     const patch = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-const before = 1;\n+ \tconst after = \"two  spaces\";\t \n";
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Whitespace fixture" };
-    await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
-    ) }));
-    await mockApi(page);
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) });
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader yanks the line

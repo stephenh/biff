@@ -19,10 +19,7 @@ test.describe("PR comment resolution", () => {
     writes = [];
     hold = undefined;
     fail = false;
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await mockApi(page, {
       "inbox.queue": () => inboxQueue([{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 1 }]),
       "pr.resolveComment": async (input) => {

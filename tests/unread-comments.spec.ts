@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
-import { cachedRead, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, prReviewFixture, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
@@ -19,14 +19,10 @@ test.describe("Unread comment inbox", () => {
       reviews: [{ id: 4, user: { login: "alice" }, body: "One more concern", state: "COMMENTED", html_url: "" }],
       inline: [{ id: 1, path: "file.ts", line: 1, side: "RIGHT", user: { login: "alice" }, body: "Check this constant", html_url: "", reviewThread: { id: "T1", resolved: false, canResolve: true, canReopen: true } }],
     };
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/review")) return route.fulfill({ json: { pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" } });
-      return route.fulfill({ json: [] });
-    });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     // The inbox counts a thread unread until all its messages have read receipts.
     const queue = () => inboxQueue([{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }]);
-    api = await mockApi(page, {
+    api = await mockApi(page, { "pr.review": () => prReviewFixture({ pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" }),
       "inbox.queue": queue,
       "inbox.refresh": queue,
       "pr.metadata": () => cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
@@ -97,7 +93,7 @@ test.describe("Unread comment inbox", () => {
   test("an inbox badge opens comments without navigating or loading the diff", async () => {
     // Given a filtered list with diff requests recorded
     const diffRequests: string[] = [];
-    page.on("request", (request) => { if (new URL(request.url()).pathname.endsWith("/review")) diffRequests.push(request.url()); });
+    page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/trpc/pr.review") diffRequests.push(request.url()); });
     await page.goto("/needs-review?author=me");
     await page.getByRole("textbox", { name: "Filter PRs" }).fill("My change");
 
@@ -471,10 +467,10 @@ test.describe("Unread comment inbox", () => {
       { id: 1, path: "file.ts", line: null, original_line: 18, side: "RIGHT", user: { login: "alice" }, body: "Outdated inbox comment", html_url: "" },
     ] });
     // And the review will mount only after leaving the inbox
-    await page.route("**/review?*", (route) => route.fulfill({ json: {
-      pr: { title: "My change", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [],
+    api["pr.review"] = () => prReviewFixture({
+      pr: { title: "My change", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } },
       patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n",
-    } }));
+    });
     await openInboxComments(page);
     await page.locator(".file-comment-thread").filter({ hasText: "Outdated inbox comment" }).focus();
 

@@ -1,7 +1,4 @@
 import type { Storage } from "./storage";
-import { acceptSnapshot } from "./reviewSnapshots";
-import { prepareLocalReview } from "./localReview";
-import { localReview, recordPullRequest } from "./reviewStore";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
 import type { Reviews } from "./reviews";
@@ -9,8 +6,6 @@ import { reviewApi } from "./reviewApi";
 import type { Inbox } from "./inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
-import { startReviewReconciliation } from "./reviewReconciliation";
-import { parsePatchFiles } from "@pierre/diffs";
 import { PullRequestReads } from "./pullRequestReads";
 import { SymbolIndexes } from "./symbolIndexes";
 import { handleTrpc } from "./trpc/router";
@@ -19,6 +14,10 @@ export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Re
 
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
+ *
+ * The browser calls typed tRPC procedures under `/api/trpc`. The few plain HTTP routes left serve
+ * clients that are not the SPA: the `biff` CLI (`/api/health`, `POST /api/workspaces`), agent
+ * sessions (`/api/reviews/*`), and `<img>` tags in rendered Markdown (`/api/github/attachment/*`).
  *
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
@@ -53,47 +52,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         const body = await readBody(request);
         return json(await services.workspaces.add(text(body.path, "path"), body.name === undefined ? undefined : text(body.name, "name")));
       }
-      if (path[1] === "workspaces" && path[3] === "review" && path.length === 4 && method === "GET") {
-        const revision = url.searchParams.get("rev");
-        const snapshot = revision ? await services.workspaces.review(path[2], revision) : await services.workspaces.bookmarkReview(path[2], url.searchParams.get("bookmark") ?? undefined, "all", undefined, url.searchParams.get("follow") === "1" ? true : undefined);
-        const prepared = services.storage ? await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces) : snapshot;
-        const changes = url.searchParams.get("changes") || "all";
-        // Resolve the relationship before selecting a commit: the PR range can include
-        // commits below the locally inferred parent bookmark.
-        if (!revision && changes !== "all") {
-          const selected = await services.workspaces.bookmarkReview(path[2], prepared.bookmark, changes, prepared.base?.commit_id, prepared.followWorkingCopy);
-          const snapshot = { ...selected, baseLabel: prepared.baseLabel, baseOverride: undefined };
-          return json(services.storage ? acceptSnapshot(services.storage.db, snapshot) : snapshot);
-        }
-        return json(prepared);
-      }
-      if (path[1] === "workspaces" && path[3] === "review" && path.length === 4 && method === "POST" && services.storage) {
-        const body = await readBody(request);
-        const snapshot = await services.workspaces.bookmarkReview(path[2], typeof body.bookmark === "string" ? body.bookmark : undefined);
-        return json(await localReview(services.storage, snapshot, true));
-      }
-      if (path[1] === "github" && path[2] === "pr" && path.length === 7) {
-        const repo = `${path[3]}/${path[4]}`;
-        const number = path[5];
-        const action = path[6];
-        if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[1-9]\d*$/.test(number)) throw new Error("Invalid GitHub repository or PR number.");
-        const scope = `${repo.toLowerCase()}/${number}`;
-        if (action === "review" && method === "GET") {
-          const review = await services.github.review(repo, number, url.searchParams.get("commit") || "all");
-          if (services.storage) await recordPullRequest(services.storage, `${repo.toLowerCase()}/${number}`, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);
-          if (review.pr.state !== "closed") services.localPrLinks?.schedule(`${repo.toLowerCase()}/${number}`, review.pr.head.sha);
-          if (review.commit === "all" && services.storage && services.githubViewedSync) {
-            startReviewReconciliation(services.storage, scope, { head: review.pr.head.sha, base: review.pr.base.sha },
-              parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files.map((file) => file.name)), async (reporter) => {
-                await services.github.syncThreads(repo, number, review);
-                await services.githubViewedSync!.prepare(repo, number, review, reporter);
-              });
-            return json({ ...review, reconciliation: true });
-          }
-          if (review.commit === "all") await services.github.syncThreads(repo, number, review);
-          return json(review);
-        }
-      }
       return failure("API endpoint not found", 404);
     } catch (error) {
       return failure(error instanceof Error ? error.message : "Request failed", 400);
@@ -111,7 +69,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   return body as Record<string, unknown>;
 }
 
-
+/** Reject empty or oversized text from the CLI before it reaches the working-copy registry. */
 function text(value: unknown, label: string): string {
   if (typeof value !== "string" || !value.trim() || value.length > 65000) throw new Error(`Invalid ${label}`);
   return value;

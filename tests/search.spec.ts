@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi, serveContents } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, serveContents } from "./fixtures/mockApi";
 
 test.describe("Review search", () => {
   let browser: Browser;
@@ -12,8 +12,8 @@ test.describe("Review search", () => {
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Search fixture" };
     const patch = 'diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-const before = 1;\n+const useFeature = 2;\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-import { oldFeature } from "flags";\n+import { useFeature } from "flags";\n';
-    await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
-    serveContents(await mockApi(page), (path) => path === "first.ts"
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    serveContents(await mockApi(page, { "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }) }), (path) => path === "first.ts"
           ? { oldFile: { name: path, contents: "const before = 1;\n" }, newFile: { name: path, contents: "const useFeature = 2;\n" } }
           : { oldFile: { name: path, contents: 'import { oldFeature } from "flags";\nconst hiddenSymbol = 3;\n' }, newFile: { name: path, contents: 'import { useFeature } from "flags";\nconst hiddenSymbol = 3;\n' } });
     await page.goto("/workspaces/fixture");

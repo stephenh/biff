@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { ReviewIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
-import { post, useResource } from "./api";
+import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { reviewRef } from "./reviewRefs";
@@ -23,7 +23,7 @@ export function ReviewLifetime(props: { snapshot: LocalReview; endpoint: string 
   async function startNew() {
     setBusy(true); setError("");
     try {
-      await post(`/api/workspaces/${props.snapshot.workspace.id}/review`, { bookmark: props.snapshot.bookmark || "" });
+      await trpc.workspaces.startReview.mutate({ id: props.snapshot.workspace.id, bookmark: props.snapshot.bookmark || "" });
       setBusy(false);
       window.location.reload();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }

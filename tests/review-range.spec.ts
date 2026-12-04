@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Review range selector", () => {
   let browser: Browser;
@@ -13,20 +13,16 @@ test.describe("Review range selector", () => {
   test.afterEach(async () => { await page.close(); });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", async (route) => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      if (path.endsWith("/review") && path.startsWith("/api/github")) return route.fulfill({ json: {
-        pr: { number: 1, title: "Keep the review toolbar quiet", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } },
-        commit: url.searchParams.get("commit") ?? "all", commits: [{ sha: head, commit: { message: "A deliberately long commit description that should not widen the inactive All changes control" } }], patch: "",
-      } });
-      if (path.endsWith("/review")) {
-        const revision = { commit_id: head, change_id: change, description: "A deliberately long local commit description" };
-        return route.fulfill({ json: { workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected: revision, revisions: [revision], tip: revision, base: { commit_id: base }, baseLabel: "trunk", bookmark: "feature", bookmarks: ["feature"], changes: url.searchParams.get("changes") ?? "all", patch: "" } });
-      }
-      return route.fulfill({ json: [] });
-    });
-    await mockApi(page, { "pr.reviewDraft": () => ({ commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 }) });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    const revision = { commit_id: head, change_id: change, description: "A deliberately long local commit description" };
+    await mockApi(page, {
+      "pr.review": (input) => prReviewFixture({
+        pr: { number: 1, title: "Keep the review toolbar quiet", html_url: "https://github.com/example/repo/pull/1", user: { login: "author" }, head: { sha: head }, base: { sha: base } },
+        commit: input.commit ?? "all", commits: [{ sha: head, commit: { message: "A deliberately long commit description that should not widen the inactive All changes control", author: { name: "author", date: "2026-10-15" } } }], patch: "",
+      }),
+      "workspaces.review": (input) => localReviewFixture({ workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" }, selected: revision, tip: revision,
+        base: { commit_id: base, change_id: "base", description: "Base" }, baseLabel: "trunk", bookmark: "feature", bookmarks: ["feature"], changes: input.changes ?? "all", patch: "" }),
+      "pr.reviewDraft": () => ({ commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 }) });
   });
 
   test("the inactive PR selector looks like compact text instead of a dropdown", async () => {

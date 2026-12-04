@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { localReviewFixture, mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Shell navigation", () => {
   let browser: Browser;
@@ -13,19 +13,11 @@ test.describe("Shell navigation", () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 } });
     const patch = await readFile(new URL("../fixtures/demo.diff", import.meta.url), "utf8");
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Navigation fixture" };
-    await page.route("**/api/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/api/workspaces/fixture/review") return route.fulfill({ json: {
-        workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision, revisions: [revision], patch,
-      } });
-      if (path === "/api/github/pr/example/repo/22/review") return route.fulfill({ json: {
-        pr: { number: 22, title: "A pull request with a reasonably long title", body: "", state: "open", user: { login: "author" }, head: { sha: revision.commit_id, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
-        commit: "all", commits: [], patch,
-      } });
-      if (path.endsWith("/local-review")) return route.fulfill({ json: null });
-      return route.fulfill({ json: [] });
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, {
+      "workspaces.review": () => localReviewFixture({ selected: revision, patch }),
+      "pr.review": () => prReviewFixture({ pr: { number: 22, title: "A pull request with a reasonably long title", user: { login: "author" }, head: { sha: revision.commit_id }, base: { sha: "b".repeat(40) } }, patch }),
     });
-    await mockApi(page);
   });
 
   test("working-copy reviews reclaim the global header row", async () => {

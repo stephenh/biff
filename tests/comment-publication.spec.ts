@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation, DiscussionComment } from "../shared/types";
-import { cachedRead, mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi, prReviewFixture } from "./fixtures/mockApi";
 
 test.describe("Optimistic GitHub publication", () => {
   let browser: Browser;
@@ -25,13 +25,8 @@ test.describe("Optimistic GitHub publication", () => {
       { id: 1, body: "Existing thread", user: { login: "alice" }, html_url: "", path: "file.ts", line: 2, side: "RIGHT", reviewThread: { id: "T1", resolved: false, canResolve: true, canReopen: true } },
     ] };
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
-    await page.route("**/api/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      let json: unknown = [];
-      if (path.endsWith("/review")) json = { pr: { title: "Optimistic publication", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n" };
-      await route.fulfill({ json });
-    });
-    await mockApi(page, {
+    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await mockApi(page, { "pr.review": () => prReviewFixture({ pr: { title: "Optimistic publication", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n" }),
       "pr.conversation": () => cachedRead({ ...conversation,
         comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [],
         inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] }),
