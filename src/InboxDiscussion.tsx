@@ -1,6 +1,6 @@
 import type { InboxPR } from "../shared/inbox";
 import type { PullRequest, PullRequestStatus } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { OverviewDialog } from "./OverviewDialog";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "./PullRequestComments";
@@ -22,6 +22,10 @@ export function InboxDiscussion(props: {
   const endpoint = `/api/github/pr/${props.pr.repository.nameWithOwner}/${props.pr.number}`;
   const metadata = useResource<PullRequest>({
     key: `${endpoint}/metadata`,
+    label: resourceLabel("Load PR overview", {
+      repo: props.pr.repository.nameWithOwner,
+      number: props.pr.number,
+    }),
     cached: (signal, refresh) =>
       trpc.pr.metadata.query(
         { pr: { repo: props.pr.repository.nameWithOwner, number: props.pr.number }, refresh },

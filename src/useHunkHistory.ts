@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { changeKey, matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { SeenHunks } from "../shared/hunkHistory";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { reviewRef } from "./reviewRefs";
 import { trpc } from "./trpc";
@@ -23,6 +23,7 @@ export function useHunkHistory(
     ref && head && complete
       ? {
           key: `${endpoint}/history?${query}`,
+          label: resourceLabel("Load hunk history", ref),
           load: (signal) => trpc.review.seenHunks.query({ review: ref, head, base }, { signal }),
         }
       : null,

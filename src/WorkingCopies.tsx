@@ -10,6 +10,7 @@ import { trpc } from "./trpc";
 export function WorkingCopies() {
   const resource = useResource<WorkingCopy[]>({
     key: "/api/workspaces",
+    label: "Load working copies",
     load: () => trpc.workspaces.list.query(),
   });
   const [path, setPath] = useState("");

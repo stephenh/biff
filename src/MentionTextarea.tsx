@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { MentionUser } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { completeMention, mentionAtCaret } from "./mentions";
 import { pullRequestRef } from "./reviewRefs";
@@ -50,6 +50,7 @@ export function MentionTextarea(props: Props) {
     open && search !== null && pr
       ? {
           key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`,
+          label: resourceLabel("Find repository users", pr),
           load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }),
         }
       : null,

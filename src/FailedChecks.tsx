@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { FailedCheck } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { ModalHeader } from "./ModalHeader";
 import { ActivityScope } from "./ActivityStatus";
 import { trpc } from "./trpc";
@@ -17,6 +17,10 @@ export function FailedChecks(props: { repository: string; number: string | numbe
     open
       ? {
           key: `/api/github/pr/${props.repository}/${props.number}/failed-checks`,
+          label: resourceLabel("Load failed CI checks", {
+            repo: props.repository,
+            number: Number(props.number),
+          }),
           load: (signal) =>
             trpc.pr.failedChecks.query(
               { pr: { repo: props.repository, number: Number(props.number) } },

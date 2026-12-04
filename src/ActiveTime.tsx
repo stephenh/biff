@@ -6,7 +6,7 @@ import {
   flushActiveTime,
   saveActiveTime,
 } from "./activeTimeTracker";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { useResourceEvents } from "./resourceEvents";
 import { reviewRef } from "./reviewRefs";
 import { trpc } from "./trpc";
@@ -22,6 +22,7 @@ export function ActiveTime(props: { endpoint: string; head: string | null }) {
     ref
       ? {
           key: `${props.endpoint}/active-time`,
+          label: resourceLabel("Load review time", ref),
           load: (signal) => trpc.review.activeTime.query({ review: ref }, { signal }),
         }
       : null,
