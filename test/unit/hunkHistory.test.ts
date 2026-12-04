@@ -212,10 +212,10 @@ describe("hunkHistory", () => {
   });
 
   test("linked review merges preserve observation foreign keys", async () => {
-    // Given two review lifetimes sharing one edit but observing different heads
+    // Given two reviews sharing one edit but observing different heads
     const other = "example/repo/2";
     await reconcile("b".repeat(40), "first", 1, base, other);
-    // When the review lifetimes merge
+    // When the reviews merge
     mergeLogicalHunks(
       storage.db,
       findReview(storage.db, other)!.id,

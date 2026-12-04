@@ -33,13 +33,13 @@ interface CommitRow {
   change_id: string | null;
 }
 /**
- * A `reviews.id`: one review lifetime, which procedures look up once from the alias a request names.
+ * A `reviews.id`: one logical review, which procedures look up once from the alias a request names.
  *
  * Branded so a caller cannot pass an alias such as `owner/name/12` where an ID belongs.
  */
 export type ReviewId = string & { readonly reviewId: unique symbol };
 
-/** A review lifetime whose `id` is a ReviewId. */
+/** A logical review whose `id` is a ReviewId. */
 export type StoredReview = ReviewIdentity & { id: ReviewId };
 
 export interface PrHeadChange {
@@ -156,7 +156,7 @@ export class ReviewStore {
   }
 }
 
-/** The lifetime an alias names, such as `owner/name/12`. Reads of absent aliases do not allocate rows. */
+/** The review an alias names, such as `owner/name/12`. Reads of absent aliases do not allocate rows. */
 export function findReview(db: Database, alias: string): StoredReview | undefined {
   const row = db
     .query<ReviewRow, [string]>(
@@ -172,8 +172,13 @@ export function reviewById(db: Database, id: ReviewId): StoredReview | undefined
   return row ? storedReview(row) : undefined;
 }
 
-/** Allocate inside the caller's transaction so alias failures cannot leave an orphan lifetime. */
-export function ensureReview(db: Database, alias: string, id?: string): StoredReview {
+/**
+ * The review an alias names, creating it if there isn't one.
+ *
+ * Creating writes two rows, the review and its alias. Call this inside the caller's transaction, so a failure
+ * between the two inserts rolls back the review too, rather than leaving a review that no alias names.
+ */
+export function findOrCreateReview(db: Database, alias: string, id?: string): StoredReview {
   const existing = findReview(db, alias);
   if (existing) return existing;
   id ??= newReviewId();
@@ -182,7 +187,7 @@ export function ensureReview(db: Database, alias: string, id?: string): StoredRe
   return { id: id as ReviewId, closed: false };
 }
 
-/** The PR a review lifetime belongs to, such as `owner/name/12`, or undefined for a local-only review. */
+/** The PR a review belongs to, such as `owner/name/12`, or undefined for a local-only review. */
 export function reviewPr(db: Database, reviewId: ReviewId): string | undefined {
   return (
     db.query<{ pr: string | null }, [string]>("SELECT pr FROM reviews WHERE id=?").get(reviewId)
@@ -190,7 +195,7 @@ export function reviewPr(db: Database, reviewId: ReviewId): string | undefined {
   );
 }
 
-/** Allocate a lifetime independently of mutable bookmark names and remote URLs. */
+/** Allocate a review ID independently of mutable bookmark names and remote URLs. */
 export function newReviewId(): ReviewId {
   return createHash("sha256").update(crypto.randomUUID()).digest("hex") as ReviewId;
 }
@@ -198,7 +203,7 @@ export function newReviewId(): ReviewId {
 /** Return identity after earlier admitted review mutations have committed. */
 export function reviewIdentity(storage: Storage, alias: string): Promise<StoredReview> {
   return storage.serialize("review", async () =>
-    storage.db.transaction(() => ensureReview(storage.db, alias))(),
+    storage.db.transaction(() => findOrCreateReview(storage.db, alias))(),
   );
 }
 
@@ -206,7 +211,7 @@ export function reviewIdentity(storage: Storage, alias: string): Promise<StoredR
  * Follow JJ change/commit identities or Git branches while retaining old snapshot aliases.
  *
  * In JJ, a reused bookmark alone is not continuity: disjoint change/commit histories or an ended
- * review create a new lifetime. Only observed bookmark tips can establish a link to a PR head,
+ * review create a new review. Only observed bookmark tips can establish a link to a PR head,
  * through either an exact commit ID or a repository-verified JJ change ID.
  */
 export function localReview(
@@ -242,7 +247,7 @@ export function localReview(
         const id = newReviewId();
         // Keep the historical local alias prefix for both backends so existing aliases stay valid.
         review = {
-          ...ensureReview(db, reviewAlias({ workspace: snapshot.workspace.id, id }), id),
+          ...findOrCreateReview(db, reviewAlias({ workspace: snapshot.workspace.id, id }), id),
           commits: [],
           changes: [],
         };
@@ -295,7 +300,7 @@ export function recordPullRequest(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const review = ensureReview(db, pr);
+      const review = findOrCreateReview(db, pr);
       db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(
         pr,
         Number(closed),
@@ -343,7 +348,7 @@ export function recordPrChangeIds(storage: Storage, observations: PrHeadChange[]
   );
 }
 
-/** Closing a PR ends its lifetime without changing old bookmark snapshot aliases. */
+/** Closing a PR ends its review without changing old bookmark snapshot aliases. */
 export function closeReview(storage: Storage, reviewId: ReviewId): Promise<void> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
@@ -396,7 +401,7 @@ export function commentReads(
   );
 }
 
-/** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate lifetimes for unseen PRs. */
+/** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate reviews for unseen PRs. */
 export function commentReadSnapshot(storage: Storage, alias: string): string[] {
   const review = findReview(storage.db, alias);
   return review ? new ReviewStore(storage.db).reads(review.id) : [];
@@ -453,7 +458,7 @@ function discoverLinks(storage: Storage): void {
 }
 
 /**
- * Move dependent entities before deleting the remote lifetime; surviving rows retain their IDs.
+ * Move dependent entities before deleting the PR's review; surviving rows retain their IDs.
  *
  * Only duplicate domain keys collapse. A remote candidate has no JJ changes, so its commit roles,
  * read receipts, draft state, threads, and file flags are the children that need transferring.

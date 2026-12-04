@@ -19,8 +19,8 @@ import { reviewFileProcedures } from "./reviewFiles";
 import { procedure, router } from "./init";
 import {
   DurableReviewRef,
-  ensureAliasReviewId,
-  ensureReviewId,
+  findOrCreateAliasReviewId,
+  findOrCreateReviewId,
   findAliasReviewId,
   findReviewId,
   requestAlias,
@@ -48,8 +48,8 @@ export const reviewRouter = router({
   ...reviewDiscussionProcedures,
   ...reviewFileProcedures,
 
-  /** The durable review lifetime, created on first read, with its linked PR or local bookmark. */
-  // Identity creates the lifetime, so local reads accept only durable review IDs, not jj change IDs.
+  /** The logical review, created on first read, with its linked PR or local bookmark. */
+  // Identity creates the review, so local reads accept only durable review IDs, not jj change IDs.
   identity: procedure
     .input(type({ review: DurableReviewRef }))
     .query(async (options): Promise<ReviewIdentity> => {
@@ -59,7 +59,7 @@ export const reviewRouter = router({
       );
     }),
 
-  /** Personal reading time for this lifetime. Totals never wait for hunk reconciliation. */
+  /** Personal reading time for this review. Totals never wait for hunk reconciliation. */
   activeTime: procedure
     .input(type({ review: ReviewRef }))
     .query(async (options): Promise<ActiveTimeSummary> => {
@@ -75,7 +75,7 @@ export const reviewRouter = router({
     .mutation(async (options): Promise<ActiveTimeSummary> => {
       return recordActiveTime(
         options.ctx.services.storage,
-        await ensureReviewId(options.ctx, options.input.review),
+        await findOrCreateReviewId(options.ctx, options.input.review),
         parseActiveTimeSegments(options.input.segments),
       );
     }),
@@ -113,7 +113,7 @@ export const reviewRouter = router({
         });
       const approvals = await updateHunkApprovals(
         options.ctx.services.storage,
-        await ensureReviewId(options.ctx, options.input.review),
+        await findOrCreateReviewId(options.ctx, options.input.review),
         changes,
         options.input.head,
       );
@@ -138,7 +138,7 @@ export const reviewRouter = router({
     .mutation(async (options): Promise<FollowUp[]> => {
       const storage = options.ctx.services.storage;
       const alias = await requestAlias(options.ctx, options.input.review);
-      const reviewId = await ensureAliasReviewId(options.ctx, alias);
+      const reviewId = await findOrCreateAliasReviewId(options.ctx, alias);
       const source = reviewSource(options.input.review);
       const target = options.input.target;
       if (target.type === "hunk")
@@ -180,7 +180,7 @@ export const reviewRouter = router({
       const storage = options.ctx.services.storage;
       const alias = await requestAlias(options.ctx, options.input.review);
       await waitForReviewComparison(storage, alias);
-      // Only hunks in a recorded comparison can be seen, and a review with no lifetime has recorded none.
+      // Only hunks in a recorded comparison can be seen, and a review that doesn't exist yet has recorded none.
       const reviewId = await findAliasReviewId(options.ctx, alias);
       if (!reviewId)
         throw new Error(

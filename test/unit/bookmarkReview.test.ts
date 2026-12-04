@@ -286,7 +286,7 @@ describe("bookmarkReview", () => {
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
     const refreshed = await caller.agentReview.refresh({ id: session.id });
 
-    // Then progress and comments still belong to the same review lifetime
+    // Then progress and comments still belong to the same review
     expect(refreshed.snapshot.identity).toEqual(session.snapshot.identity);
   });
 

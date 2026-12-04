@@ -20,7 +20,7 @@ import { GitHubViewer } from "./GitHubViewer";
 import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection } from "./lineComments";
-import { LinkedLocalReview, ReviewLifetime } from "./ReviewLifetime";
+import { LinkedLocalReview, LocalReviewOptions } from "./LocalReviewOptions";
 import { useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
 import { ReviewProgressTarget } from "./ReviewProgress";
@@ -97,14 +97,14 @@ export function WorkspaceReviewView(props: {
   const revision = props.revision;
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);
   const [reviewProgressTarget, setReviewProgressTarget] = useState<HTMLDivElement | null>(null);
-  // Progress belongs to the review lifetime, or to the change itself before it has one.
+  // Progress belongs to the logical review, or to the change itself before it has one.
   const review: WorkspaceReviewRef | undefined = data && {
     workspace: props.id,
     id: data.progressScope || data.selected.change_id,
   };
-  // Discussions, active time, and symbols need a lifetime.
-  const lifetime = data?.identity ? review : undefined;
-  const local = useLocalDiscussion(props.viewer ? undefined : lifetime, {
+  // Discussions, active time, and symbols need a logical review.
+  const logical = data?.identity ? review : undefined;
+  const local = useLocalDiscussion(props.viewer ? undefined : logical, {
     commitId: data?.selected.commit_id,
     baseCommitId: data?.base?.commit_id,
   });
@@ -216,12 +216,12 @@ export function WorkspaceReviewView(props: {
             </div>
             <div className="review-progress-slot" ref={setReviewProgressTarget} />
             <div className="review-toolbar-actions">
-              {data && lifetime && <ActiveTime review={lifetime} head={data.selected.commit_id} />}
+              {data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
               <span ref={setSearchControlTarget} />
               {props.controls}
               {local.controls}
-              {data?.identity && lifetime && (
-                <ReviewLifetime key={data.identity.id} snapshot={data} review={lifetime} />
+              {data?.identity && logical && (
+                <LocalReviewOptions key={data.identity.id} snapshot={data} review={logical} />
               )}
             </div>
             <ReviewNavigation />
@@ -230,9 +230,9 @@ export function WorkspaceReviewView(props: {
           {data && (
             <PatchViewer
               symbolSource={
-                lifetime
+                logical
                   ? {
-                      review: lifetime,
+                      review: logical,
                       head: data.selected.commit_id,
                       base: data.changes === "all" ? data.base?.commit_id : undefined,
                     }
@@ -240,7 +240,7 @@ export function WorkspaceReviewView(props: {
               }
               reconciliation={data.reconciliation}
               comparisonBase={data.base?.commit_id}
-              historical={Boolean(lifetime && data.changes === "all" && !data.baseOverride)}
+              historical={Boolean(logical && data.changes === "all" && !data.baseOverride)}
               reviewStateReady={
                 !data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready
               }

@@ -331,7 +331,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         });
       return state.followUps;
     },
-    // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
+    // Like the server: a PR's review names its PR; a local one has no link until one is discovered.
     "review.identity": (input) => ({
       id: "f".repeat(64),
       closed: false,

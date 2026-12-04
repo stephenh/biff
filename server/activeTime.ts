@@ -12,7 +12,7 @@ const maxSegmentMs = 12 * 60 * 60 * 1000;
 const maxClockLeadMs = 5 * 60 * 1000;
 
 /**
- * Upsert browser-measured segments for the review lifetime and return its new total.
+ * Upsert browser-measured segments for the review and return its new total.
  *
  * Heartbeats and retries resend the same segment ID. The end time only moves forward,
  * so a stale or replayed request cannot shrink a segment.
@@ -24,7 +24,7 @@ export function recordActiveTime(
 ): Promise<ActiveTimeSummary> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      // A segment ID already owned by another lifetime is ignored rather than moved.
+      // A segment ID already owned by another review is ignored rather than moved.
       const upsert = storage.db
         .query(`INSERT INTO review_active_time (review_id,client_id,head_sha,started_at_ms,ended_at_ms) VALUES (?,?,?,?,?)
       ON CONFLICT(client_id) DO UPDATE SET ended_at_ms=max(ended_at_ms,excluded.ended_at_ms) WHERE review_id=excluded.review_id`);
@@ -57,7 +57,7 @@ export function parseActiveTimeSegments(value: unknown, now = Date.now()): Activ
   });
 }
 
-/** Total reading time for one review lifetime, summarized from every stored segment. */
+/** Total reading time for one review, summarized from every stored segment. */
 export function activeTimeSummary(storage: Storage, reviewId: ReviewId): ActiveTimeSummary {
   const rows = storage.db
     .query<

@@ -94,7 +94,7 @@ export class ThreadSync {
         cause instanceof Error ? cause.message : String(cause),
       );
     }
-    // The refresh made GitHub calls, so look the lifetime up again in case it was merged meanwhile.
+    // The refresh made GitHub calls, so look the review up again in case it was merged meanwhile.
     return readReviewDraft(this.storage, (await reviewIdentity(this.storage, alias)).id);
   }
 

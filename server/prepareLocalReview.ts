@@ -9,7 +9,7 @@ import { startReviewReconciliation } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
 
-/** Attach the shared durable review lifetime and PR comparison to a local or agent snapshot. */
+/** Attach the shared logical review and PR comparison to a local or agent snapshot. */
 export async function prepareLocalReview(
   storage: Storage,
   snapshot: LocalReview,

@@ -8,7 +8,7 @@ import { reviewReconciliation, waitForReviewState } from "../reviewReconciliatio
 import { captureSinceReview, recordSinceReview } from "../sinceReview";
 import { CommitSha, DraftCommentInput, SubmissionId } from "./schemas";
 import { procedure } from "./init";
-import { ensureReviewId, findReviewId, PullRequestRef } from "./refs";
+import { findOrCreateReviewId, findReviewId, PullRequestRef } from "./refs";
 import { findReview } from "../reviewStore";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
@@ -47,7 +47,7 @@ export const prDraftProcedures = {
           options.input.pr.repo,
           String(options.input.pr.number),
         );
-      return readReviewDraft(storage, await ensureReviewId(options.ctx, options.input.pr));
+      return readReviewDraft(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
     }),
 
   /**
@@ -157,10 +157,10 @@ export const prDraftProcedures = {
         receipt ?? (await github.submitReview(repo, number, submission, input.submissionId));
 
       // Remove the sent text from the draft and record the review for the inbox and "since review" diffs.
-      // GitHub calls came in between, so each step looks the lifetime up again rather than reusing `reviewed`.
+      // GitHub calls came in between, so each step looks the review up again rather than reusing `reviewed`.
       await acknowledgeReview(
         storage,
-        await ensureReviewId(options.ctx, input.pr),
+        await findOrCreateReviewId(options.ctx, input.pr),
         sent,
         review.id,
       );
@@ -186,7 +186,10 @@ export const prDraftProcedures = {
         );
       return {
         ...review,
-        biffDraft: await readReviewDraft(storage, await ensureReviewId(options.ctx, input.pr)),
+        biffDraft: await readReviewDraft(
+          storage,
+          await findOrCreateReviewId(options.ctx, input.pr),
+        ),
       };
     }),
 };

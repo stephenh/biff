@@ -293,9 +293,9 @@ export class GitHubViewedSync {
   }
 
   /**
-   * Start a PR-side reconciliation generation for the PR's lifetime, looked up now.
+   * Start a PR-side reconciliation generation for the PR's review, looked up now.
    *
-   * This runs between GitHub requests, so each call looks again: a merge since the last step moves the PR to another lifetime.
+   * This runs between GitHub requests, so each call looks again: a merge since the last step moves the PR to another review.
    */
   private beginReconciliation(pr: string): HunkReconciliation {
     const review = findReview(this.storage.db, pr);

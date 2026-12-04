@@ -4,7 +4,7 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { identifyChanges } from "../../shared/changeProgress";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { Storage } from "../../server/storage";
-import { ensureReview } from "../../server/reviewStore";
+import { findOrCreateReview } from "../../server/reviewStore";
 import {
   beginHunkReconciliation,
   hunkApprovals,
@@ -28,7 +28,7 @@ describe("seenHunks", () => {
   const next = { ...comparison, head: "c".repeat(40) };
   beforeEach(() => {
     storage = new Storage();
-    ensureReview(storage.db, scope);
+    findOrCreateReview(storage.db, scope);
   });
   afterEach(async () => {
     await settleReviewReconciliations(storage);
@@ -117,7 +117,7 @@ describe("seenHunks", () => {
   });
 
   test("linked local presence does not hide a hunk absent from the PR comparison", async () => {
-    // Given a locally encountered edit and a different PR comparison in the same lifetime
+    // Given a locally encountered edit and a different PR comparison in the same review
     const [unit] = await reconcile("local", comparison, "local");
     await seeHunk(storage, reviewIdFor(storage, scope), unit, comparison);
     await reconcile("remote", next);
@@ -152,14 +152,14 @@ describe("seenHunks", () => {
     ]);
   });
 
-  test("linking review lifetimes preserves seen evidence", async () => {
+  test("linking reviews preserves seen evidence", async () => {
     // Given a seen local identity and an unseen matching PR identity
-    const local = ensureReview(storage.db, "local");
+    const local = findOrCreateReview(storage.db, "local");
     const [unit] = await reconcile("first", comparison, "local", "local");
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review
-    mergeLogicalHunks(storage.db, local.id, ensureReview(storage.db, scope).id);
+    mergeLogicalHunks(storage.db, local.id, findOrCreateReview(storage.db, scope).id);
     // Then the canonical hunk keeps its encounter evidence
     expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
       { hash: unit.hash, present: true },

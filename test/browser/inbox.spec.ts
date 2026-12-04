@@ -342,7 +342,7 @@ test.describe("Personal PR inbox", () => {
     await page.getByRole("button", { name: "Archive", exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).waitFor();
 
-    // When the toast's five-second lifetime passes
+    // When the toast's five seconds pass
     await page.clock.fastForward(5_000);
 
     // Then the notification disappears

@@ -85,7 +85,7 @@ function timestampUnits(db: Database): void {
     db.exec("ALTER TABLE inbox_tracked_prs DROP COLUMN restored_until");
 }
 
-/** Active time is personal review effort for a lifetime, recorded as idempotent browser segments. */
+/** Active time is personal effort on a review, recorded as idempotent browser segments. */
 function activeTime(db: Database): void {
   db.exec(`CREATE TABLE review_active_time (
     id INTEGER PRIMARY KEY,

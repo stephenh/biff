@@ -90,7 +90,7 @@ describe("reviewIdentity", () => {
     return createCaller({ services: { workspaces, storage, github: new GitHub(githubFixture) } });
   }
 
-  /** Name a snapshot's local review lifetime for typed procedures. */
+  /** Name a snapshot's local review for typed procedures. */
   function localRef(snapshot: LocalReview) {
     return { workspace: id, id: snapshot.progressScope! };
   }
@@ -176,7 +176,7 @@ describe("reviewIdentity", () => {
     expect(identity.id).toBe(snapshot.identity!.id);
   });
 
-  test("closed PRs end the lifetime even when the bookmark still points to the same commit", async () => {
+  test("closed PRs end the review even when the bookmark still points to the same commit", async () => {
     // Given a linked and reviewed bookmark
     const snapshot = await local();
     const [block] = await identifyChanges(parseInput(snapshot.patch));
@@ -192,7 +192,7 @@ describe("reviewIdentity", () => {
     // When the bookmark is opened again
     const next = await local();
 
-    // Then it starts with fresh progress rather than inheriting the completed lifetime
+    // Then it starts with fresh progress rather than inheriting the completed review
     expect(await caller().review.approvals({ review: localRef(next) })).toEqual([]);
   });
 
@@ -207,7 +207,7 @@ describe("reviewIdentity", () => {
     });
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
-    // When the bookmark starts another lifetime and its file is unmarked
+    // When the bookmark starts another review and its file is unmarked
     await client().workspaces.startReview.mutate({ id: id, bookmark: "feature" });
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const next = await local();
@@ -366,7 +366,7 @@ describe("reviewIdentity", () => {
     // When the closed PR is opened
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
-    // Then the local lifetime is not adopted by that ended review
+    // Then the local review is not adopted by that ended review
     expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
   });
 
@@ -525,7 +525,7 @@ describe("reviewIdentity", () => {
     expect(snapshot.base?.commit_id).toBe(remote.base?.commit_id);
   });
 
-  test("retargeting the PR changes the automatic base without changing the local lifetime", async () => {
+  test("retargeting the PR changes the automatic base without changing the local review", async () => {
     // Given a linked child PR originally targeting main
     await jj("bookmark", "create", "parent");
     await jj("new");

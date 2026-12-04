@@ -78,7 +78,7 @@ describe("localReviews", () => {
   beforeEach(async () => {
     await writeFile(join(repo, "example.ts"), "export const value = 2;\n");
     await rm(join(repo, "other.ts"), { force: true });
-    // Agent sessions now share durable threads within a lifetime; each test starts independent work.
+    // Agent sessions share durable threads within a review; each test starts independent work.
     const workspace = await workspaces.add(repo);
     await startReview(workspace.id);
     review = await biff.agentReview.start.mutate({ path: repo, agentSession: crypto.randomUUID() });
@@ -92,7 +92,7 @@ describe("localReviews", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  /** Start a fresh review lifetime for the working copy's default bookmark, as the toolbar's New review does. */
+  /** Start a fresh review of the working copy's default bookmark, as the toolbar's New review does. */
   async function startReview(id: string): Promise<void> {
     await biff.workspaces.startReview.mutate({ id, bookmark: "" });
   }
@@ -596,11 +596,11 @@ describe("localReviews", () => {
       }
     },
   );
-  test("the same conversation starts a new session for a new review lifetime", async () => {
-    // Given an unfinished session with feedback on the old review lifetime
+  test("the same conversation starts a new session for a new review", async () => {
+    // Given an unfinished session with feedback on the old review
     await comment();
 
-    // And the working-copy review lifetime has ended and been restarted
+    // And the working copy's review has ended and been restarted
     await startReview(review.snapshot.workspace.id);
 
     // When the same conversation invokes Biff again

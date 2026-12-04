@@ -9,11 +9,11 @@ import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /**
- * Show the discovered GitHub PR beside the review lifetime options.
+ * Show the discovered GitHub PR beside the local review's options.
  *
  * Opening either review discovers associations from recorded immutable commit IDs.
  */
-export function ReviewLifetime(props: { snapshot: LocalReview; review: ReviewRef }) {
+export function LocalReviewOptions(props: { snapshot: LocalReview; review: ReviewRef }) {
   const resource = useReviewIdentity(props.review);
   const scope = `new-review:${reviewAlias(props.review)}`;
   const { busy, setBusy, setError } = useSaveFeedback(

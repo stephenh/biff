@@ -49,7 +49,7 @@ describe("reviewPersistence", () => {
       throw new Error("Remote edit failed");
     }).catch(() => {});
 
-    // Then the failed operation leaves no durable lifetime
+    // Then the failed operation leaves no durable review
     expect(storage.db.query("SELECT id FROM reviews").all()).toEqual([]);
   });
 
@@ -90,7 +90,7 @@ describe("reviewPersistence", () => {
       INSERT INTO review_draft_state VALUES ('remote',3,'Pending summary','shared');
       INSERT INTO review_draft_receipts VALUES ('remote','publication','123');`);
 
-    // When the remote lifetime merges into the local review
+    // When the PR's review merges into the local review
     await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared");
 
     // Then discussion and draft ownership survive the retired parent's deletion
