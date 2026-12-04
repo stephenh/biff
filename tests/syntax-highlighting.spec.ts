@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import { syntaxContextFixture } from "../fixtures/syntaxContext";
+import { mockApi } from "./fixtures/mockApi";
 
 const declarationTokens = ['it', '(', '"hides proposed fields"', ',', 'async', '()', '=>', '{'];
 
@@ -31,6 +32,7 @@ test.describe("Syntax highlighting", () => {
       }
       return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
     });
+    await mockApi(page);
   });
 
   test("a hunk beginning with a closing backtick retains normal syntax highlighting", async () => {

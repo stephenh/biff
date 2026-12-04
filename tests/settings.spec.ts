@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { readingDefaults } from "../src/config";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Settings", () => {
   let browser: Browser;
@@ -15,6 +16,7 @@ test.describe("Settings", () => {
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
   });
   test.afterEach(async () => { await page.close(); });
   test.afterAll(async () => { await browser.close(); });

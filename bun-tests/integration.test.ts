@@ -11,6 +11,7 @@ import type { ReviewTimings } from "../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
 import { anchorComment, commentHunks, followComment } from "../shared/commentHunks";
+import { mockApi, type ApiHandlers } from "../tests/fixtures/mockApi";
 
 const head = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -23,6 +24,7 @@ describe("integration", () => {
   let page: Page;
   let state: FixtureState;
   let followUps: FollowUp[];
+  let api: ApiHandlers;
   const url = "http://127.0.0.1:5175";
 
   beforeAll(async () => {
@@ -39,6 +41,7 @@ describe("integration", () => {
     state = { progress: [], patch: await Bun.file(new URL("../fixtures/demo.diff", import.meta.url)).text(), writes: [], rejectReview: false, empty: false, viewedFiles: { "src/reviews.ts": "UNVIEWED" }, rejectViewed: false, inline: [], lineWrites: [], replies: [], rejectInline: false };
     context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
     await context.route("**/api/**", (route) => fixtureResponse(route, state));
+    api = await mockApi(context);
     followUps = [];
     await context.route("**/follow-ups", async (route) => {
       if (route.request().method() === "POST") {
@@ -512,7 +515,7 @@ describe("integration", () => {
   });
   test("PR metadata shows its stack position next to the repository and number", async () => {
     // Given a PR in the middle of a stack
-    await page.route("**/stack", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ position: 2, total: 3, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }, { number: 13, title: "Follow-up change" }] }) }));
+    api["pr.stack"] = () => ({ position: 2, total: 3, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }, { number: 13, title: "Follow-up change" }] });
     // When its review opens
     await page.goto(`${url}/pr/example/project/12`);
     // Then the metadata beside the repository and number includes the stack counter
@@ -521,7 +524,7 @@ describe("integration", () => {
 
   test("switching stacked PRs opens the selected PR's complete diff", async () => {
     // Given an individual commit selected within a stacked PR
-    await page.route("**/stack", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ position: 2, total: 2, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }] }) }));
+    api["pr.stack"] = () => ({ position: 2, total: 2, pulls: [{ number: 11, title: "Base change" }, { number: 12, title: "Improve the viewer" }] });
     await page.goto(`${url}/pr/example/project/12?commit=${previous}`);
     // When another PR is chosen from the stack
     await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).click();
@@ -2944,7 +2947,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
       return;
     }
   }
-  else if (url.pathname.endsWith("/stack")) body = null;
   else if (url.pathname.endsWith("/mentions")) {
     const query = (url.searchParams.get("q") || "").toLowerCase();
     body = [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));

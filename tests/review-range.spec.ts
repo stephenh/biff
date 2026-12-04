@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Review range selector", () => {
   let browser: Browser;
@@ -26,10 +27,11 @@ test.describe("Review range selector", () => {
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, currentHead: head, currentBase: base, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture", closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
-      if (path.endsWith("/identity") || path.endsWith("/stack")) return route.fulfill({ json: null });
+      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       if (path.endsWith("/status")) return route.fulfill({ json: { checks: "Passing" } });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   test("the inactive PR selector looks like compact text instead of a dropdown", async () => {

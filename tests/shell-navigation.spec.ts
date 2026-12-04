@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxQueue } from "./inbox-fixture";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Shell navigation", () => {
   let browser: Browser;
@@ -27,9 +28,10 @@ test.describe("Shell navigation", () => {
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
-      if (path.endsWith("/stack") || path.endsWith("/status") || path.endsWith("/local-review")) return route.fulfill({ json: null });
+      if (path.endsWith("/status") || path.endsWith("/local-review")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   test("working-copy reviews reclaim the global header row", async () => {

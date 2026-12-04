@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { PullRequestStatus } from "../shared/types";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("PR header status", () => {
   let browser: Browser;
@@ -34,6 +35,7 @@ test.describe("PR header status", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       return route.fulfill({ json: null });
     });
+    await mockApi(page);
   });
 
   test("my approval appears beside the title while other required reviews are pending", async () => {

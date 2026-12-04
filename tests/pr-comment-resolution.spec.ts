@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR } from "./inbox-fixture";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("PR comment resolution", () => {
   let browser: Browser;
@@ -42,6 +43,7 @@ test.describe("PR comment resolution", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
     await page.goto("/prs");
     await page.getByRole("button", { name: "1 unread threads on PR 1", exact: true }).click();
     await page.locator(".file-comment-card").first().waitFor();

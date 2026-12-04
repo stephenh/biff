@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { stackPosition, type StackPullRequest } from "../server/prStack";
+import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 const pulls = [
   { number: 11, title: "Add the storage layer" },
@@ -13,6 +14,7 @@ test.describe("PR stack navigation", () => {
   let browser: Browser;
   let page: Page;
   let forked: boolean;
+  let api: ApiHandlers;
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.afterAll(async () => { await browser.close(); });
   test.afterEach(async () => { await page.close(); });
@@ -23,17 +25,18 @@ test.describe("PR stack navigation", () => {
       const path = new URL(route.request().url()).pathname;
       const number = Number(path.split("/")[6]);
       const entries = forked ? forkedPulls : linearPulls;
-      if (path.endsWith("/stack")) return route.fulfill({ json: stackPosition(entries, number) });
       if (path.endsWith("/review")) return route.fulfill({ json: {
         pr: { ...entries.find((pr) => pr.number === number), user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
       } });
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
-      if (path.endsWith("/discussion")) return route.fulfill({ json: { threads: [], version: 0 } });
+      if (path.endsWith("/discussion") && new URL(route.request().url()).searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "stack-fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/identity")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
+    api = await mockApi(page, { "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
   });
 
   test("one click reveals every PR title", async () => {
@@ -308,7 +311,7 @@ test.describe("PR stack navigation", () => {
 
   test("stored hunk progress appears in the right-hand column", async () => {
     // Given cached hunk counts for one PR and no comparison for its neighbors
-    await page.route("**/stack", (route) => route.fulfill({ json: { position: 2, total: 3, pulls: pulls.map((pr) => pr.number === 11 ? { ...pr, progress: { reviewed: 3, total: 7 } } : pr) } }));
+    api["pr.stack"] = () => ({ position: 2, total: 3, pulls: pulls.map((pr) => pr.number === 11 ? { ...pr, progress: { reviewed: 3, total: 7 } } : pr) });
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -402,7 +405,7 @@ test.describe("PR stack navigation", () => {
 
   test("the stack ring shows the PR's overall hunk completion", async () => {
     // Given cached overall progress for a neighboring PR
-    await page.route("**/stack", (route) => route.fulfill({ json: { position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 1, total: 4 } })) } }));
+    api["pr.stack"] = () => ({ position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 1, total: 4 } })) });
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -425,7 +428,7 @@ test.describe("PR stack navigation", () => {
 
   test("a known empty PR comparison has a completed ring", async () => {
     // Given a current comparison with no reviewable hunks
-    await page.route("**/stack", (route) => route.fulfill({ json: { position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 0, total: 0 } })) } }));
+    api["pr.stack"] = () => ({ position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 0, total: 0 } })) });
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -448,7 +451,7 @@ test.describe("PR stack navigation", () => {
 
   test("progress follows the PR details before the status columns", async () => {
     // Given a neighboring PR with reviewed hunks and approval
-    await page.route("**/stack", (route) => route.fulfill({ json: { position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 3, total: 7 } })) } }));
+    api["pr.stack"] = () => ({ position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 3, total: 7 } })) });
     await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" } }));
     await page.goto("/pr/example/repo/22");
 

@@ -31,6 +31,7 @@ import { backfillHunkHistory, readHunkHistory, readSeenHunks, seeHunk } from "./
 import type { HunkComparison } from "../shared/hunkHistory";
 import { SymbolIndexes } from "./symbolIndexes";
 import { symbolRequest, symbolSource } from "./symbolApi";
+import { handleTrpc } from "./trpc/router";
 
 export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Reviews; storage?: Storage; inbox?: Inbox; githubViewedSync?: GitHubViewedSync; localPrLinks?: LocalPrLinks; prReads?: PullRequestReads; symbols?: SymbolIndexes }
 
@@ -59,6 +60,8 @@ export function createApi(services: Services, publicOrigin?: string) {
       if (origin !== null && origin !== expectedOrigin) return failure("Cross-origin requests are not allowed", 403);
       if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Cross-site requests are not allowed", 403);
 
+      // Typed procedures share the host and origin checks above.
+      if (url.pathname.startsWith("/api/trpc/")) return await handleTrpc(request, services);
       const path = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
       const method = request.method;
       if (path[1] === "reviews" && services.reviews) return await reviewApi(request, services.reviews, services.workspaces, services.storage, services.github);
@@ -203,7 +206,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           registerReviewChanges(services.storage.db, scope, viewer);
           return json(readSinceReview(services.storage.db, scope, viewer));
         }
-        if (action === "stack" && method === "GET") return json(await services.github.stack(repo, number));
         if (action === "status" && method === "GET") return json(await services.github.status(repo, number));
         if (action === "failed-checks" && method === "GET") return json(await services.github.failedChecks(repo, number));
         if (action === "metadata" && method === "GET") return json(await services.github.pullRequest(repo, number));

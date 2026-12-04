@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Deletion folds", () => {
   let browser: Browser;
@@ -234,6 +235,7 @@ async function openReview(page: Page, oldSource: string, newSource: string, cont
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Deletion fixture" };
   await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  await mockApi(page);
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }

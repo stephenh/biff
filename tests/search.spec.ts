@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Review search", () => {
   let browser: Browser;
@@ -20,6 +21,7 @@ test.describe("Review search", () => {
       }
       return route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
     });
+    await mockApi(page);
     await page.goto("/workspaces/fixture");
     // The SPA installs review shortcuts after loading the review, not when the document first loads.
     await page.locator("[data-biff-focused]").waitFor();

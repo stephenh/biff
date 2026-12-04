@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import type { CommentAttachment, DiscussionComment, GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
 import { post, useResource } from "./api";
+import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
 import type { ViewerProps } from "./Viewer";
 import type { FileDiffContentsLoader, FileDiffLoadedFiles } from "@pierre/diffs";
@@ -109,7 +110,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
   const resource = useResource<GitHubReview>(`${endpoint}/review?commit=${encodeURIComponent(commit)}`);
-  const stack = useResource<StackPosition | null>(`${endpoint}/stack`);
+  const stack = useResource<StackPosition | null>({ key: `${endpoint}/stack`, load: (signal) => trpc.pr.stack.query({ repo: repository, number: Number(props.number) }, { signal }) });
   const status = useResource<PullRequestStatus>(`${endpoint}/status`, { cached: true });
   const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined);
   const [updateTarget, setUpdateTarget] = useState<HTMLSpanElement | null>(null);

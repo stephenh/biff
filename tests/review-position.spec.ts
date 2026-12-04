@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Review position", () => {
   let browser: Browser;
@@ -34,6 +35,7 @@ test.describe("Review position", () => {
       }
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
     await page.goto(url);
     await page.locator("[data-biff-focused]").filter({ hasText: "const changed11 = 11;" }).waitFor();
   });

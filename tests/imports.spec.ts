@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { mockApi } from "./fixtures/mockApi";
 
 const stanzaPatch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,6 +1,7 @@\n+import { Added } from "added";\n import { Unchanged } from "unchanged";\n-import { Removed } from "removed";\n+import { Replacement } from "replacement";\n import { Last } from "last";\n-import { Before } from "changed";\n+import { After } from "changed";\n \n-const body = 1;\n+const body = 2;\n';
 
@@ -21,6 +22,7 @@ test.describe("Import folding", () => {
       route.request().url().includes("/contents") ? { oldFile: { name: "file.ts", contents: oldContents }, newFile: { name: "file.ts", contents: newContents } }
         : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
+    await mockApi(page);
   });
   test.afterEach(async () => { await page.close(); });
   test.afterAll(async () => { await browser.close(); });

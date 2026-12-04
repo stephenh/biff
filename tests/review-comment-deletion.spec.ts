@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewDraft } from "../shared/types";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Staged review comment deletion", () => {
   let browser: Browser;
@@ -36,9 +37,10 @@ test.describe("Staged review comment deletion", () => {
       } else if (path.endsWith("/conversation")) json = { viewer: "me", comments: [], reviews: [], inline: [] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/identity") || path.endsWith("/stack")) json = null;
+      else if (path.endsWith("/identity")) json = null;
       await route.fulfill({ json });
     });
+    await mockApi(page);
     await page.goto("/pr/example/repo/1");
     await page.locator("[data-biff-focused]").waitFor();
   });

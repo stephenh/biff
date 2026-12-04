@@ -315,6 +315,15 @@ The preference is for an application whose domain is easy to understand by readi
 
 **Migration readiness is the near-term goal:** commands independent of HTTP, repositories independent of UI, explicit IDs/relationships, typed operation results, and tests at those boundaries. Then changing infrastructure is an implementation choice rather than rediscovering the business rules.
 
+### Decision: tRPC and ArkType for the wire contract (December 2026)
+
+This is the API contract decision above, and it addresses debt B6. GraphQL stays an option for later; it is not part of this step.
+
+- **What:** procedures live in `server/trpc/`, validate input with ArkType 3 through Standard Schema, and serve `/api/trpc/*` behind the same host and origin checks as every other route. The browser calls them through `src/trpc.ts`, which imports only the `AppRouter` type.
+- **Why now:** fixtures in browser tests stubbed URLs with untyped JSON. When endpoints changed shape, nothing failed until specs timed out weeks later. Router types now flow to the client and to `tests/fixtures/mockApi.ts`, so a changed procedure fails `tsc` instead.
+- **Migration:** endpoints move one group per PR. Each PR moves the server route, its client call sites, the bun API tests (to `createCaller`), and the specs that stub it (to `mockApi`). The hand-written router in `server/api.ts` shrinks until it can be deleted.
+- **Unchanged:** reads still go through `useResource`, and writes through the background-save conventions in `AGENTS.md`. tRPC replaces the transport, not Biff's caching, Activity, or optimistic-save behavior.
+
 ## 8. How to use this document
 
 For a new feature, identify its domain owner, command/query contract, canonical identity, snapshot rules, failure/retry semantics, and UI preview before adding effects or another cache. Apply these rules to touched flows; use TODO IDs for existing exceptions.

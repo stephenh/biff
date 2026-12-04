@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Unmodified context expansion", () => {
   let browser: Browser;
@@ -127,6 +128,7 @@ async function openContextReview(page: Page) {
   await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/contents")
     ? { oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }
     : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  await mockApi(page);
   const loaded = page.waitForResponse("**/contents");
   await page.goto("/workspaces/fixture");
   await loaded;

@@ -4,6 +4,7 @@ import { identifyChanges } from "../shared/changeProgress";
 import { captureHunkTexts } from "../shared/hunkText";
 import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { HunkObservation, SeenHunk } from "../shared/hunkHistory";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Seen hunks", () => {
   let browser: Browser;
@@ -64,10 +65,11 @@ test.describe("Seen hunks", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: scope, closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/identity") || path.endsWith("/stack")) return route.fulfill({ json: null });
+      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
   });
 
   test("opening a PR retains only the focused hunk", async () => {

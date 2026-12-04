@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Progress saves", () => {
   let records: ReviewedChange[];
@@ -38,6 +39,7 @@ test.describe("Progress saves", () => {
       if (url.pathname.endsWith("/review")) return route.fulfill({ json: { workspace, selected: revision, revisions: [revision], patch } });
       return route.fulfill({ json: [] });
     });
+    await mockApi(page);
     await page.goto("/workspaces/fixture");
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
     await page.locator("[data-biff-focused]").waitFor();

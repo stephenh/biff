@@ -1,12 +1,16 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxQueue } from "./inbox-fixture";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Activity", () => {
   let browser: Browser;
   let page: Page;
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.afterAll(async () => { await browser.close(); });
-  test.beforeEach(async () => { page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" }); });
+  test.beforeEach(async () => {
+    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
+    await mockApi(page);
+  });
   test.afterEach(async () => { await page.close(); });
 
   test("successful reads return to idle without claiming a save", async () => {

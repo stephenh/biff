@@ -1,5 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ChangeIdentity } from "../shared/progress";
+import { mockApi } from "./fixtures/mockApi";
 
 test.describe("Automatically reviewed files", () => {
   let browser: Browser;
@@ -19,6 +20,7 @@ test.describe("Automatically reviewed files", () => {
     await page.route("**/api/**", (route) => route.fulfill({ json:
       route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     }));
+    await mockApi(page);
     await page.goto("/workspaces/fixture");
     await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute("aria-valuetext", "0 of 1 changes reviewed");
   });
@@ -82,7 +84,7 @@ test.describe("Automatically reviewed files", () => {
       else if (path.endsWith("/conversation")) json = { comments: [], inline: [], reviews: [] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = route.request().method() === "POST" ? { state: "VIEWED" } : { files: {} };
-      else if (path.endsWith("/identity") || path.endsWith("/stack")) json = null;
+      else if (path.endsWith("/identity")) json = null;
       return route.fulfill({ json });
     });
 
