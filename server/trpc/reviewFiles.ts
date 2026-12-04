@@ -1,16 +1,11 @@
-import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
+import { type } from "arktype";
 import { retryReviewReconciliation, reviewReconciliation } from "../reviewReconciliation";
 import { symbolRequest, symbolSource } from "../symbolApi";
 import { procedure } from "./init";
-import { DurableReviewRef, PullRequestRef, reviewAlias, ReviewRef } from "./refs";
-import type { FileDiffLoadedFiles } from "@pierre/diffs";
+import { DurableReviewRef, reviewAlias, ReviewRef } from "./refs";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
-import type { ViewedFiles } from "../../shared/types";
-
-/** A repository-relative path or revision the browser names; `symbolRequest` and the services check their exact forms. */
-const Text = type("string.nonblank").and("string <= 65000");
 
 /**
  * The comparison to index and its changed files. `retry` restarts a failed index.
@@ -55,33 +50,3 @@ export const reviewFileProcedures = {
     return symbols.read(symbolSource(alias, query, (file) => github.contents(input.repo, String(input.number), query.head, base, file.path, file.oldPath, query.single)), query.retry);
   }),
 };
-
-/** Procedures for one GitHub PR's files and Viewed flags. */
-export const prFileProcedures = {
-  /** Both versions of one file in the comparison. `single` compares one commit with its parent. */
-  contents: procedure.input(PullRequestRef.and({ head: Text, base: Text, path: Text, oldPath: Text, "single?": "boolean" })).mutation((options): Promise<FileDiffLoadedFiles> => {
-    const input = options.input;
-    return options.ctx.services.github.contents(input.repo, String(input.number), input.head, input.base, input.path, input.oldPath, input.single === true);
-  }),
-
-  /** GitHub's Viewed flags, with the background sync's progress and failures when it is running. */
-  viewed: procedure.input(PullRequestRef).query(async (options): Promise<ViewedFiles> => {
-    const input = options.input;
-    return options.ctx.services.githubViewedSync?.status(`${input.repo.toLowerCase()}/${input.number}`) ?? await options.ctx.services.github.viewedFiles(input.repo, String(input.number));
-  }),
-
-  /** Retry syncing Viewed flags to GitHub, then answer the sync's status. */
-  retryViewedSync: procedure.input(PullRequestRef).mutation(async (options): Promise<ViewedFiles | undefined> => {
-    const sync = options.ctx.services.githubViewedSync;
-    if (!sync) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "GitHub Viewed sync is unavailable" });
-    const pr = `${options.input.repo.toLowerCase()}/${options.input.number}`;
-    await sync.retry(pr);
-    return sync.status(pr);
-  }),
-};
-
-/** Both versions of one file at a working-copy commit, for the local diff viewer. */
-export const workspaceContents = procedure.input(type({ id: "0 < string <= 200", commit: Text, path: Text, "base?": Text })).mutation((options): Promise<FileDiffLoadedFiles> => {
-  const input = options.input;
-  return options.ctx.services.workspaces.contents(input.id, input.commit, input.path, input.base);
-});

@@ -1,7 +1,7 @@
 import { changeThreadMessage, createThread, discussionUpdates, publishLocalThread, replyToThread, resolveLocalThread, type DiscussionSource } from "../discussionActions";
 import { readDiscussion } from "../discussionThreads";
 import { waitForReviewState } from "../reviewReconciliation";
-import { CommentText, ReadKeys } from "./comments";
+import { CommentText, ReadKeys } from "./schemas";
 import { procedure, type ApiContext } from "./init";
 import { DurableReviewRef, reviewAlias } from "./refs";
 import type { Discussion } from "../../shared/discussion";
@@ -13,7 +13,7 @@ const LocalId = "0 < string <= 200";
 const ThreadRef = DurableReviewRef.and({ threadId: LocalId });
 
 /** Procedures for Biff's own comment threads, which work for PRs and local reviews alike. */
-export const discussionProcedures = {
+export const reviewDiscussionProcedures = {
   /** Every local thread with its messages and read receipts. Reading a PR's discussion waits for shared reconciliation. */
   discussion: procedure.input(DurableReviewRef).query(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input);

@@ -6,7 +6,7 @@ import { prepareLocalReview } from "../localReview";
 import { appendMessage } from "../reviews";
 import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../threadResolution";
-import { CommentText, ReadKeys } from "./comments";
+import { CommentText, ReadKeys } from "./schemas";
 import { procedure, router } from "./init";
 import { ensureAliasReviewId, findAliasReviewId } from "./refs";
 import type { ApiContext } from "./init";

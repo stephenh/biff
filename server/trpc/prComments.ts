@@ -8,64 +8,15 @@ import type { GitHub } from "../github";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
 import { commentReads } from "../reviewStore";
-import { waitForReviewState } from "../reviewReconciliation";
 import { procedure } from "./init";
-import { ensureReviewId, findReviewId, PullRequestRef, reviewAlias, ReviewRef } from "./refs";
+import { ensureReviewId, PullRequestRef, reviewAlias } from "./refs";
+import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
 /** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
 export type PublishedComment = DiscussionComment & { biffDraft?: ReviewDraft };
 
 /** The conversation after a thread resolution, with the activity version and read receipts when storage is available. */
 export type ResolvedThread = Conversation & { version?: number; commentReads?: string[] };
-
-/** Comment and anchor text: present, not only whitespace, and within GitHub's limit. */
-export const CommentText = type("string.nonblank").and("string <= 65000");
-
-/** A full Git commit SHA, as GitHub's review APIs require. */
-export const CommitSha = /^[a-f0-9]{40}$/;
-
-/**
- * A line comment as the browser submits it, keeping only the fields GitHub publication uses.
- *
- * `id` is Biff's stable draft identity; `commitId` and `baseCommitId` pin the comparison it was written against.
- */
-export const DraftCommentInput = type({
-  "+": "delete",
-  path: CommentText,
-  line: "number.integer > 0",
-  side: "'LEFT' | 'RIGHT'",
-  body: CommentText,
-  "id?": /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
-  "commitId?": CommitSha,
-  "baseCommitId?": CommitSha,
-  // Only `true` matters; `false` behaves as absent, as the old hand validation did.
-  "reanchor?": "boolean",
-});
-
-/** Receipt keys for displayed messages, such as `github:42` or `general:7`. */
-export const ReadKeys = type("0 < string <= 200").array().atMostLength(10000);
-
-/** A browser-generated ID that makes a publication safe to retry after a lost response. */
-export const SubmissionId = { "submissionId?": "string.uuid" } as const;
-
-/** Thread resolutions for one PR thread run in admission order, across tabs and retries. */
-const threadWrites = new WeakMap<GitHub, Map<string, Promise<unknown>>>();
-
-/** Procedures that read and acknowledge comments; they work for PRs and local reviews alike. */
-export const commentReadProcedures = {
-  /** Message read receipts. Local reads wait for shared reconciliation, as their route always did. */
-  commentReads: procedure.input(ReviewRef).query(async (options): Promise<string[]> => {
-    const storage = options.ctx.services.storage;
-    if (!("repo" in options.input)) await waitForReviewState(storage, await reviewAlias(options.ctx, options.input));
-    const reviewId = await findReviewId(options.ctx, options.input);
-    return reviewId ? commentReads(storage, reviewId) : [];
-  }),
-
-  /** Mark displayed messages read; replies that arrive later stay unread. */
-  saveCommentReads: procedure.input(ReviewRef.and({ keys: ReadKeys })).mutation(async (options): Promise<string[]> => {
-    return commentReads(options.ctx.services.storage, await ensureReviewId(options.ctx, options.input), options.input.keys);
-  }),
-};
 
 /** Procedures that write PR comments and threads to GitHub. */
 export const prCommentProcedures = {
@@ -98,7 +49,9 @@ export const prCommentProcedures = {
     const pr = await reviewAlias(options.ctx, input);
     if (!input.complete && input.resolved === undefined) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
 
-    return serializeThread(github, `${pr}:${input.id}`, async () => {
+    // Resolve and reopen one GitHub thread one request at a time, in the order the server received them. Each reads the
+    // conversation, may call GitHub, then updates the local discussion; two tabs toggling one thread must not interleave.
+    return options.ctx.services.storage.serialize(`github-thread:${pr}:${input.id}`, async () => {
       // Find the thread and the messages the reader saw in it.
       const conversation = await github.conversation(repo, number);
       const root = conversation.inline.find((comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id);
@@ -198,13 +151,3 @@ export const prCommentProcedures = {
   }),
 };
 
-/** Preserve server admission order across tabs, including idempotent retries after remote success. */
-function serializeThread<T>(github: GitHub, key: string, operation: () => Promise<T>): Promise<T> {
-  let writes = threadWrites.get(github);
-  if (!writes) { writes = new Map(); threadWrites.set(github, writes); }
-  const previous = writes.get(key);
-  const task = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(operation);
-  writes.set(key, task);
-  void task.finally(() => { if (writes.get(key) === task) writes.delete(key); }).catch(() => {});
-  return task;
-}

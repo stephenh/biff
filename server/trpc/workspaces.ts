@@ -2,7 +2,8 @@ import { type } from "arktype";
 import { prepareLocalReview } from "../localReview";
 import { acceptSnapshot } from "../reviewSnapshots";
 import { localReview } from "../reviewStore";
-import { workspaceContents } from "./files";
+import { PathOrRevision } from "./schemas";
+import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "./init";
 import type { LocalReview, WorkingCopy } from "../../shared/types";
 import type { ReviewIdentity } from "../../shared/progress";
@@ -21,7 +22,11 @@ export const workspacesRouter = router({
   /** Register every working copy found inside a folder. */
   discover: procedure.input(type({ path: Path })).mutation((options): Promise<WorkingCopy[]> => options.ctx.services.workspaces.discover(options.input.path)),
 
-  contents: workspaceContents,
+  /** Both versions of one file at a working-copy commit, for the local diff viewer. */
+  contents: procedure.input(type({ id: "0 < string <= 200", commit: PathOrRevision, path: PathOrRevision, "base?": PathOrRevision })).mutation((options): Promise<FileDiffLoadedFiles> => {
+    const input = options.input;
+    return options.ctx.services.workspaces.contents(input.id, input.commit, input.path, input.base);
+  }),
 
   /**
    * One working copy's review: a revision (`rev`), or a bookmark's changes since its base.
