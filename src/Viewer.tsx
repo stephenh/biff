@@ -62,7 +62,6 @@ import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityScope, ActivityStatus } from "./ActivityStatus";
 import { ReviewProgress, ReviewProgressTarget } from "./ReviewProgress";
 import { FileComments } from "./FileComments";
-import { useThreadResolutions } from "./useThreadResolutions";
 import { fileRouteNames, reviewFileRoute } from "./fileRoute";
 import { inheritDiffTracking, measureFileTiming, recordFileTiming } from "./diffMetrics";
 import { DiffSurface } from "./DiffSurface";
@@ -112,12 +111,10 @@ export interface ViewerProps {
   /** The review owns mutations; file comments hosts its active thread inside the existing dialog. */
   commentContent?: ReactNode;
   activeCommentId?: string;
-  onResolveComment?: (
-    id: string,
-    resolved: boolean,
-    keys?: string[],
-    complete?: boolean,
-  ) => Promise<void>;
+  /** Save a thread's resolution in the background; the owner shows the change immediately. */
+  onResolveComment?: (thread: LineThread, resolved: boolean, complete?: boolean) => void;
+  /** Activity scopes of the resources that own the comment threads, so their failures show in file comments. */
+  commentScopes?: string[];
   onReadComment?: (thread: LineThread) => void;
   onOpenComments?: (selection: CommentSelection) => void;
   onOpenFollowUpThread?: (id: string) => void;
@@ -283,10 +280,7 @@ export function Viewer(props: ViewerProps) {
     fileTiming.current = { file, started: performance.now(), finished: false };
   const fileSearchOpen = fileSearch?.file === file;
   const fileSearchQuery = fileSearchOpen ? fileSearch.query : "";
-  const sourceThreads = props.commentThreads ?? props.inlineThreads ?? [];
-  const resolutionScope = `thread-resolution:${alias ?? props.source ?? "Example changes"}`;
-  const resolutions = useThreadResolutions(resolutionScope, sourceThreads, props.onResolveComment);
-  const commentThreads = resolutions.threads;
+  const commentThreads = props.commentThreads ?? props.inlineThreads ?? [];
   const unreadThreadsByFile = useMemo(
     () =>
       Object.fromEntries(
@@ -307,7 +301,6 @@ export function Viewer(props: ViewerProps) {
   ).length;
   const reviewThreadCount = unresolvedThreads.length;
 
-  const resolveComment = resolutions.resolve;
   const lastScrolledFile = useRef<typeof file | null>(null);
   const scrolling = useRef<SmoothScroll | undefined>(undefined);
   const scrollHeight = useRef<number | undefined>(undefined);
@@ -2334,15 +2327,19 @@ export function Viewer(props: ViewerProps) {
             files={files}
             path={file.name}
             threads={commentThreads}
-            saveScope={resolutionScope}
+            saveScopes={props.commentScopes}
             publicationScope={alias ? `github-comments:${alias}` : undefined}
             returnFocus={viewport.current}
             threadContent={props.commentContent}
             activeThreadId={props.activeCommentId}
             onRead={props.onReadComment}
-            onComplete={props.onResolveComment ? resolutions.complete : undefined}
+            onComplete={
+              props.onResolveComment
+                ? (thread) => props.onResolveComment?.(thread, true, true)
+                : undefined
+            }
             onGoToCode={jumpToCode}
-            onResolve={props.onResolveComment ? resolveComment : undefined}
+            onResolve={props.onResolveComment}
             onReply={(selection) => props.onOpenComments?.(selection)}
             onClose={() => setFileCommentsOpen(false)}
           />

@@ -12,7 +12,7 @@ import {
   serveContents,
   type ApiHandlers,
 } from "./fixtures/fakeApi";
-import { activity, shellActivity } from "./fixtures/activity";
+import { activity } from "./fixtures/activity";
 
 test.describe("File comments", () => {
   let browser: Browser;
@@ -676,7 +676,7 @@ test.describe("File comments", () => {
     }
   });
 
-  test("rapid resolution reversals save in user order", async () => {
+  test("reopening a thread shows immediately while its resolution is still pending", async () => {
     // Given the first write is held by the server
     const held = Promise.withResolvers<void>();
     holdUntil(api, "pr.resolveThread", held.promise);
@@ -688,16 +688,16 @@ test.describe("File comments", () => {
       // When the reader resolves and immediately reopens the same thread
       await page.keyboard.press("r");
       await page.keyboard.press("u");
+      await page.keyboard.press("Escape");
+
+      // Then the thread is open again before either request completes
+      await expect(
+        page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }),
+      ).not.toHaveAttribute("data-resolved", "");
     } finally {
       held.resolve();
+      await activity(page, "Activity: Saved").waitFor();
     }
-    await activity(page, "Activity: Saved").waitFor();
-
-    // Then the final server state follows the reader's latest intent
-    expect(resolutionWrites).toEqual([
-      { id: "thread-1", resolved: true },
-      { id: "thread-1", resolved: false },
-    ]);
   });
 
   test("reopening the modal retains a pending optimistic change", async () => {
@@ -786,8 +786,8 @@ test.describe("File comments", () => {
     );
     await page.keyboard.press("r");
     await refresh;
-    // The refresh belongs to the review, so the shell reports it behind the open modal.
-    await shellActivity(page, "Activity: 1 operation needs attention").waitFor();
+    // File comments shows the conversation's activity, including its failed refresh, while it is open.
+    await activity(page, "Activity: 1 operation needs attention").waitFor();
 
     // Then the server-acknowledged resolution stays collapsed
     await expect(

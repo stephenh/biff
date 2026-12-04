@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
-import type {
-  CommentAttachment,
-  GitHubReview,
-  LocalReview,
-  PullRequestStatus,
-  StackPosition,
-} from "../shared/types";
+import type { GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
 import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
@@ -19,7 +13,7 @@ import { GitHubCommentThread } from "./GitHubCommentThread";
 import { GitHubViewer } from "./GitHubViewer";
 import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
-import type { CommentSelection } from "./lineComments";
+import type { CommentSelection, LineThread } from "./lineComments";
 import { LinkedLocalReview, LocalReviewOptions } from "./LocalReviewOptions";
 import { useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
@@ -27,10 +21,12 @@ import { ReviewProgressTarget } from "./ReviewProgress";
 import { ActiveTime } from "./ActiveTime";
 import { backgroundSaves } from "./optimisticSave";
 import { backgroundWrite } from "./backgroundWrite";
-import { buildDiscussionThreads, buildThreads, saveThreadResolution } from "./githubCommentThreads";
+import {
+  buildDiscussionThreads,
+  buildThreads,
+  resolveConversationThread,
+} from "./githubCommentThreads";
 import { useConversation } from "./useConversation";
-import { useOptimisticSave } from "./useOptimisticSave";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
 import { PullRequestStack } from "./PullRequestStack";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
@@ -86,6 +82,7 @@ export function WorkspaceReviewView(props: {
     | "commentContent"
     | "activeCommentId"
     | "onResolveComment"
+    | "commentScopes"
     | "onReadComment"
     | "onOpenComments"
     | "onOpenFollowUpThread"
@@ -251,6 +248,7 @@ export function WorkspaceReviewView(props: {
               activeCommentId={local.activeThreadId}
               onReadComment={local.markRead}
               onResolveComment={local.resolveThread}
+              commentScopes={[local.scope]}
               onOpenComments={data.identity ? local.open : undefined}
               onOpenFollowUpThread={(id) => {
                 if (id.startsWith("local:")) local.openFollowUp(id);
@@ -484,18 +482,12 @@ function PullRequestContent(props: {
       ),
     [conversation.data],
   );
-  const attachments = useOptimisticSave<CommentAttachment>(
-    `thread-anchors:${alias}`,
-    savedAttachments,
-  );
   const threads = useMemo(() => {
     const current = conversation.data
       ? {
           ...conversation.data,
           inline: conversation.data.inline.map((comment) => {
-            const attachment = comment.biffAttachment
-              ? attachments.value(String(comment.id), comment.biffAttachment)
-              : undefined;
+            const attachment = comment.biffAttachment;
             return attachment
               ? {
                   ...comment,
@@ -517,8 +509,6 @@ function PullRequestContent(props: {
     draftState.draft.comments,
     props.review.pr.head.sha,
     props.review.pr.base.sha,
-    attachments,
-    attachments.version,
   ]);
   const discussionThreads = useMemo(
     () => buildDiscussionThreads(conversation.data, threads, props.review.pr.user.login),
@@ -611,13 +601,10 @@ function PullRequestContent(props: {
     }
   }
 
-  /** Acknowledge the saved state before refreshing permissions, so a failed refresh is not a failed write. */
-  async function resolveComment(id: string, resolved: boolean, keys?: string[], complete = false) {
-    if (id.startsWith("local:")) {
-      await local.resolveThread(id, resolved, keys);
-      return;
-    }
-    await saveThreadResolution(props.pr, conversation, id, resolved, keys, complete);
+  /** Local threads and GitHub threads each save their resolution to their own owner. */
+  function resolveComment(thread: LineThread, resolved: boolean, complete = false) {
+    if (thread.id.startsWith("local:")) local.resolveThread(thread, resolved);
+    else resolveConversationThread(props.pr, conversation, thread, resolved, complete);
   }
 
   /** Carry exact or best-effort discussion navigation into the viewer without opening its composer. */
@@ -673,36 +660,45 @@ function PullRequestContent(props: {
     setActive(undefined);
   }
 
-  /** Move only Biff's attachment immediately; GitHub IDs, replies, and resolution remain unchanged. */
+  /**
+   * Move only Biff's attachment immediately; GitHub IDs, replies, and resolution remain unchanged.
+   *
+   * The server rejects the move if the attachment it holds is no longer the one shown here, such
+   * as after a move in another tab; the failure then reloads the conversation.
+   */
   function attachPublishedThread() {
     if (!active || reanchorGitHub === undefined) return;
     const id = reanchorGitHub;
-    const confirmed = savedAttachments.get(String(id));
-    if (!confirmed) return;
+    const expected = savedAttachments.get(String(id));
+    if (!expected) return;
     const location = {
       ...active.line,
       commitId: props.review.pr.head.sha,
       baseCommitId: props.review.pr.base.sha,
       matched: true,
     };
-    attachments.save(
-      String(id),
-      location,
-      confirmed,
-      async (next, previous) => {
+    conversation.mutate(
+      `Thread ${id} · ${location.path}:${location.line}`,
+      (current) =>
+        current && {
+          ...current,
+          inline: current.inline.map((comment) =>
+            comment.id === id ? { ...comment, biffAttachment: location } : comment,
+          ),
+        },
+      async () => {
         await trpc.pr.reanchorThread.mutate({
           pr: props.pr,
-          path: next.path,
-          line: next.line,
-          side: next.side,
-          commitId: next.commitId,
-          baseCommitId: next.baseCommitId,
+          path: location.path,
+          line: location.line,
+          side: location.side,
+          commitId: location.commitId,
+          baseCommitId: location.baseCommitId,
           githubId: id,
-          expected: previous,
+          expected,
         });
         conversation.refresh();
       },
-      `Thread ${id} · ${location.path}:${location.line}`,
     );
     setReanchorGitHub(undefined);
     setActive(undefined);
@@ -817,6 +813,7 @@ function PullRequestContent(props: {
         reads={reads}
         onClose={() => setActive(undefined)}
         onChanged={conversation.refresh}
+        onResolve={resolveComment}
         onReanchor={
           !readThread.kind && savedAttachments.has(String(readThread.comments[0].id))
             ? () => {
@@ -872,7 +869,6 @@ function PullRequestContent(props: {
           props.updateTarget,
         )}
       {local.content}
-      <BackgroundSaveStatus scope={`thread-anchors:${alias}`} />
       {reanchorId && (
         <p role="status">
           Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
@@ -910,6 +906,7 @@ function PullRequestContent(props: {
               else reads.markRead(thread);
             }}
             onResolveComment={resolveComment}
+            commentScopes={[conversation.activity, local.scope]}
             onOpenComments={openComments}
             onOpenFollowUpThread={openFollowUpThread}
             followUpThreadsReady={Boolean(conversation.data) && local.ready}

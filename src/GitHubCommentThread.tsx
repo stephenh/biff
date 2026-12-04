@@ -16,6 +16,7 @@ export function GitHubCommentThread(props: {
   reads: ReturnType<typeof useCommentReads>;
   onClose(): void;
   onChanged(): void;
+  onResolve?(thread: LineThread, resolved: boolean): void;
   onReanchor?(): void;
 }) {
   const replyTo = props.thread.kind ? undefined : props.thread.comments[0].id;
@@ -73,6 +74,7 @@ export function GitHubCommentThread(props: {
       onClose={props.onClose}
       onSaveComment={publish}
       onCommentChanged={props.onChanged}
+      onResolve={(resolved) => props.onResolve?.(props.thread, resolved)}
       onReanchor={props.onReanchor}
     />
   );

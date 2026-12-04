@@ -185,6 +185,19 @@ test.describe("integration", () => {
       "pr.reanchorThread": (input) => {
         if (state.rejectAnchor) throw new Error("Anchor save rejected");
         const comment = state.inline.find((entry) => entry.id === input.githubId)!;
+        // Like the server, reject a move from a tab that has not seen the current attachment.
+        const existing = comment.biffAttachment;
+        if (
+          !existing ||
+          existing.path !== input.expected.path ||
+          existing.side !== input.expected.side ||
+          existing.line !== input.expected.line ||
+          existing.commitId !== input.expected.commitId ||
+          existing.baseCommitId !== input.expected.baseCommitId
+        )
+          throw new Error(
+            "This thread's attachment changed in another tab. Reload before moving it.",
+          );
         comment.biffAttachment = {
           path: input.path,
           side: input.side,

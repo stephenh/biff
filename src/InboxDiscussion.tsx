@@ -38,7 +38,6 @@ export function InboxDiscussion(props: {
           path=""
           threads={[]}
           unreadOnly={props.unreadOnly}
-          saveScope={`thread-resolution:${alias}`}
           activityScope={metadata.activity}
           reviewOnly
           loading={metadata.loading}

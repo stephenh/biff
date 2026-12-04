@@ -28,7 +28,8 @@ export function FileComments(props: {
   files: CommentFile[];
   path: string;
   threads: LineThread[];
-  saveScope: string;
+  /** Activity scopes of the resources whose writes this dialog starts, such as resolving a thread. */
+  saveScopes?: (string | undefined)[];
   threadContent?: ReactNode;
   activeThreadId?: string;
   returnFocus?: HTMLElement | null;
@@ -45,7 +46,7 @@ export function FileComments(props: {
   onComplete?(thread: LineThread): void;
   onGoToCode?(line: CodeLocation): void;
   onReply(selection: CommentSelection): void;
-  onResolve?(id: string, resolved: boolean): void;
+  onResolve?(thread: LineThread, resolved: boolean): void;
   onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -167,7 +168,7 @@ export function FileComments(props: {
           ?.focus({ preventScroll: true });
       }
     }
-    props.onResolve(target.id, resolved);
+    props.onResolve(target, resolved);
   }
 
   /** Bind each action to its own thread, regardless of keyboard selection. */
@@ -361,7 +362,9 @@ export function FileComments(props: {
         {canGoToCode && (
           <button onClick={() => props.onGoToCode?.(codeLocation!)}>Go to code</button>
         )}
-        <BackgroundSaveStatus scope={props.saveScope} />
+        {props.saveScopes?.map((scope) => (
+          <BackgroundSaveStatus key={scope} scope={scope} />
+        ))}
         <BackgroundSaveStatus scope={props.publicationScope} />
       </div>
       <div className="file-comments-body" hidden={inThread}>

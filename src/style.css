@@ -2943,12 +2943,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
   font-size: 12px;
   padding: 3px 7px;
 }
-.thread-resolution {
-  margin-block: 12px;
-}
-.card-actions > .thread-resolution {
-  margin: 0;
-}
 .review-excerpt {
   white-space: pre-wrap;
   font-family: var(--biff-code-font);
