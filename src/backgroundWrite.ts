@@ -2,6 +2,11 @@ import { backgroundSaves } from "./optimisticSave";
 
 /** One write a feature sends without making the reader wait for it. */
 export interface BackgroundWrite {
+  /**
+   * Identifies the write's Activity entry. A later write with the same ID replaces the entry, so
+   * resubmitting the same review, or saving a draft again after a failure, shows one entry.
+   */
+  id?: string;
   /** The Activity scope that shows this write, so an open dialog can show its own failures. */
   scope: string;
   /** What the write does, for Activity, such as "Review src/app.ts". */
@@ -19,7 +24,7 @@ export interface BackgroundWrite {
  * that sends the same write again, until a retry succeeds.
  */
 export function backgroundWrite(write: BackgroundWrite): void {
-  const id = `${write.scope}:${crypto.randomUUID()}`;
+  const id = write.id ?? `${write.scope}:${crypto.randomUUID()}`;
   void attempt();
 
   /** Each attempt replaces this write's one Activity entry. */

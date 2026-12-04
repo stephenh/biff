@@ -2,7 +2,6 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { Conversation } from "../shared/types";
 import { latestVersion, useResource, resourceLabel } from "./api";
 import { commentPublications } from "./commentPublications";
-import { backgroundSaves } from "./optimisticSave";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -22,13 +21,9 @@ export function useConversation(pr: PullRequestRef) {
     (listener) => commentPublications.subscribe(listener),
     () => commentPublications.getSnapshot(),
   );
-  const saves = useSyncExternalStore(
-    (listener) => backgroundSaves.subscribe(listener),
-    () => backgroundSaves.getSnapshot(),
-  );
   const data = useMemo(
-    () => commentPublications.project(alias, resource.data, saves),
-    [alias, resource.data, version, saves],
+    () => commentPublications.project(alias, resource.data),
+    [alias, resource.data, version],
   );
   return { ...resource, data };
 }

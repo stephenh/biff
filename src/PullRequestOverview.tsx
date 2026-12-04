@@ -9,16 +9,19 @@ import { OverviewDialog } from "./OverviewDialog";
 import { Markdown } from "./Markdown";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { backgroundSaves } from "./optimisticSave";
+import { backgroundWrite } from "./backgroundWrite";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
 import { ActivityStatus } from "./ActivityStatus";
 import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
 
 interface ReviewIntent {
+  /** The submission's Activity entry ID. */
   id: string;
   scope: string;
   event: ReviewSubmission["event"];
   draft: ReviewDraft;
 }
+/** Submitted reviews by Activity entry ID, so a later success can retire a failure it covers. */
 const reviewIntents = new Map<string, ReviewIntent>();
 
 /** PR metadata and review submission stay separate from browsing comment threads. */
@@ -69,13 +72,14 @@ export function PullRequestOverview(props: {
       });
       const submission = await submissionId(alias, event, sent);
       const id = submission.id;
-      reviewIntents.set(`${scope}:${id}`, { id, scope, event, draft: sent });
-      backgroundSaves.submit(
+      const intent = { id: `${scope}:${id}`, scope, event, draft: sent };
+      reviewIntents.set(intent.id, intent);
+      // Resubmitting the same review reuses its submission ID, so it replaces a failed entry.
+      backgroundWrite({
+        id: intent.id,
         scope,
-        alias,
-        id,
-        `Submit review ${props.pullRequest.number}`,
-        async () => {
+        label: `Submit review ${props.pullRequest.number}`,
+        send: async () => {
           await props.draftState.flush();
           const result = await trpc.pr.submitReview.mutate({
             pr: props.pr,
@@ -84,7 +88,7 @@ export function PullRequestOverview(props: {
             submissionId: id,
           });
           props.draftState.acknowledge(sent, result.biffDraft);
-          acknowledgeCoveredReviews({ id, scope, event, draft: sent });
+          acknowledgeCoveredReviews(intent);
           try {
             if (localStorage.getItem(submission.key) === id)
               localStorage.removeItem(submission.key);
@@ -94,7 +98,7 @@ export function PullRequestOverview(props: {
           props.onSubmitted?.();
           window.dispatchEvent(new CustomEvent("biff-review-submitted", { detail: alias }));
         },
-      );
+      });
       props.onClose();
     } catch (error) {
       setError((error as Error).message);
@@ -271,7 +275,11 @@ export function PullRequestOverview(props: {
   );
 }
 
-/** A later successful review may cover an older failed attempt, but never different words or review outcomes. */
+/**
+ * A later successful review may cover an older failed attempt, but never different words or review outcomes.
+ *
+ * Retrying a covered failure would publish its comments a second time, so its Retry is removed.
+ */
 function acknowledgeCoveredReviews(published: ReviewIntent) {
   for (const [key, prior] of reviewIntents) {
     if (
@@ -288,7 +296,7 @@ function acknowledgeCoveredReviews(published: ReviewIntent) {
       )
     )
       continue;
-    backgroundSaves.acknowledgeFailed(prior.scope, prior.id);
+    backgroundSaves.acknowledgeFailed(prior.id);
     reviewIntents.delete(key);
   }
 }

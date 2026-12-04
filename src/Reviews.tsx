@@ -739,28 +739,19 @@ function PullRequestContent(props: {
         ? current.comments.map((entry) => (entry.id === reviewComment.id ? reviewComment : entry))
         : [...current.comments, reviewComment],
     }));
-    commentPublications.add(
-      alias,
-      requestId,
-      "inline",
-      {
-        ...line,
-        body: text,
-        user: { login: conversation.data?.viewer ?? "You" },
-        html_url: "",
-        commit_id: head,
-      },
-      reviewComment.id,
-    );
-    setActive(undefined);
-    active.onSubmitted?.();
-
-    backgroundSaves.submit(
-      `github-comments:${alias}`,
-      `${head}:${line.path}:${line.side}:${line.line}`,
-      requestId,
-      `Comment ${line.path}:${line.line}`,
-      async () => {
+    const viewer = conversation.data?.viewer ?? "You";
+    backgroundWrite({
+      id: `github-comments:${alias}:${requestId}`,
+      scope: `github-comments:${alias}`,
+      label: `Comment ${line.path}:${line.line}`,
+      send: async () => {
+        commentPublications.add(
+          alias,
+          requestId,
+          "inline",
+          { ...line, body: text, user: { login: viewer }, html_url: "", commit_id: head },
+          reviewComment.id,
+        );
         await draftState.flush();
         const result = await trpc.pr.postInlineComment.mutate({
           pr: props.pr,
@@ -781,7 +772,10 @@ function PullRequestContent(props: {
         });
         conversation.refresh();
       },
-    );
+      failed: () => commentPublications.fail(alias, requestId),
+    });
+    setActive(undefined);
+    active.onSubmitted?.();
   }
 
   /** Save a PR-side note to the same durable local discussion without a GitHub write. */
