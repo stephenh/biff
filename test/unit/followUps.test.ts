@@ -22,7 +22,7 @@ import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import type { ChangeIdentity } from "../../shared/progress";
 import type { LocalReview } from "../../shared/types";
-import type { ReviewThread } from "../../shared/localReview";
+import type { ReviewThread } from "../../shared/discussion";
 import { createCaller } from "../../server/trpc/router";
 
 const patch =

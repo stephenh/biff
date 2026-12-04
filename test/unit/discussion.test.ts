@@ -8,7 +8,7 @@ import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { Discussion } from "../../shared/discussion";
-import type { ReviewSession } from "../../shared/localReview";
+import type { ReviewSession } from "../../shared/reviewSession";
 import type { DiscussionComment, LocalReview } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "./apiClient";
@@ -1054,7 +1054,7 @@ describe("discussion", () => {
 
     // Then the browser's comment is available for delivery in the same discussion
     expect(refreshed).toMatchObject({
-      discussionScope: `jj/${snapshot.workspace.id}/${snapshot.progressScope}`,
+      reviewId: snapshot.identity!.id,
       acknowledged: 0,
       humanSequence: 1,
       threads: [

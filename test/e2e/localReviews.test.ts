@@ -8,7 +8,7 @@ import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import { runCommand } from "../../server/commands";
-import type { ReviewSession } from "../../shared/localReview";
+import type { ReviewSession } from "../../shared/reviewSession";
 import { forwardReview, type FeedbackPrompt } from "../../integrations/feedback";
 import { biffClient } from "../../bin/client";
 

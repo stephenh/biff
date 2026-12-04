@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin";
 import { resolve } from "node:path";
 import { runCommand } from "../server/commands";
 import { workspaceRoot } from "../server/workspaceRoot";
-import type { ReviewSession } from "../shared/localReview";
+import type { ReviewSession } from "../shared/reviewSession";
 import { biffClient, isUnreachable } from "../bin/client";
 import { forwardReview } from "./feedback";
 

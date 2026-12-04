@@ -49,6 +49,7 @@ describe("migrations", () => {
       { version: 32 },
       { version: 33 },
       { version: 34 },
+      { version: 35 },
     ]);
   });
 
@@ -123,6 +124,7 @@ describe("migrations", () => {
       { version: 32 },
       { version: 33 },
       { version: 34 },
+      { version: 35 },
       { version: 999 },
     ]);
   });
@@ -176,12 +178,14 @@ describe("migrations", () => {
 
   test("change-ID upgrades recover old bookmark-tip evidence from accepted snapshots", () => {
     // Given a version-20 database with an old local tip and its immutable capture
+    // (only the parts of migration 20 that later upgrades read or rename)
     const db = new Database(":memory:");
     try {
       createSchema(db);
       db.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
         INSERT INTO schema_migrations VALUES (19),(20);
         CREATE TABLE review_snapshots (id TEXT PRIMARY KEY,snapshot_json TEXT NOT NULL);
+        ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
         INSERT INTO reviews (id,local_workspace) VALUES ('local','workspace');
         INSERT INTO review_commits (id,review_id,commit_sha,bookmark_tip_position) VALUES (42,'local','old-head',0);`);
       db.query("INSERT INTO review_snapshots VALUES (?,?)").run(
@@ -456,6 +460,33 @@ describe("migrations", () => {
           .all()
           .map((column) => (column as { name: string }).name),
       ).toEqual(["id", "view", "state", "closed_at_ms", "archived_at_ms", "checked_at_ms"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the column-name upgrade keeps each local review's bookmark lookup", () => {
+    // Given a version-34 database, where the lookup column is still named scope
+    const db = new Database(":memory:");
+    const id = "a".repeat(64);
+    try {
+      createSchema(db);
+      migrate(db);
+      db.exec(`ALTER TABLE local_reviews RENAME COLUMN workspace_bookmark TO scope;
+        ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
+        DELETE FROM schema_migrations WHERE version=35;`);
+      // And a saved lookup for the main bookmark
+      ensureReview(db, `jj/ws1/${id}`, id);
+      db.query("INSERT INTO local_reviews (scope,review_id) VALUES (?,?)").run(
+        '["ws1","main"]',
+        id,
+      );
+      // When the upgrade runs
+      migrate(db);
+      // Then the lookup is kept under its new name
+      expect(db.query("SELECT workspace_bookmark,review_id FROM local_reviews").all()).toEqual([
+        { workspace_bookmark: '["ws1","main"]', review_id: id },
+      ]);
     } finally {
       db.close();
     }

@@ -16,7 +16,7 @@ import type {
   ReviewDraft,
   ReviewLine,
 } from "../shared/types";
-import type { ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
 import type { GitHub } from "./github";
 import type { Storage } from "./storage";
 import { recordPrHunks } from "./recordPrHunks";

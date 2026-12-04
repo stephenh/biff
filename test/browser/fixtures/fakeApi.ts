@@ -1,9 +1,8 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../../server/trpc/router";
-import type { Discussion } from "../../../shared/discussion";
+import type { Discussion, ReviewThread } from "../../../shared/discussion";
 import type { InboxQueue } from "../../../shared/inbox";
-import type { ReviewThread } from "../../../shared/localReview";
 import type {
   CachedRead,
   GitHubReview,

@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { discussionUpdates } from "../../server/discussionActions";
 import { updateDiscussion } from "../../server/discussionThreads";
 import { Storage } from "../../server/storage";
-import type { Discussion } from "../../shared/discussion";
-import type { ReviewThread } from "../../shared/localReview";
+import type { Discussion, ReviewThread } from "../../shared/discussion";
 
 describe("discussionUpdates", () => {
   const scope = "example/repo/1";

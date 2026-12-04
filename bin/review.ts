@@ -1,4 +1,4 @@
-import type { ReviewSession } from "../shared/localReview";
+import type { ReviewSession } from "../shared/reviewSession";
 import { runCommand } from "../server/commands";
 import { biffClient } from "./client";
 

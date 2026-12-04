@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { AgentSessions, appendMessage } from "../../server/agentSessions";
-import { updateDiscussion } from "../../server/discussionThreads";
+import { updateReviewDiscussion } from "../../server/discussionThreads";
 import { reviewIdentity } from "../../server/reviewStore";
 import { readSnapshot } from "../../server/reviewSnapshots";
 import type { LocalReview } from "../../shared/types";
-import type { ReviewThread } from "../../shared/localReview";
+import type { ReviewThread } from "../../shared/discussion";
 
 describe("agentSessions", () => {
   let storage: Storage;
@@ -128,7 +128,7 @@ describe("agentSessions", () => {
     const first = await sessions.start(captured, "first");
     const second = await sessions.start(captured, "second");
     // And a browser comment in the shared discussion
-    await updateDiscussion(storage, first.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, first.reviewId, (discussion) => {
       discussion.threads.push(thread("Feedback"));
     });
 
@@ -153,18 +153,18 @@ describe("agentSessions", () => {
   test("message edits and deletions advance feedback without copying message bodies", async () => {
     // Given delivered canonical feedback
     const session = await sessions.start(snapshot("workspace"), "conversation");
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, session.reviewId, (discussion) => {
       discussion.threads.push(thread("Original"));
     });
     await sessions.get(session.id);
     // And an edit delivered before deletion
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, session.reviewId, (discussion) => {
       discussion.threads[0].messages[0].body = "Revised";
     });
     const edited = await sessions.get(session.id);
 
     // When the browser deletes the last message
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, session.reviewId, (discussion) => {
       discussion.threads = [];
     });
     const deleted = await sessions.get(session.id);
@@ -177,7 +177,7 @@ describe("agentSessions", () => {
   test("finished sessions retain their historical discussion", async () => {
     // Given a finished conversation with feedback
     const session = await sessions.start(snapshot("workspace"), "conversation");
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, session.reviewId, (discussion) => {
       discussion.threads.push(thread("Original"));
     });
     const finished = await sessions.update(session.id, true, (current) => {
@@ -185,7 +185,7 @@ describe("agentSessions", () => {
     });
 
     // When the underlying shared discussion changes later
-    await updateDiscussion(storage, session.discussionScope!, (discussion) => {
+    await updateReviewDiscussion(storage, session.reviewId, (discussion) => {
       discussion.threads[0].messages[0].body = "Later edit";
     });
 
