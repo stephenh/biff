@@ -3,15 +3,12 @@ import { acceptSnapshot } from "./reviewSnapshots";
 import { prepareLocalReview } from "./localReview";
 import { localReview, recordPullRequest, commentReads } from "./reviewStore";
 import { readReviewDraft, acknowledgeReview } from "./reviewDrafts";
-import { followUps, followUpHunk, followUpThread } from "./followUps";
-import { updateDiscussion, readDiscussion } from "./discussionThreads";
-import { hunkApprovals, updateHunkApprovals, updateHunkApproval } from "./logicalHunks";
+import { updateDiscussion } from "./discussionThreads";
 import type { DraftComment, ReviewDraft, ReviewSubmission } from "../shared/types";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
 import type { Reviews } from "./reviews";
 import { reviewApi } from "./reviewApi";
-import type { ChangeIdentity } from "../shared/progress";
 import { discussionApi } from "./discussionApi";
 import { changeMessage } from "./commentEdits";
 import { commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
@@ -115,11 +112,11 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && ["progress", "comment-reads", "follow-ups"].includes(path[5]) && path.length === 6 && services.storage) {
+      if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "comment-reads" && path.length === 6 && services.storage) {
         if (!/^(?:[k-z]{32}|[a-f0-9]{64})$/.test(path[4])) throw new Error("Invalid review progress scope");
         if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
         if (method === "GET") await waitForReviewState(services.storage, `jj/${path[2]}/${path[4]}`);
-        return await (path[5] === "follow-ups" ? followUpsResponse : path[5] === "comment-reads" ? commentReadsResponse : progressResponse)(request, services.storage, `jj/${path[2]}/${path[4]}`);
+        return await commentReadsResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
       }
       if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "discussion" && path.length === 6 && services.storage) {
         if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
@@ -154,13 +151,12 @@ export function createApi(services: Services, publicOrigin?: string) {
           const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
           return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
         }
-        if (services.storage && method === "GET" && ["progress", "follow-ups", "discussion", "review-draft"].includes(action)) await waitForReviewState(services.storage, scope);
+        if (services.storage && method === "GET" && ["discussion", "review-draft"].includes(action)) await waitForReviewState(services.storage, scope);
         if (action === "track" && method === "POST" && services.inbox) {
           if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
           await services.inbox.track(repo, number);
           return json({ ok: true });
         }
-        if (action === "follow-ups" && services.storage) return await followUpsResponse(request, services.storage, `${repo.toLowerCase()}/${number}`, services.github, repo, number);
         if (action === "inbox" && method === "POST" && services.inbox) {
           if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
           return json(await services.inbox.save(`${repo.toLowerCase()}/${number}`, inboxAction(await readBody(request))));
@@ -173,11 +169,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         }
         if (action === "comment-reads" && services.storage) return await commentReadsResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
         if (action === "discussion" && services.storage) return await discussionApi(request, { scope: `${repo.toLowerCase()}/${number}`, repo, number }, services.storage, services.workspaces, services.github);
-        if (action === "progress" && services.storage) {
-          const response = await progressResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
-          if (method === "POST") services.githubViewedSync?.wake();
-          return response;
-        }
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
           return json(await services.github.contents(repo, number, text(body.head, "head"), text(body.base, "base"), text(body.path, "path"), text(body.oldPath, "oldPath"), body.single === true));
@@ -363,40 +354,6 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   return body as Record<string, unknown>;
 }
 
-/** Use the same durable change matching for PRs and JJ changes. */
-async function progressResponse(request: Request, storage: Storage, scope: string): Promise<Response> {
-  if (request.method === "GET") return json(await hunkApprovals(storage, scope));
-  if (request.method !== "POST") return failure("Method not allowed", 405);
-  const body = await readBody(request);
-  if (body.changes !== undefined) {
-    if (!Array.isArray(body.changes) || body.changes.length > 10000) throw new Error("Invalid progress changes");
-    const changes = body.changes.map((entry: unknown) => {
-      if (!entry || typeof entry !== "object") throw new Error("Invalid progress change");
-      const change = entry as Record<string, unknown>;
-      if (typeof change.reviewed !== "boolean") throw new Error("Invalid reviewed state");
-      const identity = changeIdentity(change.identity);
-      if (identity.kind === "file") throw new Error("Expected a hunk or metadata unit");
-      return { identity, reviewed: change.reviewed };
-    });
-    if (changes.some((change) => change.identity.path !== changes[0].identity.path)) throw new Error("Progress batch must belong to one file");
-    return json(await updateHunkApprovals(storage, scope, changes, text(body.head, "head")));
-  }
-  if (typeof body.reviewed !== "boolean") throw new Error("Invalid reviewed state");
-  const identity = changeIdentity(body);
-  if (body.blocks !== undefined && (identity.kind !== "file" || !Array.isArray(body.blocks) || body.blocks.length > 10000)) throw new Error("Invalid file changes");
-  const blocks = (body.blocks as unknown[] | undefined)?.map(changeIdentity) ?? [];
-  if (blocks.some((block) => block.path !== identity.path || block.kind === "file")) throw new Error("File changes must belong to this file");
-  return json(await updateHunkApproval(storage, scope, identity, body.reviewed, text(body.head, "head"), blocks));
-}
-
-/** Accept content identities without trusting browser-only navigation fields. */
-function changeIdentity(value: unknown): ChangeIdentity {
-  if (!value || typeof value !== "object") throw new Error("Invalid change identity");
-  const body = value as Record<string, unknown>;
-  if (typeof body.duplicate !== "boolean" || !Number.isSafeInteger(body.oldLine) || !Number.isSafeInteger(body.newLine) || Number(body.oldLine) < 0 || Number(body.newLine) < 0 || typeof body.hash !== "string" || !/^[a-f0-9]{64}$/.test(body.hash) || body.kind !== undefined && body.kind !== "file" && body.kind !== "metadata") throw new Error("Invalid change identity");
-  return { path: text(body.path, "path"), hash: body.hash, oldLine: Number(body.oldLine), newLine: Number(body.newLine), duplicate: body.duplicate, ...(body.kind ? { kind: body.kind as "file" | "metadata" } : {}) };
-}
-
 /** Validate review coordinates before forwarding them to GitHub. */
 function reviewSubmission(body: Record<string, unknown>): ReviewSubmission {
   if (!["COMMENT", "APPROVE", "REQUEST_CHANGES"].includes(String(body.event))) throw new Error("Invalid review action");
@@ -433,35 +390,6 @@ function positiveInteger(value: unknown, label: string): number {
 }
 function json(value: unknown): Response { return Response.json(value, { headers: { "Cache-Control": "no-store" } }); }
 function failure(error: string, status: number): Response { return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } }); }
-
-/** Store personal follow-ups without letting clients prune snapshots or invent thread identities. */
-async function followUpsResponse(request: Request, storage: Storage, scope: string, github?: GitHub, repo?: string, number?: string): Promise<Response> {
-  if (request.method === "GET") return json(followUps(storage, scope));
-  if (request.method !== "POST") return failure("Method not allowed", 405);
-  const body = await readBody(request);
-  if (typeof body.enabled !== "boolean") throw new Error("Invalid follow-up state");
-  if (body.type === "hunk") {
-    const identity = changeIdentity(body);
-    if (identity.kind) throw new Error("Follow-ups apply to hunks, not whole files");
-    const head = text(body.head, "head");
-    if (!/^[a-f0-9]{40,64}$/.test(head)) throw new Error("Invalid head");
-    return json(await followUpHunk(storage, scope, identity, head, body.enabled));
-  }
-  if (body.type !== "thread" || typeof body.id !== "string" || !/^(local:[a-f0-9-]{36}|github:\d+)$/.test(body.id)) throw new Error("Invalid thread follow-up");
-  const existing = followUps(storage, scope).find((item) => item.type === "thread" && item.id === body.id);
-  if (!body.enabled && existing?.type === "thread") return json(await followUpThread(storage, scope, existing, false));
-  if (body.id.startsWith("local:")) {
-    const discussion = await readDiscussion(storage, scope);
-    const thread = discussion.threads.find((entry) => `local:${entry.id}` === body.id);
-    if (!thread) throw new Error("Thread not found");
-    return json(await followUpThread(storage, scope, { type: "thread", id: body.id, location: thread.anchor, label: thread.messages[0]?.body.slice(0, 120) || "Local thread" }, body.enabled));
-  }
-  if (!github || !repo || !number) throw new Error("Open this thread in its PR");
-  const conversation = await github.conversation(repo, number);
-  const thread = conversation.inline.find((entry) => !entry.in_reply_to_id && `github:${entry.id}` === body.id);
-  if (!thread?.path) throw new Error("Thread not found");
-  return json(await followUpThread(storage, scope, { type: "thread", id: body.id, label: thread.body.slice(0, 120), location: { path: thread.path, line: thread.line ?? thread.original_line ?? 1, side: thread.side ?? "RIGHT" } }, body.enabled));
-}
 
 /** Accept only bounded personal-state commands, never arbitrary database fields. */
 function inboxAction(body: Record<string, unknown>): InboxAction {

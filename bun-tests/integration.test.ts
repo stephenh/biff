@@ -46,17 +46,38 @@ describe("integration", () => {
       return [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
     } });
     followUps = [];
-    await context.route("**/follow-ups", async (route) => {
-      if (route.request().method() === "POST") {
-        const update = route.request().postDataJSON();
-        followUps = followUps.filter((item) => item.type !== "hunk" || !matchesChange(item, update));
-        if (update.enabled) {
-          followUps.push({ ...update, source: "pr" });
-          state.progress = [...state.progress.filter((item) => !matchesChange(item, update)), { ...update, reviewedAt: new Date().toISOString() }];
+    Object.assign(api, {
+      "review.approvals": () => state.progress,
+      "review.saveApprovals": (input) => {
+        for (const change of input.changes) {
+          state.progress = state.progress.filter((entry) => !matchesChange(entry, change.identity));
+          if (change.reviewed) state.progress.push({ ...change.identity, head: input.head, reviewedAt: new Date().toISOString() });
         }
-      }
-      await route.fulfill({ contentType: "application/json", body: JSON.stringify(followUps) });
-    });
+        // GitHub's Viewed flag follows a PR file's saved approvals, as the server's background sync does.
+        if (input.changes.length && "repo" in input) {
+          const path = input.changes[0].identity.path;
+          if (state.rejectViewed) state.syncErrors = [{ path, error: "GitHub rejected this Viewed update" }];
+          else state.viewedFiles[path] = input.changes.every((change) => change.reviewed) ? "VIEWED" : "UNVIEWED";
+        }
+        return state.progress;
+      },
+      "review.followUps": () => followUps,
+      // Flagging a hunk also approves it, as the server does in one durable operation.
+      "review.setFollowUp": (input) => {
+        const target = input.target;
+        if (target.type === "thread") {
+          followUps = followUps.filter((item) => item.type !== "thread" || item.id !== target.id);
+          if (input.enabled) followUps.push({ type: "thread", id: target.id, label: target.id, location: { path: "", line: 1, side: "RIGHT" } });
+          return followUps;
+        }
+        followUps = followUps.filter((item) => item.type !== "hunk" || !matchesChange(item, target.identity));
+        if (input.enabled) {
+          followUps.push({ ...target.identity, type: "hunk", head: target.head, source: "pr" });
+          state.progress = [...state.progress.filter((item) => !matchesChange(item, target.identity)), { ...target.identity, head: target.head, reviewedAt: new Date().toISOString() }];
+        }
+        return followUps;
+      },
+    } satisfies Partial<ApiHandlers>);
     page = await context.newPage();
   });
   afterEach(async () => { await context.close(); });
@@ -648,10 +669,7 @@ describe("integration", () => {
 
   test("a failed completion save rolls back the approval without moving the reader", async () => {
     // Given progress writes fail but loading succeeds
-    await page.route("**/progress", async (route) => {
-      if (route.request().method() === "POST") await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Disk unavailable" }) });
-      else await route.fallback();
-    });
+    api["review.saveApprovals"] = () => { throw new Error("Disk unavailable"); };
     await page.goto(`${url}/pr/example/project/12`);
     await page.locator("[data-biff-focused]").waitFor();
     // When Space attempts to persist completion
@@ -2893,21 +2911,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   else if (url.pathname.endsWith("/track")) body = { ok: true };
   else if (url.pathname.endsWith("/comment-reads")) body = [];
   else if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
-  else if (url.pathname.endsWith("/progress")) {
-    if (route.request().method() === "POST") {
-      const update = route.request().postDataJSON();
-      for (const change of update.changes) {
-        state.progress = state.progress.filter((entry) => !matchesChange(entry, change.identity));
-        if (change.reviewed) state.progress.push({ ...change.identity, head: update.head, reviewedAt: new Date().toISOString() });
-      }
-      if (update.changes.length && url.pathname.includes("/github/")) {
-        const path = update.changes[0].identity.path;
-        if (state.rejectViewed) state.syncErrors = [{ path, error: "GitHub rejected this Viewed update" }];
-        else state.viewedFiles[path] = update.changes.every((change: { reviewed: boolean }) => change.reviewed) ? "VIEWED" : "UNVIEWED";
-      }
-    }
-    body = state.progress;
-  }
   else if (url.pathname.endsWith("/thread-anchor")) {
     const update = route.request().postDataJSON();
     if (state.rejectAnchor) { status = 400; body = { error: "Anchor save rejected" }; }

@@ -349,11 +349,11 @@ describe("gitWorkspaces", () => {
     await featureCommit();
     const workspace = await workspaces.add(repo);
     const review = await workspaces.review(workspace.id, "HEAD");
-    const api = createApi({ storage, workspaces, github: new GitHub() });
+    const caller = createCaller({ services: { storage, workspaces, github: new GitHub() } });
     // When its progress is read
-    const response = await api(new Request(`http://localhost/api/workspaces/${workspace.id}/changes/${review.progressScope}/progress`));
+    const approvals = caller.review.approvals({ workspace: workspace.id, review: review.progressScope! });
     // Then the API accepts the Git review scope
-    expect(response.status).toBe(200);
+    await expect(approvals).resolves.toEqual([]);
   });
 
   test("split-index working copies can be captured", async () => {
