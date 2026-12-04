@@ -6,10 +6,13 @@ import { Workspaces } from "../server/workspaces";
 import { PrActivity } from "../server/prActivity";
 import { isCommentResolved } from "../shared/commentActivity";
 import type { Conversation, DiscussionComment } from "../shared/types";
+import { PullRequestReads } from "../server/pullRequestReads";
+import { createCaller } from "../server/trpc/router";
 
 describe("prCommentResolutions", () => {
   let storage: Storage;
   let api: ReturnType<typeof createApi>;
+  let caller: ReturnType<typeof createCaller>;
   const url = "http://127.0.0.1:4567/api/github/pr/example/repo/1";
   const comments: DiscussionComment[] = [
     { id: 1, body: "Linear issue", user: { login: "linear-code[bot]" }, html_url: "" },
@@ -28,7 +31,10 @@ describe("prCommentResolutions", () => {
       if (args[2] === "graphql") return JSON.stringify([{ data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } }]);
       return JSON.stringify([args[2].includes("/issues/1/comments") ? comments : []]);
     });
-    api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const prReads = new PullRequestReads(storage, github);
+    api = createApi({ github, storage, workspaces: new Workspaces(storage), prReads });
+    // Resolution writes still go over HTTP; the saved conversation is read through its procedure.
+    caller = createCaller({ services: { github, storage, workspaces: new Workspaces(storage), prReads } });
   });
   afterEach(async () => { await storage.close(); });
 
@@ -46,8 +52,7 @@ describe("prCommentResolutions", () => {
     // When reopening it through Biff's API
     await api(new Request(`${url}/comment-resolution`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, resolved: false }) }));
     new PrActivity(storage.db).conversation("example/repo/1", { comments, inline: [], reviews: [] });
-    const response = await api(new Request(`${url}/conversation`));
-    const conversation = await response.json() as Conversation;
+    const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
 
     // Then the saved reopen overrides its automatic default
     expect(conversation.comments.map(isCommentResolved)).toEqual([false, true, true, false]);
@@ -57,8 +62,7 @@ describe("prCommentResolutions", () => {
     // Given an unresolved human comment
     // When resolving it through Biff's API
     await api(new Request(`${url}/comment-resolution`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 4, resolved: true }) }));
-    const response = await api(new Request(`${url}/conversation`));
-    const conversation = await response.json() as Conversation;
+    const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
 
     // Then fetching the conversation returns the durable choice
     expect(conversation.comments.find((comment) => comment.id === 4)?.biffResolved).toBe(true);

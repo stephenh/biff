@@ -36,7 +36,6 @@ test.describe("Historical diff", () => {
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/review")) return route.fulfill({ json: { pr: { number: 1, title: "History", body: "", html_url: "https://github.com/example/repo/pull/1", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [], patch: currentPatch } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "history", closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });

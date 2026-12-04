@@ -3,11 +3,12 @@ import type { Conversation } from "../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
-import { mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("File comments", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let conversation: Conversation;
   let resolutionWrites: { id: string; resolved: boolean }[];
   let commentReads: string[];
@@ -34,7 +35,6 @@ test.describe("File comments", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "File comments fixture", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch };
       else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/conversation")) json = conversation;
       else if (path.endsWith("/thread")) {
         const body = route.request().postDataJSON() as { id: string; resolved: boolean; keys: string[]; action?: string };
         const root = conversation.inline.find((comment) => !comment.in_reply_to_id && comment.reviewThread?.id === body.id)!;
@@ -53,7 +53,7 @@ test.describe("File comments", () => {
       else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });
-    await mockApi(page);
+    api = await mockApi(page, { "pr.conversation": () => cachedRead(conversation) });
     await page.goto("/pr/example/repo/1");
     await page.getByRole("button", { name: /^Comments \(/ }).waitFor();
     await page.locator("[data-biff-focused]").waitFor();
@@ -589,11 +589,11 @@ test.describe("File comments", () => {
 
   test("a refresh failure does not roll back an acknowledged save", async () => {
     // Given the resolution can save but its follow-up refresh will fail
-    await page.route("**/conversation", (route) => route.fulfill({ status: 503, json: { error: "Refresh unavailable" } }));
+    api["pr.conversation"] = () => { throw new Error("Refresh unavailable"); };
     await page.getByRole("button", { name: "Comments (3)", exact: true }).click();
 
     // When the resolution is acknowledged and the refresh fails
-    const refresh = page.waitForResponse((response) => response.url().endsWith("/conversation") && response.status() === 503);
+    const refresh = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.conversation") && !response.ok());
     await page.keyboard.press("r");
     await refresh;
     await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).waitFor();

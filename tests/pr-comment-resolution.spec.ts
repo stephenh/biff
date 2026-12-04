@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR } from "./inbox-fixture";
-import { mockApi } from "./fixtures/mockApi";
+import { cachedRead, mockApi } from "./fixtures/mockApi";
 
 test.describe("PR comment resolution", () => {
   let browser: Browser;
@@ -22,16 +22,7 @@ test.describe("PR comment resolution", () => {
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 1 }] } });
-      if (path.endsWith("/metadata")) return route.fulfill({ json: { title: "My change", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: {
-        viewer: "me", reviews: [], inline: [], comments: [
-          { id: 1, body: "Linear issue", user: { login: "linear-code[bot]" }, html_url: "" },
-          { id: 2, body: "Audit passed", user: { login: "homebound-team-bot" }, html_url: "" },
-          { id: 3, body: "Preview deployed", user: { login: "homebound-team-bot" }, html_url: "" },
-          { id: 4, body: "Human question", user: { login: "alice" }, html_url: "" },
-        ].map((comment) => ({ ...comment, biffResolved: choices.get(comment.id) })),
-      } });
       if (path.endsWith("/comment-resolution")) {
         const body = route.request().postDataJSON() as { id: number; resolved: boolean };
         await hold;
@@ -43,7 +34,17 @@ test.describe("PR comment resolution", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    await mockApi(page, {
+      "pr.metadata": () => cachedRead({ number: 1, title: "My change", body: "", html_url: "", state: "open", draft: false, user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
+      "pr.conversation": () => cachedRead({
+        viewer: "me", reviews: [], inline: [], comments: [
+          { id: 1, body: "Linear issue", user: { login: "linear-code[bot]" }, html_url: "" },
+          { id: 2, body: "Audit passed", user: { login: "homebound-team-bot" }, html_url: "" },
+          { id: 3, body: "Preview deployed", user: { login: "homebound-team-bot" }, html_url: "" },
+          { id: 4, body: "Human question", user: { login: "alice" }, html_url: "" },
+        ].map((comment) => ({ ...comment, biffResolved: choices.get(comment.id) })),
+      }),
+    });
     await page.goto("/prs");
     await page.getByRole("button", { name: "1 unread threads on PR 1", exact: true }).click();
     await page.locator(".file-comment-card").first().waitFor();

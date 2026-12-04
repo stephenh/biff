@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { PullRequestStatus } from "../shared/types";
-import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("PR header status", () => {
   let browser: Browser;
@@ -19,17 +19,15 @@ test.describe("PR header status", () => {
     failedCheckRequests = 0;
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/status")) return route.fulfill({ json: status });
       if (path.endsWith("/review")) return route.fulfill({ json: {
         pr: { number: 22, title: "Expose the review API", body: "", state: "open", user: { login: "author" }, head: { sha: draft.commitId, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
       } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: draft });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "review" }, threads: [], version: 0 } });
       return route.fulfill({ json: null });
     });
-    api = await mockApi(page, { "pr.failedChecks": () => {
+    api = await mockApi(page, { "pr.status": () => cachedRead(status), "pr.failedChecks": () => {
       failedCheckRequests++;
       return [
         { name: "CircleCI / tests", url: "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123" },
@@ -52,7 +50,7 @@ test.describe("PR header status", () => {
   test("another reviewer's approval uses a blue check", async () => {
     // Given the PR is approved by someone else
     status = { ...status, reviewDecision: "APPROVED", approvers: ["other"] };
-    const loaded = page.waitForResponse("**/status");
+    const loaded = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.status"));
 
     // When its header status finishes loading
     await page.goto("/pr/example/repo/22");
@@ -75,7 +73,7 @@ test.describe("PR header status", () => {
 
   test("passing CI has no failure indicator", async () => {
     // Given successful checks
-    const loaded = page.waitForResponse("**/status");
+    const loaded = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.status"));
     await page.goto("/pr/example/repo/22");
 
     // When the status response arrives
@@ -109,7 +107,7 @@ test.describe("PR header status", () => {
 
   test("an unavailable status does not block the PR review", async () => {
     // Given GitHub status is unavailable
-    await page.route("**/status", (route) => route.fulfill({ status: 500, json: { error: "Status unavailable" } }));
+    api["pr.status"] = () => { throw new Error("Status unavailable"); };
 
     // When the PR is opened
     await page.goto("/pr/example/repo/22");

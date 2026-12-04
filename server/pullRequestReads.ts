@@ -1,4 +1,4 @@
-import type { Conversation, PullRequest, PullRequestStatus, PullRequestSync } from "../shared/types";
+import type { CachedRead, Conversation, PullRequest, PullRequestStatus, PullRequestSync } from "../shared/types";
 import type { GitHub } from "./github";
 import type { Storage } from "./storage";
 import { PrActivity } from "./prActivity";
@@ -9,8 +9,10 @@ import { conversationActivity } from "../shared/commentActivity";
 import { reconcileFollowUpThreads } from "./followUps";
 import { invalidateSinceReview } from "./sinceReview";
 
-type Resource = "metadata" | "status" | "conversation";
-type Snapshot = PullRequest | PullRequestStatus | Conversation;
+/** Each cached PR projection and the snapshot type it serves. */
+export interface CachedSnapshots { metadata: PullRequest; status: PullRequestStatus; conversation: Conversation }
+type Resource = keyof CachedSnapshots;
+type Snapshot = CachedSnapshots[Resource];
 interface Row {
   metadata_json: string | null; metadata_refreshed_at_ms: number | null; status_refreshed_at_ms: number | null;
   conversation_refreshed_at_ms: number | null; status_viewer: string | null; conversation_viewer: string | null; refresh_attempted_at_ms: number | null; refresh_error: string | null;
@@ -25,7 +27,7 @@ export class PullRequestReads {
   constructor(private storage: Storage, private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation" | "threadSync">, private now: () => number = Date.now) {}
 
   /** Read only committed SQLite state; an uncached resource is explicitly pending, never empty. */
-  async read(repo: string, number: string, resource: Resource, force = false): Promise<Response> {
+  async read<R extends Resource>(repo: string, number: string, resource: R, force = false): Promise<CachedRead<CachedSnapshots[R]>> {
     const viewer = await this.github.viewerLogin();
     const scope = `${repo.toLowerCase()}/${number}`;
     const row = this.storage.db.query<Row, [string]>("SELECT * FROM prs WHERE id=?").get(scope);
@@ -45,7 +47,8 @@ export class PullRequestReads {
     const coolingDown = error && this.now() - (row?.refresh_attempted_at_ms ?? failure?.at ?? 0) < interval;
     if (force || due && !coolingDown) this.refresh(repo, number);
     const sync: PullRequestSync = { updatedAt: updatedAt ?? null, refreshing: this.pending.has(scope), ...(error ? { error } : {}) };
-    return Response.json({ ...data, sync }, { status: data ? 200 : 202, headers: { "Cache-Control": "no-store" } });
+    // The branches above choose the snapshot by `resource`, which TypeScript cannot follow through `R`.
+    return { ...(data ? { data: data as CachedSnapshots[R] } : {}), sync };
   }
 
   /** Coalesce tabs and retry requests; the next local poll sees the committed result. */

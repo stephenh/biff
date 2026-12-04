@@ -46,8 +46,7 @@ test.describe("Review update notice", () => {
           draft = { ...incoming, version: (draft.version ?? 0) + 1 };
         }
         json = { ...draft, currentHead: head, currentBase: base };
-      } else if (path.endsWith("/status")) json = { reviewDecision: "REVIEW_REQUIRED", checks: "Passing" };
-      else if (path.endsWith("/conversation")) json = { comments: [], inline: [], reviews: [], viewer: "me" };
+      }
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, version: 0, threads: [] };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });

@@ -3,8 +3,19 @@ import { waitForReviewState } from "../reviewReconciliation";
 import { readSinceReview } from "../sinceReview";
 import { procedure, router } from "./init";
 import { PullRequestRef, requireStorage, reviewScope } from "./refs";
-import type { FailedCheck, MentionUser, StackPosition } from "../../shared/types";
+import type { ApiContext } from "./init";
+import type { PullRequestReads } from "../pullRequestReads";
+import { TRPCError } from "@trpc/server";
+import type { CachedRead, Conversation, FailedCheck, MentionUser, PullRequest, PullRequestStatus, StackPosition } from "../../shared/types";
 import type { SinceReview } from "../../shared/sinceReview";
+
+/**
+ * A PR whose saved projection the browser polls.
+ *
+ * `refresh` asks the shared background refresh to run now. It never waits for GitHub: the
+ * answer is the saved snapshot with `sync.refreshing`, and later polls see the result.
+ */
+const CachedPullRequestRead = PullRequestRef.merge({ "refresh?": "boolean" });
 
 /** Procedures scoped to one GitHub PR. */
 export const prRouter = router({
@@ -19,6 +30,15 @@ export const prRouter = router({
     return options.ctx.services.github.mentionUsers(options.input.repo, String(options.input.number), options.input.query);
   }),
 
+  /** Review decision, approvers, and CI summary from SQLite, refreshed from GitHub in the background. */
+  status: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequestStatus>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "status", options.input.refresh === true)),
+
+  /** Title, description, and branches from SQLite, refreshed from GitHub in the background. */
+  metadata: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<PullRequest>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "metadata", options.input.refresh === true)),
+
+  /** Comments, reviews, and threads from SQLite, refreshed from GitHub in the background. */
+  conversation: procedure.input(CachedPullRequestRead).query((options): Promise<CachedRead<Conversation>> => prReads(options.ctx).read(options.input.repo, String(options.input.number), "conversation", options.input.refresh === true)),
+
   /** Hunks added or kept since the reader's last submitted review, once shared reconciliation settles. */
   sinceReview: procedure.input(PullRequestRef).query(async (options): Promise<SinceReview> => {
     const storage = requireStorage(options.ctx);
@@ -29,3 +49,9 @@ export const prRouter = router({
     return readSinceReview(storage.db, scope, viewer);
   }),
 });
+
+/** The one PullRequestReads per server, which coalesces refreshes and cooldowns across tabs. */
+function prReads(ctx: ApiContext): PullRequestReads {
+  if (!ctx.services.prReads) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Saved PR reads are unavailable" });
+  return ctx.services.prReads;
+}

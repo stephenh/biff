@@ -8,6 +8,7 @@ import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import { PullRequestReads } from "../server/pullRequestReads";
+import { createCaller } from "../server/trpc/router";
 
 describe("commentActivity", () => {
   it("persists bot receipts alongside existing human receipts", async () => {
@@ -56,7 +57,7 @@ describe("commentActivity", () => {
 
     try {
       // When the background refresh admitted by the cold read imports the bot messages
-      await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/conversation"));
+      await createCaller({ services: { github, workspaces: new Workspaces(storage), storage, prReads } }).pr.conversation({ repo: "example/repo", number: 1 });
       await prReads.drain();
       const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/comment-reads"));
 

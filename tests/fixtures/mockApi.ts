@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../server/trpc/router";
+import type { CachedRead } from "../../shared/types";
 
 /** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
 type Procedures = { [Entry in ProcedureEntries<AppRouter["_def"]["record"]> as Entry[0]]: Entry[1] };
@@ -22,6 +23,10 @@ export const defaultApi: ApiHandlers = {
   "pr.stack": () => null,
   "pr.failedChecks": () => [],
   "pr.mentions": () => [],
+  "pr.status": () => cachedRead({ reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
+  "pr.metadata": (input) => cachedRead({ number: input.number, title: "Fixture PR", body: "", html_url: `https://github.com/${input.repo}/pull/${input.number}`, state: "open", draft: false,
+    user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
+  "pr.conversation": () => cachedRead({ viewer: "me", comments: [], inline: [], reviews: [] }),
   "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
   "review.activeTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
   "review.recordActiveTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
@@ -31,6 +36,11 @@ export const defaultApi: ApiHandlers = {
   // Like the server: a PR's lifetime names its PR; a local one has no link until one is discovered.
   "review.identity": (input) => ({ id: "f".repeat(64), closed: false, ...("repo" in input ? { pr: `${input.repo.toLowerCase()}/${input.number}` } : {}) }),
 };
+
+/** A saved PR projection that is fresh and not refreshing, as the server answers once GitHub has been read. */
+export function cachedRead<T>(data: T): CachedRead<T> {
+  return { data, sync: { updatedAt: Date.now(), refreshing: false } };
+}
 
 /**
  * Answer the browser's tRPC calls from typed handlers, falling back to `defaultApi`.

@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { stackPosition, type StackPullRequest } from "../server/prStack";
-import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import type { PullRequestStatus } from "../shared/types";
 
 const pulls = [
   { number: 11, title: "Add the storage layer" },
@@ -15,6 +16,8 @@ test.describe("PR stack navigation", () => {
   let page: Page;
   let forked: boolean;
   let api: ApiHandlers;
+  let statuses: Map<number, PullRequestStatus>;
+  const neutralStatus: PullRequestStatus = { reviewDecision: "REVIEW_REQUIRED", checks: "Passing" };
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.afterAll(async () => { await browser.close(); });
   test.afterEach(async () => { await page.close(); });
@@ -29,13 +32,13 @@ test.describe("PR stack navigation", () => {
         pr: { ...entries.find((pr) => pr.number === number), user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } },
         commit: "all", commits: [], patch: "",
       } });
-      if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion") && new URL(route.request().url()).searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "stack-fixture" }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
-    api = await mockApi(page, { "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
+    statuses = new Map();
+    api = await mockApi(page, { "pr.status": (input) => cachedRead(statuses.get(input.number) ?? neutralStatus), "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
   });
 
   test("one click reveals every PR title", async () => {
@@ -254,7 +257,7 @@ test.describe("PR stack navigation", () => {
 
   test("another reviewer's approval uses the title's blue check", async () => {
     // Given another reviewer approved a neighboring PR
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", approvers: ["other"], checks: "Passing" } }));
+    statuses.set(11, { reviewDecision: "REVIEW_REQUIRED", approvers: ["other"], checks: "Passing" });
     await page.goto("/pr/example/repo/22");
 
     // When the stack is opened
@@ -266,7 +269,7 @@ test.describe("PR stack navigation", () => {
 
   test("the current PR reuses my title approval", async () => {
     // Given my approval on the current PR
-    await page.route("**/22/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, checks: "Passing" } }));
+    statuses.set(22, { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, checks: "Passing" });
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -278,25 +281,25 @@ test.describe("PR stack navigation", () => {
 
   test("neighbor status requests wait until the stack opens", async () => {
     // Given a closed stack and observable neighbor status requests
-    const requests: string[] = [];
-    await page.route("**/status", (route) => {
-      requests.push(new URL(route.request().url()).pathname);
-      return route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", checks: "Passing" } });
-    });
+    const requests: number[] = [];
+    api["pr.status"] = (input) => {
+      requests.push(input.number);
+      return cachedRead(neutralStatus);
+    };
 
     // When the PR and its title status have loaded without opening the stack
-    const loaded = page.waitForResponse("**/22/status");
+    const loaded = page.waitForResponse((response) => response.url().includes("/api/trpc/pr.status"));
     await page.goto("/pr/example/repo/22");
     await loaded;
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).waitFor();
 
     // Then only the current title requested status
-    expect(requests).toEqual(["/api/github/pr/example/repo/22/status"]);
+    expect(requests).toEqual([22]);
   });
 
   test("failed checks are actionable without navigating away from the current PR", async () => {
     // Given failing CI on a neighboring PR
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" } }));
+    statuses.set(11, { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" });
     api["pr.failedChecks"] = (input) => input.number === 11 ? [{ name: "Tests", url: "https://ci.example/tests" }] : [];
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
@@ -322,7 +325,7 @@ test.describe("PR stack navigation", () => {
 
   test("pending re-review takes precedence over the old approval in the stack", async () => {
     // Given a neighboring PR requested another review after my approval
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, viewerReReviewRequested: true, checks: "Passing" } }));
+    statuses.set(11, { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, viewerReReviewRequested: true, checks: "Passing" });
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -334,8 +337,8 @@ test.describe("PR stack navigation", () => {
 
   test("approval checks stay aligned whether CI is failing or passing", async () => {
     // Given approvals on two PRs, only one of which has failing CI
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["other"], checks: "Passing" } }));
-    await page.route("**/22/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, checks: "Failing" } }));
+    statuses.set(11, { reviewDecision: "APPROVED", approvers: ["other"], checks: "Passing" });
+    statuses.set(22, { reviewDecision: "APPROVED", approvers: ["me"], viewerHasApproved: true, checks: "Failing" });
     await page.goto("/pr/example/repo/22");
 
     // When the stack shows both statuses
@@ -351,8 +354,8 @@ test.describe("PR stack navigation", () => {
 
   test("CI crosses stay aligned whether a PR has an approval or not", async () => {
     // Given two failing PRs, only one of which has an approval
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" } }));
-    await page.route("**/22/status", (route) => route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" } }));
+    statuses.set(11, { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" });
+    statuses.set(22, { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" });
     await page.goto("/pr/example/repo/22");
 
     // When both failing statuses are visible in the stack
@@ -369,10 +372,11 @@ test.describe("PR stack navigation", () => {
   test("loading status does not change the space available for a PR title", async () => {
     // Given a neighboring PR whose status request is held
     const release = Promise.withResolvers<void>();
-    await page.route("**/11/status", async (route) => {
+    api["pr.status"] = async (input) => {
+      if (input.number !== 11) return cachedRead(neutralStatus);
       await release.promise;
-      await route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" } });
-    });
+      return cachedRead({ reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" });
+    };
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     const link = page.locator(".pr-stack-row > a").first();
@@ -451,7 +455,7 @@ test.describe("PR stack navigation", () => {
   test("progress follows the PR details before the status columns", async () => {
     // Given a neighboring PR with reviewed hunks and approval
     api["pr.stack"] = () => ({ position: 2, total: 3, pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 3, total: 7 } })) });
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" } }));
+    statuses.set(11, { reviewDecision: "APPROVED", approvers: ["other"], checks: "Failing" });
     await page.goto("/pr/example/repo/22");
 
     // When the stack opens with status loaded
@@ -476,7 +480,7 @@ test.describe("PR stack navigation", () => {
 
   test("CI buttons keep their own keyboard focus outline", async () => {
     // Given failing CI on a neighboring PR
-    await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" } }));
+    statuses.set(11, { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" });
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     await page.keyboard.press("ArrowUp");
