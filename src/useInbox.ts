@@ -13,6 +13,8 @@ export function useInbox(view: QueueView, archived = false) {
   const key = `${view}:${archived}`;
   const [saved, setSaved] = useState<{ key: string; queue?: InboxQueue; error?: string }>();
   const loader = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  // A load that started before an optimistic update would show the old state, so updates retire it.
+  const sequence = useRef(0);
   const queue = saved?.key === key ? saved.queue : undefined;
   const error = saved?.key === key ? (saved.error ?? "") : "";
   const reload = useCallback(function reload() {
@@ -26,23 +28,35 @@ export function useInbox(view: QueueView, archived = false) {
     retry: () => void loader.current(true),
   });
 
+  /** Show a change before the server has it; the next load shows what the server saved. */
+  const update = useCallback(
+    function update(change: (queue: InboxQueue) => InboxQueue) {
+      sequence.current++;
+      setSaved((previous) =>
+        previous?.key === key && previous.queue
+          ? { ...previous, queue: change(previous.queue) }
+          : previous,
+      );
+    },
+    [key],
+  );
+
   useEffect(() => {
     let cancelled = false;
-    let sequence = 0;
     const controller = new AbortController();
 
     /** Keep visible rows during refreshes and reject responses from obsolete requests or tabs. */
     async function load(force = false) {
-      const current = ++sequence;
+      const current = ++sequence.current;
       try {
         const queue = force
           ? await trpc.inbox.refresh.mutate({ view, archived }, { signal: controller.signal })
           : await trpc.inbox.queue.query({ view }, { signal: controller.signal });
-        if (!cancelled && current === sequence) {
+        if (!cancelled && current === sequence.current) {
           setSaved({ key, queue });
         }
       } catch (cause) {
-        if (!cancelled && current === sequence)
+        if (!cancelled && current === sequence.current)
           setSaved((previous) => ({
             key,
             queue: previous?.key === key ? previous.queue : undefined,
@@ -62,5 +76,5 @@ export function useInbox(view: QueueView, archived = false) {
   }, [view, archived]);
   useResourceEvents(reload, "biff-comment-reads", 3000);
 
-  return { data: queue, error, reload, refresh: () => loader.current(true) };
+  return { data: queue, error, reload, update, refresh: () => loader.current(true) };
 }

@@ -731,7 +731,7 @@ test.describe("Line comments", () => {
     await expect(reply).toHaveValue("j k");
     expect(readKeys).toEqual([]);
   });
-  test("reading another comment retains a failed earlier acknowledgement", async () => {
+  test("a failed acknowledgement stays retryable after reading another comment", async () => {
     // Given two unread messages and a first receipt that fails
     threads[0].messages.push({
       id: "second",
@@ -752,12 +752,17 @@ test.describe("Line comments", () => {
     await page.keyboard.press("Space");
     await activity(page, /Activity: .*attention/).waitFor();
 
-    // When the next comment is read after connectivity recovers
+    // And the next comment is read after connectivity recovers
     fail = false;
     await page.keyboard.press("Space");
+    await expect.poll(() => readKeys).toEqual(["local:second"]);
 
-    // Then the newer save retains the failed receipt as well
-    await expect.poll(() => readKeys).toEqual(["local:first", "local:second"]);
+    // When the failed receipt is retried from Activity
+    await activity(page, /Activity: .*attention/).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+
+    // Then both messages are read
+    await expect.poll(() => [...readKeys].sort()).toEqual(["local:first", "local:second"]);
   });
   test("Space in the list reads every message and advances before the save completes", async () => {
     // Given a multi-message thread followed by a second thread

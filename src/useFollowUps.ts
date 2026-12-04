@@ -1,9 +1,7 @@
-import { useRef } from "react";
 import type { FollowUp } from "../shared/followUps";
 import type { ChangeIdentity } from "../shared/progress";
 import { matchesChange } from "../shared/progress";
 import { useResource, resourceLabel } from "./api";
-import { useSaveFeedback } from "./useSaveFeedback";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
@@ -23,31 +21,25 @@ export function useFollowUps(review?: ReviewRef) {
       : null,
   );
   const saved = resource.data;
-  const scope = `follow-up:${alias}`;
-  const { busy, setBusy, setError } = useSaveFeedback(scope, "Save follow-up", retry);
-  const writing = useRef(false);
-  const lastWrite = useRef<FollowUpWrite>(undefined);
   useResourceEvents(resource.refreshQuiet, review ? "biff-follow-ups" : undefined);
 
-  /** Publish only after the server has committed the follow-up and any accompanying completion. */
-  async function save(write: FollowUpWrite): Promise<boolean> {
-    if (!review || writing.current) return false;
-    writing.current = true;
-    lastWrite.current = write;
-    setBusy(true);
-    setError("");
-    try {
-      resource.setData(await trpc.review.setFollowUp.mutate({ review, ...write }));
-      notifyResource("biff-follow-ups");
-      notifyResource("biff-progress");
-      return true;
-    } catch (cause) {
-      setError((cause as Error).message);
-      return false;
-    } finally {
-      writing.current = false;
-      setBusy(false);
-    }
+  /**
+   * Show the flag change now and save it in the background.
+   *
+   * Flagging a hunk also approves it on the server, so progress reloads once the save lands.
+   */
+  function save(write: FollowUpWrite, label: string) {
+    if (!review) return;
+    resource.mutate(
+      label,
+      (current) => flagged(current ?? [], write, review),
+      async () => {
+        const items = await trpc.review.setFollowUp.mutate({ review, ...write });
+        notifyResource("biff-follow-ups");
+        notifyResource("biff-progress");
+        return items;
+      },
+    );
   }
 
   function hasHunk(block: ChangeIdentity) {
@@ -59,20 +51,18 @@ export function useFollowUps(review?: ReviewRef) {
     );
   }
   function hunk(block: ChangeIdentity, head: string, enabled: boolean) {
-    return save({ enabled, target: { type: "hunk", identity: block, head } });
+    save(
+      { enabled, target: { type: "hunk", identity: block, head } },
+      `${enabled ? "Follow up" : "Clear follow-up"} · ${block.path}`,
+    );
   }
   function thread(id: string, enabled: boolean) {
-    return save({ enabled, target: { type: "thread", id } });
-  }
-  /** Replay an explicit set operation, or reload when the failure preceded any edit. */
-  function retry() {
-    if (lastWrite.current !== undefined) void save(lastWrite.current);
+    save({ enabled, target: { type: "thread", id } }, enabled ? "Follow up" : "Clear follow-up");
   }
   return {
     items: saved ?? [],
     ready: saved !== undefined,
-    busy,
-    scope,
+    scope: resource.activity,
     activity: resource.activity,
     hasHunk,
     hasThread,
@@ -85,4 +75,31 @@ export function useFollowUps(review?: ReviewRef) {
 interface FollowUpWrite {
   enabled: boolean;
   target: FollowUpTarget;
+}
+
+/**
+ * The flags after one change, as far as the browser can tell before the server answers.
+ *
+ * A new thread flag needs the thread's label and location, which only the server has; it appears with the answer.
+ */
+function flagged(items: FollowUp[], write: FollowUpWrite, review: ReviewRef): FollowUp[] {
+  const target = write.target;
+  if (target.type === "thread") {
+    const others = items.filter(
+      (item) =>
+        item.type !== "thread" ||
+        (item.id !== target.id && `github:${item.githubId}` !== target.id),
+    );
+    return write.enabled ? items : others;
+  }
+  const others = items.filter(
+    (item) => item.type !== "hunk" || !matchesChange(item, target.identity),
+  );
+  if (!write.enabled) return others;
+  const { path, hash, oldLine, newLine, duplicate } = target.identity;
+  const source = "repo" in review ? "pr" : "local";
+  return [
+    ...others,
+    { type: "hunk", path, hash, oldLine, newLine, duplicate, head: target.head, source },
+  ];
 }

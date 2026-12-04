@@ -19,6 +19,7 @@ export function InboxDiscussion(props: {
   item: InboxPR;
   view: "overview" | "comments";
   unreadOnly: boolean;
+  onMarkReviewed(head: string): void;
   onClose(): void;
 }) {
   const pr = { repo: props.item.repository.nameWithOwner, number: props.item.number };
@@ -65,6 +66,7 @@ export function InboxDiscussion(props: {
       pr={pr}
       pullRequest={metadata.data}
       status={props.item.activity}
+      onMarkReviewed={props.onMarkReviewed}
       onClose={props.onClose}
     />
   ) : (
@@ -82,6 +84,7 @@ function InboxOverview(props: {
   pr: PullRequestRef;
   pullRequest: PullRequest;
   status?: PullRequestStatus;
+  onMarkReviewed(head: string): void;
   onClose(): void;
 }) {
   const draftState = useReviewDraft(
@@ -95,6 +98,7 @@ function InboxOverview(props: {
       pullRequest={props.pullRequest}
       status={props.status}
       draftState={draftState}
+      onMarkReviewed={props.onMarkReviewed}
       onClose={props.onClose}
     />
   );

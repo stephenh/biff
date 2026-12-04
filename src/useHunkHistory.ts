@@ -1,8 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useRef } from "react";
 import { changeKey, matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { SeenHunks } from "../shared/hunkHistory";
 import { useResource, resourceLabel } from "./api";
-import { useOptimisticSave } from "./useOptimisticSave";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -10,7 +9,7 @@ import { trpc } from "./trpc";
 /**
  * Retain encountered identities without coupling cursor movement to saves or review completion.
  *
- * The shared queue keeps encounter saves and retries alive after the viewer unmounts.
+ * Encounter saves, and Retry for a failed one, outlive the viewer that sent them.
  */
 export function useHunkHistory(
   review: ReviewRef | undefined,
@@ -29,12 +28,8 @@ export function useHunkHistory(
         }
       : null,
   );
-  const scope = `seen:${alias}`;
-  const saved = useMemo(
-    () => new Map((resource.data?.hunks ?? []).map((unit) => [changeKey(unit), true])),
-    [resource.data],
-  );
-  const queue = useOptimisticSave(scope, saved);
+  // A failed encounter is not resent on every cursor move; its Activity entry offers Retry.
+  const sent = useRef(new Set<string>());
 
   useEffect(() => {
     if (!alias) return;
@@ -50,24 +45,28 @@ export function useHunkHistory(
     };
   }, [alias, resource.refresh, resource.refreshQuiet]);
 
-  /** Failed encounters keep their retry receipt instead of retrying on every renderer callback. */
+  /** Record the first encounter of each hunk; polling picks up what the server stored. */
   function see(identity: ChangeIdentity) {
     if (!review || !head) return;
-    const key = changeKey(identity);
-    const confirmed = (resource.data?.hunks ?? []).some((unit) => matchesChange(unit, identity));
-    if (queue.intent(key, confirmed)) return;
-    queue.save(
-      key,
-      true,
-      confirmed,
+    const key = `${head}:${base}:${changeKey(identity)}`;
+    if (sent.current.has(key)) return;
+    if ((resource.data?.hunks ?? []).some((unit) => matchesChange(unit, identity))) return;
+    sent.current.add(key);
+    resource.mutate(
+      `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`,
+      (current) =>
+        current && {
+          ...current,
+          hunks: [
+            ...current.hunks,
+            { ...identity, seenAt: new Date().toISOString(), present: true },
+          ],
+        },
       async () => {
-        // The queue retains this acknowledgement until polling catches up. A focus save
-        // must not replace an in-flight summary containing other historical hunks.
         await trpc.review.seeHunk.mutate({ review, identity, head, base });
       },
-      `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`,
     );
   }
 
-  return { ...resource, scope, see, query };
+  return { ...resource, scope: resource.activity, see, query };
 }

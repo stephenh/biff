@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useActivity } from "./activity";
+import { backgroundWrite } from "./backgroundWrite";
 import type { CachedRead, PullRequestSync } from "../shared/types";
 import type { ReviewRef } from "../server/trpc/refs";
 
@@ -51,6 +52,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   const reconcile = useRef(options.reconcile);
   reconcile.current = options.reconcile;
   const updates = useRef(0);
+  const writes = useRef(0);
   const quiet = useRef(false);
   const force = useRef(false);
 
@@ -92,6 +94,34 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       setVersion((current) => current + 1);
     },
     [identity],
+  );
+
+  /**
+   * Show `update` now and send the write without making the reader wait.
+   *
+   * The server's answer replaces the shown data, unless a newer write to this resource started
+   * meanwhile; that write's answer is the newer one. A failure reloads the server's data and stays
+   * in Activity with a Retry, which shows `update` again and resends.
+   */
+  const mutate = useCallback(
+    function mutate(
+      label: string,
+      update: (current: T | undefined) => T | undefined,
+      send: () => Promise<T | void>,
+    ) {
+      backgroundWrite({
+        scope: `load:${key}`,
+        label,
+        send: async () => {
+          setData(update);
+          const write = ++writes.current;
+          const result = await send();
+          if (result !== undefined && write === writes.current) setData(result);
+        },
+        failed: refreshQuiet,
+      });
+    },
+    [identity, setData, refreshQuiet],
   );
 
   useEffect(() => {
@@ -192,7 +222,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     window.addEventListener("biff-reconciliation-retry", retryReconciliation);
     return () => window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
   }, [key, state.error]);
-  return { ...visible, setData, refresh, refreshQuiet, activity, version };
+  return { ...visible, setData, mutate, refresh, refreshQuiet, activity, version };
 }
 
 /** Explicit server revisions take precedence over fetch, stream, and mutation arrival order. */

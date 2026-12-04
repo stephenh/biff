@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useResource, resourceLabel } from "./api";
 import type { LineThread } from "./lineComments";
-import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
@@ -30,74 +29,41 @@ export function useCommentReads(
           load: receiptsApi.load,
         },
   );
-  const key = receiptsApi?.key;
-  const [saved, setSaved] = useState<{ key: string; keys: string[] }>();
-  const scope = `comment-reads:${key}`;
+  // A parent's snapshot can carry receipts this hook has not read yet.
   const known = useMemo(
-    () =>
-      new Set([
-        ...(resource.data ?? []),
-        ...(receipts ?? []),
-        ...(saved && saved.key === key ? saved.keys : []),
-      ]),
-    [resource.data, receipts, saved, key],
+    () => new Set([...(resource.data ?? []), ...(receipts ?? [])]),
+    [resource.data, receipts],
   );
-  const values = useMemo(
-    () =>
-      new Map(
-        threads.map((thread) => [
-          thread.id,
-          JSON.stringify(messageKeys(thread).filter((key) => known.has(key))),
-        ]),
-      ),
-    [threads, known],
-  );
-  const queue = useOptimisticSave(scope, values);
 
-  useEffect(() => {
-    if (key && resource.data)
-      setSaved((previous) => ({
-        key,
-        keys: [...new Set([...(previous?.key === key ? previous.keys : []), ...resource.data!])],
-      }));
-  }, [key, resource.data]);
-
-  useResourceEvents(resource.refreshQuiet, key ? "biff-comment-reads" : undefined, 15000);
+  useResourceEvents(resource.refreshQuiet, receiptsApi ? "biff-comment-reads" : undefined, 15000);
 
   /** Snapshot exact displayed IDs: a reply arriving during this save remains unread. */
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
     if (!receiptsApi) return;
-    const keys = JSON.stringify([
-      ...new Set([
-        ...JSON.parse(queue.intent(thread.id, values.get(thread.id) ?? "[]")),
-        ...selected.filter((key) => messageKeys(thread).includes(key)),
-      ]),
-    ]);
-    queue.save(
-      thread.id,
-      keys,
-      values.get(thread.id) ?? "[]",
-      async (snapshot) => {
-        await receiptsApi.save(JSON.parse(snapshot));
-        notifyResource("biff-comment-reads");
-      },
+    const keys = selected.filter((key) => messageKeys(thread).includes(key));
+    resource.mutate(
       `Read ${thread.location.path}:${thread.location.line}`,
+      (current) => [...new Set([...(current ?? []), ...keys])],
+      async () => {
+        const saved = await receiptsApi.save(keys);
+        notifyResource("biff-comment-reads");
+        return saved;
+      },
     );
   }
 
   const annotated = useMemo(
     () =>
       threads.map((thread) => {
-        const read = new Set<string>([...known, ...JSON.parse(queue.value(thread.id, "[]"))]);
-        const unreadKeys = messageKeys(thread).filter((key) => !read.has(key));
+        const unreadKeys = messageKeys(thread).filter((key) => !known.has(key));
         return { ...thread, unreadCount: unreadKeys.length, unreadKeys };
       }),
-    [threads, known, queue, queue.version],
+    [threads, known],
   );
   return {
     threads: annotated,
     markRead,
-    scope,
+    scope: resource.activity,
     activity: resource.activity,
     error: resource.error,
   };

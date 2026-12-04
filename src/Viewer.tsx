@@ -946,24 +946,14 @@ export function Viewer(props: ViewerProps) {
     } else if (progress.save(currentBlock, true)) nextUnreviewed(1, [currentBlock]);
   }
 
-  /** Flag and complete atomically before advancing; clearing a flag leaves completion alone. */
-  async function followUpChange() {
-    if (
-      !currentBlock ||
-      !props.progressHead ||
-      !followUps.ready ||
-      followUps.busy ||
-      !progress.ready ||
-      !sourceReady
-    )
+  /** Flagging also completes the hunk on the server, so advance past it now; clearing a flag leaves completion alone. */
+  function followUpChange() {
+    if (!currentBlock || !props.progressHead || !followUps.ready || !progress.ready || !sourceReady)
       return;
     if (isImportOnly(currentBlock, fileImportGroups)) return;
     const enabled = !followUps.hasHunk(currentBlock);
-    const version = navigationVersion.current;
-    if (await followUps.hunk(currentBlock, props.progressHead, enabled)) {
-      progress.retry();
-      if (enabled && navigationVersion.current === version) nextUnreviewed(1, [currentBlock]);
-    }
+    followUps.hunk(currentBlock, props.progressHead, enabled);
+    if (enabled) nextUnreviewed(1, [currentBlock]);
   }
 
   /** Open thread discussions even when their original diff coordinates are now outdated. */
@@ -1773,7 +1763,7 @@ export function Viewer(props: ViewerProps) {
         if (!event.repeat) void yankLine();
       } else if (event.key === "!" && props.review) {
         event.preventDefault();
-        if (!event.repeat) void followUpChange();
+        if (!event.repeat) followUpChange();
       } else if ((event.key === "N" || event.key === "P") && props.review) {
         event.preventDefault();
         if (!event.repeat) moveFollowUp(event.key === "N" ? 1 : -1);
@@ -2170,12 +2160,10 @@ export function Viewer(props: ViewerProps) {
                   </button>
                   <button
                     aria-label="Clear follow-up"
-                    disabled={followUps.busy}
                     onClick={() => {
-                      if (target.item.type === "thread")
-                        void followUps.thread(target.item.id, false);
+                      if (target.item.type === "thread") followUps.thread(target.item.id, false);
                       else if (props.progressHead)
-                        void followUps.hunk(target.item, props.progressHead, false);
+                        followUps.hunk(target.item, props.progressHead, false);
                     }}
                   >
                     Clear

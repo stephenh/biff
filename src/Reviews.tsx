@@ -26,6 +26,7 @@ import { useCommentReads } from "./useCommentReads";
 import { ReviewProgressTarget } from "./ReviewProgress";
 import { ActiveTime } from "./ActiveTime";
 import { backgroundSaves } from "./optimisticSave";
+import { backgroundWrite } from "./backgroundWrite";
 import { buildDiscussionThreads, buildThreads, saveThreadResolution } from "./githubCommentThreads";
 import { useConversation } from "./useConversation";
 import { useOptimisticSave } from "./useOptimisticSave";
@@ -326,6 +327,22 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     };
   }, [alias]);
 
+  /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
+  function markReviewed(head: string) {
+    const version = status.data?.newChangesVersion;
+    if (!status.data?.viewerNewChanges || version === undefined) return;
+    status.setData((current) => current && { ...current, viewerNewChanges: false });
+    // The overview reports this write under the scope the inbox uses for the same action.
+    backgroundWrite({
+      scope: "review-changes",
+      label: `Mark changes reviewed · ${repository} #${props.number}`,
+      send: async () => {
+        await trpc.inbox.acknowledgeChanges.mutate({ pr, head, version });
+      },
+      failed: status.refreshQuiet,
+    });
+  }
+
   return (
     <SearchControlTarget.Provider value={searchControlTarget}>
       <ReviewProgressTarget.Provider value={reviewProgressTarget}>
@@ -405,6 +422,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
               panelOpen={panelOpen}
               onClosePanel={() => setPanelOpen(undefined)}
               onReviewSubmitted={status.refresh}
+              onMarkReviewed={markReviewed}
             />
           )}
         </section>
@@ -428,6 +446,7 @@ function PullRequestContent(props: {
   panelOpen?: "overview" | "comments";
   onClosePanel(): void;
   onReviewSubmitted(): void;
+  onMarkReviewed(head: string): void;
 }) {
   const alias = reviewAlias(props.pr);
   const draftState = useReviewDraft(props.pr, props.review.pr.head.sha, props.review.pr.base.sha);
@@ -925,6 +944,7 @@ function PullRequestContent(props: {
           pullRequest={props.review.pr}
           status={props.status}
           onClose={props.onClosePanel}
+          onMarkReviewed={props.onMarkReviewed}
           draftState={draftState}
           onSubmitted={() => {
             conversation.refresh();

@@ -1,7 +1,6 @@
 import type { PullRequestStatus } from "../shared/types";
 import { FailedChecks } from "./FailedChecks";
 import { newChangesLabel } from "../shared/pullRequestStatus";
-import { useReviewChanges } from "./useReviewChanges";
 
 const reReviewLabel = "Re-review requested · you previously approved";
 
@@ -11,10 +10,7 @@ export function PullRequestStatusIndicators(props: {
   repository: string;
   number: string | number;
 }) {
-  const status = useReviewChanges(
-    { repo: props.repository, number: Number(props.number) },
-    props.status,
-  ).status;
+  const status = props.status;
   if (!status) return null;
   const approved =
     status.viewerHasApproved ||

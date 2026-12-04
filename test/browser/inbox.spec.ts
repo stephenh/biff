@@ -42,6 +42,11 @@ test.describe("Personal PR inbox", () => {
         if (change.action === "undo") pr.personal = receipts.get(change.token)!;
         return { item: pr, undo: token, previous };
       },
+      // Like the server, the next queue read reflects the acknowledgment.
+      "inbox.acknowledgeChanges": (input) => {
+        const pr = items.find((entry) => entry.number === input.pr.number)!;
+        if (pr.activity) pr.activity = { ...pr.activity, viewerNewChanges: false };
+      },
     });
   });
 
@@ -598,8 +603,8 @@ test.describe("Personal PR inbox", () => {
     ).toHaveText("New changes · you previously approved · Approved by @me");
   });
 
-  test("acknowledged new changes stay out of Todo while the inbox snapshot catches up", async () => {
-    // Given new changes as the PR's only Todo reason and a stale inbox snapshot
+  test("acknowledged new changes stay out of Todo after the inbox reloads", async () => {
+    // Given new changes as the PR's only Todo reason
     items[0].needsReview = false;
     items[0].activity = {
       ...items[0].activity!,
@@ -623,7 +628,7 @@ test.describe("Personal PR inbox", () => {
     await page.getByLabel("Actions for PR 1", { exact: true }).click();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
-    // When acknowledgment succeeds, the overview closes, and the old snapshot is fetched again
+    // When acknowledgment succeeds, the overview closes, and the inbox reloads
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
     await page
       .getByRole("dialog")
@@ -635,7 +640,7 @@ test.describe("Personal PR inbox", () => {
     await page.keyboard.press("Escape");
     await refreshed;
 
-    // Then projections of optimistic state cannot resurrect acknowledged work
+    // Then the reloaded queue keeps the acknowledged PR out of Todo
     await expect(page.locator('[data-pr-id="example/repo/1"]')).toHaveCount(0);
   });
 

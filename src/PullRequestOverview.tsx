@@ -12,7 +12,6 @@ import { backgroundSaves } from "./optimisticSave";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
 import { ActivityStatus } from "./ActivityStatus";
 import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
-import { useReviewChanges, reviewChangesScope } from "./useReviewChanges";
 
 interface ReviewIntent {
   id: string;
@@ -28,6 +27,8 @@ export function PullRequestOverview(props: {
   pullRequest: PullRequest;
   status?: PullRequestStatus;
   draftState: ReviewDraftState;
+  /** Acknowledge new changes in Biff only; whoever owns `status` hides the pill immediately. */
+  onMarkReviewed(head: string): void;
   onClose(): void;
   onSubmitted?(): void;
   onReanchor?(id: string): void;
@@ -52,7 +53,6 @@ export function PullRequestOverview(props: {
   );
   const stale = !props.draftState.loaded;
   const included = draft.comments.filter((comment) => !comment.needsReanchoring);
-  const changes = useReviewChanges(props.pr, props.status);
 
   /** Each review action submits the same draft with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
@@ -127,7 +127,7 @@ export function PullRequestOverview(props: {
       />
       <BackgroundSaveStatus scope={props.draftState.scope} />
       <BackgroundSaveStatus scope={scope} />
-      <BackgroundSaveStatus scope={reviewChangesScope} />
+      <BackgroundSaveStatus scope="review-changes" />
       <section className="review-compose">
         <h3>Your review</h3>
         {olderDrafts.length > 0 && (
@@ -249,11 +249,11 @@ export function PullRequestOverview(props: {
               </svg>
               Request changes
             </button>
-            {changes.status?.viewerNewChanges && (
+            {props.status?.viewerNewChanges && (
               <button
                 aria-label="Mark Reviewed"
                 title="Acknowledge new changes in Biff without submitting to GitHub"
-                onClick={() => changes.markReviewed(props.pullRequest.head.sha, props.onSubmitted)}
+                onClick={() => props.onMarkReviewed(props.pullRequest.head.sha)}
               >
                 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path d="m4 8 2.5 2.5L12 5" />
