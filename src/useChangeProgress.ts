@@ -11,18 +11,19 @@ import { identifyChanges, identifyMetadata, type ChangeBlock } from "../shared/c
 import { useResource, resourceLabel } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
-import { reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Preview per-file batches immediately; shared queues retain writes and retry across navigation. */
-export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, head?: string) {
-  const ref = endpoint ? reviewRef(endpoint) : undefined;
+export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef, head?: string) {
+  const alias = review && reviewAlias(review);
   const resource = useResource<ReviewedChange[]>(
-    ref
+    review
       ? {
-          key: `${endpoint}/progress`,
-          label: resourceLabel("Load review progress", ref),
-          load: (signal) => trpc.review.approvals.query({ review: ref }, { signal }),
+          key: `${alias}/progress`,
+          label: resourceLabel("Load review progress", review),
+          load: (signal) => trpc.review.approvals.query({ review }, { signal }),
         }
       : null,
   );
@@ -32,7 +33,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
   const saved = resource.data;
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<{ block: ChangeBlock; reviewed: boolean }>();
-  const scope = `progress:${endpoint}`;
+  const scope = `progress:${alias}`;
   const units = useMemo(() => [...blocks, ...metadata], [blocks, metadata]);
   const values = useMemo(
     () =>
@@ -56,7 +57,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
   useEffect(() => {
     let active = true;
     setIdentified(false);
-    if (endpoint)
+    if (review)
       void identifyChanges(files)
         .then(async (result) => {
           const extra = await identifyMetadata(files, head);
@@ -72,9 +73,9 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
     return () => {
       active = false;
     };
-  }, [files, endpoint, head]);
+  }, [files, alias, head]);
   // Local and PR URLs differ even when their durable review is shared.
-  useResourceEvents(resource.refreshQuiet, endpoint ? "biff-progress" : undefined);
+  useResourceEvents(resource.refreshQuiet, review ? "biff-progress" : undefined);
 
   const reviewed = useMemo(() => {
     /** Carry unique approvals across line shifts while respecting duplicate coordinates. */
@@ -139,7 +140,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
     value: boolean,
     label = `Review ${path}`,
   ): boolean {
-    if (!ref || !head || !saved || !identified) return false;
+    if (!review || !head || !saved || !identified) return false;
     const confirmed = values.get(path) ?? "[]";
     const current = new Map<string, boolean>(JSON.parse(queue.intent(path, confirmed)));
     for (const unit of changed) current.set(changeKey(unit), value);
@@ -163,7 +164,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
             );
           })
           .map((identity) => ({ identity, reviewed: desired.get(changeKey(identity)) ?? false }));
-        const records = await trpc.review.saveApprovals.mutate({ review: ref, head, changes });
+        const records = await trpc.review.saveApprovals.mutate({ review, head, changes });
         // Different files save independently; a full response must not undo another file's acknowledgement.
         resource.setData((previous) => [
           ...(previous ?? []).filter((record) => record.path !== path),

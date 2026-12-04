@@ -5,18 +5,20 @@ import { Viewer, type ViewerProps } from "./Viewer";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Display backend-owned GitHub synchronization; browser navigation cannot abandon its retries. */
-export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
-  const ref = requirePullRequestRef(props.endpoint);
+export function GitHubViewer(props: ViewerProps & { pr: PullRequestRef }) {
+  const pr = props.pr;
+  const alias = reviewAlias(pr);
   const resource = useResource<ViewedFiles>({
-    key: `${props.endpoint}/viewed`,
-    label: resourceLabel("Read GitHub Viewed status", ref),
-    load: (signal) => trpc.pr.viewed.query({ pr: ref }, { signal }),
+    key: `${alias}/viewed`,
+    label: resourceLabel("Read GitHub Viewed status", pr),
+    load: (signal) => trpc.pr.viewed.query({ pr }, { signal }),
   });
-  const scope = `viewed-sync:${props.endpoint}`;
+  const scope = `viewed-sync:${alias}`;
   const saved = useMemo(() => new Map<string, number>(), []);
   const saves = useOptimisticSave(scope, saved);
 
@@ -28,7 +30,7 @@ export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
       window.clearInterval(timer);
       updates.close();
     };
-  }, [props.endpoint]);
+  }, [alias]);
 
   /** Retry the durable server job; report acknowledgement separately from loading fresh status. */
   function retry() {
@@ -37,7 +39,7 @@ export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
       Date.now(),
       0,
       async () => {
-        const result = await trpc.pr.retryViewedSync.mutate({ pr: ref });
+        const result = await trpc.pr.retryViewedSync.mutate({ pr });
         resource.refresh();
         if (result?.syncError) throw new Error(result.syncError);
         if (result?.syncErrors?.length)
@@ -67,12 +69,7 @@ export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
         />
       ))}
       <BackgroundSaveStatus scope={scope} />
-      <Viewer
-        {...props}
-        historicalEndpoint={props.endpoint}
-        sinceReviewEndpoint={props.endpoint}
-        viewedFiles={resource.data?.files}
-      />
+      <Viewer {...props} review={pr} historical viewedFiles={resource.data?.files} />
     </>
   );
 }

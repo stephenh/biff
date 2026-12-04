@@ -16,8 +16,9 @@ import { useOptimisticSave } from "./useOptimisticSave";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
 import { PullRequestStatusIndicators, reviewLabel } from "./PullRequestStatusIndicators";
-import { reviewChangesKey, reviewChangesScope, reviewChangesValue } from "./useReviewChanges";
-import { inboxPullRequestRef } from "./reviewRefs";
+import { reviewChangesScope, reviewChangesValue } from "./useReviewChanges";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 const filters: InboxFilter[] = ["todo", "waiting", "follow-ups", "snoozed", "archived", "all"];
@@ -86,7 +87,7 @@ function InboxView() {
     () =>
       new Map(
         resource.data?.items.map((pr) => [
-          reviewChangesKey(`/api/github/pr/${pr.id}`),
+          reviewAlias(pullRequestRef(pr)),
           reviewChangesValue(pr.activity),
         ]),
       ),
@@ -105,10 +106,8 @@ function InboxView() {
           ...pr.activity,
           viewerNewChanges: Boolean(
             pr.activity.viewerNewChanges &&
-            changes.value(
-              reviewChangesKey(`/api/github/pr/${pr.id}`),
-              reviewChangesValue(pr.activity),
-            ) < (pr.activity.newChangesVersion ?? 0),
+            changes.value(reviewAlias(pullRequestRef(pr)), reviewChangesValue(pr.activity)) <
+              (pr.activity.newChangesVersion ?? 0),
           ),
         }
       : undefined;
@@ -286,7 +285,7 @@ function InboxView() {
       JSON.stringify(pr.personal),
       async (value) => {
         const result = await trpc.inbox.triage.mutate({
-          pr: inboxPullRequestRef(pr.id),
+          pr: pullRequestRef(pr),
           change: { action: "set", personal: JSON.parse(value) },
         });
         // Every triage command except undo returns its own undo token.
@@ -314,7 +313,7 @@ function InboxView() {
       JSON.stringify(current.personal),
       async () => {
         await trpc.inbox.triage.mutate({
-          pr: inboxPullRequestRef(undo.id),
+          pr: pullRequestRef(current),
           change: { action: "undo", token: undo.token },
         });
         void resource.reload();
@@ -715,7 +714,7 @@ function InboxView() {
       {discussion && (
         <InboxDiscussion
           key={discussion.pr.id}
-          pr={{
+          item={{
             ...discussion.pr,
             activity: activities.get(discussion.pr.id) ?? discussion.pr.activity,
           }}
@@ -790,4 +789,9 @@ function age(timestamp: number) {
       : minutes < 1440
         ? `${Math.floor(minutes / 60)}h ago`
         : `${Math.floor(minutes / 1440)}d ago`;
+}
+
+/** The PR an inbox row shows, as procedures name it. */
+function pullRequestRef(item: InboxPR): PullRequestRef {
+  return { repo: item.repository.nameWithOwner, number: item.number };
 }

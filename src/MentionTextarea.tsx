@@ -11,11 +11,12 @@ import type { MentionUser } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { completeMention, mentionAtCaret } from "./mentions";
-import { pullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 interface Props {
-  endpoint: string;
+  pr: PullRequestRef;
   label: string;
   value: string;
   placeholder?: string;
@@ -44,12 +45,11 @@ export function MentionTextarea(props: Props) {
   const token = focused ? mentionAtCaret(props.value, selection.start, selection.end) : undefined;
   const key = token ? `${token.start}:${token.end}:${token.query}` : "";
   const open = Boolean(token && key !== dismissed);
-  // Only PRs have repository users to mention; local reviews never ask.
-  const pr = pullRequestRef(props.endpoint);
+  const pr = props.pr;
   const resource = useResource<MentionUser[]>(
-    open && search !== null && pr
+    open && search !== null
       ? {
-          key: `${props.endpoint}/mentions?q=${encodeURIComponent(search)}`,
+          key: `${reviewAlias(pr)}/mentions?q=${encodeURIComponent(search)}`,
           label: resourceLabel("Find repository users", pr),
           load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }),
         }

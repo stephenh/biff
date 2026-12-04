@@ -8,7 +8,7 @@ import { prCommentProcedures } from "./prComments";
 import { prDraftProcedures } from "./prDrafts";
 import { prFileProcedures } from "./prFiles";
 import { procedure, router } from "./init";
-import { findReviewId, PullRequestRef, reviewAlias } from "./refs";
+import { findReviewId, PullRequestRef, requestAlias } from "./refs";
 import type {
   CachedRead,
   Conversation,
@@ -148,7 +148,7 @@ export const prRouter = router({
     .input(type({ pr: PullRequestRef }))
     .query(async (options): Promise<SinceReview> => {
       const storage = options.ctx.services.storage;
-      const pr = await reviewAlias(options.ctx, options.input.pr);
+      const pr = await requestAlias(options.ctx, options.input.pr);
       await waitForReviewState(storage, pr);
       const viewer = await options.ctx.services.github.viewerLogin();
       registerReviewChanges(storage.db, pr, viewer);

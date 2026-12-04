@@ -1,5 +1,7 @@
 import type { InboxPR } from "../shared/inbox";
 import type { PullRequest, PullRequestStatus } from "../shared/types";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { useResource, resourceLabel } from "./api";
 import { OverviewDialog } from "./OverviewDialog";
 import { PullRequestOverview } from "./PullRequestOverview";
@@ -14,23 +16,17 @@ import { trpc } from "./trpc";
 
 /** Load PR metadata without fetching or mounting the diff viewer behind the inbox. */
 export function InboxDiscussion(props: {
-  pr: InboxPR;
+  item: InboxPR;
   view: "overview" | "comments";
   unreadOnly: boolean;
   onClose(): void;
 }) {
-  const endpoint = `/api/github/pr/${props.pr.repository.nameWithOwner}/${props.pr.number}`;
+  const pr = { repo: props.item.repository.nameWithOwner, number: props.item.number };
+  const alias = reviewAlias(pr);
   const metadata = useResource<PullRequest>({
-    key: `${endpoint}/metadata`,
-    label: resourceLabel("Load PR overview", {
-      repo: props.pr.repository.nameWithOwner,
-      number: props.pr.number,
-    }),
-    cached: (signal, refresh) =>
-      trpc.pr.metadata.query(
-        { pr: { repo: props.pr.repository.nameWithOwner, number: props.pr.number }, refresh },
-        { signal },
-      ),
+    key: `${alias}/metadata`,
+    label: resourceLabel("Load PR overview", pr),
+    cached: (signal, refresh) => trpc.pr.metadata.query({ pr, refresh }, { signal }),
   });
 
   if (!metadata.data) {
@@ -41,19 +37,19 @@ export function InboxDiscussion(props: {
           path=""
           threads={[]}
           unreadOnly={props.unreadOnly}
-          saveScope={`thread-resolution:${endpoint}`}
+          saveScope={`thread-resolution:${alias}`}
           activityScope={metadata.activity}
           reviewOnly
           loading={metadata.loading}
           error={metadata.error}
           onRetry={metadata.refresh}
-          context={<strong>{props.pr.title}</strong>}
+          context={<strong>{props.item.title}</strong>}
           onReply={() => {}}
           onClose={props.onClose}
         />
       );
     return (
-      <OverviewDialog title={props.pr.title} onClose={props.onClose}>
+      <OverviewDialog title={props.item.title} onClose={props.onClose}>
         <ActivityScope scope={metadata.activity} />
         <p className="muted">
           {metadata.error
@@ -66,15 +62,15 @@ export function InboxDiscussion(props: {
 
   return props.view === "overview" ? (
     <InboxOverview
-      endpoint={endpoint}
-      pr={metadata.data}
-      status={props.pr.activity}
+      pr={pr}
+      pullRequest={metadata.data}
+      status={props.item.activity}
       onClose={props.onClose}
     />
   ) : (
     <InboxComments
-      endpoint={endpoint}
-      pr={metadata.data}
+      pr={pr}
+      pullRequest={metadata.data}
       unreadOnly={props.unreadOnly}
       onClose={props.onClose}
     />
@@ -83,16 +79,20 @@ export function InboxDiscussion(props: {
 
 /** Overview does not need to fetch comment threads or change their read state. */
 function InboxOverview(props: {
-  endpoint: string;
-  pr: PullRequest;
+  pr: PullRequestRef;
+  pullRequest: PullRequest;
   status?: PullRequestStatus;
   onClose(): void;
 }) {
-  const draftState = useReviewDraft(props.endpoint, props.pr.head.sha, props.pr.base.sha);
+  const draftState = useReviewDraft(
+    props.pr,
+    props.pullRequest.head.sha,
+    props.pullRequest.base.sha,
+  );
   return (
     <PullRequestOverview
-      endpoint={props.endpoint}
       pr={props.pr}
+      pullRequest={props.pullRequest}
       status={props.status}
       draftState={draftState}
       onClose={props.onClose}
@@ -102,16 +102,16 @@ function InboxOverview(props: {
 
 /** Both the inbox and diff viewer supply the same review-wide comment browser. */
 function InboxComments(props: {
-  endpoint: string;
-  pr: PullRequest;
+  pr: PullRequestRef;
+  pullRequest: PullRequest;
   unreadOnly: boolean;
   onClose(): void;
 }) {
   const [, navigate] = useLocation();
-  const conversation = useConversation(props.endpoint);
+  const conversation = useConversation(props.pr);
   const local = useLocalDiscussion(
-    props.endpoint,
-    { commitId: props.pr.head.sha, baseCommitId: props.pr.base.sha },
+    props.pr,
+    { commitId: props.pullRequest.head.sha, baseCommitId: props.pullRequest.base.sha },
     conversation.refresh,
   );
   return (
@@ -127,7 +127,7 @@ function InboxComments(props: {
         });
         if (line.approximate) query.set("approximate", "1");
         props.onClose();
-        navigate(`${props.endpoint.replace("/api/github/pr/", "/pr/")}?${query}`);
+        navigate(`/pr/${props.pr.repo}/${props.pr.number}?${query}`);
       }}
     />
   );

@@ -1,6 +1,7 @@
 import type { ActiveTimeSegment } from "../shared/activeTime";
 import { notifyResource } from "./resourceEvents";
-import { reviewRef } from "./reviewRefs";
+import type { ReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpcKeepalive } from "./trpc";
 
 /** Reading a long hunk without touching anything is normal; this long without input is not. */
@@ -14,7 +15,7 @@ const outboxPrefix = "biff-active-time:";
 const outboxMaxAgeMs = 7 * 24 * 60 * 60 * 1000;
 
 interface OutboxEntry {
-  endpoint: string;
+  review: ReviewRef;
   segment: ActiveTimeSegment;
 }
 
@@ -77,19 +78,19 @@ export class ActiveTimeTracker {
  * collide, so tabs need no shared read-modify-write of one outbox array.
  */
 export function saveActiveTime(
-  endpoint: string,
+  review: ReviewRef,
   segments: ActiveTimeSegment[],
   storage: Storage = localStorage,
 ): void {
   for (const segment of segments)
     storage.setItem(
       outboxPrefix + segment.id,
-      JSON.stringify({ endpoint, segment } satisfies OutboxEntry),
+      JSON.stringify({ review, segment } satisfies OutboxEntry),
     );
 }
 
 /**
- * Send every saved segment, grouped by review endpoint, and remove acknowledged ones.
+ * Send every saved segment, grouped by review, and remove acknowledged ones.
  *
  * Writes are idempotent, so overlapping flushes from several tabs are harmless. An entry
  * that grew while its request was in flight stays for the next flush.
@@ -105,16 +106,15 @@ export async function flushActiveTime(
       storage.removeItem(key);
       continue;
     }
-    groups.set(entry.endpoint, [...(groups.get(entry.endpoint) ?? []), entry]);
+    const alias = reviewAlias(entry.review);
+    groups.set(alias, [...(groups.get(alias) ?? []), entry]);
   }
 
   // Failures stay in the outbox; the next heartbeat or page load retries them.
   const sent = await Promise.allSettled(
-    [...groups].map(async ([endpoint, entries]) => {
-      const ref = reviewRef(endpoint);
-      if (!ref) throw new Error(`Unknown review endpoint ${endpoint}`);
+    [...groups.values()].map(async (entries) => {
       await trpcKeepalive.review.recordActiveTime.mutate({
-        review: ref,
+        review: entries[0].review,
         segments: entries.map((entry) => entry.segment),
       });
       for (const entry of entries) {
@@ -140,12 +140,7 @@ function outboxKeys(storage: Storage): string[] {
 function readEntry(storage: Storage, key: string): OutboxEntry | undefined {
   try {
     const entry = JSON.parse(storage.getItem(key) ?? "null") as OutboxEntry | null;
-    if (
-      !entry ||
-      typeof entry.endpoint !== "string" ||
-      !entry.endpoint.startsWith("/api/") ||
-      typeof entry.segment?.endedAt !== "number"
-    )
+    if (!entry || typeof entry.review !== "object" || typeof entry.segment?.endedAt !== "number")
       return undefined;
     return entry;
   } catch {

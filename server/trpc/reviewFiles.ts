@@ -3,7 +3,7 @@ import { type } from "arktype";
 import { retryReviewReconciliation, reviewReconciliation } from "../reviewReconciliation";
 import { symbolRequest, symbolSource } from "../symbolApi";
 import { procedure } from "./init";
-import { DurableReviewRef, reviewAlias, ReviewRef } from "./refs";
+import { DurableReviewRef, requestAlias, ReviewRef } from "./refs";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
 
@@ -28,7 +28,7 @@ export const reviewFileProcedures = {
     .query(async (options): Promise<ReconciliationStatus> => {
       const status = reviewReconciliation(
         options.ctx.services.storage,
-        await reviewAlias(options.ctx, options.input.review),
+        await requestAlias(options.ctx, options.input.review),
       );
       if (!status)
         throw new TRPCError({
@@ -44,7 +44,7 @@ export const reviewFileProcedures = {
     .mutation(async (options): Promise<ReconciliationStatus> => {
       const status = retryReviewReconciliation(
         options.ctx.services.storage,
-        await reviewAlias(options.ctx, options.input.review),
+        await requestAlias(options.ctx, options.input.review),
       );
       if (!status)
         throw new TRPCError({
@@ -65,7 +65,7 @@ export const reviewFileProcedures = {
       const input = options.input;
       const review = input.review;
       const symbols = options.ctx.services.symbols;
-      const alias = await reviewAlias(options.ctx, review);
+      const alias = await requestAlias(options.ctx, review);
       const query = symbolRequest(input);
       if (!("repo" in review)) {
         const workspace = review.workspace;

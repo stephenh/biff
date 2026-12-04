@@ -12,7 +12,7 @@ import { readDiscussion } from "../discussionThreads";
 import { waitForReviewState } from "../reviewReconciliation";
 import { CommentText, ReadKeys } from "./schemas";
 import { procedure, type ApiContext } from "./init";
-import { DurableReviewRef, reviewAlias } from "./refs";
+import { DurableReviewRef, requestAlias } from "./refs";
 import type { Discussion } from "../../shared/discussion";
 
 /** A thread or message ID, which Biff generates as a UUID. */
@@ -137,7 +137,7 @@ export const reviewDiscussionProcedures = {
 
 /** Name the discussion's review alias and where its threads come from. */
 async function discussionSource(ctx: ApiContext, ref: DurableReviewRef): Promise<DiscussionSource> {
-  const alias = await reviewAlias(ctx, ref);
+  const alias = await requestAlias(ctx, ref);
   return "repo" in ref
     ? { alias, repo: ref.repo, number: String(ref.number) }
     : { alias, workspace: ref.workspace };

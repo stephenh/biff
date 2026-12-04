@@ -11,10 +11,11 @@ import {
   idleMs,
   saveActiveTime,
 } from "../../src/activeTimeTracker";
+import { MemoryStorage } from "./MemoryStorage";
 import { createCaller } from "../../server/trpc/router";
 
 describe("activeTime", () => {
-  const pr = "/api/github/pr/example/repo/1";
+  const pr = { repo: "example/repo", number: 1 };
   let storage: BiffStorage;
   const ref = { repo: "example/repo", number: 1 };
   let api: ReturnType<typeof createApi>;
@@ -191,27 +192,4 @@ function browserGlobals(api: ReturnType<typeof createApi>): () => void {
     globalThis.fetch = fetch;
     if (!hadWindow) delete (globalThis as { window?: unknown }).window;
   };
-}
-
-/** A minimal Web Storage implementation; Bun tests have no localStorage. */
-class MemoryStorage implements Storage {
-  private values = new Map<string, string>();
-  get length() {
-    return this.values.size;
-  }
-  clear() {
-    this.values.clear();
-  }
-  getItem(key: string) {
-    return this.values.get(key) ?? null;
-  }
-  key(index: number) {
-    return [...this.values.keys()][index] ?? null;
-  }
-  removeItem(key: string) {
-    this.values.delete(key);
-  }
-  setItem(key: string, value: string) {
-    this.values.set(key, value);
-  }
 }

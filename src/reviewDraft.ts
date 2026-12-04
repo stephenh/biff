@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from "react";
 import type { DraftComment, ReviewDraft } from "../shared/types";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { subscribeDiscussion } from "./resourceEvents";
@@ -29,8 +30,9 @@ const stores = new Map<string, DraftStore>();
  *
  * Browser text survives failed writes. The shared queue owns background retries, while server versions reject stale tabs.
  */
-export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?: string) {
-  const store = getStore(endpoint, commitId);
+export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitId?: string) {
+  const alias = reviewAlias(pr);
+  const store = getStore(alias, commitId);
   const snapshot = useSyncExternalStore(
     (listener) => {
       store.listeners.add(listener);
@@ -41,7 +43,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
     () => store.snapshot,
   );
   const saved = useMemo(() => new Map([["draft", snapshot.confirmed]]), [snapshot.confirmed]);
-  const scope = `review-draft:${endpoint}`;
+  const scope = `review-draft:${alias}`;
   const queue = useOptimisticSave<ReviewDraft>(scope, saved);
   const draft = useMemo(
     () => ({
@@ -60,24 +62,24 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
   );
 
   useEffect(() => {
-    void loadDraft(endpoint, store, commitId, baseCommitId).then(() => {
+    void loadDraft(pr, store, commitId, baseCommitId).then(() => {
       if (store.snapshot.loaded && store.snapshot.dirty) save(store.snapshot.draft);
     });
-  }, [endpoint, commitId, baseCommitId]);
+  }, [alias, commitId, baseCommitId]);
 
   useEffect(() => {
     /** A sync or another tab can move attachments without changing this view's mounted draft hook. */
     function refreshSavedDraft() {
       if (!store.snapshot.dirty && !queue.pending("draft"))
-        void loadDraft(endpoint, store, commitId, baseCommitId, true);
+        void loadDraft(pr, store, commitId, baseCommitId, true);
     }
     // Thread sync and other tabs change the discussion, which is how this draft learns its comments moved.
-    const unsubscribe = subscribeDiscussion(requirePullRequestRef(endpoint), refreshSavedDraft);
+    const unsubscribe = subscribeDiscussion(pr, refreshSavedDraft);
     window.addEventListener("focus", refreshSavedDraft);
     /** A failed initial read must recover without discarding a browser draft. */
     function retryReconciliation(event: Event) {
-      if ((event as CustomEvent<string>).detail === endpoint && !store.snapshot.loaded)
-        void loadDraft(endpoint, store, commitId, baseCommitId, true);
+      if ((event as CustomEvent<string>).detail === alias && !store.snapshot.loaded)
+        void loadDraft(pr, store, commitId, baseCommitId, true);
     }
     window.addEventListener("biff-reconciliation-retry", retryReconciliation);
     return () => {
@@ -85,7 +87,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       window.removeEventListener("focus", refreshSavedDraft);
       window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
     };
-  }, [endpoint, commitId, baseCommitId, queue]);
+  }, [alias, commitId, baseCommitId, queue]);
 
   /** Keep the text immediately and persist in the background; failed saves never erase a draft. */
   function setDraft(update: SetStateAction<ReviewDraft>) {
@@ -100,7 +102,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
         (comment.commitId && comment.commitId !== commitId ? undefined : baseCommitId),
     }));
     store.snapshot = { ...store.snapshot, draft: next, dirty: true };
-    persistBrowser(endpoint, store);
+    persistBrowser(alias, store);
     notify(store);
     if (store.snapshot.loaded) save(next);
   }
@@ -121,13 +123,13 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
         // Retry a failed removal optimistically, but never replace an intervening draft edit.
         if (rolledBack && sameDraftIntent(store.snapshot.draft, rolledBack)) {
           store.snapshot = { ...store.snapshot, draft: value, dirty: true };
-          persistBrowser(endpoint, store);
+          persistBrowser(alias, store);
           notify(store);
         }
         let result: ReviewDraft;
         try {
           result = await trpc.pr.saveReviewDraft.mutate({
-            pr: requirePullRequestRef(endpoint),
+            pr,
             ...value,
             version: store.serverVersion,
           });
@@ -154,7 +156,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
               draft: rolledBack,
               dirty: !sameDraftIntent(rolledBack, confirmed),
             };
-            persistBrowser(endpoint, store);
+            persistBrowser(alias, store);
             notify(store);
           }
           throw cause;
@@ -167,16 +169,16 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
           draft: unchanged ? result : mergeAttachments(store.snapshot.draft, result),
           dirty: !unchanged,
         };
-        persistBrowser(endpoint, store);
+        persistBrowser(alias, store);
         notify(store);
       },
-      `Review draft ${endpoint.replace("/api/github/pr/", "")}`,
+      `Review draft · ${pr.repo} #${pr.number}`,
     );
   }
 
   /** Publication must wait for durable draft admission, not for unrelated background saves. */
   async function flush(): Promise<void> {
-    await loadDraft(endpoint, store, commitId, baseCommitId);
+    await loadDraft(pr, store, commitId, baseCommitId);
     if (!store.snapshot.loaded)
       throw new Error(
         "Your review draft has not reached Biff yet. Retry loading it before publishing; your browser copy is kept.",
@@ -196,7 +198,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       };
       try {
         localStorage.setItem(
-          `biff:review-recovery:${endpoint}:${crypto.randomUUID()}`,
+          `biff:review-recovery:${alias}:${crypto.randomUUID()}`,
           JSON.stringify(recovery),
         );
       } catch {
@@ -204,13 +206,13 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       }
     }
     store.snapshot = { ...store.snapshot, dirty: false, loaded: false };
-    await loadDraft(endpoint, store, commitId, baseCommitId, true);
+    await loadDraft(pr, store, commitId, baseCommitId, true);
     if (store.snapshot.loaded) save(store.snapshot.draft);
   }
 
   /** Retry initial loading without replacing an unsaved browser draft. */
   async function retryLoad(): Promise<void> {
-    await loadDraft(endpoint, store, commitId, baseCommitId, true);
+    await loadDraft(pr, store, commitId, baseCommitId, true);
     if (store.snapshot.loaded && store.snapshot.dirty) save(store.snapshot.draft);
   }
 
@@ -259,7 +261,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       confirmed: confirmed ?? next,
       dirty: confirmed ? !sameDraftIntent(next, confirmed) : false,
     };
-    persistBrowser(endpoint, store);
+    persistBrowser(alias, store);
     notify(store);
     if (store.snapshot.dirty) save(next);
   }
@@ -279,20 +281,19 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
 }
 
 /** Initialize without writing an empty record over another mounted view's saved text. */
-function getStore(endpoint: string, commitId: string): DraftStore {
-  let store = stores.get(endpoint);
+function getStore(alias: string, commitId: string): DraftStore {
+  let store = stores.get(alias);
   if (store) return store;
   const legacy =
-    readStoredDraft(`biff:review:${endpoint}:${commitId}`) ??
-    readStoredDraft(`biff:review:${endpoint}`);
-  const draft = readStoredDraft(`biff:review-current:${endpoint}`) ??
+    readStoredDraft(`biff:review:${alias}:${commitId}`) ?? readStoredDraft(`biff:review:${alias}`);
+  const draft = readStoredDraft(`biff:review-current:${alias}`) ??
     (legacy?.commitId === commitId ? legacy : undefined) ?? { commitId, body: "", comments: [] };
   const dirty = Boolean((draft as ReviewDraft & { browserPending?: boolean }).browserPending);
   store = {
     snapshot: {
       draft,
       confirmed: { commitId, version: 0, body: "", comments: [] },
-      olderDrafts: readOlderDrafts(endpoint, commitId),
+      olderDrafts: readOlderDrafts(alias, commitId),
       storageError: "",
       loaded: false,
       dirty,
@@ -300,7 +301,7 @@ function getStore(endpoint: string, commitId: string): DraftStore {
     listeners: new Set(),
     serverVersion: draft.version ?? 0,
   };
-  stores.set(endpoint, store);
+  stores.set(alias, store);
   return store;
 }
 
@@ -310,7 +311,7 @@ function getStore(endpoint: string, commitId: string): DraftStore {
  * Server-backed pending copies retain their original edit version; loading another tab's version is not permission to overwrite it.
  */
 async function loadDraft(
-  endpoint: string,
+  pr: PullRequestRef,
   store: DraftStore,
   head: string,
   base?: string,
@@ -320,15 +321,14 @@ async function loadDraft(
   if (store.snapshot.loaded && store.comparison === `${head}:${base}` && !force) return;
   const task = (async () => {
     try {
-      const ref = requirePullRequestRef(endpoint);
-      let remote = await trpc.pr.reviewDraft.query({ pr: ref });
+      let remote = await trpc.pr.reviewDraft.query({ pr });
       const legacy = [store.snapshot.draft, ...store.snapshot.olderDrafts];
       for (const source of legacy) {
         if (source.version !== undefined) continue;
         const comments = await Promise.all(
           source.comments.map(async (comment, index) => ({
             ...comment,
-            id: comment.id ?? (await legacyCommentId(endpoint, source.commitId, comment, index)),
+            id: comment.id ?? (await legacyCommentId(pr, source.commitId, comment, index)),
             commitId: comment.commitId ?? source.commitId,
             baseCommitId: comment.baseCommitId ?? (source.commitId === head ? base : undefined),
           })),
@@ -336,7 +336,7 @@ async function loadDraft(
         const body = source.commitId === head ? source.body : "";
         if (comments.length || body.trim())
           remote = await trpc.pr.saveReviewDraft.mutate({
-            pr: ref,
+            pr,
             ...source,
             comments,
             body,
@@ -356,7 +356,7 @@ async function loadDraft(
         storageError: "",
       };
       store.comparison = `${head}:${base}`;
-      persistBrowser(endpoint, store);
+      persistBrowser(reviewAlias(pr), store);
     } catch (cause) {
       store.snapshot = {
         ...store.snapshot,
@@ -387,10 +387,10 @@ function mergeAttachments(current: ReviewDraft, saved: ReviewDraft): ReviewDraft
 }
 
 /** Synchronous browser persistence closes the gap between clicking Save and starting the server request. */
-function persistBrowser(endpoint: string, store: DraftStore) {
+function persistBrowser(alias: string, store: DraftStore) {
   try {
     localStorage.setItem(
-      `biff:review-current:${endpoint}`,
+      `biff:review-current:${alias}`,
       JSON.stringify({ ...store.snapshot.draft, browserPending: store.snapshot.dirty }),
     );
     store.snapshot = { ...store.snapshot, storageError: "" };
@@ -404,15 +404,15 @@ function persistBrowser(endpoint: string, store: DraftStore) {
 }
 
 /** Retain old summaries and original coordinates as recovery, even when their hunk no longer matches. */
-function readOlderDrafts(endpoint: string, commitId: string): ReviewDraft[] {
-  const prefix = `biff:review:${endpoint}`;
+function readOlderDrafts(alias: string, commitId: string): ReviewDraft[] {
+  const prefix = `biff:review:${alias}`;
   const drafts = new Map<string, ReviewDraft>();
   const legacy = readStoredDraft(prefix);
   if (legacy) drafts.set(legacy.commitId, legacy);
   try {
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
-      if (!key?.startsWith(`${prefix}:`) && !key?.startsWith(`biff:review-recovery:${endpoint}:`))
+      if (!key?.startsWith(`${prefix}:`) && !key?.startsWith(`biff:review-recovery:${alias}:`))
         continue;
       const saved = readStoredDraft(key);
       if (saved) drafts.set(key.startsWith(`biff:review-recovery:`) ? key : saved.commitId, saved);
@@ -445,9 +445,14 @@ function readStoredDraft(key: string): ReviewDraft | undefined {
   }
 }
 
-/** A deterministic import ID makes repeat migration safe across reloads, tabs, and server restarts. */
+/**
+ * A deterministic import ID makes repeat migration safe across reloads, tabs, and server restarts.
+ *
+ * The hash includes the PR's old API path, as it always has. Hashing anything else would give an
+ * already imported comment a new ID, and the server would import it a second time.
+ */
 async function legacyCommentId(
-  endpoint: string,
+  pr: PullRequestRef,
   commitId: string,
   comment: DraftComment,
   index: number,
@@ -456,7 +461,7 @@ async function legacyCommentId(
     "SHA-256",
     new TextEncoder().encode(
       JSON.stringify([
-        endpoint.toLowerCase(),
+        `/api/github/pr/${pr.repo}/${pr.number}`.toLowerCase(),
         commitId,
         index,
         comment.path,

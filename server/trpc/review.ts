@@ -17,7 +17,7 @@ import { reviewCommentProcedures } from "./reviewComments";
 import { reviewDiscussionProcedures } from "./reviewDiscussion";
 import { reviewFileProcedures } from "./reviewFiles";
 import { procedure, router } from "./init";
-import { DurableReviewRef, ensureReviewId, findReviewId, reviewAlias, ReviewRef } from "./refs";
+import { DurableReviewRef, ensureReviewId, findReviewId, requestAlias, ReviewRef } from "./refs";
 import { ActiveTimeSegment, ChangeIdentity, HunkComparison, HunkIdentity } from "./schemas";
 import type { ApiContext } from "./init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
@@ -47,7 +47,7 @@ export const reviewRouter = router({
     .query(async (options): Promise<ReviewIdentity> => {
       return reviewIdentity(
         options.ctx.services.storage,
-        await reviewAlias(options.ctx, options.input.review),
+        await requestAlias(options.ctx, options.input.review),
       );
     }),
 
@@ -77,7 +77,7 @@ export const reviewRouter = router({
     .input(type({ review: ReviewRef }))
     .query(async (options): Promise<ReviewedChange[]> => {
       const storage = options.ctx.services.storage;
-      await waitForReviewState(storage, await reviewAlias(options.ctx, options.input.review));
+      await waitForReviewState(storage, await requestAlias(options.ctx, options.input.review));
       const reviewId = await findReviewId(options.ctx, options.input.review);
       return reviewId ? hunkApprovals(storage, reviewId) : [];
     }),
@@ -117,7 +117,7 @@ export const reviewRouter = router({
     .input(type({ review: ReviewRef }))
     .query(async (options): Promise<FollowUp[]> => {
       const storage = options.ctx.services.storage;
-      await waitForReviewState(storage, await reviewAlias(options.ctx, options.input.review));
+      await waitForReviewState(storage, await requestAlias(options.ctx, options.input.review));
       const reviewId = await findReviewId(options.ctx, options.input.review);
       return reviewId ? followUps(storage, reviewId, reviewSource(options.input.review)) : [];
     }),
@@ -147,7 +147,7 @@ export const reviewRouter = router({
       const thread = await threadFollowUp(
         options.ctx,
         options.input.review,
-        await reviewAlias(options.ctx, options.input.review),
+        await requestAlias(options.ctx, options.input.review),
         target.id,
       );
       return followUpThread(storage, reviewId, source, thread, options.input.enabled);
@@ -159,7 +159,7 @@ export const reviewRouter = router({
     .query(async (options): Promise<SeenHunks> => {
       const storage = options.ctx.services.storage;
       const comparison = { head: options.input.head, base: options.input.base };
-      await waitForReviewState(storage, await reviewAlias(options.ctx, options.input.review));
+      await waitForReviewState(storage, await requestAlias(options.ctx, options.input.review));
       const reviewId = await findReviewId(options.ctx, options.input.review);
       return reviewId
         ? readSeenHunks(storage.db, reviewId, comparison)
@@ -171,7 +171,7 @@ export const reviewRouter = router({
     .input(type({ review: ReviewRef }).and(HunkComparison).and({ identity: ChangeIdentity }))
     .mutation(async (options): Promise<{ seenAt: string }> => {
       const storage = options.ctx.services.storage;
-      await waitForReviewComparison(storage, await reviewAlias(options.ctx, options.input.review));
+      await waitForReviewComparison(storage, await requestAlias(options.ctx, options.input.review));
       // Only hunks in a recorded comparison can be seen, and a review with no lifetime has recorded none.
       const reviewId = await findReviewId(options.ctx, options.input.review);
       if (!reviewId)
@@ -194,7 +194,7 @@ export const reviewRouter = router({
     .input(type({ review: ReviewRef, path: "0 < string <= 65000", "comparison?": HunkComparison }))
     .query(async (options): Promise<HunkHistory> => {
       const storage = options.ctx.services.storage;
-      await waitForReviewState(storage, await reviewAlias(options.ctx, options.input.review));
+      await waitForReviewState(storage, await requestAlias(options.ctx, options.input.review));
       const reviewId = await findReviewId(options.ctx, options.input.review);
       if (!reviewId) return { observations: [], missing: 0 };
       const pr =

@@ -8,7 +8,7 @@ import {
 import type { LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
 import { publicationPending, publicationThreadId } from "./commentPublications";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
 import { trpc } from "./trpc";
 
 /** Group replies under their roots and give local review comments their own previews. */
@@ -135,7 +135,7 @@ export function generalDiscussionThread(): LineThread {
 
 /** Acknowledge resolution before refreshing permissions, so a refresh failure is not a failed write. */
 export async function saveThreadResolution(
-  endpoint: string,
+  pr: PullRequestRef,
   conversation: ReturnType<typeof useConversation>,
   id: string,
   resolved: boolean,
@@ -148,7 +148,7 @@ export async function saveThreadResolution(
     );
     if (!comment) throw new Error("This PR comment is no longer available.");
     const result = await trpc.pr.resolveComment.mutate({
-      pr: requirePullRequestRef(endpoint),
+      pr,
       id: comment.id,
       resolved,
     });
@@ -169,7 +169,7 @@ export async function saveThreadResolution(
   )?.reviewThread;
   if (!target) throw new Error("This GitHub thread cannot be resolved.");
   const result = await trpc.pr.resolveThread.mutate({
-    pr: requirePullRequestRef(endpoint),
+    pr,
     id: target.id,
     resolved,
     keys,

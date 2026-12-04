@@ -142,7 +142,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 
 - [ ] Replace endpoint-derived identity and serialized command strings with canonical entity keys and typed intents.
 - **Completed slice:** `useThreadResolutions` now uses typed command snapshots rather than JSON strings, a random request field, and an empty-string confirmed value. Its command-only baseline is explicit (`undefined`).
-- **Remaining evidence:** Local/PR/session views still use different URLs for shared entities, and thread command previews are separate from acknowledged resolution values.
+- **Remaining evidence:** Local/PR/session views still use different aliases for shared entities, and thread command previews are separate from acknowledged resolution values.
 - **Change:** Distinguish value setters from commands in the save abstraction only where needed. Keep acknowledged entity state separate from pending command preview. Resolve local/published/session aliases consistently.
 - **Done when:** Two mounted surfaces for one thread share pending state, ordering, and Retry. Acknowledgement after the originating component unmounts reaches the active resource; an older failed resolve cannot undo an acknowledged reopen.
 

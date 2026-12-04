@@ -3,20 +3,19 @@ import type { Conversation } from "../shared/types";
 import { latestVersion, useResource, resourceLabel } from "./api";
 import { commentPublications } from "./commentPublications";
 import { backgroundSaves } from "./optimisticSave";
-import { pullRequestRef } from "./reviewRefs";
+import type { PullRequestRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Refresh discussion without replacing an open thread or its composer with loading state. */
-export function useConversation(endpoint: string) {
-  const pr = pullRequestRef(endpoint);
+export function useConversation(pr: PullRequestRef) {
+  const alias = reviewAlias(pr);
   const resource = useResource<Conversation>(
-    pr
-      ? {
-          key: `${endpoint}/conversation`,
-          label: resourceLabel("Load GitHub comments", pr),
-          cached: (signal, refresh) => trpc.pr.conversation.query({ pr, refresh }, { signal }),
-        }
-      : null,
+    {
+      key: `${alias}/conversation`,
+      label: resourceLabel("Load GitHub comments", pr),
+      cached: (signal, refresh) => trpc.pr.conversation.query({ pr, refresh }, { signal }),
+    },
     { reconcile: latestVersion },
   );
   const version = useSyncExternalStore(
@@ -28,8 +27,8 @@ export function useConversation(endpoint: string) {
     () => backgroundSaves.getSnapshot(),
   );
   const data = useMemo(
-    () => commentPublications.project(endpoint, resource.data, saves),
-    [endpoint, resource.data, version, saves],
+    () => commentPublications.project(alias, resource.data, saves),
+    [alias, resource.data, version, saves],
   );
   return { ...resource, data };
 }

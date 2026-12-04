@@ -36,7 +36,8 @@ import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "./navigation";
 import { commentPublications } from "./commentPublications";
 import { BiffBrand, ReviewNavigation } from "./ShellNavigation";
-import { requirePullRequestRef } from "./reviewRefs";
+import type { PullRequestRef, WorkspaceReviewRef } from "../server/trpc/refs";
+import { reviewAlias } from "../shared/reviewAlias";
 
 interface ComposerBody {
   body: string;
@@ -52,7 +53,7 @@ export function WorkingCopyReview(props: { id: string }) {
   const search = useSearch();
   const revision = new URLSearchParams(search).get("rev") || "all";
   const resource = useResource<LocalReview>({
-    key: `/api/workspaces/${props.id}/review?${search}`,
+    key: `workspaces/${props.id}/review?${search}`,
     label: "Load review",
     load: (signal) =>
       trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }),
@@ -95,12 +96,17 @@ export function WorkspaceReviewView(props: {
   const revision = props.revision;
   const [searchControlTarget, setSearchControlTarget] = useState<HTMLSpanElement | null>(null);
   const [reviewProgressTarget, setReviewProgressTarget] = useState<HTMLDivElement | null>(null);
-  const local = useLocalDiscussion(
-    !props.viewer && data?.identity
-      ? `/api/workspaces/${props.id}/changes/${data.progressScope}`
-      : undefined,
-    { commitId: data?.selected.commit_id, baseCommitId: data?.base?.commit_id },
-  );
+  // Progress belongs to the review lifetime, or to the change itself before it has one.
+  const review: WorkspaceReviewRef | undefined = data && {
+    workspace: props.id,
+    id: data.progressScope || data.selected.change_id,
+  };
+  // Discussions, active time, and symbols need a lifetime.
+  const lifetime = data?.identity ? review : undefined;
+  const local = useLocalDiscussion(props.viewer ? undefined : lifetime, {
+    commitId: data?.selected.commit_id,
+    baseCommitId: data?.base?.commit_id,
+  });
 
   /** Keep the review range when inspecting an individual commit. */
   function selectRange(bookmark: string, changes = "all") {
@@ -209,21 +215,12 @@ export function WorkspaceReviewView(props: {
             </div>
             <div className="review-progress-slot" ref={setReviewProgressTarget} />
             <div className="review-toolbar-actions">
-              {data?.identity && (
-                <ActiveTime
-                  endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`}
-                  head={data.selected.commit_id}
-                />
-              )}
+              {data && lifetime && <ActiveTime review={lifetime} head={data.selected.commit_id} />}
               <span ref={setSearchControlTarget} />
               {props.controls}
               {local.controls}
-              {data?.identity && (
-                <ReviewLifetime
-                  key={data.identity.id}
-                  snapshot={data}
-                  endpoint={`/api/workspaces/${props.id}/changes/${data.progressScope}`}
-                />
+              {data?.identity && lifetime && (
+                <ReviewLifetime key={data.identity.id} snapshot={data} review={lifetime} />
               )}
             </div>
             <ReviewNavigation />
@@ -232,9 +229,9 @@ export function WorkspaceReviewView(props: {
           {data && (
             <PatchViewer
               symbolSource={
-                data.identity
+                lifetime
                   ? {
-                      endpoint: `/api/workspaces/${props.id}/changes/${data.progressScope}`,
+                      review: lifetime,
                       head: data.selected.commit_id,
                       base: data.changes === "all" ? data.base?.commit_id : undefined,
                     }
@@ -242,11 +239,7 @@ export function WorkspaceReviewView(props: {
               }
               reconciliation={data.reconciliation}
               comparisonBase={data.base?.commit_id}
-              historicalEndpoint={
-                data.identity && data.changes === "all" && !data.baseOverride
-                  ? `/api/workspaces/${props.id}/changes/${data.progressScope}`
-                  : undefined
-              }
+              historical={Boolean(lifetime && data.changes === "all" && !data.baseOverride)}
               reviewStateReady={
                 !data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready
               }
@@ -264,7 +257,7 @@ export function WorkspaceReviewView(props: {
                   navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`);
               }}
               {...props.viewer}
-              progressEndpoint={`/api/workspaces/${props.id}/changes/${data.progressScope || data.selected.change_id}`}
+              review={review}
               progressHead={data.selected.commit_id}
               patch={data.patch}
               source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`}
@@ -289,22 +282,22 @@ export function WorkspaceReviewView(props: {
 /** One PR view supports the diff, a metadata overview, and the shared comment browser. */
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
   const repository = `${props.owner}/${props.repo}`;
-  const endpoint = `/api/github/pr/${repository}/${props.number}`;
   const pr = { repo: repository, number: Number(props.number) };
+  const alias = reviewAlias(pr);
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
   const resource = useResource<GitHubReview>({
-    key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`,
+    key: `${alias}/review?commit=${encodeURIComponent(commit)}`,
     label: resourceLabel("Load review", pr),
     load: (signal) => trpc.pr.review.query({ pr, commit }, { signal }),
   });
   const stack = useResource<StackPosition | null>({
-    key: `${endpoint}/stack`,
+    key: `${alias}/stack`,
     label: resourceLabel("Load PR stack", pr),
     load: (signal) => trpc.pr.stack.query({ pr }, { signal }),
   });
   const status = useResource<PullRequestStatus>({
-    key: `${endpoint}/status`,
+    key: `${alias}/status`,
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
@@ -331,7 +324,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
       window.clearInterval(timer);
       window.removeEventListener("focus", refreshStatus);
     };
-  }, [endpoint]);
+  }, [alias]);
 
   return (
     <SearchControlTarget.Provider value={searchControlTarget}>
@@ -392,10 +385,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             </div>
             <div className="review-progress-slot" ref={setReviewProgressTarget} />
             <div className="review-toolbar-actions">
-              {data && <ActiveTime endpoint={endpoint} head={data.pr.head.sha} />}
-              {data && !resource.loading && (
-                <LinkedLocalReview key={resource.version} endpoint={endpoint} />
-              )}
+              {data && <ActiveTime review={pr} head={data.pr.head.sha} />}
+              {data && !resource.loading && <LinkedLocalReview key={resource.version} pr={pr} />}
               <span ref={setSearchControlTarget} />
               <button onClick={() => setPanelOpen("overview")}>PR overview</button>
               <button onClick={() => setPanelOpen("comments")}>Review comments</button>
@@ -405,8 +396,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
           {!data && <LoadState loading={resource.loading} error={resource.error} />}
           {data && (
             <PullRequestContent
-              key={`${endpoint}:${commit}:${resource.version}`}
-              endpoint={endpoint}
+              key={`${alias}:${commit}:${resource.version}`}
+              pr={pr}
               review={data}
               status={status.data}
               source={`${repository} #${props.number} · ${commit === "all" ? "all changes" : commit.slice(0, 8)}`}
@@ -429,7 +420,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
  * can describe a different version of the file.
  */
 function PullRequestContent(props: {
-  endpoint: string;
+  pr: PullRequestRef;
   review: GitHubReview;
   status?: PullRequestStatus;
   source: string;
@@ -438,12 +429,9 @@ function PullRequestContent(props: {
   onClosePanel(): void;
   onReviewSubmitted(): void;
 }) {
-  const draftState = useReviewDraft(
-    props.endpoint,
-    props.review.pr.head.sha,
-    props.review.pr.base.sha,
-  );
-  const conversation = useConversation(props.endpoint);
+  const alias = reviewAlias(props.pr);
+  const draftState = useReviewDraft(props.pr, props.review.pr.head.sha, props.review.pr.base.sha);
+  const conversation = useConversation(props.pr);
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
     initialCommentFocus,
   );
@@ -478,7 +466,7 @@ function PullRequestContent(props: {
     [conversation.data],
   );
   const attachments = useOptimisticSave<CommentAttachment>(
-    `thread-anchors:${props.endpoint}`,
+    `thread-anchors:${alias}`,
     savedAttachments,
   );
   const threads = useMemo(() => {
@@ -525,18 +513,18 @@ function PullRequestContent(props: {
   const body = bodyEntry?.body ?? (thread?.draftIndex !== undefined ? thread.comments[0].body : "");
   const loadDiffFiles: FileDiffContentsLoader = loadContents;
   const symbolSource = {
-    endpoint: props.endpoint,
+    review: props.pr,
     head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit,
     base: props.review.pr.base.sha,
     single: props.review.commit !== "all",
   };
   const local = useLocalDiscussion(
-    props.review.commit === "all" ? props.endpoint : undefined,
+    props.review.commit === "all" ? props.pr : undefined,
     { commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha },
     conversation.refresh,
     openLocalThread,
   );
-  const reads = useCommentReads(props.endpoint, discussionThreads, conversation.data?.commentReads);
+  const reads = useCommentReads(props.pr, discussionThreads, conversation.data?.commentReads);
   const inlineReads = useMemo(
     () =>
       reads.threads.filter(
@@ -576,7 +564,7 @@ function PullRequestContent(props: {
   /** Load context against the SHAs shown by this review, even after a new push. */
   function loadContents(file: Parameters<FileDiffContentsLoader>[0]) {
     return trpc.pr.contents.mutate({
-      pr: requirePullRequestRef(props.endpoint),
+      pr: props.pr,
       head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit,
       base: props.review.pr.base.sha,
       single: props.review.commit !== "all",
@@ -610,7 +598,7 @@ function PullRequestContent(props: {
       await local.resolveThread(id, resolved, keys);
       return;
     }
-    await saveThreadResolution(props.endpoint, conversation, id, resolved, keys, complete);
+    await saveThreadResolution(props.pr, conversation, id, resolved, keys, complete);
   }
 
   /** Carry exact or best-effort discussion navigation into the viewer without opening its composer. */
@@ -684,7 +672,7 @@ function PullRequestContent(props: {
       confirmed,
       async (next, previous) => {
         await trpc.pr.reanchorThread.mutate({
-          pr: requirePullRequestRef(props.endpoint),
+          pr: props.pr,
           path: next.path,
           line: next.line,
           side: next.side,
@@ -737,7 +725,7 @@ function PullRequestContent(props: {
         : [...current.comments, reviewComment],
     }));
     commentPublications.add(
-      props.endpoint,
+      alias,
       requestId,
       "inline",
       {
@@ -753,19 +741,19 @@ function PullRequestContent(props: {
     active.onSubmitted?.();
 
     backgroundSaves.submit(
-      `github-comments:${props.endpoint}`,
+      `github-comments:${alias}`,
       `${head}:${line.path}:${line.side}:${line.line}`,
       requestId,
       `Comment ${line.path}:${line.line}`,
       async () => {
         await draftState.flush();
         const result = await trpc.pr.postInlineComment.mutate({
-          pr: requirePullRequestRef(props.endpoint),
+          pr: props.pr,
           commitId: head,
           comment: reviewComment,
           submissionId: requestId,
         });
-        commentPublications.acknowledge(props.endpoint, requestId, result);
+        commentPublications.acknowledge(alias, requestId, result);
         draftState.acknowledge(
           { commitId: head, body: "", comments: [reviewComment] },
           result.biffDraft,
@@ -804,7 +792,7 @@ function PullRequestContent(props: {
     (readThread && readThread.draftIndex === undefined ? (
       <GitHubCommentThread
         key={readThread.id}
-        endpoint={props.endpoint}
+        pr={props.pr}
         selection={active}
         thread={readThread}
         reads={reads}
@@ -823,7 +811,7 @@ function PullRequestContent(props: {
     ) : (
       <CommentOverlay
         key={bodyKey}
-        endpoint={props.endpoint}
+        pr={props.pr}
         selection={active}
         thread={thread}
         reads={reads}
@@ -865,7 +853,7 @@ function PullRequestContent(props: {
           props.updateTarget,
         )}
       {local.content}
-      <BackgroundSaveStatus scope={`thread-anchors:${props.endpoint}`} />
+      <BackgroundSaveStatus scope={`thread-anchors:${alias}`} />
       {reanchorId && (
         <p role="status">
           Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
@@ -889,8 +877,7 @@ function PullRequestContent(props: {
               !props.review.reconciliation ||
               (Boolean(conversation.data) && local.ready && draftState.loaded)
             }
-            endpoint={props.endpoint}
-            progressEndpoint={props.endpoint}
+            pr={props.pr}
             progressHead={props.review.pr.head.sha}
             patch={props.review.patch}
             source={props.source}
@@ -926,7 +913,7 @@ function PullRequestContent(props: {
         </div>
       )}
       <ActivityStatus
-        scope={`load:${props.endpoint}/review-draft`}
+        scope={`load:${alias}/review-draft`}
         label="Load review draft"
         loading={!draftState.loaded}
         error={draftState.storageError}
@@ -934,8 +921,8 @@ function PullRequestContent(props: {
       />
       {props.panelOpen === "overview" && (
         <PullRequestOverview
-          endpoint={props.endpoint}
-          pr={props.review.pr}
+          pr={props.pr}
+          pullRequest={props.review.pr}
           status={props.status}
           onClose={props.onClosePanel}
           draftState={draftState}
@@ -952,8 +939,8 @@ function PullRequestContent(props: {
       )}
       {props.panelOpen === "comments" && (
         <PullRequestComments
-          endpoint={props.endpoint}
-          pr={props.review.pr}
+          pr={props.pr}
+          pullRequest={props.review.pr}
           conversation={conversation}
           local={local}
           drafts={draftState.draft.comments}

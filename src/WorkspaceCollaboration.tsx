@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReviewSession, ReviewThread } from "../shared/localReview";
+import type { WorkspaceReviewRef } from "../server/trpc/refs";
 import { WorkspaceReviewView } from "./Reviews";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MessagePublication } from "./LocalDiscussion";
@@ -20,8 +21,6 @@ import { trpc } from "./trpc";
 /** Keep a review open while the agent edits code and replies to local threads. */
 export function WorkspaceCollaboration(props: { id: string; workspaceId: string }) {
   const [, navigate] = useLocation();
-  // Comment reads still key their cache by endpoint; useCommentReads maps this one to agentReview procedures.
-  const endpoint = `/api/reviews/${props.id}`;
   const [review, setReview] = useState<ReviewSession>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -53,7 +52,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       html_url: "",
     })),
   }));
-  const reads = useCommentReads(endpoint, allThreads, review?.commentReads);
+  const reads = useCommentReads({ session: props.id }, allThreads, review?.commentReads);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -134,13 +133,16 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       .map((entry) => entry.id),
   );
   const threads = reads.threads.filter((entry) => visible.has(entry.id));
-  const followUpEndpoint = snapshot.identity
-    ? `/api/workspaces/${snapshot.workspace.id}/changes/${snapshot.progressScope}`
+  const followUpReview: WorkspaceReviewRef | undefined = snapshot.identity
+    ? {
+        workspace: snapshot.workspace.id,
+        id: snapshot.progressScope || snapshot.selected.change_id,
+      }
     : undefined;
   const composer = active && (
     <LocalCommentDialog
       key={`${active.threadId ?? `${active.line.path}:${active.line.side}:${active.line.line}`}:${active.commitId}:${active.baseCommitId}`}
-      followUpEndpoint={followUpEndpoint}
+      followUpReview={followUpReview}
       reviewId={review.id}
       selection={active}
       thread={thread}
@@ -272,8 +274,8 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
                   : ""}
               </button>
               <Markdown body={entry.messages[0].body} />
-              {followUpEndpoint && (
-                <FollowUpButton endpoint={followUpEndpoint} thread={`local:${entry.id}`} />
+              {followUpReview && (
+                <FollowUpButton review={followUpReview} thread={`local:${entry.id}`} />
               )}
             </section>
           ))}
@@ -287,7 +289,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
 /** Preserve drafts across refreshes; posted messages live only in the daemon's review file. */
 function LocalCommentDialog(props: {
   reads: ReturnType<typeof useCommentReads>;
-  followUpEndpoint?: string;
+  followUpReview?: WorkspaceReviewRef;
   reviewId: string;
   selection: CommentSelection;
   thread?: ReviewThread;
@@ -402,8 +404,8 @@ function LocalCommentDialog(props: {
           ))}
         </CommentMessages>
         <ActivityScope scope={key} />
-        {props.thread && props.followUpEndpoint && (
-          <FollowUpButton endpoint={props.followUpEndpoint} thread={`local:${props.thread.id}`} />
+        {props.thread && props.followUpReview && (
+          <FollowUpButton review={props.followUpReview} thread={`local:${props.thread.id}`} />
         )}
         {!props.finished && (
           <>
