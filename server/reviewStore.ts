@@ -6,7 +6,7 @@ import type { Storage } from "./storage";
 import { mergeLogicalHunks } from "./logicalHunks";
 import { mergeViewedSync } from "./viewedFiles";
 import { invalidateReconciliations } from "./reconciliation";
-import { parsePrAlias } from "../shared/reviewAlias";
+import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
 
 export interface ReviewMetadata extends ReviewIdentity {
   commits: string[];
@@ -224,10 +224,12 @@ export function localReview(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const key = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
+      const workspaceBookmark = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
       const previous = db
-        .query<{ review_id: string }, [string]>("SELECT review_id FROM local_reviews WHERE scope=?")
-        .get(key);
+        .query<{ review_id: string }, [string]>(
+          "SELECT review_id FROM local_reviews WHERE workspace_bookmark=?",
+        )
+        .get(workspaceBookmark);
       let review = previous ? new ReviewStore(db).get(previous.review_id) : undefined;
       const commits = snapshot.revisions.map((revision) => revision.commit_id);
       const changes = snapshot.revisions.map((revision) => revision.change_id);
@@ -247,13 +249,13 @@ export function localReview(
         const id = newReviewId();
         // Keep the historical local alias prefix for both backends so existing aliases stay valid.
         review = {
-          ...ensureReview(db, `jj/${snapshot.workspace.id}/${id}`, id),
+          ...ensureReview(db, reviewAlias({ workspace: snapshot.workspace.id, id }), id),
           commits: [],
           changes: [],
         };
         db.query(
-          "INSERT INTO local_reviews (scope,review_id) VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET review_id=excluded.review_id",
-        ).run(key, id);
+          "INSERT INTO local_reviews (workspace_bookmark,review_id) VALUES (?,?) ON CONFLICT(workspace_bookmark) DO UPDATE SET review_id=excluded.review_id",
+        ).run(workspaceBookmark, id);
       }
       const observed = [
         ...snapshot.revisions,

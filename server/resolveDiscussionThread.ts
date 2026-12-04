@@ -1,5 +1,4 @@
-import type { ReviewThread } from "../shared/localReview";
-import type { Discussion } from "../shared/discussion";
+import type { ReviewThread, Discussion } from "../shared/discussion";
 import type { GitHub } from "./github";
 import { receiptSnapshot } from "./commentReadsApi";
 import { parsePrAlias } from "../shared/reviewAlias";

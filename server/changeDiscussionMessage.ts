@@ -1,4 +1,4 @@
-import type { ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
 import type { GitHub } from "./github";
 import { parsePrAlias } from "../shared/reviewAlias";
 

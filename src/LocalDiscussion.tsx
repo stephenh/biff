@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CommentMessages } from "./CommentMessages";
-import type { Discussion } from "../shared/discussion";
-import type { ReviewMessage, ReviewThread } from "../shared/localReview";
+import type { Discussion, ReviewMessage, ReviewThread } from "../shared/discussion";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";

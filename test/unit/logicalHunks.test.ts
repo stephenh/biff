@@ -15,7 +15,7 @@ import { Storage } from "../../server/storage";
 import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import type { ChangeIdentity } from "../../shared/progress";
-import type { ReviewThread } from "../../shared/localReview";
+import type { ReviewThread } from "../../shared/discussion";
 
 describe("logicalHunks", () => {
   let directory: string;

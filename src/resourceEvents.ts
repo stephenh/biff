@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Discussion } from "../shared/discussion";
-import type { ReviewSession } from "../shared/localReview";
+import type { ReviewSession } from "../shared/reviewSession";
 import type { ReviewRef } from "../server/trpc/refs";
 import { trpc } from "./trpc";
 

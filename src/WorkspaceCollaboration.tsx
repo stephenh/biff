@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReviewSession, ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
+import type { ReviewSession } from "../shared/reviewSession";
 import type { WorkspaceReviewRef } from "../server/trpc/refs";
 import { WorkspaceReviewView } from "./Reviews";
 import type { CommentSelection, LineThread } from "./lineComments";

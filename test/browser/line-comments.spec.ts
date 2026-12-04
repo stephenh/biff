@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewSession, ReviewThread } from "../../shared/localReview";
+import type { ReviewThread, Discussion } from "../../shared/discussion";
+import type { ReviewSession } from "../../shared/reviewSession";
+import type { ReviewId } from "../../server/reviewStore";
 import {
   holdUntil,
   localReviewFixture,
@@ -8,7 +10,6 @@ import {
   rejectWith,
   type ApiHandlers,
 } from "./fixtures/fakeApi";
-import type { Discussion } from "../../shared/discussion";
 import { activity } from "./fixtures/activity";
 
 test.describe("Line comments", () => {
@@ -911,6 +912,7 @@ test.describe("Line comments", () => {
       id: "c0ffee00-0000-4000-8000-000000000001",
       agentSession: "fixture",
       snapshot,
+      reviewId: "c".repeat(64) as ReviewId,
       sequence: 1,
       humanSequence: 0,
       acknowledged: 0,

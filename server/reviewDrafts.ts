@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { DraftComment, ReviewDraft } from "../shared/types";
-import type { ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
 import type { ReviewId } from "./reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
 import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";

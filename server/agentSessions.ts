@@ -1,8 +1,13 @@
-import { subscribeDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
-import { commentReadSnapshot } from "./reviewStore";
+import {
+  subscribeDiscussion,
+  readReviewDiscussion,
+  updateReviewDiscussion,
+} from "./discussionThreads";
+import { reviewIdentity, ReviewStore, type ReviewId } from "./reviewStore";
 import type { Storage } from "./storage";
 import type { LocalReview } from "../shared/types";
-import type { ReviewSession, ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
+import type { ReviewSession } from "../shared/reviewSession";
 import { isDeepStrictEqual } from "node:util";
 import {
   readAgentSession,
@@ -73,11 +78,13 @@ export class AgentSessions {
         if (agentSession && !review.finished && sameReviewLifetime(review.snapshot, snapshot))
           return review;
       }
+      const id = crypto.randomUUID();
       const review: ReviewSession = {
         version: 1,
-        id: crypto.randomUUID(),
+        id,
         agentSession,
         snapshot,
+        reviewId: await this.sharedReview(snapshot, id),
         sequence: 0,
         humanSequence: 0,
         acknowledged: 0,
@@ -97,7 +104,7 @@ export class AgentSessions {
       const review = await this.read(id);
       if (!review.finished && (await this.syncDiscussion(review)))
         saveAgentSession(this.storage.db, review);
-      review.commentReads = commentReadSnapshot(this.storage, review.discussionScope!);
+      review.commentReads = new ReviewStore(this.storage.db).reads(review.reviewId);
       return review;
     });
   }
@@ -116,14 +123,12 @@ export class AgentSessions {
       await change(review);
       if (human) review.humanSequence = review.sequence;
       review.updatedAt = new Date().toISOString();
-      if (review.discussionScope) {
-        await updateDiscussion(this.storage, review.discussionScope, (discussion) => {
-          mergeThreadEdits(discussion.threads, review.threads, before);
-          discussion.commentReads = [
-            ...new Set([...(discussion.commentReads ?? []), ...(review.commentReads ?? [])]),
-          ];
-        });
-      }
+      await updateReviewDiscussion(this.storage, review.reviewId, (discussion) => {
+        mergeThreadEdits(discussion.threads, review.threads, before);
+        discussion.commentReads = [
+          ...new Set([...(discussion.commentReads ?? []), ...(review.commentReads ?? [])]),
+        ];
+      });
       if (!review.finished) await this.syncDiscussion(review, review.threads);
       saveAgentSession(this.storage.db, review);
       for (const wake of this.listeners) wake();
@@ -138,16 +143,10 @@ export class AgentSessions {
    * while agent replies and publication receipts only wake browser streams.
    */
   private async syncDiscussion(review: ReviewSession, edited?: ReviewThread[]): Promise<boolean> {
-    const alias = review.snapshot.identity
-      ? `jj/${review.snapshot.workspace.id}/${review.snapshot.progressScope}`
-      : `collaboration/${review.id}`;
+    // A refreshed snapshot can belong to another review, whose messages this agent has not seen.
+    const reviewId = await this.sharedReview(review.snapshot, review.id);
     const before = structuredClone(review);
-    if (!review.discussionScope) {
-      await updateDiscussion(this.storage, alias, (discussion) =>
-        mergeThreadEdits(discussion.threads, review.threads, []),
-      );
-    }
-    const sameScope = !review.discussionScope || review.discussionScope === alias;
+    const sameReview = review.reviewId === reviewId;
     const observedMessages = edited
       ? edited.flatMap((thread) =>
           thread.messages.map((message) => ({
@@ -165,13 +164,13 @@ export class AgentSessions {
         }))
       : threadDeliveries(this.storage.db, review.id);
     const messages = new Map(
-      (sameScope ? observedMessages : []).map((entry) => [entry.message_id, entry]),
+      (sameReview ? observedMessages : []).map((entry) => [entry.message_id, entry]),
     );
     const threads = new Map(
-      (sameScope ? observedThreads : []).map((entry) => [entry.thread_id, entry]),
+      (sameReview ? observedThreads : []).map((entry) => [entry.thread_id, entry]),
     );
-    review.discussionScope = alias;
-    const discussion = await readDiscussion(this.storage, alias);
+    review.reviewId = reviewId;
+    const discussion = await readReviewDiscussion(this.storage, reviewId);
     review.commentReads = discussion.commentReads;
     review.threads = discussion.threads
       .filter((thread) => !thread.kind && !thread.discarded)
@@ -204,6 +203,18 @@ export class AgentSessions {
     const changed = !isDeepStrictEqual(before, review);
     if (changed) review.updatedAt = new Date().toISOString();
     return changed;
+  }
+
+  /**
+   * The review whose discussion a session shares.
+   *
+   * A session on a local review shares that review's comments with the browser view of the bookmark. Any other
+   * session, such as one on a single commit, gets a review of its own, named after the session.
+   */
+  private async sharedReview(snapshot: LocalReview, id: string): Promise<ReviewId> {
+    // A snapshot names its review by the ID the server assigned; linking a PR keeps that ID.
+    if (snapshot.identity) return snapshot.identity.id as ReviewId;
+    return (await reviewIdentity(this.storage, `collaboration/${id}`)).id;
   }
 
   /** Wait without consuming feedback; only an explicit acknowledgment advances delivery. */

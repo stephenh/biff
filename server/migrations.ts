@@ -26,6 +26,7 @@ export function migrate(
     { version: 32, apply: activeTime },
     { version: 33, apply: timestampUnits },
     { version: 34, apply: unreviewedHunks },
+    { version: 35, apply: columnNames },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -320,4 +321,15 @@ function workspaceSnapshots(db: Database): void {
       message_id TEXT NOT NULL, sequence INTEGER NOT NULL, body_hash TEXT NOT NULL,
       UNIQUE(session_id,message_id)
     );`);
+}
+
+/**
+ * Drop a redundant column and name another after what it holds.
+ *
+ * `agent_sessions.discussion_scope` held an alias of the review in `review_id`, so sessions keep only the ID.
+ * `local_reviews.scope` holds the working copy and bookmark that select a local review, as JSON.
+ */
+function columnNames(db: Database): void {
+  db.exec(`ALTER TABLE agent_sessions DROP COLUMN discussion_scope;
+    ALTER TABLE local_reviews RENAME COLUMN scope TO workspace_bookmark;`);
 }

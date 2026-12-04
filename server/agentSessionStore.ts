@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import type { ReviewSession, ReviewThread } from "../shared/localReview";
+import type { ReviewThread } from "../shared/discussion";
+import type { ReviewSession } from "../shared/reviewSession";
 import { DiscussionThreads } from "./discussionThreads";
 import { acceptSnapshot, readSnapshot } from "./reviewSnapshots";
-import { ensureReview, ReviewStore } from "./reviewStore";
+import { ReviewStore, type ReviewId } from "./reviewStore";
 
 interface SessionRow {
   id: string;
   agent_session: string;
   snapshot_id: string;
-  review_id: string;
-  discussion_scope: string;
+  review_id: ReviewId;
   sequence: number;
   human_sequence: number;
   acknowledged: number;
@@ -53,7 +53,7 @@ export function readAgentSession(db: Database, id: string): ReviewSession {
     id,
     agentSession: row.agent_session,
     snapshot: readSnapshot(db, row.snapshot_id),
-    discussionScope: row.discussion_scope,
+    reviewId: row.review_id,
     sequence: row.sequence,
     humanSequence: row.human_sequence,
     acknowledged: row.acknowledged,
@@ -73,18 +73,16 @@ export function readAgentSession(db: Database, id: string): ReviewSession {
 export function saveAgentSession(db: Database, review: ReviewSession): void {
   db.transaction(() => {
     review.snapshot = acceptSnapshot(db, review.snapshot);
-    const identity = ensureReview(db, review.discussionScope!);
-    db.query(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,discussion_scope,
-      sequence,human_sequence,acknowledged,updated_at,finished,finished_threads) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET snapshot_id=excluded.snapshot_id,review_id=excluded.review_id,discussion_scope=excluded.discussion_scope,
+    db.query(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,
+      sequence,human_sequence,acknowledged,updated_at,finished,finished_threads) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET snapshot_id=excluded.snapshot_id,review_id=excluded.review_id,
       sequence=excluded.sequence,human_sequence=excluded.human_sequence,acknowledged=excluded.acknowledged,
       updated_at=excluded.updated_at,finished=excluded.finished,finished_threads=excluded.finished_threads`).run(
       review.id,
       review.snapshot.workspace.id,
       review.agentSession,
       review.snapshot.snapshotId!,
-      identity.id,
-      review.discussionScope!,
+      review.reviewId,
       review.sequence,
       review.humanSequence,
       review.acknowledged,

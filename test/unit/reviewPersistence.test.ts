@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { ReviewStore, recordPullRequest, reviewIdentity } from "../../server/reviewStore";
 import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
-import type { ReviewThread } from "../../shared/localReview";
+import type { ReviewThread } from "../../shared/discussion";
 
 describe("reviewPersistence", () => {
   let storage: Storage;

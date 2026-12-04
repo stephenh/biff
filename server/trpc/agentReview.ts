@@ -1,16 +1,15 @@
 import { type } from "arktype";
 import { changeDiscussionMessage } from "../changeDiscussionMessage";
 import { fileHash } from "../discussionActions";
-import { updateDiscussion } from "../discussionThreads";
+import { updateReviewDiscussion } from "../discussionThreads";
 import { prepareLocalReview } from "../prepareLocalReview";
 import { appendMessage } from "../agentSessions";
 import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../resolveDiscussionThread";
 import { CommentText, ReadKeys } from "./schemas";
 import { procedure, router } from "./init";
-import { ensureAliasReviewId, findAliasReviewId } from "./refs";
-import type { ApiContext } from "./init";
-import type { ReviewSession, ReviewThread } from "../../shared/localReview";
+import type { ReviewThread } from "../../shared/discussion";
+import type { ReviewSession } from "../../shared/reviewSession";
 
 /** One agent review session, by the UUID `biff review start` printed. */
 const SessionRef = type({ id: /^[a-f0-9-]{36}$/ });
@@ -274,58 +273,33 @@ export const agentReviewRouter = router({
       const current = await sessions.get(input.id);
       requireOpen(current);
 
-      // A session on a bookmark shares that bookmark's discussion, so the change goes there.
-      if (current.discussionScope) {
-        await updateDiscussion(services.storage, current.discussionScope, async (discussion) => {
-          await changeDiscussionMessage(
-            discussion.threads,
-            input.threadId,
-            input.messageId,
-            value,
-            services.github,
-          );
-        });
-        return sessions.get(input.id);
-      }
-      return sessions.update(input.id, true, async (review) => {
-        requireOpen(review);
-        const thread = await changeDiscussionMessage(
-          review.threads,
+      // The session shares its review's discussion, so the change goes there.
+      await updateReviewDiscussion(services.storage, current.reviewId, async (discussion) => {
+        await changeDiscussionMessage(
+          discussion.threads,
           input.threadId,
           input.messageId,
           value,
           services.github,
         );
-        thread.humanSequence = review.sequence;
       });
+      return sessions.get(input.id);
     }),
 
-  /** Messages the user has read in this session. */
+  /** Messages the user has read in this session's review; a session on a bookmark shares the bookmark's receipts. */
   commentReads: procedure.input(SessionRef).query(async (options): Promise<string[]> => {
-    const reviewId = await findAliasReviewId(
-      options.ctx,
-      await readAlias(options.ctx, options.input.id),
-    );
-    return reviewId ? commentReads(options.ctx.services.storage, reviewId) : [];
+    const session = await options.ctx.services.agentSessions.get(options.input.id);
+    return commentReads(options.ctx.services.storage, session.reviewId);
   }),
 
   /** Mark displayed messages read; replies that arrive later stay unread. */
   saveCommentReads: procedure
     .input(SessionRef.and({ keys: ReadKeys }))
     .mutation(async (options): Promise<string[]> => {
-      const reviewId = await ensureAliasReviewId(
-        options.ctx,
-        await readAlias(options.ctx, options.input.id),
-      );
-      return commentReads(options.ctx.services.storage, reviewId, options.input.keys);
+      const session = await options.ctx.services.agentSessions.get(options.input.id);
+      return commentReads(options.ctx.services.storage, session.reviewId, options.input.keys);
     }),
 });
-
-/** The alias a session's read receipts live under. Sessions on a bookmark share its receipts; other sessions keep their own. */
-async function readAlias(ctx: ApiContext, id: string): Promise<string> {
-  const review = await ctx.services.agentSessions.get(id);
-  return review.discussionScope ?? `collaboration/${id}`;
-}
 
 /** Keep completed reviews readable without accepting new work. */
 function requireOpen(review: ReviewSession) {

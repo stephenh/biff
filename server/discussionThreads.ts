@@ -1,9 +1,8 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewMessage, ReviewThread } from "../shared/localReview";
+import type { ReviewMessage, ReviewThread, Discussion } from "../shared/discussion";
 import type { CommentHunkAnchor } from "../shared/types";
 import { logicalHunk } from "./logicalHunks";
 import type { Storage } from "./storage";
-import type { Discussion } from "../shared/discussion";
 import { isDeepStrictEqual } from "node:util";
 import {
   addCommentReads,
@@ -11,6 +10,7 @@ import {
   findReview,
   newReviewId,
   ReviewStore,
+  type ReviewId,
   type StoredReview,
 } from "./reviewStore";
 import { readDraftState, draftIntent } from "./reviewDrafts";
@@ -227,20 +227,17 @@ export class DiscussionThreads {
 /** Read only one review's discussion, preserving its shared local/PR identity. */
 export function readDiscussion(storage: Storage, alias: string): Promise<StoredDiscussion> {
   return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const identity = ensureReview(storage.db, alias);
-      const row = storage.db
-        .query<{ discussion_version: number }, [string]>(
-          "SELECT discussion_version FROM reviews WHERE id=?",
-        )
-        .get(identity.id)!;
-      return {
-        identity,
-        version: row.discussion_version,
-        threads: new DiscussionThreads(storage.db).get(identity.id),
-        commentReads: new ReviewStore(storage.db).reads(identity.id),
-      };
-    })(),
+    storage.db.transaction(() => discussionOf(storage.db, ensureReview(storage.db, alias)))(),
+  );
+}
+
+/** Read a review's discussion by its ID, such as the review an agent session shares. */
+export function readReviewDiscussion(
+  storage: Storage,
+  reviewId: ReviewId,
+): Promise<StoredDiscussion> {
+  return storage.serialize("review", async () =>
+    storage.db.transaction(() => discussionOf(storage.db, reviewById(storage.db, reviewId)))(),
   );
 }
 
@@ -248,18 +245,50 @@ export function readDiscussion(storage: Storage, alias: string): Promise<StoredD
  * Serialize discussion edits while completing network work outside the SQLite transaction.
  *
  * Only changed threads and read receipts are written. A failed callback never commits a partial
- * discussion or newly allocated lifetime; identity linking uses the same admission queue.
+ * discussion or a newly allocated review; identity linking uses the same admission queue.
  */
-export async function updateDiscussion(
+export function updateDiscussion(
   storage: Storage,
   alias: string,
+  change: (discussion: StoredDiscussion) => void | Promise<void>,
+  importing = false,
+): Promise<StoredDiscussion> {
+  return editDiscussion(
+    storage,
+    (db) => findReview(db, alias) ?? { id: newReviewId(), closed: false },
+    // Linking a PR can move the alias to another review while the callback waits on GitHub.
+    (db, id) => ensureReview(db, alias, id).id === id,
+    change,
+    importing,
+  );
+}
+
+/** `updateDiscussion` for a review the caller holds by ID, such as an agent session's. */
+export function updateReviewDiscussion(
+  storage: Storage,
+  reviewId: ReviewId,
+  change: (discussion: StoredDiscussion) => void | Promise<void>,
+): Promise<StoredDiscussion> {
+  return editDiscussion(
+    storage,
+    (db) => reviewById(db, reviewId),
+    (db) => Boolean(db.query("SELECT id FROM reviews WHERE id=?").get(reviewId)),
+    change,
+  );
+}
+
+/** Load, change, and commit one review's discussion; `current` rejects a review that changed meanwhile. */
+async function editDiscussion(
+  storage: Storage,
+  find: (db: Database) => StoredReview,
+  current: (db: Database, id: ReviewId) => boolean,
   change: (discussion: StoredDiscussion) => void | Promise<void>,
   importing = false,
 ): Promise<StoredDiscussion> {
   let changed = false;
   const result = await storage.serialize("review", async () => {
     const db = storage.db;
-    const identity: StoredReview = findReview(db, alias) ?? { id: newReviewId(), closed: false };
+    const identity = find(db);
     const row = db
       .query<{ discussion_version: number }, [string]>(
         "SELECT discussion_version FROM reviews WHERE id=?",
@@ -280,8 +309,7 @@ export async function updateDiscussion(
       !isDeepStrictEqual(before, discussion.threads) ||
       !isDeepStrictEqual(reads, discussion.commentReads);
     db.transaction(() => {
-      const saved = ensureReview(db, alias, identity.id);
-      if (saved.id !== identity.id)
+      if (!current(db, identity.id))
         throw new Error("This review changed while saving. Retry your changes.");
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
@@ -507,5 +535,44 @@ function messageFromRow(row: MessageRow): ReviewMessage {
           },
         }
       : {}),
+  };
+}
+
+/** One review's threads, read receipts, and version. */
+function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
+  const row = db
+    .query<{ discussion_version: number }, [string]>(
+      "SELECT discussion_version FROM reviews WHERE id=?",
+    )
+    .get(identity.id)!;
+  return {
+    identity,
+    version: row.discussion_version,
+    threads: new DiscussionThreads(db).get(identity.id),
+    commentReads: new ReviewStore(db).reads(identity.id),
+  };
+}
+
+/** A review's identity by ID; agent sessions only hold IDs of reviews that exist. */
+function reviewById(db: Database, reviewId: ReviewId): StoredReview {
+  const row = db
+    .query<
+      {
+        closed: number;
+        pr: string | null;
+        local_workspace: string | null;
+        local_bookmark: string | null;
+      },
+      [string]
+    >("SELECT closed,pr,local_workspace,local_bookmark FROM reviews WHERE id=?")
+    .get(reviewId);
+  if (!row) throw new Error("Review not found");
+  return {
+    id: reviewId,
+    closed: Boolean(row.closed),
+    ...(row.pr === null ? {} : { pr: row.pr }),
+    ...(row.local_workspace === null
+      ? {}
+      : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark ?? "" } }),
   };
 }

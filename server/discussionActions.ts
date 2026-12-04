@@ -1,4 +1,4 @@
-import type { Discussion } from "../shared/discussion";
+import type { Discussion, ReviewThread } from "../shared/discussion";
 import type { Storage } from "./storage";
 import {
   readDiscussion,
@@ -9,7 +9,6 @@ import {
 import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
 import { changeDiscussionMessage } from "./changeDiscussionMessage";
