@@ -4,7 +4,7 @@ import { Workspaces } from "../../server/workspaces";
 import { runCommand } from "../../server/commands";
 import { createCaller } from "../../server/trpc/router";
 import { GitHub } from "../../server/github";
-import { Reviews } from "../../server/reviews";
+import { AgentSessions } from "../../server/agentSessions";
 import { Storage } from "../../server/storage";
 
 describe("bookmarkReview", () => {
@@ -203,7 +203,12 @@ describe("bookmarkReview", () => {
     // Given the /biff startup API and an empty working commit above the feature
     await jj("new");
     const caller = createCaller({
-      services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage },
+      services: {
+        workspaces,
+        github: new GitHub(),
+        agentSessions: new AgentSessions(storage),
+        storage,
+      },
     });
 
     // When /biff starts its review without an explicit revision
@@ -338,7 +343,7 @@ describe("bookmarkReview", () => {
     await jj("new");
     const caller = collaborationCaller();
     const session = await inferredSession();
-    await new Reviews(storage).update(session.id, false, (review) => {
+    await new AgentSessions(storage).update(session.id, false, (review) => {
       delete review.snapshot.followWorkingCopy;
     });
 
@@ -395,7 +400,7 @@ describe("bookmarkReview", () => {
   /** Preserve coverage for inferred sessions created before startup defaulted to @. */
   async function inferredSession() {
     const snapshot = await workspaces.bookmarkReview(id);
-    return new Reviews(storage).start(
+    return new AgentSessions(storage).start(
       await prepareLocalReview(storage, snapshot, new GitHub(), workspaces),
       "legacy-inferred-agent",
     );
@@ -404,8 +409,13 @@ describe("bookmarkReview", () => {
   /** Exercise startup, durable identity preparation, and refresh through the actual session procedures. */
   function collaborationCaller() {
     return createCaller({
-      services: { workspaces, github: new GitHub(), reviews: new Reviews(storage), storage },
+      services: {
+        workspaces,
+        github: new GitHub(),
+        agentSessions: new AgentSessions(storage),
+        storage,
+      },
     });
   }
 });
-import { prepareLocalReview } from "../../server/localReview";
+import { prepareLocalReview } from "../../server/prepareLocalReview";

@@ -284,4 +284,4 @@ hunk/thread genuinely disappears.
 - [Shared thread receipts](src/useCommentReads.ts)
 - [Follow-up persistence](server/progress.ts)
 - [New-change attention and acknowledgment](server/reviewChanges.ts)
-- [Classified PR comparison](server/prComparison.ts)
+- [Classified PR comparison](server/recordPrHunks.ts)

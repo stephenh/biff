@@ -14,7 +14,7 @@ import { beginHunkReconciliation } from "./logicalHunks";
 import type { HunkReconciliation } from "./reconciliation";
 import type { GitHubReview, ViewedFiles, FileViewedState } from "../shared/types";
 import type { GitHub } from "./github";
-import { recordPrHunks } from "./prComparison";
+import { recordPrHunks } from "./recordPrHunks";
 import { needsHunkHistory } from "./hunkHistory";
 import type { ReconciliationReporter } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";

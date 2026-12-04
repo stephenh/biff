@@ -12,8 +12,8 @@ import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
-import { changeDiscussionMessage } from "./commentEdits";
-import { resolveDiscussionThread } from "./threadResolution";
+import { changeDiscussionMessage } from "./changeDiscussionMessage";
+import { resolveDiscussionThread } from "./resolveDiscussionThread";
 import { anchorComment, commentHunks } from "../shared/commentHunks";
 
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */

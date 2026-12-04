@@ -1,7 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ChangeIdentity } from "./progress";
 import type { ImportGroup } from "./importGroups";
-import { firstChangeLine } from "./changeFocus";
+import { firstChangeLine } from "./firstChangeLine";
 import { changeHashInput } from "./changeText";
 
 export interface ChangeBlock extends ChangeIdentity {

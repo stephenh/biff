@@ -84,7 +84,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### B1 — Extract application commands from HTTP handlers
 
 - [ ] Move thread, discussion/publication, and session use cases out of `api.ts`, `discussionApi.ts`, and `server/trpc/agentReview.ts`.
-- **Change:** Continue extracting concrete duplicated operations into shared functions, as done for resolution and edit/delete. Keep host/origin checks, wire parsing, and response mapping in transport. Name the durable review owner and agent-session owner distinctly; `Progress` and `Reviews` currently hide that distinction.
+- **Change:** Continue extracting concrete duplicated operations into shared functions, as done for resolution and edit/delete. Keep host/origin checks, wire parsing, and response mapping in transport. Name the durable review owner distinctly from `AgentSessions`; `Progress` currently hides that distinction.
 - **Done when:** Browser, CLI/session, and worker entry points can call the same operations without HTTP objects. Rules have one implementation and boundary tests. Extraction does not create empty wrapper layers.
 
 ### B2 — Narrow review persistence and serialization
@@ -97,7 +97,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### B3 — Clarify canonical discussion versus session projection
 
 - [ ] Make agent sessions reference/project the canonical discussion instead of being a competing thread mutation model.
-- **Evidence:** `Reviews.syncDiscussion`, `mergeThreadEdits`, and `Reviews.update` copy threads and coordinate separate discussion/session saves.
+- **Evidence:** `AgentSessions.syncDiscussion`, `mergeThreadEdits`, and `AgentSessions.update` copy threads and coordinate separate discussion/session saves.
 - **Change:** Keep per-session delivery sequences, acknowledgement, and finished-snapshot semantics explicit. Decide which local writes must commit together and which session projections can be rebuilt after interruption. Preserve standalone single-revision sessions.
 - **Done when:** A crash between discussion and session updates cannot lose or double-deliver logical feedback. Deleted/edited messages are not resurrected. Agent acknowledgement stays distinct from human read receipts and thread resolution.
 
@@ -180,7 +180,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### Q2 — Reconcile documentation and terminology
 
 - [ ] Update README behavior/storage/testing descriptions and cross-link the architecture documents.
-- **Evidence:** README still mentions `$BIFF_DATA_DIR/progress`, underdescribes the Playwright suite, and describes older dashboard/read behavior. `Progress`, `Reviews`, and several stale comments use overloaded terminology.
+- **Evidence:** README still mentions `$BIFF_DATA_DIR/progress`, underdescribes the Playwright suite, and describes older dashboard/read behavior. `Progress` and several stale comments use overloaded terminology.
 - **Change:** Audit claims against the implementation and current product intent. Distinguish current behavior, target policy, and proposed features; keep deployment instructions authoritative for the running instance.
 - **Done when:** A reader can find the domain owner and verification command from the docs, and no documented current feature relies on removed storage or obsolete UI behavior.
 

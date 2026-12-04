@@ -19,7 +19,7 @@ import type {
 import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
 import type { Storage } from "./storage";
-import { recordPrHunks } from "./prComparison";
+import { recordPrHunks } from "./recordPrHunks";
 import { reviewReconciliation } from "./reviewReconciliation";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */

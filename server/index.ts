@@ -3,7 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { createApi } from "./api";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
-import { Reviews } from "./reviews";
+import { AgentSessions } from "./agentSessions";
 import { Inbox } from "./inbox";
 import { Storage } from "./storage";
 import { GitHubViewedSync } from "./githubViewedSync";
@@ -30,7 +30,7 @@ const api = createApi(
     workspaces,
     github,
     inbox,
-    reviews: new Reviews(storage),
+    agentSessions: new AgentSessions(storage),
     storage,
     githubViewedSync,
     localPrLinks,

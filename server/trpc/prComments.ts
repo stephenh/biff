@@ -8,7 +8,7 @@ import type {
   ReviewDraft,
   ReviewSubmission,
 } from "../../shared/types";
-import { changeMessage } from "../commentEdits";
+import { changeMessage } from "../changeDiscussionMessage";
 import { receiptSnapshot } from "../commentReadsApi";
 import { updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";

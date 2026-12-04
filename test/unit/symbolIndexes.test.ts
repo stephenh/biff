@@ -29,19 +29,22 @@ describe("symbolIndexes", () => {
     // When both immutable sides are outlined
     const symbols = await outlineSymbols(
       file,
-      contents("export function before() {}\n", "export class Reviews {\n  saveReview() {}\n}\n"),
+      contents(
+        "export function before() {}\n",
+        "export class AgentSessions {\n  saveReview() {}\n}\n",
+      ),
     );
     // Then members retain their source side, one-based line and enclosing class
     expect(symbols).toEqual([
       { name: "before", kind: "function", path: file.path, side: "LEFT", line: 1 },
-      { name: "Reviews", kind: "class", path: file.path, side: "RIGHT", line: 1 },
+      { name: "AgentSessions", kind: "class", path: file.path, side: "RIGHT", line: 1 },
       {
         name: "saveReview",
         kind: "method",
         path: file.path,
         side: "RIGHT",
         line: 2,
-        scope: "Reviews",
+        scope: "AgentSessions",
       },
     ]);
   });

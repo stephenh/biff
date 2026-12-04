@@ -8,7 +8,7 @@ import { parseInput } from "../../src/patches";
 import { localReview } from "../../server/reviewStore";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Reviews } from "../../server/reviews";
+import { AgentSessions } from "../../server/agentSessions";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
@@ -355,7 +355,12 @@ describe("gitWorkspaces", () => {
     // Given uncommitted work in a Git-only repository
     await writeFile(join(repo, "example.ts"), "agent edit\n");
     const caller = createCaller({
-      services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() },
+      services: {
+        storage,
+        workspaces,
+        agentSessions: new AgentSessions(storage),
+        github: new GitHub(),
+      },
     });
     // When an agent starts its default review
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
@@ -430,7 +435,12 @@ describe("gitWorkspaces", () => {
     // Given an agent review with a comment on uncommitted work
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const caller = createCaller({
-      services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() },
+      services: {
+        storage,
+        workspaces,
+        agentSessions: new AgentSessions(storage),
+        github: new GitHub(),
+      },
     });
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     await caller.agentReview.createThread({
@@ -545,7 +555,12 @@ describe("gitWorkspaces", () => {
     // Given an agent's live review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const caller = createCaller({
-      services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() },
+      services: {
+        storage,
+        workspaces,
+        agentSessions: new AgentSessions(storage),
+        github: new GitHub(),
+      },
     });
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // And that file changes before a comment is submitted
@@ -660,7 +675,12 @@ describe("gitWorkspaces", () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
     const caller = createCaller({
-      services: { storage, workspaces, reviews: new Reviews(storage), github: new GitHub() },
+      services: {
+        storage,
+        workspaces,
+        agentSessions: new AgentSessions(storage),
+        github: new GitHub(),
+      },
     });
     const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
     const [identity] = await identifyChanges(parseInput(first.snapshot.patch));

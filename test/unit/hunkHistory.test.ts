@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { PrActivity } from "../../server/prActivity";
 import { beginHunkReconciliation, mergeLogicalHunks } from "../../server/logicalHunks";
-import { recordPrHunks } from "../../server/prComparison";
+import { recordPrHunks } from "../../server/recordPrHunks";
 import { findReview, recordPullRequest } from "../../server/reviewStore";
 import { backfillHunkHistory, readHunkHistory, seeHunk } from "../../server/hunkHistory";
 import { captureSinceReview, recordSinceReview } from "../../server/sinceReview";

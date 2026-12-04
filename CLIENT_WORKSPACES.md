@@ -73,7 +73,7 @@ Use a durable provider ID plus a provider-local workspace ID. The server assigns
 
 I.e. a laptop and desktop may both register `/home/stephen/project`; they are distinct working copies. Reconnecting the laptop must recover its existing registration instead of creating a new review namespace. Keep the mapping across client restarts; machine labels and paths are display/diagnostic metadata, not authentication.
 
-The current workspace ID is derived from its canonical path, and parts of `server/reviews.ts` look up sessions by workspace path. These assumptions must become provider-aware. Preserve existing local workspace IDs, review URLs, and progress scopes during migration; do not reset registrations or saved reviews.
+The current workspace ID is derived from its canonical path, and parts of `server/agentSessions.ts` look up sessions by workspace path. These assumptions must become provider-aware. Preserve existing local workspace IDs, review URLs, and progress scopes during migration; do not reset registrations or saved reviews.
 
 ### Immutable review snapshots
 

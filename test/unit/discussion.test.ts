@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../server/api";
 import { runCommand, type RunCommand } from "../../server/commands";
 import { GitHub } from "../../server/github";
-import { Reviews } from "../../server/reviews";
+import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { Discussion } from "../../shared/discussion";
@@ -52,7 +52,7 @@ describe("discussion", () => {
       workspaces,
       github: new GitHub(githubFixture, storage),
       storage,
-      reviews: new Reviews(storage),
+      agentSessions: new AgentSessions(storage),
     });
     snapshot = await client().workspaces.review.query({ id: workspace.id, bookmark: "feature" });
     local = { workspace: workspace.id, id: snapshot.progressScope! };
