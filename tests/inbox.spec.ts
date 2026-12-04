@@ -1,10 +1,12 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { InboxPR, PersonalState } from "../shared/inbox";
 import { inboxPR, inboxQueue } from "./inbox-fixture";
+import { mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Personal PR inbox", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let items: InboxPR[];
   let refreshError: string | undefined;
 
@@ -27,6 +29,7 @@ test.describe("Personal PR inbox", () => {
       if (body.action === "undo") pr.personal = receipts.get(body.token)!;
       await route.fulfill({ json: { item: pr, undo: token, previous } });
     });
+    api = await mockApi(page);
   });
 
   test("Archive hides a PR until the Archived filter is selected", async () => {
@@ -401,7 +404,7 @@ test.describe("Personal PR inbox", () => {
   test("a list-row CI cross opens that PR's failed build links", async () => {
     // Given the first PR has a failing check
     items[0].activity = { ...items[0].activity!, checks: "Failing" };
-    await page.route("**/api/github/pr/example/repo/1/failed-checks", (route) => route.fulfill({ json: [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }] }));
+    api["pr.failedChecks"] = (input) => input.number === 1 ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }] : [];
     await page.goto("/prs");
 
     // When its failure indicator is clicked

@@ -41,7 +41,10 @@ describe("integration", () => {
     state = { progress: [], patch: await Bun.file(new URL("../fixtures/demo.diff", import.meta.url)).text(), writes: [], rejectReview: false, empty: false, viewedFiles: { "src/reviews.ts": "UNVIEWED" }, rejectViewed: false, inline: [], lineWrites: [], replies: [], rejectInline: false };
     context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
     await context.route("**/api/**", (route) => fixtureResponse(route, state));
-    api = await mockApi(context);
+    api = await mockApi(context, { "pr.mentions": (input) => {
+      const query = input.query.toLowerCase();
+      return [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
+    } });
     followUps = [];
     await context.route("**/follow-ups", async (route) => {
       if (route.request().method() === "POST") {
@@ -500,7 +503,7 @@ describe("integration", () => {
 
   test("a failed mention lookup does not prevent composing a comment", async () => {
     // Given GitHub rejects repository-user lookup
-    await page.route("**/mentions?**", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "GitHub unavailable" }) }));
+    api["pr.mentions"] = () => { throw new Error("GitHub unavailable"); };
     await page.goto(`${url}/pr/example/project/12`);
     await composeComment(page);
 
@@ -768,7 +771,7 @@ describe("integration", () => {
   });
   test("the linked bookmark URL lets the server derive the PR base", async () => {
     // Given a PR linked to a local WIP review
-    await page.route("**/identity", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "linked", closed: false, local: { workspace: "workspace-id", bookmark: "" } }) }));
+    api["review.identity"] = () => ({ id: "linked", closed: false, local: { workspace: "workspace-id", bookmark: "" } });
     await page.goto(`${url}/pr/example/project/12`);
 
     // When opening the review options
@@ -2947,10 +2950,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
       return;
     }
   }
-  else if (url.pathname.endsWith("/mentions")) {
-    const query = (url.searchParams.get("q") || "").toLowerCase();
-    body = [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
-  }
   else if (url.pathname.endsWith("/inline-comment") && route.request().method() === "POST") {
     if (state.rejectInline) { status = 400; body = { error: "GitHub rejected this line comment" }; }
     else {
@@ -3021,7 +3020,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   else if (url.pathname.endsWith("/history")) body = { head, base: previous, hunks: [] };
   else if (url.pathname.endsWith("/since-review")) body = { head: null, base: null, hunks: [] };
   else if (url.pathname.endsWith("/seen")) body = { seenAt: new Date().toISOString() };
-  else if (url.pathname.endsWith("/identity")) body = null;
   else if (url.pathname.endsWith("/status")) body = { reviewDecision: "REVIEW_REQUIRED", checks: "SUCCESS" };
   else if (url.pathname.endsWith("/symbols") && route.request().method() === "POST") {
     const files = (route.request().postDataJSON() as { files: unknown[] }).files.length;

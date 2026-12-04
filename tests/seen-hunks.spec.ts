@@ -65,7 +65,6 @@ test.describe("Seen hunks", () => {
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: scope, closed: false }, threads: [], version: 0 } });
       if (path.endsWith("/conversation")) return route.fulfill({ json: { viewer: "me", comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: head, body: "", comments: [], version: 0 } });
-      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
     });

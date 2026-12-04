@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { GitHub } from "../server/github";
-import { createApi } from "../server/api";
 import { Storage } from "../server/storage";
 import { Workspaces } from "../server/workspaces";
+import { createCaller } from "../server/trpc/router";
 
 describe("failedChecks", () => {
   test("failed check runs retain provider job links and omit passing or pending runs", async () => {
@@ -79,14 +79,14 @@ describe("failedChecks", () => {
     // Given only a CI lookup fixture
     const github = checksFixture([checksPage([{ __typename: "StatusContext", context: "ci/tests", state: "FAILURE", targetUrl: "https://ci.example/tests" }])]);
     const storage = new Storage();
-    const api = createApi({ github, workspaces: new Workspaces(storage) });
+    const caller = createCaller({ services: { github, workspaces: new Workspaces(storage) } });
 
     // When the failure chooser opens
-    const response = await api(new Request("http://localhost/api/github/pr/example/repo/12/failed-checks"));
+    const checks = await caller.pr.failedChecks({ repo: "example/repo", number: 12 });
     await storage.close();
 
     // Then it receives actionable check details
-    expect(await response.json()).toEqual([{ name: "ci/tests", url: "https://ci.example/tests" }]);
+    expect(checks).toEqual([{ name: "ci/tests", url: "https://ci.example/tests" }]);
   });
 });
 

@@ -19,7 +19,6 @@ test.describe("Typography", () => {
       if (path.endsWith("/conversation")) return route.fulfill({ json: { comments: [], reviews: [], inline: [] } });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
-      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
     await mockApi(page);

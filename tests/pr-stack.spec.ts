@@ -33,7 +33,6 @@ test.describe("PR stack navigation", () => {
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
       if (path.endsWith("/discussion") && new URL(route.request().url()).searchParams.has("events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "stack-fixture" }, threads: [], version: 0 } });
-      if (path.endsWith("/identity")) return route.fulfill({ json: null });
       return route.fulfill({ json: [] });
     });
     api = await mockApi(page, { "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.number) });
@@ -298,7 +297,7 @@ test.describe("PR stack navigation", () => {
   test("failed checks are actionable without navigating away from the current PR", async () => {
     // Given failing CI on a neighboring PR
     await page.route("**/11/status", (route) => route.fulfill({ json: { reviewDecision: "REVIEW_REQUIRED", checks: "Failing" } }));
-    await page.route("**/11/failed-checks", (route) => route.fulfill({ json: [{ name: "Tests", url: "https://ci.example/tests" }] }));
+    api["pr.failedChecks"] = (input) => input.number === 11 ? [{ name: "Tests", url: "https://ci.example/tests" }] : [];
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 

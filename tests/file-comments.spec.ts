@@ -51,7 +51,6 @@ test.describe("File comments", () => {
       }
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
-      else if (path.endsWith("/identity")) json = null;
       return route.fulfill({ json });
     });
     await mockApi(page);

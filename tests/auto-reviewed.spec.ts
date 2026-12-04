@@ -84,7 +84,6 @@ test.describe("Automatically reviewed files", () => {
       else if (path.endsWith("/conversation")) json = { comments: [], inline: [], reviews: [] };
       else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = route.request().method() === "POST" ? { state: "VIEWED" } : { files: {} };
-      else if (path.endsWith("/identity")) json = null;
       return route.fulfill({ json });
     });
 

@@ -2,6 +2,7 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { Services } from "../api";
 import { createCallerFactory, router } from "./init";
 import { prRouter } from "./pr";
+import { reviewRouter } from "./review";
 
 /**
  * Every typed procedure. Endpoints move here from the hand-written routes in server/api.ts one group at a time.
@@ -10,6 +11,7 @@ import { prRouter } from "./pr";
  */
 export const appRouter = router({
   pr: prRouter,
+  review: reviewRouter,
 });
 
 export type AppRouter = typeof appRouter;
