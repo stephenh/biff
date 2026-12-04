@@ -43,91 +43,72 @@ Any supplied Origin must exactly match the requested authority's expected origin
 - API calls, workspace registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
 - Printed/opened browser URLs also **stay on loopback**, including `biff review start`'s JSON `url`. `BIFF_PUBLIC_ORIGIN` is a server-side security setting, not a URL-generation setting. For a remote browser, replace `http://127.0.0.1:4567` with `https://biff.draconian.app`, preserving the entire path and query.
 - Setting the variable in a CLI shell does **not** reconfigure a daemon it reuses. Restart the daemon with the setting. The CLI and service must use the same `BIFF_PORT`.
-- If the service is stopped, running `biff` can start a CLI-owned daemon again. Avoid CLI/agent commands during the handover. Once systemd owns the listener, the CLI simply reuses it.
+- If the service is stopped, running `biff` can start a CLI-owned daemon again. Avoid CLI/agent commands while a deploy restarts the service. Once systemd owns the listener again, the CLI simply reuses it.
 - Browser local storage is origin-specific. Server-side SQLite state is shared, but unsent browser drafts and display preferences do not move from localhost to the HTTPS origin automatically. Save important drafts before switching.
 
-## User-service template
+## Releases
 
-[`biff.service`](biff.service) is specific to `/home/stephen/other/biff`. It runs Bun directly in the foreground, restarts after failure, and uses `/home/stephen/.local/share/biff` explicitly so systemd's environment cannot accidentally select a new database. Logs go to the journal, not `daemon.log`.
+The service never runs the development checkout. [`biff-deploy`](biff-deploy) builds a **release** from a commit, and [`biff.service`](biff.service) runs whichever release `current` points to:
 
-The explicit PATH includes `~/.bun/bin`, mise shims, `~/.local/bin`, and system binaries for Bun, `gh`, and `jj`. User services do not read shell profiles. On this host, Bun is available at `/home/stephen/.bun/bin/bun`, `gh` through mise, and `jj` at `/usr/bin/jj`. Confirm these remain valid after tool upgrades. The service uses this user's normal GitHub CLI authentication; custom `GH_CONFIG_DIR` or token environment settings must be carried over explicitly if you use them. Never commit tokens to the unit file.
+```text
+~/.local/share/biff/
+  inbox.sqlite             live database (WAL mode)
+  releases/<sha>/          `git archive` of one commit, with node_modules and dist built inside it
+  current -> releases/<sha>
+  backups/<time>-before-deploy-<sha>/inbox.sqlite
+```
 
-Lingering does not unlock a desktop keyring. If `gh` credentials are only available after interactive login, arrange appropriate unattended credential access separately before relying on GitHub operations at boot.
+Editing, switching branches, or running `bun run build` in `/home/stephen/other/biff` therefore never changes what the browser loads. Only a deploy does.
 
-### Prepare without stopping the live daemon
+## Install
 
-Run as **stephen** on sh13:
+Run as **stephen** on sh13. If `~/.config/systemd/user/biff.service` already exists, compare it and merge local changes rather than overwriting it.
 
 ```sh
 cd /home/stephen/other/biff
-bun install --frozen-lockfile
-bun run build
-env PATH=/home/stephen/.bun/bin:/home/stephen/.local/share/mise/shims:/home/stephen/.local/bin:/usr/local/bin:/usr/bin:/bin bun --version
-env PATH=/home/stephen/.bun/bin:/home/stephen/.local/share/mise/shims:/home/stephen/.local/bin:/usr/local/bin:/usr/bin:/bin jj --version
-env PATH=/home/stephen/.bun/bin:/home/stephen/.local/share/mise/shims:/home/stephen/.local/bin:/usr/local/bin:/usr/bin:/bin gh auth status
-systemd-analyze --user verify deploy/biff.service
-ss -ltnp 'sport = :4567'
-```
-
-Before handover, confirm the existing daemon's `BIFF_DATA_DIR`/`XDG_DATA_HOME` and open SQLite file. At inspection time, PID **4120983** used **`/home/stephen/.local/share/biff/inbox.sqlite`**, with no `BIFF_DATA_DIR` override. **Recheck the PID; do not kill a stale PID or another process.** If your daemon uses a different directory, change the template's `BIFF_DATA_DIR` to that exact directory first. No database migration or re-registration is needed.
-
-### Handover (manual approval point)
-
-The following commands **install/enable the service and stop the CLI daemon**. Run them only when you approve that handover. Close browser tabs, pause agents, and let in-flight writes/publications finish. Do not run the CLI again until systemd owns port 4567.
-
-First install the template and reload the user manager, but do not start it yet. If the destination unit already exists, compare it and merge local changes instead of overwriting it:
-
-```sh
-install -D -m 0644 /home/stephen/other/biff/deploy/biff.service /home/stephen/.config/systemd/user/biff.service
+install -m 0755 deploy/biff-deploy ~/.local/bin/biff-deploy
+install -D -m 0644 deploy/biff.service ~/.config/systemd/user/biff.service
+systemd-analyze --user verify ~/.config/systemd/user/biff.service
 systemctl --user daemon-reload
+biff-deploy
+systemctl --user enable biff.service
 ```
 
-Enter the **current** Biff PID from `ss` (4120983 was the inspected PID), and inspect its executable, arguments, environment settings, and open database files:
+The first `biff-deploy` builds `origin/main`, creates `current`, and starts the service. Nothing else may listen on 4567 at that point: stop a CLI-started daemon first with SIGTERM, after checking with `ss -ltnp 'sport = :4567'` that the PID is this user's Biff.
 
-```sh
-read -r -p 'Verified current CLI Biff PID: ' BIFF_PID
-ps -p "$BIFF_PID" -o user,pid,ppid,args
-readlink "/proc/$BIFF_PID/exe"
-tr '\0' '\n' < "/proc/$BIFF_PID/environ" | grep -E '^(BIFF_(PORT|DATA_DIR|PUBLIC_ORIGIN)|XDG_DATA_HOME)='
-ls -l "/proc/$BIFF_PID/fd" | grep inbox.sqlite
-```
+[`biff.service`](biff.service) is specific to this host. It runs Bun in the foreground, restarts after failure, and sets `BIFF_DATA_DIR` explicitly so systemd's environment cannot select a new database. Logs go to the journal (`journalctl --user -u biff.service`), not `daemon.log`.
 
-**Only after confirming it is this user's CLI-started Biff daemon**, stop it with SIGTERM (not SIGKILL), and verify the listener is gone. If it is managed by another supervisor, stop that supervisor instead. Do not start a second daemon against the same database.
+The unit's explicit PATH includes `~/.bun/bin`, mise shims, `~/.local/bin`, and system binaries for Bun, `gh`, and `jj`; user services do not read shell profiles. Confirm these remain valid after tool upgrades. The service uses this user's normal GitHub CLI authentication; carry over custom `GH_CONFIG_DIR` or token settings explicitly, and never commit tokens to the unit file.
 
-```sh
-kill -TERM "$BIFF_PID"
-ss -ltnp 'sport = :4567'
-ps -p "$BIFF_PID" -o pid,args
-```
-
-Wait until the old process has exited and nothing listens on 4567. Create a consistent SQLite backup, then start the service:
-
-```sh
-umask 077
-BIFF_BACKUP="/home/stephen/.local/share/biff/backups/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BIFF_BACKUP"
-sqlite3 /home/stephen/.local/share/biff/inbox.sqlite ".backup '$BIFF_BACKUP/inbox.sqlite'"
-sqlite3 "$BIFF_BACKUP/inbox.sqlite" 'PRAGMA integrity_check;'
-```
-
-The integrity check must return `ok`. Only after the backup/check succeeds, start the service:
-
-```sh
-systemctl --user enable --now biff.service
-systemctl --user status biff.service --no-pager
-journalctl --user -u biff.service -n 50 --no-pager
-```
-
-SQLite uses WAL mode: **never delete `inbox.sqlite`, `inbox.sqlite-wal`, or `inbox.sqlite-shm`, or copy only the main file while the daemon is running**. SQLite's `.backup` includes committed WAL data. The new service opens the existing database in place; leave the old `daemon.log` alone. Keep the backup private because it contains source excerpts and review data.
-
-Enable lingering so the user manager and enabled service start at boot **before login** and survive logout. This is an explicit administrator action, not something Biff performs:
+Enable lingering so the service starts at boot **before login** and survives logout. This is an explicit administrator action:
 
 ```sh
 sudo loginctl enable-linger stephen
 loginctl show-user stephen -p Linger
 ```
 
-Do not run Biff itself with sudo. For later server updates, rebuild and use `systemctl --user restart biff.service`; do not start another copy with `bun start`. Loopback binding remains hard-coded in `server/index.ts`.
+Lingering does not unlock a desktop keyring. If `gh` credentials are only available after interactive login, arrange unattended credential access separately. Do not run Biff itself with sudo.
+
+## Deploy and roll back
+
+```sh
+biff-deploy            # fetch and deploy origin/main
+biff-deploy <revision> # deploy another commit deliberately, such as a branch under test
+```
+
+A deploy:
+
+1. Resolves the revision to a commit and builds it once in `releases/<sha>` (`bun install --frozen-lockfile`, then `bun run build`). A failed build leaves the live release untouched.
+2. Backs up the database with SQLite's online `.backup` when the release changes `server/migrations.ts`. Ordinary deploys skip this, because the database is large.
+3. Switches `current` atomically and restarts the service.
+4. Waits up to 30 seconds for `/api/health`. If it never answers, `current` goes back to the previous release and the service restarts on it.
+5. Keeps the three newest releases, never deleting the live or previous one.
+
+To roll back by hand, deploy the earlier commit (`biff-deploy <sha>`); a retained release is reused without rebuilding. Migrations only move forward, so after a deploy that changed them, roll back the database from that deploy's backup too.
+
+After a deploy, refresh open browser tabs; the app does not hot-reload. Use `biff-deploy` or `systemctl --user restart biff.service`, never `bun start` or a second daemon against the same database.
+
+SQLite uses WAL mode: **never delete `inbox.sqlite`, `inbox.sqlite-wal`, or `inbox.sqlite-shm`, or copy only the main file while the service runs**. Use `sqlite3 inbox.sqlite ".backup '<file>'"` for a manual backup, and keep backups private, because they contain source excerpts and review data.
 
 ## Database schema upgrades
 
@@ -137,7 +118,7 @@ Add future upgrades to `server/migrations.ts`, starting at version 20. Each upgr
 
 Backups older than version 19 must first be opened with commit `00040252`, which still contains the historical upgrades, before running the current application.
 
-## Verify after the approved handover
+## Verify the network path
 
 On sh13:
 

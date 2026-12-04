@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Build a Biff release from a committed revision and make it the one biff.service runs.
+#
+# Usage: biff-deploy [revision]   (default: origin/main, fetched first)
+#
+# Install: install -m 0755 deploy/biff-deploy ~/.local/bin/biff-deploy
+# BIFF_REPO, BIFF_DATA_DIR, and BIFF_PORT override the checkout, data directory, and port.
+#
+# Releases live in ~/.local/share/biff/releases/<sha>, built from `git archive`, so nothing in the
+# working copy (uncommitted edits, branch builds, dist/) can reach the live service. The service runs
+# ~/.local/share/biff/current, a symlink this script switches only after the release builds. If the
+# restarted service fails its health check, the previous release is restored.
+set -euo pipefail
+
+repo=${BIFF_REPO:-$HOME/other/biff}
+data=${BIFF_DATA_DIR:-$HOME/.local/share/biff}
+releases=$data/releases
+current=$data/current
+port=${BIFF_PORT:-4567}
+keep=3
+
+exec 9>"$data/deploy.lock"
+flock -n 9 || { echo "Another biff-deploy is running." >&2; exit 1; }
+
+# Resolve the revision to an immutable commit.
+revision=${1:-origin/main}
+if [[ $revision == origin/* ]]; then git -C "$repo" fetch --quiet origin "${revision#origin/}"; fi
+sha=$(git -C "$repo" rev-parse --verify "$revision^{commit}")
+short=${sha:0:12}
+release=$releases/$short
+previous=$(readlink "$current" 2>/dev/null || true)
+echo "Deploying $short: $(git -C "$repo" log -1 --format=%s "$sha")"
+
+# Build once per commit; a half-built directory from an interrupted run is rebuilt.
+if [[ ! -f $release/.built ]]; then
+  rm -rf "$release"
+  mkdir -p "$release"
+  git -C "$repo" archive "$sha" | tar -x -C "$release"
+  (cd "$release" && bun install --frozen-lockfile && bun run build)
+  echo "$sha" > "$release/.built"
+fi
+
+# Back up the database only when this release changes migrations; it is large.
+if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$(cat "$previous/.built")" "$sha" -- server/migrations.ts; then
+  backup=$data/backups/$(date +%Y%m%d-%H%M%S)-before-deploy-$short
+  mkdir -p "$backup"
+  echo "Migrations changed; backing up the database to $backup"
+  sqlite3 "$data/inbox.sqlite" ".backup '$backup/inbox.sqlite'"
+fi
+
+switch() { ln -sfn "$1" "$current.next" && mv -T "$current.next" "$current"; }
+healthy() {
+  for _ in $(seq 30); do
+    curl -fsS "http://127.0.0.1:$port/api/health" 2>/dev/null | grep -q '"name":"biff"' && return 0
+    sleep 1
+  done
+  return 1
+}
+
+switch "$release"
+systemctl --user restart biff.service
+if healthy; then
+  echo "Live: $short"
+else
+  echo "Health check failed for $short." >&2
+  if [[ -n $previous ]]; then
+    switch "$previous"
+    systemctl --user restart biff.service
+    healthy && echo "Rolled back to $(basename "$previous")." >&2
+  fi
+  exit 1
+fi
+
+# Keep the newest releases; never remove the live or previous one.
+ls -1t "$releases" | tail -n +$((keep + 1)) | while read -r old; do
+  [[ $releases/$old == "$release" || $releases/$old == "$previous" ]] || rm -rf "${releases:?}/$old"
+done
