@@ -196,7 +196,9 @@ function InboxView() {
     setUndo(undefined);
   }
 
-  useEffect(() => {
+  // A layout effect, like the one that focuses a row above: a passive effect would leave the previous
+  // render's handler installed after the row has focus, and its stale row list ignores a quick A or S.
+  useLayoutEffect(() => {
     /** Keep horizontal author navigation separate from vertical triage and native link actions. */
     function onKeyDown(event: KeyboardEvent) {
       const key = event.key === "S" || event.key === "A" ? event.key.toLowerCase() : event.key;
