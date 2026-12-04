@@ -79,8 +79,8 @@ Checks:
 
 ```sh
 bun install --frozen-lockfile
-bun test bun-tests/importGroups.test.ts bun-tests/hostFolds.test.ts bun-tests/blockWordDiff.test.ts bun-tests/diffHighlights.test.ts bun-tests/fullSourceDiff.test.ts
-bun run test:e2e tests/imports.spec.ts tests/virtualization.spec.ts tests/syntax-highlighting.spec.ts tests/frozen-diff.spec.ts
+bun test test/unit/importGroups.test.ts test/unit/hostFolds.test.ts test/unit/blockWordDiff.test.ts test/unit/diffHighlights.test.ts test/unit/fullSourceDiff.test.ts
+bun run test:browser test/browser/imports.spec.ts test/browser/virtualization.spec.ts test/browser/syntax-highlighting.spec.ts test/browser/frozen-diff.spec.ts
 bun run build --logLevel error
 ```
 

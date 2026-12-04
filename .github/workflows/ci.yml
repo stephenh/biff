@@ -41,7 +41,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # The browser suites (viewer, integration, localReviews) launch Chromium through Playwright.
+      # test/e2e drives Chromium against a real Biff server; test/browser runs in the Playwright jobs below.
       - name: Install Chromium
         run: |
           bunx playwright install --with-deps chromium
@@ -52,8 +52,8 @@ jobs:
 
       - run: bun test
 
-  e2e:
-    # Each shard runs a quarter of the spec files; the "Playwright" job below is the required check.
+  browser:
+    # Each shard runs a quarter of test/browser; the "Playwright" job below is the required check.
     name: Playwright shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -88,12 +88,12 @@ jobs:
             test-results/
           retention-days: 7
 
-  e2e-result:
+  browser-result:
     # Branch protection requires this one check rather than each shard; rename both together.
     name: Playwright
-    needs: e2e
+    needs: browser
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every shard to pass
-        run: test "${{ needs.e2e.result }}" = success
+        run: test "${{ needs.browser.result }}" = success

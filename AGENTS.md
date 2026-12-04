@@ -24,6 +24,11 @@
 - Keep native dialog/popover focus and dismissal behavior with the owner. Mark non-dialog panels with `data-modal-scope`. Embedded comment views share the outer header; `ModalBusyContext` lets their pending save disable its X.
 - Keep reply drafts and background save feedback intact when closing. Hide unavailable shortcuts and retain existing close restrictions during foreground saves.
 
+# Tests
+
+- `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against the typed fake API in `test/browser/fixtures/fakeApi.ts`; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
+- Put new fake-server behavior in `fakeApi.ts`, not in one spec, when more than one spec needs it.
+
 # Running Biff during development
 
 On sh13, the live Biff instance is managed by the **systemd user service `biff.service`**, running from `/home/stephen/other/biff`.

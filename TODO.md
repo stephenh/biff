@@ -173,7 +173,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### Q1 — Repair test drift and strengthen real-boundary coverage
 
 - [ ] Fix obsolete browser expectations and separate fixture-contract checks from backend behavior checks.
-- **Evidence:** Recent broad runs failed on old `Comments (3)`/toolbar expectations and overlay positions; targeted new command/worker tests passed. `bun-tests/integration.test.ts` simulates some backend behavior in route fixtures. A green targeted subset is not a green full suite.
+- **Evidence:** Recent broad runs failed on old `Comments (3)`/toolbar expectations and overlay positions; targeted new command/worker tests passed. `test/browser/review-workflows.spec.ts` simulates some backend behavior in its fixture handlers. A green targeted subset is not a green full suite.
 - **Change:** Review each failure against intended UX before changing assertions. Add a small real-API browser slice with controlled GitHub responses. Keep unit/domain/backend and browser checks discoverable, isolated, and independently runnable; avoid live service/database dependencies in test setup.
 - **Done when:** Relevant full suites have a known reproducible result, remaining unrelated failures are individually tracked, and tests prove authoritative behavior instead of reproducing it in mocks. Include held requests, lost responses, and restart cases at the correct boundary.
 
