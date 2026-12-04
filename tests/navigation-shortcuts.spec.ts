@@ -201,6 +201,8 @@ test.describe("Navigation shortcuts", () => {
     // Given a PR inbox with row shortcuts
     await mockPullRequests(page, api);
     await page.goto("/prs");
+    // The rows register their shortcuts once the queue renders; help lists only what is registered.
+    await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.keyboard.press("?");
     await page.getByRole("button", { name: "j shortcut", exact: true }).waitFor();
 

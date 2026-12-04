@@ -2,6 +2,7 @@ import { chromium, expect, test, type Browser, type Page } from "@playwright/tes
 import type { ReconciliationStatus } from "../shared/reconciliation";
 import type { ViewedFiles } from "../shared/types";
 import { localReviewFixture, mockApi, prReviewFixture, serveContents } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Review reconciliation", () => {
   const head = "a".repeat(40);
@@ -90,11 +91,11 @@ test.describe("Review reconciliation", () => {
     await page.goto("/workspaces/fixture");
 
     // When the reader retries it from Activity
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the failure no longer needs attention
-    await expect(page.getByRole("button", { name: /Activity: .*attention/ })).toHaveCount(0);
+    await expect(activity(page, /Activity: .*attention/)).toHaveCount(0);
   });
 
   test("a different comparison cannot unlock the displayed file", async () => {
@@ -105,7 +106,7 @@ test.describe("Review reconciliation", () => {
     await page.goto("/workspaces/fixture");
 
     // Then the viewer asks for a refresh instead of treating the stale diff as ready
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await expect(page.locator(".activity-failure")).toHaveText("This review comparison changed. Refresh the page to load the latest diff.");
     await expect(page.locator("[data-line]")).toHaveCount(0);
   });
@@ -118,7 +119,7 @@ test.describe("Review reconciliation", () => {
     await page.goto("/pr/example/repo/1");
 
     // Then one compact notice retains details and the diff stays visible
-    await expect(page.getByRole("button", { name: "Activity: 40 operations need attention", exact: true })).toBeVisible();
+    await expect(activity(page, "Activity: 40 operations need attention")).toBeVisible();
     await expect(page.getByText("GitHub Viewed · file0.ts", { exact: true })).not.toBeVisible();
     await expect(page.locator("[data-line]").first()).toBeInViewport();
   });

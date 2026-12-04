@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import { localReviewFixture, mockApi } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Diff text selection", () => {
   let browser: Browser;
@@ -203,7 +204,7 @@ test.describe("Diff text selection", () => {
     });
     const row = sourceRow(page, "const alpha = omega;");
     await selectWords(page, row, "alpha", row, "omega");
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     // When the reader retries the failed copy
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     // Then the preserved source range reaches the clipboard

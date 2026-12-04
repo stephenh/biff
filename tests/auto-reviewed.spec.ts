@@ -34,7 +34,7 @@ test.describe("Automatically reviewed files", () => {
   test("all hunks in the lockfile are reviewed automatically", async () => {
     // Given the viewer has skipped to the ordinary file
     // When the reader goes back to the lockfile
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("h");
 
     // Then its changed hunk is already reviewed
     await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -50,9 +50,9 @@ test.describe("Automatically reviewed files", () => {
   test("nested history hunks are reviewed automatically", async () => {
     // Given the viewer has skipped to the ordinary file
     // When the reader navigates back to the nested history file
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("h");
+    await page.keyboard.press("h");
+    await page.keyboard.press("h");
 
     // Then its changed hunk is already reviewed
     await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "true");

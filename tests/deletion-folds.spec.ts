@@ -165,7 +165,9 @@ test.describe("Deletion folds", () => {
     // Given a partial diff with an off-center old-side deletion after an unequal replacement
     await page.goto("/");
     const renderer = await page.evaluateHandle(async () => {
-      const fixture = await import("/tests/fixtures/hostFoldRenderer.ts");
+      // Vite serves this test-only module to the page by URL, which TypeScript cannot resolve.
+      const url = "/tests/fixtures/hostFoldRenderer.ts";
+      const fixture: typeof import("./fixtures/hostFoldRenderer") = await import(url);
       return fixture.mountHydrationRenderer();
     });
     await page.locator("[data-content] > [data-line]").first().waitFor();
@@ -263,7 +265,9 @@ function recordRowMovement(selector: string) {
 async function openRenderer(page: Page, chosenAnchor: boolean) {
   await page.goto("/");
   const renderer = await page.evaluateHandle(async (chosen) => {
-    const fixture = await import("/tests/fixtures/hostFoldRenderer.ts");
+    // Vite serves this test-only module to the page by URL, which TypeScript cannot resolve.
+    const url = "/tests/fixtures/hostFoldRenderer.ts";
+    const fixture: typeof import("./fixtures/hostFoldRenderer") = await import(url);
     return fixture.mountHostFoldRenderer(chosen);
   }, chosenAnchor);
   await page.evaluate(async () => { await document.fonts.ready; });

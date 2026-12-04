@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation, DiscussionComment } from "../shared/types";
 import { cachedRead, mockApi, prReviewFixture } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Optimistic GitHub publication", () => {
   let browser: Browser;
@@ -31,7 +32,8 @@ test.describe("Optimistic GitHub publication", () => {
         comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [],
         inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] }),
       "pr.postComment": (input) => publish(input.submissionId, { body: input.body, replyTo: input.replyTo }, { body: input.body, in_reply_to_id: input.replyTo }),
-      "pr.postInlineComment": (input) => publish(input.submissionId, { commitId: input.commitId, comment: input.comment }, input.comment),
+      // The published comment gets GitHub's numeric ID, replacing the draft's string ID.
+      "pr.postInlineComment": (input) => publish(input.submissionId, { commitId: input.commitId, comment: input.comment }, { ...input.comment, id: undefined }),
     });
 
     /** Record each attempt, wait for the test to release GitHub, then publish or fail. */
@@ -63,7 +65,7 @@ test.describe("Optimistic GitHub publication", () => {
     await page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }).click();
     // When GitHub acknowledges but conversation reads still omit the published comment
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // Then the same open thread still contains the acknowledged text
     await expect(page.locator(".overlay-thread .markdown-text")).toHaveText("Immediate inline comment");
   });
@@ -106,7 +108,7 @@ test.describe("Optimistic GitHub publication", () => {
     // When GitHub rejects publication
     fail = true;
     held.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     // Then the failed text stays visible with a recovery instruction
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Existing thread" })).toHaveText(/Not published · Retry in ActivityImmediate reply/);
   });
@@ -117,12 +119,12 @@ test.describe("Optimistic GitHub publication", () => {
     fail = true;
     held.resolve();
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     // When publication becomes available and the user retries
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // Then the exact append intent was retried
     expect(attempts).toEqual([{ id: expect.any(String), body: { body: "Immediate reply", replyTo: 1 } }, attempts[0]]);
   });
@@ -131,7 +133,7 @@ test.describe("Optimistic GitHub publication", () => {
     // Given an inline comment acknowledged while the cache still omits it
     await submitInline(page);
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // When the cache catches up and the reader remounts the review
     includePublished = true;
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
@@ -150,7 +152,7 @@ test.describe("Optimistic GitHub publication", () => {
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     // When publication is acknowledged
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // Then the acknowledged comment remains in the list
     await expect(page.locator(".file-comment-thread").filter({ hasText: "Retain this PR comment" })).toBeVisible();
   });
@@ -180,7 +182,7 @@ test.describe("Optimistic GitHub publication", () => {
     // Given a published comment not yet present in cached reads
     await submitInline(page);
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }).click();
     // When its author deletes it
@@ -197,7 +199,7 @@ test.describe("Optimistic GitHub publication", () => {
     await message.click();
     // When GitHub assigns the reply its durable ID
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // Then the reader's focused message does not change
     await expect(message).toBeFocused();
   });

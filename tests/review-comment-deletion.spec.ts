@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewDraft } from "../shared/types";
 import { mockApi, prReviewFixture } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Staged review comment deletion", () => {
   let browser: Browser;
@@ -54,7 +55,7 @@ test.describe("Staged review comment deletion", () => {
     // When deletion is acknowledged and the page reloads
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     await page.reload();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     // Then only the selected comment was removed from the saved draft
@@ -69,7 +70,7 @@ test.describe("Staged review comment deletion", () => {
     fail = true;
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     // When the comments browser opens again
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     // Then the acknowledged comment is restored rather than silently lost
@@ -82,15 +83,15 @@ test.describe("Staged review comment deletion", () => {
     fail = true;
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     // And the reader navigates away from the review
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // When persistence recovers and the retained operation is retried
     fail = false;
-    await page.getByRole("button", { name: /Activity: .*attention/ }).click();
+    await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     await page.goBack();
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     // Then the deleted comment is absent after remounting
@@ -127,7 +128,7 @@ test.describe("Staged review comment deletion", () => {
     await page.locator(".file-comment-thread").filter({ hasText: "Keep this staged comment" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: "Activity: Saved", exact: true }).waitFor();
+    await activity(page, "Activity: Saved").waitFor();
     // Then both deletion intents reached the saved draft
     expect(draft.comments).toEqual([]);
   });
@@ -142,7 +143,7 @@ test.describe("Staged review comment deletion", () => {
     // When the queued saves fail
     fail = true;
     held.resolve();
-    await page.getByRole("button", { name: /Activity: .*attention/ }).waitFor();
+    await activity(page, /Activity: .*attention/).waitFor();
     // Then rollback does not erase the newer summary draft
     await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveValue("Keep my newer summary");
   });

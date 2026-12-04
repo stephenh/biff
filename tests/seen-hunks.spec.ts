@@ -5,6 +5,7 @@ import { captureHunkTexts } from "../shared/hunkText";
 import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { HunkObservation, SeenHunk } from "../shared/hunkHistory";
 import { localReviewFixture, mockApi, prReviewFixture } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Seen hunks", () => {
   let browser: Browser;
@@ -145,7 +146,7 @@ test.describe("Seen hunks", () => {
     // And the save fails after its viewer unmounts
     reject = true;
     latch.resolve();
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("History save unavailable", { exact: true }).waitFor();
     reject = false;
     // When the retained save intent is retried from global feedback

@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
 import { localReviewFixture, mockApi } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Progress saves", () => {
   let records: ReviewedChange[];
@@ -76,7 +77,7 @@ test.describe("Progress saves", () => {
     // When it is cleared before that request completes
     await page.getByLabel("File reviewed", { exact: true }).click();
     latch.resolve();
-    await expect(page.getByRole("button", { name: "Activity: Saved", exact: true })).toBeVisible();
+    await expect(activity(page, "Activity: Saved")).toBeVisible();
 
     // Then the final durable state has no approvals
     expect(records).toEqual([]);
@@ -101,7 +102,7 @@ test.describe("Progress saves", () => {
     // Given a rejected save
     fail = true;
     await page.getByLabel("File reviewed", { exact: true }).click();
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await expect(page.getByText("Progress unavailable", { exact: false })).toBeVisible();
     await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute("aria-pressed", "false");
     // And the server recovers
@@ -124,7 +125,7 @@ test.describe("Progress saves", () => {
     // And the save fails after the viewer unmounts
     fail = true;
     latch.resolve();
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     fail = false;
 
@@ -149,17 +150,17 @@ test.describe("Progress saves", () => {
     await page.getByRole("main", { name: "Diff reading surface", exact: true }).focus();
     await page.keyboard.press("Space");
     latch.resolve();
-    await expect(page.getByRole("button", { name: "Activity: Saved", exact: true })).toBeVisible();
+    await expect(activity(page, "Activity: Saved")).toBeVisible();
 
     // Then only the first hunk remains approved
     expect(records.map((record) => record.oldLine)).toEqual([1]);
   });
-  test("file navigation aliases work while the progress toggle retains focus", async () => {
+  test("file navigation shortcuts work while the progress toggle retains focus", async () => {
     // Given keyboard focus remains on the optimistic progress toggle
     await page.getByLabel("File reviewed", { exact: true }).click();
 
-    // When the reader uses the next-file alias
-    await page.keyboard.press("ArrowRight");
+    // When the reader uses the next-file shortcut (ArrowRight moves forward in jump history instead)
+    await page.keyboard.press("l");
 
     // Then navigation advances without requiring a click on the diff
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
@@ -208,7 +209,7 @@ test.describe("Progress saves", () => {
   });
 
   test("Shift+Space saves exact matches only within the current file", async () => {
-    // Given repeated edits, a whitespace variant, and the same edit in another file
+    // Given repeated edits, a trailing-whitespace variant, and the same edit in another file
     patch = repeatedPatch();
     await page.reload();
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
@@ -249,7 +250,7 @@ test.describe("Progress saves", () => {
     fail = true;
     await page.keyboard.press("Shift+Space");
     await page.keyboard.press("l");
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     // And the server recovers
     fail = false;
@@ -262,7 +263,12 @@ test.describe("Progress saves", () => {
   });
 });
 
-/** Different context and coordinates must not split identical logical edits. */
+/**
+ * Different context and coordinates must not split identical logical edits.
+ *
+ * Line 40's edit differs only by a trailing space. Fingerprints ignore indentation but keep trailing
+ * whitespace, so it is not a match.
+ */
 function repeatedPatch(): string {
-  return "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1,3 +1,3 @@\n test one\n-old\n+new\n end one\n@@ -19,3 +19,3 @@\n test two\n-old\n+new\n end two\n@@ -40 +40 @@\n-old\n+ new\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-old\n+new\n";
+  return "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1,3 +1,3 @@\n test one\n-old\n+new\n end one\n@@ -19,3 +19,3 @@\n test two\n-old\n+new\n end two\n@@ -40 +40 @@\n-old\n+new \ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-old\n+new\n";
 }

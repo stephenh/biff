@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewDraft } from "../shared/types";
 import { mockApi, prReviewFixture } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Review update notice", () => {
   let browser: Browser;
@@ -163,7 +164,7 @@ test.describe("Review update notice", () => {
     await page.getByRole("combobox", { name: "Review summary", exact: true }).fill("Keep this failed save visible");
     await page.getByRole("button", { name: "Close PR overview", exact: true }).click();
     // Then genuine errors remain distinct from the informational title notice
-    await expect(page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true })).toBeVisible();
+    await expect(activity(page, "Activity: 1 operation needs attention")).toBeVisible();
   });
 
   test("a long PR title keeps the update notice usable on a narrow screen", async () => {

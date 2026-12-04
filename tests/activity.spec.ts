@@ -1,6 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxQueue } from "./inbox-fixture";
 import { holdUntil, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { activity } from "./fixtures/activity";
 
 test.describe("Activity", () => {
   let browser: Browser;
@@ -44,7 +45,7 @@ test.describe("Activity", () => {
     try {
       // When the reader refreshes the list
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
-      await page.getByRole("button", { name: "Activity: Loading (1)", exact: true }).waitFor();
+      await activity(page, "Activity: Loading (1)").waitFor();
 
       // Then the previous snapshot remains usable
       await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
@@ -71,7 +72,7 @@ test.describe("Activity", () => {
     // And the request fails after the owner unmounts
     await page.getByRole("link", { name: "My PRs", exact: true }).click();
     held.resolve();
-    await page.getByRole("button", { name: "Activity: 1 operation needs attention", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("Registration unavailable", { exact: true }).waitFor();
     fail = false;
 
