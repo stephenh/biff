@@ -155,12 +155,12 @@ The source diff is immutable input. A hydrated renderer object is not a new auth
 - Conversations, local discussions, progress, and follow-ups use that resource snapshot instead of a second `saved`/`updated` copy. Feature code still owns domain projections: publication receipts bridge lagging cached comments, local discussions compare revisions within their canonical owner, and progress merges independent file acknowledgements. Inbox requests retain their own sequencing and include the archive filter in resource identity.
 - `resourceEvents.ts` shares focus, visibility, polling, and broadcast refresh wiring for inboxes, progress, follow-ups, and comment-read receipts. Notifications reach same-tab readers through a window event and other tabs through a tagged broadcast; the sender's broadcast is ignored locally to avoid a second fetch. These signals request quiet local reads, not forced GitHub refreshes.
 - Refresh uses a mixture of polling, focus listeners, SSE, DOM events, and `BroadcastChannel`. These are useful delivery mechanisms but do not provide a shared authoritative cache or uniform stale-response policy.
-- `optimisticSave.ts` owns module-level keyed queues and append submissions. It preserves work across SPA unmounts, serializes each key, retains retry information, and prevents an older failure from undoing a newer intent. `BackgroundSaveStatus` handles feedback and reload warnings.
+- Writes follow the plain convention in `AGENTS.md`: show the change, send the mutation without waiting, and on failure reload the server's state and offer Retry in Activity. `useResource().mutate` does this for a resource's own data, and `backgroundWrite` for anything else. The browser does not queue, coalesce, or order writes.
 - These queues are **in memory**, not a durable offline outbox. Closing/reloading the page can lose unacknowledged operations; the warning is intentional.
-- Progress now uses shared optimistic queues: Space advances immediately, file/hunk writes serialize per file, unrelated files proceed independently, and failed mutations retain a real Retry after navigation. Adoption is still incomplete for follow-ups, local/session composers, and standalone thread resolution, which retain foreground saves.
-- Resource keys and queue scopes use the review's alias (`shared/reviewAlias.ts`), such as `progress:acme/app/12`. A local review, its linked PR, and an agent session can share one durable entity but have different aliases, so they still get separate optimistic queues.
+- Progress, seen hunks, comment reads, follow-ups, and inbox triage use this convention. Thread resolution, review drafts, comment publication, and some composers still use the older keyed queues in `optimisticSave.ts`, which are being removed.
+- Resource keys and Activity scopes use the review's alias (`shared/reviewAlias.ts`), such as `acme/app/12/progress`. A local review, its linked PR, and an agent session can share one durable entity but have different aliases.
 
-The convention is **acknowledged resource snapshot + optimistic domain intent = displayed state**. Keep navigation/selection in React, recoverable text in draft stores, and ordering/Retry in `backgroundSaves`. Do not add a second server snapshot to a feature hook to compensate for read races. Unversioned resources cannot prove whether a later-started read is newer than a mutation; canonical revisions and cross-route queue identity remain incremental work, not guarantees of a normalized global cache.
+Keep navigation and selection in React, recoverable text in draft stores, and server state in the resource that loaded it. Do not add a second server snapshot to a feature hook to compensate for read races.
 
 ## 4. Responsibility rules (the target contract)
 
@@ -262,7 +262,7 @@ A single database snapshot can make local fields coherent; GitHub responses plus
 
 Keep one canonical resource view per entity and apply ordered acknowledgements there. Polling/SSE/focus/broadcast events trigger refresh or deliver versioned data; they should not each implement their own reconciliation policy.
 
-Keep the existing optimistic-save behavior as a requirement. Reversible actions update immediately, navigation does not await saves, failures remain visible with real Retry, and stale results cannot undo newer intent. Keyed setters may coalesce; additive submissions must preserve every submitted item and deduplicate on the backend. A resource refresh failure must not roll back a successful mutation.
+Reversible actions update immediately and navigation does not await saves. A failed save reloads the server's state and stays visible with Retry. Appends carry a submission ID that the backend deduplicates.
 
 Use typed intents, not JSON strings and random fields merely to force a value queue to behave like a command queue. Distinguish a pending preview, a Biff acknowledgement, and a GitHub acknowledgement in both contracts and UI.
 
@@ -301,7 +301,7 @@ These are observed code paths or design limitations, not hypothetical reasons to
 | Split session/discussion ownership                          | `AgentSessions.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                  | B3            |
 | Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates   | B4            |
 | Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required       | C3 (complete) |
-| Optimistic convention only partially adopted                | Progress is migrated; `useFollowUps`, local/session composers, and `ThreadResolution` retain independent busy/error logic                | F1–F2         |
+| Plain-mutation convention partially adopted                 | Thread resolution, review drafts, comment publication, and some composers still use the keyed queues in `optimisticSave.ts`              | F1–F2         |
 | Commands squeezed into a value queue                        | `useThreadResolutions` serializes intent to JSON with a random request field and empty-string confirmed values                           | F3            |
 | Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, receipts, inbox, broadcasts, and SSE each handle freshness differently           | F4            |
 | Queue identity follows aliases                              | Alias-scoped pending state can split one linked review/thread across local, PR, and session views                                        | F3            |

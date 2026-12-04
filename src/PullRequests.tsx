@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import {
   inboxMatches,
@@ -12,17 +12,16 @@ import { matchesShortcut, registerShortcuts } from "./shortcuts";
 import { authorShortcuts, inboxShortcuts } from "./shortcutDefinitions";
 import { UnreadThreadBadge } from "./UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
-import { useOptimisticSave } from "./useOptimisticSave";
+import { backgroundWrite } from "./backgroundWrite";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
 import { PullRequestStatusIndicators, reviewLabel } from "./PullRequestStatusIndicators";
-import { reviewChangesScope, reviewChangesValue } from "./useReviewChanges";
 import type { PullRequestRef } from "../server/trpc/refs";
-import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 const filters: InboxFilter[] = ["todo", "waiting", "follow-ups", "snoozed", "archived", "all"];
 const inboxSaveScope = "inbox-personal";
+const reviewChangesScope = "review-changes";
 
 /**
  * Present a persistent personal inbox without acknowledging activity just by listing it.
@@ -49,13 +48,7 @@ function InboxView() {
     : "todo";
   const resource = useInbox(view, mode === "archived");
   const [filter, setFilter] = useState(remembered.search);
-  const [storedRepository, setRepository] = useState("");
-  const preferenceValues = useMemo(
-    () => new Map([["repository", storedRepository]]),
-    [storedRepository],
-  );
-  const preferences = useOptimisticSave(`inbox-preferences:${view}`, preferenceValues);
-  const repository = preferences.value("repository", storedRepository);
+  const [repository, setRepository] = useState("");
   const preferencesView = useRef("");
   const [prUrl, setPrUrl] = useState("");
   const [error, setError] = useState("");
@@ -78,46 +71,10 @@ function InboxView() {
     prUrl.trim(),
   );
   const path = match ? `/pr/${match[1]}/${match[2]}/${match[3]}` : undefined;
-  const savedPersonal = useMemo(
-    () => new Map(resource.data?.items.map((pr) => [pr.id, JSON.stringify(pr.personal)])),
-    [resource.data],
-  );
-  const saves = useOptimisticSave(inboxSaveScope, savedPersonal);
-  const savedChanges = useMemo(
-    () =>
-      new Map(
-        resource.data?.items.map((pr) => [
-          reviewAlias(pullRequestRef(pr)),
-          reviewChangesValue(pr.activity),
-        ]),
-      ),
-    [resource.data],
-  );
-  const changes = useOptimisticSave(reviewChangesScope, savedChanges);
-  // Only raw server snapshots may retire an acknowledged optimistic override.
-  const activities = useMemo(
-    () => new Map(resource.data?.items.map((pr) => [pr.id, pr.activity])),
-    [resource.data],
-  );
-  const items = (resource.data?.items ?? []).map((pr) => {
-    const personal: PersonalState = JSON.parse(saves.value(pr.id, JSON.stringify(pr.personal)));
-    const activity = pr.activity
-      ? {
-          ...pr.activity,
-          viewerNewChanges: Boolean(
-            pr.activity.viewerNewChanges &&
-            changes.value(reviewAlias(pullRequestRef(pr)), reviewChangesValue(pr.activity)) <
-              (pr.activity.newChangesVersion ?? 0),
-          ),
-        }
-      : undefined;
-    return {
-      ...pr,
-      activity,
-      personal,
-      archivedAt: personal.restoredUntil > Date.now() ? undefined : pr.archivedAt,
-    };
-  });
+  const items = (resource.data?.items ?? []).map((pr) => ({
+    ...pr,
+    archivedAt: pr.personal.restoredUntil > Date.now() ? undefined : pr.archivedAt,
+  }));
   const repositories = [...new Set(items.map((pr) => pr.repository.nameWithOwner))].sort();
   const matching = items.filter(
     (pr) =>
@@ -234,18 +191,18 @@ function InboxView() {
   }, []);
 
   /** Persist preferences without waiting to apply the reader's selection. */
-  async function savePreferences(nextRepository: string) {
+  function savePreferences(nextRepository: string) {
     preferencesView.current = view;
-    preferences.save(
-      "repository",
-      nextRepository,
-      storedRepository,
-      async (value) => {
-        await trpc.inbox.savePreferences.mutate({ view, repository: value });
-        setRepository(value);
+    const previous = repository;
+    setRepository(nextRepository);
+    backgroundWrite({
+      scope: `inbox-preferences:${view}`,
+      label: "Save inbox repository filter",
+      send: async () => {
+        await trpc.inbox.savePreferences.mutate({ view, repository: nextRepository });
       },
-      "Save inbox repository filter",
-    );
+      failed: () => setRepository(previous),
+    });
   }
 
   /** Remember URL-opened reviews before navigating so they survive the next queue refresh. */
@@ -265,7 +222,7 @@ function InboxView() {
     }
   }
 
-  /** Apply the whole personal intent immediately, serializing rapid changes to this PR. */
+  /** Apply the whole personal state immediately and save it in the background. */
   function act(pr: InboxPR, action: InboxAction) {
     const personal = { ...pr.personal };
     if (action.action === "archive") personal.archived = true;
@@ -279,14 +236,14 @@ function InboxView() {
     list.current
       ?.querySelector<HTMLAnchorElement>(`[data-pr-id="${pr.id}"] .card-title`)
       ?.focus({ preventScroll: true });
-    saves.save(
-      pr.id,
-      JSON.stringify(personal),
-      JSON.stringify(pr.personal),
-      async (value) => {
+    updateItem(pr.id, (item) => ({ ...item, personal }));
+    backgroundWrite({
+      scope: inboxSaveScope,
+      label: `${actionLabel(action)} · ${pr.repository.nameWithOwner} #${pr.number}`,
+      send: async () => {
         const result = await trpc.inbox.triage.mutate({
           pr: pullRequestRef(pr),
-          change: { action: "set", personal: JSON.parse(value) },
+          change: { action: "set", personal },
         });
         // Every triage command except undo returns its own undo token.
         if (result.undo && result.previous)
@@ -298,8 +255,8 @@ function InboxView() {
           });
         void resource.reload();
       },
-      `${actionLabel(action)} · ${pr.repository.nameWithOwner} #${pr.number}`,
-    );
+      failed: () => void resource.reload(),
+    });
   }
 
   /** Undo only the action recorded by this notification. */
@@ -307,20 +264,49 @@ function InboxView() {
     if (!undo) return;
     const current = items.find((pr) => pr.id === undo.id);
     if (!current) return;
-    saves.save(
-      undo.id,
-      JSON.stringify(undo.previous),
-      JSON.stringify(current.personal),
-      async () => {
+    const previous = undo.previous;
+    const token = undo.token;
+    updateItem(undo.id, (item) => ({ ...item, personal: previous }));
+    backgroundWrite({
+      scope: inboxSaveScope,
+      label: `Undo ${undo.label}`,
+      send: async () => {
         await trpc.inbox.triage.mutate({
           pr: pullRequestRef(current),
-          change: { action: "undo", token: undo.token },
+          change: { action: "undo", token },
         });
         void resource.reload();
       },
-      `Undo ${undo.label}`,
-    );
+      failed: () => void resource.reload(),
+    });
     setUndo(undefined);
+  }
+
+  /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
+  function markReviewed(pr: InboxPR, head: string) {
+    const version = pr.activity?.newChangesVersion;
+    if (!pr.activity?.viewerNewChanges || version === undefined) return;
+    updateItem(pr.id, (item) => ({
+      ...item,
+      activity: item.activity && { ...item.activity, viewerNewChanges: false },
+    }));
+    backgroundWrite({
+      scope: reviewChangesScope,
+      label: `Mark changes reviewed · ${pr.repository.nameWithOwner} #${pr.number}`,
+      send: async () => {
+        await trpc.inbox.acknowledgeChanges.mutate({ pr: pullRequestRef(pr), head, version });
+        void resource.reload();
+      },
+      failed: () => void resource.reload(),
+    });
+  }
+
+  /** Change one row of the displayed queue before the server confirms it. */
+  function updateItem(id: string, change: (item: InboxPR) => InboxPR) {
+    resource.update((queue) => ({
+      ...queue,
+      items: queue.items.map((item) => (item.id === id ? change(item) : item)),
+    }));
   }
 
   // A layout effect, like the one that focuses a row above: a passive effect would leave the previous
@@ -579,7 +565,7 @@ function InboxView() {
                   {pr.title}
                 </Link>
                 <PullRequestStatusIndicators
-                  status={activities.get(pr.id)}
+                  status={pr.activity}
                   repository={pr.repository.nameWithOwner}
                   number={pr.number}
                 />
@@ -714,10 +700,8 @@ function InboxView() {
       {discussion && (
         <InboxDiscussion
           key={discussion.pr.id}
-          item={{
-            ...discussion.pr,
-            activity: activities.get(discussion.pr.id) ?? discussion.pr.activity,
-          }}
+          item={items.find((pr) => pr.id === discussion.pr.id) ?? discussion.pr}
+          onMarkReviewed={(head) => markReviewed(discussion.pr, head)}
           view={discussion.view}
           unreadOnly={discussion.unreadOnly}
           onClose={() => {

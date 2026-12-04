@@ -11,8 +11,8 @@ export function FollowUpButton(props: { review: ReviewRef; thread: string }) {
       <button
         className={flagged ? "follow-up-active" : ""}
         aria-pressed={flagged}
-        disabled={!followUps.ready || followUps.busy}
-        onClick={() => void followUps.thread(props.thread, !flagged)}
+        disabled={!followUps.ready}
+        onClick={() => followUps.thread(props.thread, !flagged)}
       >
         {flagged ? "Clear follow-up" : "Follow up"}
       </button>

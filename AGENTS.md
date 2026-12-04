@@ -5,17 +5,14 @@
 
 # Optimistic UX and background saves
 
-- Apply reversible user actions immediately, then persist in the background. Navigation, focus, scrolling, and unrelated actions must not wait for a save.
-- Use `useOptimisticSave` for keyed values and `BackgroundSaveStatus` for feedback instead of creating another loading/error convention. Give each operation a stable, resource-specific scope and a useful label (for example, the file and line).
-- For append operations such as publishing comments, use `backgroundSaves.submit` with a unique submission ID and server-side deduplication. Preserve each submission rather than coalescing it with later text.
-- Show quiet Saving/Saved feedback. Keep failures visible with Retry, including after a modal closes or the user navigates elsewhere. Never silently discard an unsaved change.
-- Serialize writes per entity and keep the latest intent. Other entities can save independently. A stale response or failed older write must not undo a newer action.
-- On failure, restore the last acknowledged value, preserve drafts and selection, and let the user retry. Do not roll back an acknowledged write because a later refresh fails.
-- Keep pending work outside transient UI. Reopening a modal must retain its optimistic state and save status.
-- Preserve background work across SPA navigation, and warn before a reload or tab close would discard unsaved work.
-- Respect permissions. For destructive or non-idempotent operations, use appropriate confirmation and never claim an action is published or durable before the server acknowledges it.
-- Test with held requests: the UI changes before completion, unrelated actions still work, rapid reversals save in order, and failures roll back with a working retry.
-- Apply this pattern to new or touched interactions; do not rewrite unrelated flows just for consistency.
+- Apply a user's change immediately and send its mutation without waiting. Navigation, focus, scrolling, and unrelated actions never wait for a save.
+- For data a `useResource` owns, use its `mutate(label, update, send)`: it shows `update` now, sends, shows the server's answer, and on failure reloads the server's data. Other writes use `backgroundWrite({ scope, label, send, failed })`. Give each a useful label, such as the file and line.
+- On failure, show the error in Activity with Retry, which sends the same write again. Reload the server's state rather than tracking what the last acknowledged value was. Keep drafts and selection.
+- Don't queue, coalesce, or order writes in the browser. If two in-flight writes race, the next reload shows what the server saved.
+- For appends such as publishing a comment, send a stable submission ID and deduplicate on the server, so Retry cannot post twice. Keep the composer text until the server acknowledges it.
+- Never claim an action is published or durable before the server acknowledges it. Confirm destructive or non-idempotent operations.
+- Test that the UI changes before the request completes, that a failure rolls back and Retry works, and that the next action isn't blocked. Prefer state-based checks of what the server ends up saving.
+- `useOptimisticSave`, `backgroundSaves.submit`, and `useSaveFeedback` are being removed. Don't use them in new code.
 
 # Dialog headers and keyboard help
 
