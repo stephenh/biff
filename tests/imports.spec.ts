@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { mockApi } from "./fixtures/mockApi";
+import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 const stanzaPatch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,6 +1,7 @@\n+import { Added } from "added";\n import { Unchanged } from "unchanged";\n-import { Removed } from "removed";\n+import { Replacement } from "replacement";\n import { Last } from "last";\n-import { Before } from "changed";\n+import { After } from "changed";\n \n-const body = 1;\n+const body = 2;\n';
 
@@ -9,6 +9,7 @@ test.describe("Import folding", () => {
   let patch: string;
   let oldContents: string;
   let newContents: string;
+  let api: ApiHandlers;
 
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.beforeEach(async () => {
@@ -19,10 +20,10 @@ test.describe("Import folding", () => {
     const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
     const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Imports fixture" };
     await page.route("**/api/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(
-      route.request().url().includes("/contents") ? { oldFile: { name: "file.ts", contents: oldContents }, newFile: { name: "file.ts", contents: newContents } }
-        : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
+      route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [],
     ) }));
-    await mockApi(page);
+    api = await mockApi(page);
+    serveContents(api, () => ({ oldFile: { name: "file.ts", contents: oldContents }, newFile: { name: "file.ts", contents: newContents } }));
   });
   test.afterEach(async () => { await page.close(); });
   test.afterAll(async () => { await browser.close(); });
@@ -136,11 +137,11 @@ test.describe("Import folding", () => {
     await page.getByRole("button", { name: "5 Import changes", exact: true }).waitFor();
     // And full-source lookup is delayed on reload
     const held = Promise.withResolvers<void>();
-    await page.route("**/contents", async (route) => { await held.promise; await route.fallback(); });
+    beforeContents(api, () => held.promise);
 
     try {
       // When source classification is still pending
-      const requested = page.waitForRequest((request) => request.url().endsWith("/contents"));
+      const requested = page.waitForRequest((request) => isContents(request.url()));
       await page.reload();
       await requested;
       // Then the renderer has not been mounted with unclassified content
@@ -248,11 +249,8 @@ test.describe("Import folding", () => {
     // Given a review with import changes in two files
     patch = stanzaPatch + stanzaPatch.replaceAll("file.ts", "next.ts");
     let requests = 0;
-    await page.route("**/contents", async (route) => {
-      requests++;
-      await route.fallback();
-    });
-    const prefetched = page.waitForResponse((response) => response.url().endsWith("/contents") && response.request().postDataJSON().path === "next.ts");
+    beforeContents(api, () => { requests++; });
+    const prefetched = page.waitForResponse((response) => isContents(response.url()) && response.request().postDataJSON().path === "next.ts");
 
     // When the review opens, the next file finishes loading before it is selected
     await page.goto("/workspaces/fixture");
@@ -271,10 +269,9 @@ test.describe("Import folding", () => {
     patch = Array.from({ length: 8 }, (_, index) => stanzaPatch.replaceAll("file.ts", `file${index}.ts`)).join("");
     const held = Promise.withResolvers<void>();
     let requests = 0;
-    await page.route("**/contents", async (route) => {
+    beforeContents(api, async () => {
       requests++;
       await held.promise;
-      await route.fallback();
     });
 
     try {
@@ -290,12 +287,8 @@ test.describe("Import folding", () => {
     // Given the next file's first background fetch fails
     patch = stanzaPatch + stanzaPatch.replaceAll("file.ts", "next.ts");
     let attempts = 0;
-    await page.route("**/contents", async (route) => {
-      if (route.request().postDataJSON().path === "next.ts" && ++attempts === 1) {
-        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Temporary failure" }) });
-      } else await route.fallback();
-    });
-    const failed = page.waitForResponse((response) => response.status() === 503);
+    beforeContents(api, (path) => { if (path === "next.ts" && ++attempts === 1) throw new Error("Temporary failure"); });
+    const failed = page.waitForResponse((response) => isContents(response.url()) && !response.ok());
     await page.goto("/workspaces/fixture");
     await failed;
     await page.getByRole("button", { name: "5 Import changes", exact: true }).waitFor();

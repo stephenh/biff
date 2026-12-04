@@ -14,6 +14,7 @@ import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
 import { commentReadProcedures } from "./comments";
 import { discussionProcedures } from "./discussion";
+import { reviewFileProcedures } from "./files";
 import { procedure, router } from "./init";
 import { PullRequestRef, requireStorage, reviewScope, ReviewRef, WorkspaceReviewRef } from "./refs";
 import { ActiveTimeSegment, HunkComparison, HunkIdentity, UnitIdentity } from "./schemas";
@@ -33,6 +34,7 @@ export type FollowUpTarget = typeof FollowUpTarget.infer;
 export const reviewRouter = router({
   ...commentReadProcedures,
   ...discussionProcedures,
+  ...reviewFileProcedures,
 
   /** The durable review lifetime, created on first read, with its linked PR or local bookmark. */
   // Identity creates the lifetime, so local reads accept only durable review IDs, not jj change IDs.

@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import { syntaxContextFixture } from "../fixtures/syntaxContext";
-import { mockApi } from "./fixtures/mockApi";
+import { isContents, mockApi, serveContents } from "./fixtures/mockApi";
 
 const declarationTokens = ['it', '(', '"hides proposed fields"', ',', 'async', '()', '=>', '{'];
 
@@ -25,14 +25,14 @@ test.describe("Syntax highlighting", () => {
     const patch = contents.patch + createTwoFilesPatch("other.ts", "other.ts", other.oldFile.contents, other.newFile.contents);
     await page.route("**/api/**", async (route) => {
       const url = route.request().url();
-      if (url.endsWith("/contents")) {
-        if (route.request().postDataJSON().path === "other.ts") return route.fulfill({ json: other });
-        await heldSource;
-        return failSource ? route.fulfill({ status: 503, json: { error: "Source unavailable" } }) : route.fulfill({ json: contents });
-      }
       return route.fulfill({ json: url.includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] });
     });
-    await mockApi(page);
+    serveContents(await mockApi(page), async (path) => {
+      if (path === "other.ts") return other;
+      await heldSource;
+      if (failSource) throw new Error("Source unavailable");
+      return contents;
+    });
   });
 
   test("a hunk beginning with a closing backtick retains normal syntax highlighting", async () => {
@@ -114,7 +114,7 @@ test.describe("Syntax highlighting", () => {
 
     try {
       // When the previous file's response arrives
-      const loaded = page.waitForResponse((response) => response.url().endsWith("/contents") && response.request().postDataJSON().path !== "other.ts");
+      const loaded = page.waitForResponse((response) => isContents(response.url()) && response.request().postDataJSON().path !== "other.ts");
       held.resolve();
       await loaded;
 

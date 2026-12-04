@@ -11,6 +11,7 @@ import { parseInput } from "../src/patches";
 import { splitSemanticChanges } from "../shared/semanticChanges";
 import { matchesChange } from "../shared/progress";
 import type { GitHubReview } from "../shared/types";
+import { apiClient } from "./apiClient";
 
 describe("reviewReconciliation", () => {
   let storage: Storage;
@@ -43,10 +44,10 @@ describe("reviewReconciliation", () => {
       const response = await api(new Request(`http://localhost/api/github/pr/${scope}/review`));
       expect((await response.json()).reconciliation).toEqual(true);
       await until(() => reviewReconciliation(storage, scope)?.files["first.ts"] === "ready");
-      const status = await api(new Request(`http://localhost/api/github/pr/${scope}/reconciliation`));
+      const status = await apiClient(api, "http://localhost").review.reconciliation.query({ repo: "example/repo", number: 1 });
 
       // Then the first file is usable while the complete comparison is still running
-      expect(await status.json()).toEqual({ head, base, state: "running", files: { "first.ts": "ready", "second.ts": "running" } });
+      expect(status).toEqual({ head, base, state: "running", files: { "first.ts": "ready", "second.ts": "running" } });
       const block = (await identifyChanges(splitSemanticChanges(parseInput(review.patch)))).filter((entry) => entry.path === "first.ts").at(-1)!;
       expect((await hunkApprovals(storage, scope)).some((entry) => matchesChange(entry, block))).toEqual(true);
       await updateHunkApproval(storage, scope, block, false, head);
@@ -70,7 +71,7 @@ describe("reviewReconciliation", () => {
 
     // When the user retries after GitHub recovers
     fail = false;
-    await api(new Request(`http://localhost/api/github/pr/${scope}/reconciliation`, { method: "POST" }));
+    await apiClient(api, "http://localhost").review.retryReconciliation.mutate({ repo: "example/repo", number: 1 });
     await waitForReviewState(storage, scope);
     await settleReviewReconciliations(storage);
 
@@ -104,10 +105,10 @@ describe("reviewReconciliation", () => {
     const api = createApi({ storage, github: new GitHub(), workspaces });
 
     // When the shared viewer polls through the workspace route
-    const response = await api(new Request(`http://localhost/api/workspaces/workspace/changes/${review}/reconciliation`));
+    const status = await apiClient(api, "http://localhost").review.reconciliation.query({ workspace: "workspace", review });
 
     // Then its payload has the same shape as a ready GitHub comparison
-    expect(await response.json()).toEqual({ head, base, state: "ready", files: { "file.ts": "ready" } });
+    expect(status).toEqual({ head, base, state: "ready", files: { "file.ts": "ready" } });
   });
 });
 

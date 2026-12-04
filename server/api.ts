@@ -9,11 +9,10 @@ import { reviewApi } from "./reviewApi";
 import type { Inbox } from "./inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
-import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation } from "./reviewReconciliation";
+import { startReviewReconciliation } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { PullRequestReads } from "./pullRequestReads";
 import { SymbolIndexes } from "./symbolIndexes";
-import { symbolRequest, symbolSource } from "./symbolApi";
 import { handleTrpc } from "./trpc/router";
 
 export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Reviews; storage?: Storage; inbox?: Inbox; githubViewedSync?: GitHubViewedSync; localPrLinks?: LocalPrLinks; prReads?: PullRequestReads; symbols?: SymbolIndexes }
@@ -73,54 +72,12 @@ export function createApi(services: Services, publicOrigin?: string) {
         const snapshot = await services.workspaces.bookmarkReview(path[2], typeof body.bookmark === "string" ? body.bookmark : undefined);
         return json(await localReview(services.storage, snapshot, true));
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "reconciliation" && path.length === 6 && services.storage && ["GET", "POST"].includes(method)) {
-        if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
-        if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        const scope = `jj/${path[2]}/${path[4]}`;
-        const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
-        return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
-      }
-      if (path[1] === "workspaces" && path[3] === "contents" && path.length === 4 && method === "POST") {
-        const body = await readBody(request);
-        return json(await services.workspaces.contents(path[2], text(body.commit, "commit"), text(body.path, "path"), body.base === undefined ? undefined : text(body.base, "base")));
-      }
-      if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "symbols" && path.length === 6 && method === "POST" && symbols) {
-        if (!/^(?:[k-z]{32}|[a-f0-9]{64})$/.test(path[4])) throw new Error("Invalid review progress scope");
-        if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        const body = symbolRequest(await readBody(request));
-        return json(symbols.read(symbolSource(`jj/${path[2]}/${path[4]}`, body,
-          (file) => services.workspaces.contents(path[2], body.head, file.path, body.base)), body.retry));
-      }
       if (path[1] === "github" && path[2] === "pr" && path.length === 7) {
         const repo = `${path[3]}/${path[4]}`;
         const number = path[5];
         const action = path[6];
         if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[1-9]\d*$/.test(number)) throw new Error("Invalid GitHub repository or PR number.");
         const scope = `${repo.toLowerCase()}/${number}`;
-        if (action === "symbols" && method === "POST" && symbols) {
-          const body = symbolRequest(await readBody(request));
-          if (!body.base || !/^[a-f0-9]{40}$/.test(body.head) || !/^[a-f0-9]{40}$/.test(body.base)) throw new Error("Invalid PR symbol comparison");
-          return json(symbols.read(symbolSource(scope, body,
-            (file) => services.github.contents(repo, number, body.head, body.base!, file.path, file.oldPath, body.single)), body.retry));
-        }
-        if (action === "reconciliation" && services.storage && ["GET", "POST"].includes(method)) {
-          const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
-          return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
-        }
-        if (action === "contents" && method === "POST") {
-          const body = await readBody(request);
-          return json(await services.github.contents(repo, number, text(body.head, "head"), text(body.base, "base"), text(body.path, "path"), text(body.oldPath, "oldPath"), body.single === true));
-        }
-        if (action === "viewed" && method === "GET") return json(services.githubViewedSync?.status(`${repo.toLowerCase()}/${number}`) ?? await services.github.viewedFiles(repo, number));
-        if (action === "viewed-sync" && method === "POST" && services.githubViewedSync) {
-          await services.githubViewedSync.retry(`${repo.toLowerCase()}/${number}`);
-          return json(services.githubViewedSync.status(`${repo.toLowerCase()}/${number}`));
-        }
-        if (action === "viewed" && method === "POST") {
-          const body = await readBody(request);
-          if (typeof body.viewed !== "boolean") throw new Error("Invalid viewed state");
-          return json(await services.github.setFileViewed(repo, number, text(body.path, "path"), body.viewed));
-        }
         if (action === "review" && method === "GET") {
           const review = await services.github.review(repo, number, url.searchParams.get("commit") || "all");
           if (services.storage) await recordPullRequest(services.storage, `${repo.toLowerCase()}/${number}`, review.commits.map((commit) => commit.sha), review.pr.state === "closed", review.pr.head.sha);

@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import type { CommentAttachment, GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
-import { post, useResource } from "./api";
+import { useResource } from "./api";
 import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
 import type { ViewerProps } from "./Viewer";
-import type { FileDiffContentsLoader, FileDiffLoadedFiles } from "@pierre/diffs";
+import type { FileDiffContentsLoader } from "@pierre/diffs";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "./PullRequestComments";
 import { GitHubCommentThread } from "./GitHubCommentThread";
@@ -97,8 +97,8 @@ export function WorkspaceReviewView(props: {
       <ReviewNavigation />
     </div>
     {!data && <LoadState loading={Boolean(props.loading)} error={props.error} />}
-    {data && <PatchViewer symbolSource={data.identity ? { endpoint: `/api/workspaces/${props.id}/changes/${data.progressScope}/symbols`, head: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined } : undefined} reconciliation={data.reconciliation} comparisonBase={data.base?.commit_id} historicalEndpoint={data.identity && data.changes === "all" && !data.baseOverride ? `/api/workspaces/${props.id}/changes/${data.progressScope}` : undefined} reviewStateReady={!data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready}
-      key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`} inlineThreads={local.threads} commentThreads={local.allThreads} commentContent={local.commentContent} activeCommentId={local.activeThreadId} onReadComment={local.markRead} onResolveComment={local.resolveThread} onOpenComments={data.identity ? local.open : undefined} onOpenFollowUpThread={(id) => { if (id.startsWith("local:")) local.openFollowUp(id); else if (data.identity?.pr) navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`); }} {...props.viewer} progressEndpoint={`/api/workspaces/${props.id}/changes/${data.progressScope || data.selected.change_id}`} progressHead={data.selected.commit_id} patch={data.patch} source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`} loadDiffFiles={(file) => post<FileDiffLoadedFiles>(`/api/workspaces/${props.id}/contents`, { commit: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined, path: file.name })} />}
+    {data && <PatchViewer symbolSource={data.identity ? { endpoint: `/api/workspaces/${props.id}/changes/${data.progressScope}`, head: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined } : undefined} reconciliation={data.reconciliation} comparisonBase={data.base?.commit_id} historicalEndpoint={data.identity && data.changes === "all" && !data.baseOverride ? `/api/workspaces/${props.id}/changes/${data.progressScope}` : undefined} reviewStateReady={!data.reconciliation || !data.identity || Boolean(props.viewer) || local.ready}
+      key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`} inlineThreads={local.threads} commentThreads={local.allThreads} commentContent={local.commentContent} activeCommentId={local.activeThreadId} onReadComment={local.markRead} onResolveComment={local.resolveThread} onOpenComments={data.identity ? local.open : undefined} onOpenFollowUpThread={(id) => { if (id.startsWith("local:")) local.openFollowUp(id); else if (data.identity?.pr) navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`); }} {...props.viewer} progressEndpoint={`/api/workspaces/${props.id}/changes/${data.progressScope || data.selected.change_id}`} progressHead={data.selected.commit_id} patch={data.patch} source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`} loadDiffFiles={(file) => trpc.workspaces.contents.mutate({ id: props.id, commit: data.selected.commit_id, base: data.changes === "all" ? data.base?.commit_id : undefined, path: file.name })} />}
     {local.content}
     {props.children}
   </section></ReviewProgressTarget.Provider></SearchControlTarget.Provider>;
@@ -200,7 +200,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
   const bodyEntry = bodies[bodyKey];
   const body = bodyEntry?.body ?? (thread?.draftIndex !== undefined ? thread.comments[0].body : "");
   const loadDiffFiles: FileDiffContentsLoader = loadContents;
-  const symbolSource = { endpoint: `${props.endpoint}/symbols`, head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all" };
+  const symbolSource = { endpoint: props.endpoint, head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all" };
   const local = useLocalDiscussion(props.review.commit === "all" ? props.endpoint : undefined, { commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha }, conversation.refresh, openLocalThread);
   const reads = useCommentReads(props.endpoint, discussionThreads, conversation.data?.commentReads);
   const inlineReads = useMemo(() => reads.threads.filter((entry) => entry.id.startsWith("comment-") || entry.id.startsWith("draft-")), [reads.threads]);
@@ -226,7 +226,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
 
   /** Load context against the SHAs shown by this review, even after a new push. */
   function loadContents(file: Parameters<FileDiffContentsLoader>[0]) {
-    return post<FileDiffLoadedFiles>(`${props.endpoint}/contents`, { head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all", path: file.name, oldPath: file.prevName ?? file.name });
+    return trpc.pr.contents.mutate({ ...requirePullRequestRef(props.endpoint), head: props.review.commit === "all" ? props.review.pr.head.sha : props.review.commit, base: props.review.pr.base.sha, single: props.review.commit !== "all", path: file.name, oldPath: file.prevName ?? file.name });
   }
 
   /** Close the overview so it cannot cover a line's floating composer. */

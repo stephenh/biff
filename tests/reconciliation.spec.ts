@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReconciliationStatus } from "../shared/reconciliation";
 import type { ViewedFiles } from "../shared/types";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, serveContents } from "./fixtures/mockApi";
 
 test.describe("Review reconciliation", () => {
   const head = "a".repeat(40);
@@ -24,20 +24,26 @@ test.describe("Review reconciliation", () => {
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname;
-      if (path.endsWith("/reconciliation")) {
-        polls++;
-        if (route.request().method() === "POST") status = { ...status, state: "ready", files: { "first.txt": "ready", "second.txt": "ready" }, error: undefined };
-        return route.fulfill({ json: status });
-      }
       if (path.endsWith("/review")) return route.fulfill({ json: path.includes("/github/") ? {
         reconciliation: true, commit: "all", commits: [], patch,
         pr: { number: 1, title: "Progressive fixture", body: "", state: "open", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } },
       } : { reconciliation: true, workspace: { id: "fixture", name: "fixture" }, selected: { commit_id: head, change_id: "qwerty", description: "Fixture" }, base: { commit_id: base }, revisions: [], patch, progressScope: "review" } });
-      if (path.endsWith("/contents")) return route.fulfill({ json: { oldFile: { name: route.request().postDataJSON().path, contents: "old\n" }, newFile: { name: route.request().postDataJSON().path, contents: "new\n" } } });
-      if (path.endsWith("/viewed")) return route.fulfill({ json: viewed });
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    const api = await mockApi(page, {
+      "review.reconciliation": () => {
+        polls++;
+        return status;
+      },
+      "review.retryReconciliation": () => {
+        polls++;
+        status = { ...status, state: "ready", files: { "first.txt": "ready", "second.txt": "ready" }, error: undefined };
+        return status;
+      },
+      "pr.viewed": () => viewed,
+      "pr.retryViewedSync": () => viewed,
+    });
+    serveContents(api, (path) => ({ oldFile: { name: path, contents: "old\n" }, newFile: { name: path, contents: "new\n" } }));
   });
 
   for (const route of ["/workspaces/fixture", "/pr/example/repo/1"]) {

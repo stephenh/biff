@@ -11,7 +11,7 @@ import type { ReviewTimings } from "../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
 import { anchorComment, commentHunks, followComment } from "../shared/commentHunks";
-import { cachedRead, mockApi, type ApiHandlers, rejectWith } from "../tests/fixtures/mockApi";
+import { cachedRead, holdUntil, mockApi, rejectWith, serveContents, type ApiHandlers } from "../tests/fixtures/mockApi";
 
 const head = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -45,6 +45,12 @@ describe("integration", () => {
       const query = input.query.toLowerCase();
       return [{ login: "alice", name: "Alice Reviewer" }, { login: "albert", name: "Albert Reviewer" }].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
     } });
+    // Source for any file in the fixture patch, as the server reads it from GitHub or the working copy.
+    serveContents(api, (path) => {
+      const sources = patchSources(state.patch, path);
+      if (!sources) throw new Error("File is not in the fixture patch");
+      return sources;
+    });
     followUps = [];
     Object.assign(api, {
       "review.approvals": () => state.progress,
@@ -62,6 +68,17 @@ describe("integration", () => {
         return state.progress;
       },
       "review.followUps": () => followUps,
+      "pr.viewed": () => ({ files: state.viewedFiles, syncErrors: state.syncErrors }),
+      // Retrying applies each failed file's saved approval to GitHub, as the server's sync does.
+      "pr.retryViewedSync": () => {
+        if (!state.rejectViewed) {
+          for (const failure of state.syncErrors ?? []) state.viewedFiles[failure.path] = state.progress.some((entry) => entry.path === failure.path) ? "VIEWED" : "UNVIEWED";
+          state.syncErrors = [];
+        }
+        return { files: state.viewedFiles, syncErrors: state.syncErrors };
+      },
+      // Reads that every review makes; empty answers keep unrelated failures out of Activity.
+      "review.symbols": (input) => ({ symbols: [], completed: input.files.length, total: input.files.length, state: "complete", errors: [] }),
       "workspaces.list": () => [{ id: "project", name: "project", path: "/repositories/project" }],
       "inbox.queue": () => inboxQueue(state),
       "inbox.refresh": () => inboxQueue(state),
@@ -597,10 +614,7 @@ describe("integration", () => {
   test("Shift+L advances through multiple files while their saves are pending", async () => {
     // Given saves are held until the reader has moved through the review
     const held = Promise.withResolvers<void>();
-    await page.route("**/viewed", async (route) => {
-      if (route.request().method() === "POST") await held.promise;
-      await fixtureResponse(route, state);
-    });
+    holdUntil(api, "review.saveApprovals", held.promise);
     await page.goto(`${url}/pr/example/project/12`);
     await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
@@ -618,10 +632,7 @@ describe("integration", () => {
   test("background Viewed saves are retained for every skipped file", async () => {
     // Given two files whose viewed saves are delayed
     const held = Promise.withResolvers<void>();
-    await page.route("**/viewed", async (route) => {
-      if (route.request().method() === "POST") await held.promise;
-      await fixtureResponse(route, state);
-    });
+    holdUntil(api, "review.saveApprovals", held.promise);
     await page.goto(`${url}/pr/example/project/12`);
     await browserExpect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
 
@@ -1161,7 +1172,7 @@ describe("integration", () => {
     state.viewedFiles["src/reviews.ts"] = "VIEWED";
     // And GitHub's viewed state arrives after the viewer
     const held = Promise.withResolvers<void>();
-    await page.route("**/viewed", async (route) => { await held.promise; await fixtureResponse(route, state); });
+    holdUntil(api, "pr.viewed", held.promise);
     await page.goto(`${url}/pr/example/project/12/f/reviews.ts`);
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -1282,7 +1293,7 @@ describe("integration", () => {
 
   test("slash search counts only occurrences in the current file", async () => {
     // Given two changed files using the same variable
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
 
     // When searching with the file-local shortcut
     await page.keyboard.press("/");
@@ -1294,7 +1305,7 @@ describe("integration", () => {
 
   test("file search highlights text spanning syntax tokens without rewriting source", async () => {
     // Given a rendered function call whose name and punctuation have separate syntax spans
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
 
     // When a literal search crosses those token boundaries
     await page.keyboard.press("/");
@@ -1306,7 +1317,7 @@ describe("integration", () => {
 
   test("file search uses a yellow highlight inside the diff's shadow root", async () => {
     // Given searchable code in the reading surface
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
 
     // When the reader searches for a variable
     await page.keyboard.press("/");
@@ -1318,7 +1329,7 @@ describe("integration", () => {
 
   test("file search steps through occurrences and wraps backwards within the file", async () => {
     // Given a variable used twice on one line, with another use earlier in the file
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
     await page.keyboard.press("/");
     await page.getByRole("textbox", { name: "Search current file", exact: true }).fill("foo");
 
@@ -1333,7 +1344,7 @@ describe("integration", () => {
 
   test("Escape clears file-search highlights", async () => {
     // Given an active search with painted occurrences
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
     await page.keyboard.press("/");
     await page.getByRole("textbox", { name: "Search current file", exact: true }).fill("foo");
     await page.getByText("3 matches", { exact: true }).waitFor();
@@ -1347,7 +1358,7 @@ describe("integration", () => {
 
   test("slash refocuses an existing file search after reading code", async () => {
     // Given an active search after the reader returns to the code
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
     await page.keyboard.press("/");
     const input = page.getByRole("textbox", { name: "Search current file", exact: true });
     await input.fill("foo");
@@ -1362,7 +1373,7 @@ describe("integration", () => {
 
   test("Ctrl+F keeps its query separate from file-local search", async () => {
     // Given a local search for a variable
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
     await page.keyboard.press("/");
     await page.getByRole("textbox", { name: "Search current file", exact: true }).fill("foo");
 
@@ -1384,9 +1395,9 @@ describe("integration", () => {
     state.patch = createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource);
     // And the full-source response is held while the reader starts searching
     const gate = Promise.withResolvers<void>();
-    await page.route("**/contents", async (route) => {
+    serveContents(api, async () => {
       await gate.promise;
-      await route.fulfill({ json: { oldFile: { name: "file.ts", contents: oldSource }, newFile: { name: "file.ts", contents: newSource } } });
+      return { oldFile: { name: "file.ts", contents: oldSource }, newFile: { name: "file.ts", contents: newSource } };
     });
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
@@ -1408,7 +1419,7 @@ describe("integration", () => {
 
   test("slash search starts with selected source text", async () => {
     // Given a variable selected in the rendered source
-    await openFileSearchFixture(page, state);
+    await openFileSearchFixture(page, api, state);
     await page.locator("[data-content] > [data-line]").first().evaluate((row) => {
       const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
@@ -1872,7 +1883,7 @@ describe("integration", () => {
     const source = 'import A from "a";\nimport B from "b";\n\nfunction first() {}\n\nfunction second() {}\n';
     state.patch = createTwoFilesPatch("/dev/null", "file.ts", "", source);
     // And complete source is available for import classification
-    await page.route("**/contents", (route) => route.fulfill({ json: { oldFile: { name: "file.ts", contents: "" }, newFile: { name: "file.ts", contents: source } } }));
+    serveContents(api, () => ({ oldFile: { name: "file.ts", contents: "" }, newFile: { name: "file.ts", contents: source } }));
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -2898,14 +2909,11 @@ function fileStatusPatch(): string {
 }
 
 /** Open two changed files with complete source available for the file-local search tests. */
-async function openFileSearchFixture(page: Page, state: FixtureState): Promise<void> {
+async function openFileSearchFixture(page: Page, api: ApiHandlers, state: FixtureState): Promise<void> {
   const source = 'const foo = 1;\nconsume(foo, foo);\n';
   const other = 'const foo = 2;\n';
   state.patch = createTwoFilesPatch("/dev/null", "file.ts", "", source) + createTwoFilesPatch("/dev/null", "other.ts", "", other);
-  await page.route("**/contents", (route) => {
-    const path = (route.request().postDataJSON() as { path: string }).path;
-    return route.fulfill({ json: { oldFile: { name: path, contents: "" }, newFile: { name: path, contents: path === "file.ts" ? source : other } } });
-  });
+  serveContents(api, (path) => ({ oldFile: { name: path, contents: "" }, newFile: { name: path, contents: path === "file.ts" ? source : other } }));
   await page.goto("http://127.0.0.1:5175/workspaces/project");
   await page.locator("[data-biff-focused]").waitFor();
 }
@@ -2997,22 +3005,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   let body: unknown;
   let status = 200;
   if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
-  else if (url.pathname.endsWith("/viewed") && route.request().method() === "POST") {
-    const update = route.request().postDataJSON() as { path: string; viewed: boolean };
-    if (state.rejectViewed) { status = 400; body = { error: "GitHub rejected this Viewed update" }; }
-    else {
-      state.viewedFiles[update.path] = update.viewed ? "VIEWED" : "UNVIEWED";
-      body = { state: state.viewedFiles[update.path] };
-    }
-  }
-  else if (url.pathname.endsWith("/viewed-sync")) {
-    if (!state.rejectViewed) {
-      for (const failure of state.syncErrors ?? []) state.viewedFiles[failure.path] = state.progress.some((entry) => entry.path === failure.path) ? "VIEWED" : "UNVIEWED";
-      state.syncErrors = [];
-    }
-    body = { files: state.viewedFiles, syncErrors: state.syncErrors };
-  }
-  else if (url.pathname.endsWith("/viewed")) body = { files: state.viewedFiles, syncErrors: state.syncErrors };
   else if (url.pathname.endsWith("/review")) {
     // The API now imports GitHub marks before delivering the review; the browser only renders them.
     if (!state.importedViewed) {
@@ -3027,16 +3019,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
     commits: [{ sha: previous, commit: { message: "First commit", author: { name: "Reviewer", date: "2026-10-15" } } }, { sha: head, commit: { message: "Second commit", author: { name: "Reviewer", date: "2026-10-15" } } }],
     patch: state.patch, commit: url.searchParams.get("commit") || "all",
     };
-  }
-  // Reads that every review makes; empty answers keep unrelated failures out of Activity.
-  else if (url.pathname.endsWith("/symbols") && route.request().method() === "POST") {
-    const files = (route.request().postDataJSON() as { files: unknown[] }).files.length;
-    body = { symbols: [], completed: files, total: files, state: "complete", errors: [] };
-  }
-  else if (url.pathname.endsWith("/contents") && route.request().method() === "POST") {
-    const sources = patchSources(state.patch, route.request().postDataJSON().path);
-    if (sources) body = sources;
-    else { status = 404; body = { error: "File is not in the fixture patch" }; }
   }
   else { status = 404; body = { error: "Unknown fixture route" }; }
   await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });

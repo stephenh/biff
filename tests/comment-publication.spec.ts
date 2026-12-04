@@ -29,7 +29,6 @@ test.describe("Optimistic GitHub publication", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Optimistic publication", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n" };
-      else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
     await mockApi(page, {

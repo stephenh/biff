@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReconciliationStatus } from "../shared/reconciliation";
-import { post, request } from "./api";
 import { useActivity } from "./activity";
+import { requireReviewRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /**
  * Poll one review inventory; navigation changes polling speed, not the API's scope.
@@ -31,7 +32,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
       clearTimeout(timer);
       busy = true;
       try {
-        const next = await request<ReconciliationStatus>(`${endpoint}/reconciliation`, { signal: controller.signal });
+        const next = await trpc.review.reconciliation.query(requireReviewRef(endpoint!), { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (next.head !== head || next.base !== base) {
           setError("This review comparison changed. Refresh the page to load the latest diff.");
@@ -56,7 +57,7 @@ export function useReconciliation(endpoint: string | undefined, head: string | u
   async function retry() {
     if (!endpoint) return;
     try {
-      await post(`${endpoint}/reconciliation`, {});
+      await trpc.review.retryReconciliation.mutate(requireReviewRef(endpoint));
       window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: endpoint }));
       setAttempt((value) => value + 1);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }

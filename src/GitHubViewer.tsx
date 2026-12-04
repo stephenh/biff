@@ -1,14 +1,17 @@
 import { useEffect, useMemo } from "react";
 import type { ViewedFiles } from "../shared/types";
-import { post, useResource } from "./api";
+import { useResource } from "./api";
 import { Viewer, type ViewerProps } from "./Viewer";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityStatus } from "./ActivityStatus";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Display backend-owned GitHub synchronization; browser navigation cannot abandon its retries. */
 export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
-  const resource = useResource<ViewedFiles>(`${props.endpoint}/viewed`);
+  const ref = requirePullRequestRef(props.endpoint);
+  const resource = useResource<ViewedFiles>({ key: `${props.endpoint}/viewed`, load: (signal) => trpc.pr.viewed.query(ref, { signal }) });
   const scope = `viewed-sync:${props.endpoint}`;
   const saved = useMemo(() => new Map<string, number>(), []);
   const saves = useOptimisticSave(scope, saved);
@@ -23,10 +26,10 @@ export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
   /** Retry the durable server job; report acknowledgement separately from loading fresh status. */
   function retry() {
     saves.save("review", Date.now(), 0, async () => {
-      const result = await post<ViewedFiles>(`${props.endpoint}/viewed-sync`, {});
+      const result = await trpc.pr.retryViewedSync.mutate(ref);
       resource.refresh();
-      if (result.syncError) throw new Error(result.syncError);
-      if (result.syncErrors?.length) throw new Error(`GitHub Viewed sync failed for ${result.syncErrors.length} files; see details.`);
+      if (result?.syncError) throw new Error(result.syncError);
+      if (result?.syncErrors?.length) throw new Error(`GitHub Viewed sync failed for ${result.syncErrors.length} files; see details.`);
     }, "GitHub Viewed synchronization");
   }
 

@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi } from "./fixtures/mockApi";
+import { mockApi, serveContents } from "./fixtures/mockApi";
 
 test.describe("Review position", () => {
   let browser: Browser;
@@ -24,9 +24,6 @@ test.describe("Review position", () => {
       const path = new URL(route.request().url()).pathname;
       const oldSource = `${oldLines.join("\n")}\n`;
       const newSource = `${newLines.join("\n")}\n`;
-      if (path.endsWith("/contents")) return route.fulfill({ json: {
-        oldFile: { name: "src/costs.ts", contents: oldSource }, newFile: { name: "src/costs.ts", contents: newSource },
-      } });
       if (path.endsWith("/review")) {
         const revision = { commit_id: head, change_id: "qwerty", description: "Position fixture" };
         const patch = createTwoFilesPatch("src/costs.ts", "src/costs.ts", oldSource, newSource)
@@ -35,7 +32,8 @@ test.describe("Review position", () => {
       }
       return route.fulfill({ json: [] });
     });
-    await mockApi(page);
+    // Read the lines when asked, since tests change them before reloading.
+    serveContents(await mockApi(page), () => ({ oldFile: { name: "src/costs.ts", contents: `${oldLines.join("\n")}\n` }, newFile: { name: "src/costs.ts", contents: `${newLines.join("\n")}\n` } }));
     await page.goto(url);
     await page.locator("[data-biff-focused]").filter({ hasText: "const changed11 = 11;" }).waitFor();
   });

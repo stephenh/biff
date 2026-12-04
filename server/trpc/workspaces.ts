@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { workspaceContents } from "./files";
 import { procedure, router } from "./init";
 import type { WorkingCopy } from "../../shared/types";
 
@@ -15,6 +16,8 @@ export const workspacesRouter = router({
 
   /** Register every working copy found inside a folder. */
   discover: procedure.input(type({ path: Path })).mutation((options): Promise<WorkingCopy[]> => options.ctx.services.workspaces.discover(options.input.path)),
+
+  contents: workspaceContents,
 
   /** Forget a working copy by removing its registration; its files stay on disk. */
   remove: procedure.input(type({ id: "0 < string <= 200" })).mutation(async (options): Promise<void> => {

@@ -9,6 +9,7 @@ import { findSymbols } from "../src/SymbolPicker";
 import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
+import { apiClient } from "./apiClient";
 
 describe("symbolIndexes", () => {
   let storage: Storage;
@@ -163,12 +164,9 @@ describe("symbolIndexes", () => {
     const api = createApi({ storage, github, workspaces: new Workspaces(storage), symbols: indexes });
     try {
       // When the displayed comparison is admitted
-      const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/symbols", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ head: "a".repeat(40), base: "b".repeat(40), files: [{ path: "review.ts", oldPath: "review.ts" }] }),
-      }));
+      const index = await apiClient(api).review.symbols.mutate({ repo: "example/repo", number: 1, head: "a".repeat(40), base: "b".repeat(40), files: [{ path: "review.ts", oldPath: "review.ts" }] });
       // Then the HTTP response is available without waiting for the held source
-      expect(await response.json()).toEqual({ symbols: [], completed: 0, total: 1, state: "indexing", errors: [] });
+      expect(index).toEqual({ symbols: [], completed: 0, total: 1, state: "indexing", errors: [] });
     } finally { held.resolve(contents("", "function saved() {}\n")); }
   });
 

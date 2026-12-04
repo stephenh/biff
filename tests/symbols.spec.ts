@@ -1,11 +1,12 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import type { ReviewSymbol, SymbolIndex } from "../shared/symbols";
-import { mockApi } from "./fixtures/mockApi";
+import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Review symbols", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let hold: Promise<void> | undefined;
   let started: ReturnType<typeof Promise.withResolvers<void>>;
   let paintedAtRequest: boolean;
@@ -41,21 +42,6 @@ test.describe("Review symbols", () => {
       const url = new URL(route.request().url());
       const path = url.pathname;
       const main = ambiguous ? `${newMain}function saveReview() {}\n` : newMain;
-      if (path.endsWith("/symbols")) {
-        paintedAtRequest = await page.locator('[data-content] > [data-line]').filter({ hasText: "current call" }).isVisible();
-        started.resolve();
-        await hold;
-        if (failed) return route.fulfill({ json: { symbols: [], completed: 1, total: 2, state: "failed", errors: ["Source unavailable"] } satisfies SymbolIndex });
-        const symbols = [...declarations, ...(ambiguous ? [{ name: "saveReview", kind: "function", path: "main.ts", side: "RIGHT" as const, line: 4 }] : []),
-          ...(advanced ? [{ name: "example", kind: "constant", path: "main.ts", side: "RIGHT" as const, line: 3 }] : [])];
-        return route.fulfill({ json: { symbols, completed: progressive && !advanced ? 1 : 2, total: 2, state: progressive && !advanced ? "indexing" : "complete", errors: [] } satisfies SymbolIndex });
-      }
-      if (path.endsWith("/contents")) {
-        const file = route.request().postDataJSON().path;
-        return route.fulfill({ json: file === "main.ts"
-          ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: main } }
-          : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } } });
-      }
       if (path.endsWith("/review")) {
         const revision = { commit_id: head, change_id: "k".repeat(32), description: "Symbol fixture" };
         const patch = createTwoFilesPatch("main.ts", "main.ts", oldMain, main, "", "", { context: 2 })
@@ -65,7 +51,21 @@ test.describe("Review symbols", () => {
       }
       return route.fulfill({ json: [] });
     });
-    await mockApi(page, { "review.identity": () => ({ id: reviewId, closed: false }) });
+    api = await mockApi(page, {
+      "review.identity": () => ({ id: reviewId, closed: false }),
+      "review.symbols": async () => {
+        paintedAtRequest = await page.locator('[data-content] > [data-line]').filter({ hasText: "current call" }).isVisible();
+        started.resolve();
+        await hold;
+        if (failed) return { symbols: [], completed: 1, total: 2, state: "failed", errors: ["Source unavailable"] } satisfies SymbolIndex;
+        const symbols = [...declarations, ...(ambiguous ? [{ name: "saveReview", kind: "function", path: "main.ts", side: "RIGHT" as const, line: 4 }] : []),
+          ...(advanced ? [{ name: "example", kind: "constant", path: "main.ts", side: "RIGHT" as const, line: 3 }] : [])];
+        return { symbols, completed: progressive && !advanced ? 1 : 2, total: 2, state: progressive && !advanced ? "indexing" : "complete", errors: [] } satisfies SymbolIndex;
+      },
+    });
+    serveContents(api, (file) => file === "main.ts"
+      ? { oldFile: { name: file, contents: oldMain }, newFile: { name: file, contents: ambiguous ? `${newMain}function saveReview() {}\n` : newMain } }
+      : { oldFile: { name: file, contents: oldDefinitions }, newFile: { name: file, contents: newDefinitions } });
   });
 
   test("paints the first diff before starting symbol work", async () => {
@@ -373,12 +373,10 @@ test.describe("Review symbols", () => {
     // Given a destination whose full source cannot finish loading yet
     const requested = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    await page.route("**/contents", async (route) => {
-      if (route.request().postDataJSON().path === "definitions.ts") {
-        requested.resolve();
-        await release.promise;
-      }
-      return route.fallback();
+    beforeContents(api, async (path) => {
+      if (path !== "definitions.ts") return;
+      requested.resolve();
+      await release.promise;
     });
     await openSymbols(page);
     // When a declaration jump starts loading and the reader returns before it finishes
@@ -387,7 +385,7 @@ test.describe("Review symbols", () => {
       await requested.promise;
       await page.keyboard.press("ArrowLeft");
       await page.locator("[data-biff-focused]").filter({ hasText: "current call" }).waitFor();
-      const response = page.waitForResponse((response) => response.url().endsWith("/contents") && response.request().postDataJSON().path === "definitions.ts");
+      const response = page.waitForResponse((response) => isContents(response.url()) && response.request().postDataJSON().path === "definitions.ts");
       release.resolve();
       await response;
       // Then late source hydration cannot steal focus back to the destination
@@ -410,7 +408,7 @@ test.describe("Review symbols", () => {
 
   test("Ctrl-clicking a private method name does not jump to its public namesake", async () => {
     // Given indexed public and private methods with the same identifier stem
-    await openPrivateSymbols(page);
+    await openPrivateSymbols(page, api);
     // When the identifier letters in a private call are Ctrl-clicked
     await clickWord(page, page.locator('[data-content] > [data-line="2"]'), "foo");
     // Then navigation keeps the hash prefix and selects the private declaration
@@ -419,7 +417,7 @@ test.describe("Review symbols", () => {
 
   test("the private-name hash is also a Ctrl-click target", async () => {
     // Given an indexed private method
-    await openPrivateSymbols(page);
+    await openPrivateSymbols(page, api);
     // When the hash character itself is Ctrl-clicked
     await clickWord(page, page.locator('[data-content] > [data-line="2"]'), "#");
     // Then the whole private identifier resolves to its declaration
@@ -428,7 +426,7 @@ test.describe("Review symbols", () => {
 
   test("public calls stay distinct from private calls", async () => {
     // Given indexed public and private methods with the same identifier stem
-    await openPrivateSymbols(page);
+    await openPrivateSymbols(page, api);
     // When a public call is Ctrl-clicked
     await clickWord(page, page.locator('[data-content] > [data-line="3"]'), "foo");
     // Then only the public declaration is selected
@@ -437,7 +435,7 @@ test.describe("Review symbols", () => {
 
   test("private reference highlights include the complete hash-prefixed name", async () => {
     // Given a private reference and its indexed declaration
-    await openPrivateSymbols(page);
+    await openPrivateSymbols(page, api);
     // When the navigation modifier is held
     await page.keyboard.down("Control");
     // Then the prepared source range includes the hash, not just the public-name suffix
@@ -451,7 +449,7 @@ test.describe("Review symbols", () => {
 
   test("a private call cannot fall back to an indexed public namesake", async () => {
     // Given only the public method is available in the index
-    await openPrivateSymbols(page, false);
+    await openPrivateSymbols(page, api, false);
     // When the private call is Ctrl-clicked
     await clickWord(page, page.locator('[data-content] > [data-line="2"]'), "foo");
     // Then no declaration jump occurs
@@ -460,7 +458,7 @@ test.describe("Review symbols", () => {
 
   test("ordinary double-click selection does not adopt symbol-specific tokenization", async () => {
     // Given a private call in readable source
-    await openPrivateSymbols(page);
+    await openPrivateSymbols(page, api);
     const point = await wordPoint(page.locator('[data-content] > [data-line="2"]'), "foo");
     // When the name is double-clicked without a navigation modifier
     await page.mouse.dblclick(point.x, point.y);
@@ -470,7 +468,7 @@ test.describe("Review symbols", () => {
 });
 
 /** Supply a real rendered JavaScript class and an index containing distinct public/private names. */
-async function openPrivateSymbols(page: Page, includePrivate = true): Promise<void> {
+async function openPrivateSymbols(page: Page, api: ApiHandlers, includePrivate = true): Promise<void> {
   const source = "class Example {\n  run() { this.#foo(); }\n  publicCall() { this.foo(); }\n  #foo() { return 1; }\n  foo() { return 2; }\n}\n";
   const symbols: ReviewSymbol[] = [
     { name: "foo", kind: "method", scope: "Example", path: "example.js", side: "RIGHT", line: 5 },
@@ -478,16 +476,16 @@ async function openPrivateSymbols(page: Page, includePrivate = true): Promise<vo
   ];
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/symbols")) return route.fulfill({ json: { symbols, completed: 1, total: 1, state: "complete", errors: [] } satisfies SymbolIndex });
     if (path.endsWith("/review")) {
       const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Private symbols fixture" };
       return route.fulfill({ json: { workspace: { id: "fixture", name: "fixture", path: "/fixture" }, selected: revision,
         revisions: [revision], identity: { id: "c".repeat(64), closed: false }, progressScope: "c".repeat(64),
         patch: createTwoFilesPatch("example.js", "example.js", "", source) } });
     }
-    if (path.endsWith("/contents")) return route.fulfill({ json: { oldFile: { name: "example.js", contents: "" }, newFile: { name: "example.js", contents: source } } });
     return route.fallback();
   });
+  api["review.symbols"] = () => ({ symbols, completed: 1, total: 1, state: "complete", errors: [] });
+  serveContents(api, () => ({ oldFile: { name: "example.js", contents: "" }, newFile: { name: "example.js", contents: source } }));
   await openSymbols(page);
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.fonts.ready);

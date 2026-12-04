@@ -3,7 +3,7 @@ import type { Conversation } from "../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { identifyChanges } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
-import { cachedRead, holdUntil, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, holdUntil, mockApi, rejectWith, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("File comments", () => {
   let browser: Browser;
@@ -34,7 +34,6 @@ test.describe("File comments", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "File comments fixture", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch };
-      else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });
     api = await mockApi(page, {
@@ -914,7 +913,7 @@ test.describe("File comments", () => {
     const newFile = { ...oldFile, contents: oldFile.contents.replace("line1 = 0", "line1 = 1").replace("line30 = 0", "line30 = 1") };
     const patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents);
     await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Omitted context", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
-    await page.route("**/contents", (route) => route.fulfill({ json: { oldFile, newFile } }));
+    serveContents(api, () => ({ oldFile, newFile }));
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Shift+C");
@@ -934,7 +933,10 @@ test.describe("File comments", () => {
     const blocks = await identifyChanges(parseInput(patch, false));
     api["review.approvals"] = () => blocks.filter((block) => block.newLine === 90).map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
     await page.route("**/review?*", (route) => route.fulfill({ json: { pr: { title: "Hydrated imports", user: { login: "author" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch } }));
-    await page.route("**/contents", (route) => route.request().postDataJSON().path === oldFile.name ? route.fulfill({ json: { oldFile, newFile } }) : route.fulfill({ status: 503, json: { error: "No source fixture" } }));
+    serveContents(api, (path) => {
+      if (path !== oldFile.name) throw new Error("No source fixture");
+      return { oldFile, newFile };
+    });
     await page.reload();
     await page.locator('[data-biff-focused][data-line="78"]').waitFor();
     // And the reader navigates away before selecting the original file's comment

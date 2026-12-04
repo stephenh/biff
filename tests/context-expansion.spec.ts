@@ -1,15 +1,16 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import { mockApi } from "./fixtures/mockApi";
+import { beforeContents, isContents, mockApi, serveContents, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unmodified context expansion", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
 
   test.beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" }); });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-    await openContextReview(page);
+    api = await openContextReview(page);
   });
   test.afterEach(async () => { await page.close(); });
   test.afterAll(async () => { await browser.close(); });
@@ -89,15 +90,16 @@ test.describe("Unmodified context expansion", () => {
 
   test("source hydration retains a newer line selected while expansion is loading", async () => {
     // Given an uncached source lookup after the initial syntax lookup failed
-    await page.route("**/contents", (route) => route.fulfill({ status: 503, json: { error: "Source unavailable" } }), { times: 1 });
-    const initial = page.waitForResponse("**/contents");
+    let failures = 1;
+    beforeContents(api, () => { if (failures-- > 0) throw new Error("Source unavailable"); });
+    const initial = page.waitForResponse((response) => isContents(response.url()));
     await page.reload();
     await initial;
     await page.locator("[data-biff-focused]").filter({ hasText: "const changed10 = 10;" }).waitFor();
     // And a held retry for expanding unmodified lines
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/contents", async (route) => { started.resolve(); await held.promise; await route.fallback(); });
+    beforeContents(api, async () => { started.resolve(); await held.promise; });
     await page.keyboard.press("n");
     await page.locator("[data-biff-focused]").filter({ hasText: "const changed1500 = 1500;" }).waitFor();
     await page.keyboard.press("u");
@@ -116,7 +118,7 @@ test.describe("Unmodified context expansion", () => {
 });
 
 /** Load syntax context before exercising the already-hydrated expansion path. */
-async function openContextReview(page: Page) {
+async function openContextReview(page: Page): Promise<ApiHandlers> {
   const lines = Array.from({ length: 2000 }, (_, index) => `const value${index} = ${index};`);
   const oldSource = `${lines.join("\n")}\n`;
   lines[10] = "const changed10 = 10;";
@@ -125,14 +127,14 @@ async function openContextReview(page: Page) {
   const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
   const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
   const revision = { commit_id: "a".repeat(40), change_id: "qwerty", description: "Context expansion fixture" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/contents")
-    ? { oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }
-    : route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
-  await mockApi(page);
-  const loaded = page.waitForResponse("**/contents");
+  await page.route("**/api/**", (route) => route.fulfill({ json: route.request().url().includes("/review?") ? { workspace, selected: revision, revisions: [revision], patch } : [] }));
+  const api = await mockApi(page);
+  serveContents(api, () => ({ oldFile: { name: "large.ts", contents: oldSource }, newFile: { name: "large.ts", contents: newSource } }));
+  const loaded = page.waitForResponse((response) => isContents(response.url()));
   await page.goto("/workspaces/fixture");
   await loaded;
   await page.locator("[data-biff-focused]").filter({ hasText: "const changed10 = 10;" }).waitFor();
+  return api;
 }
 
 /** Measure visual focus independently of renderer indexes and virtual scroll estimates. */
