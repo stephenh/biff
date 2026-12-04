@@ -22,7 +22,7 @@ export type ResolvedThread = Conversation & { version?: number; commentReads?: s
 export const CommentText = type("string.nonblank").and("string <= 65000");
 
 /** A full Git commit SHA, as GitHub's review APIs require. */
-const CommitSha = /^[a-f0-9]{40}$/;
+export const CommitSha = /^[a-f0-9]{40}$/;
 
 /**
  * A line comment as the browser submits it, keeping only the fields GitHub publication uses.
@@ -43,10 +43,10 @@ export const DraftCommentInput = type({
 });
 
 /** Receipt keys for displayed messages, such as `github:42` or `general:7`. */
-const ReadKeys = type("0 < string <= 200").array().atMostLength(10000);
+export const ReadKeys = type("0 < string <= 200").array().atMostLength(10000);
 
 /** A browser-generated ID that makes a publication safe to retry after a lost response. */
-const SubmissionId = { "submissionId?": "string.uuid" } as const;
+export const SubmissionId = { "submissionId?": "string.uuid" } as const;
 
 /** Thread resolutions for one PR thread run in admission order, across tabs and retries. */
 const threadWrites = new WeakMap<GitHub, Map<string, Promise<unknown>>>();

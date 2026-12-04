@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from "react";
 import type { DraftComment, ReviewDraft } from "../shared/types";
-import { post, request } from "./api";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 import { useOptimisticSave } from "./useOptimisticSave";
-import { subscribeVisibleEvents } from "./resourceEvents";
+import { subscribeDiscussion } from "./resourceEvents";
 
 export type { ReviewDraft } from "../shared/types";
 export type ReviewDraftState = ReturnType<typeof useReviewDraft>;
@@ -36,7 +37,8 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
     function refreshSavedDraft() {
       if (!store.snapshot.dirty && !queue.pending("draft")) void loadDraft(endpoint, store, commitId, baseCommitId, true);
     }
-    const unsubscribe = subscribeVisibleEvents(`${endpoint}/discussion?events=1`, refreshSavedDraft);
+    // Thread sync and other tabs change the discussion, which is how this draft learns its comments moved.
+    const unsubscribe = subscribeDiscussion(requirePullRequestRef(endpoint), refreshSavedDraft);
     window.addEventListener("focus", refreshSavedDraft);
     /** A failed initial read must recover without discarding a browser draft. */
     function retryReconciliation(event: Event) {
@@ -74,7 +76,7 @@ export function useReviewDraft(endpoint: string, commitId: string, baseCommitId?
       }
       let result: ReviewDraft;
       try {
-        result = await post<ReviewDraft>(`${endpoint}/review-draft`, { ...value, version: store.serverVersion });
+        result = await trpc.pr.saveReviewDraft.mutate({ ...requirePullRequestRef(endpoint), ...value, version: store.serverVersion });
       } catch (cause) {
         const confirmed = store.snapshot.confirmed;
         const removed = confirmed.comments.filter((comment) => !value.comments.some((entry) => entry.id === comment.id));
@@ -169,14 +171,15 @@ async function loadDraft(endpoint: string, store: DraftStore, head: string, base
   if (store.snapshot.loaded && store.comparison === `${head}:${base}` && !force) return;
   const task = (async () => {
     try {
-      let remote = await request<ReviewDraft>(`${endpoint}/review-draft`);
+      const ref = requirePullRequestRef(endpoint);
+      let remote = await trpc.pr.reviewDraft.query(ref);
       const legacy = [store.snapshot.draft, ...store.snapshot.olderDrafts];
       for (const source of legacy) {
         if (source.version !== undefined) continue;
         const comments = await Promise.all(source.comments.map(async (comment, index) => ({ ...comment, id: comment.id ?? await legacyCommentId(endpoint, source.commitId, comment, index), commitId: comment.commitId ?? source.commitId,
           baseCommitId: comment.baseCommitId ?? (source.commitId === head ? base : undefined) })));
         const body = source.commitId === head ? source.body : "";
-        if (comments.length || body.trim()) remote = await post<ReviewDraft>(`${endpoint}/review-draft`, { ...source, comments, body, version: remote.version ?? 0, importing: true });
+        if (comments.length || body.trim()) remote = await trpc.pr.saveReviewDraft.mutate({ ...ref, ...source, comments, body, version: remote.version ?? 0, importing: true });
       }
       const dirty = store.snapshot.dirty && !sameDraftIntent(store.snapshot.draft, remote);
       if (!dirty || store.snapshot.draft.version === undefined) store.serverVersion = remote.version ?? 0;

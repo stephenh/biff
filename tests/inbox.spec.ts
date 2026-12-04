@@ -460,7 +460,6 @@ test.describe("Personal PR inbox", () => {
     api["pr.metadata"] = () => cachedRead({
       number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
     });
-    await page.route("**/api/github/pr/example/repo/1/review-draft", (route) => route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } }));
     await page.goto("/needs-review");
 
     // When opening the PR overview from its inbox row
@@ -501,7 +500,6 @@ test.describe("Personal PR inbox", () => {
     api["pr.metadata"] = () => cachedRead({
       number: 1, title: "First PR", body: "", html_url: "", state: "open", draft: false, user: { login: "author" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" },
     });
-    await page.route("**/api/github/pr/example/repo/1/review-draft", (route) => route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } }));
     await page.route("**/review-changes", (route) => route.fulfill({ json: { ok: true } }));
     await page.goto("/needs-review");
     await page.getByLabel("Actions for PR 1", { exact: true }).click();

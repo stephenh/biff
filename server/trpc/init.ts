@@ -11,6 +11,9 @@ export interface ApiContext { services: Services }
  * problem instead of tRPC's JSON dump of Standard Schema issues.
  */
 const t = initTRPC.context<ApiContext>().create({
+  // Live subscriptions use SSE. Pings keep a quiet stream inside the server's 120s idle timeout,
+  // and a browser that hears nothing for 30s reconnects and receives the current state again.
+  sse: { ping: { enabled: true, intervalMs: 15_000 }, client: { reconnectAfterInactivityMs: 30_000 } },
   errorFormatter(options) {
     const issues = standardIssues(options.error.cause);
     return issues ? { ...options.shape, message: issues } : options.shape;

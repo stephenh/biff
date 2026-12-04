@@ -25,8 +25,6 @@ test.describe("Cached PR reads", () => {
       const path = new URL(route.request().url()).pathname;
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { title: "Cached PR", user: { login: "me" }, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } }, commit: "all", commits: [], patch: "" };
-      else if (path.endsWith("/review-draft")) json = { commitId: "a".repeat(40), body: "", comments: [], version: 0 };
-      else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       return route.fulfill({ json });
     });

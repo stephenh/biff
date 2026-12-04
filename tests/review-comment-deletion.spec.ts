@@ -26,20 +26,18 @@ test.describe("Staged review comment deletion", () => {
       let json: unknown = [];
       if (path.endsWith("/review")) json = { pr: { number: 1, title: "Staged comments", user: { login: "author" }, head: { sha: head, ref: "feature" }, base: { sha: base, ref: "main" } }, commit: "all", commits: [],
         patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-old\n+new\n context\n untouched\n" };
-      else if (path.endsWith("/review-draft")) {
-        if (route.request().method() === "POST") {
-          const incoming = route.request().postDataJSON() as ReviewDraft;
-          await held.promise;
-          if (fail) return route.fulfill({ status: 503, json: { error: "Draft save unavailable" } });
-          draft = { ...incoming, version: (draft.version ?? 0) + 1 };
-        }
-        json = draft;
-      }
-      else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
-    await mockApi(page);
+    await mockApi(page, {
+      "pr.reviewDraft": () => draft,
+      "pr.saveReviewDraft": async (input) => {
+        await held.promise;
+        if (fail) throw new Error("Draft save unavailable");
+        draft = { commitId: input.commitId, body: input.body, version: (draft.version ?? 0) + 1, comments: input.comments };
+        return draft;
+      },
+    });
     await page.goto("/pr/example/repo/1");
     await page.locator("[data-biff-focused]").waitFor();
   });

@@ -2,23 +2,17 @@ import type { Storage } from "./storage";
 import { acceptSnapshot } from "./reviewSnapshots";
 import { prepareLocalReview } from "./localReview";
 import { localReview, recordPullRequest } from "./reviewStore";
-import { readReviewDraft, acknowledgeReview } from "./reviewDrafts";
-import type { DraftComment, ReviewDraft, ReviewSubmission } from "../shared/types";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
 import type { Reviews } from "./reviews";
 import { reviewApi } from "./reviewApi";
-import { discussionApi } from "./discussionApi";
 import type { Inbox } from "./inbox";
 import { queueView, type InboxAction } from "../shared/inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
 import type { LocalPrLinks } from "./localPrLinks";
-import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation, waitForReviewState } from "./reviewReconciliation";
+import { startReviewReconciliation, reviewReconciliation, retryReviewReconciliation } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
-import { PrActivity } from "./prActivity";
 import { PullRequestReads } from "./pullRequestReads";
-import { captureSinceReview, recordSinceReview } from "./sinceReview";
-import { registerReviewChanges } from "./reviewChanges";
 import { SymbolIndexes } from "./symbolIndexes";
 import { symbolRequest, symbolSource } from "./symbolApi";
 import { handleTrpc } from "./trpc/router";
@@ -108,11 +102,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "discussion" && path.length === 6 && services.storage) {
-        if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
-        if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        return await discussionApi(request, { scope: `jj/${path[2]}/${path[4]}`, workspace: path[2] }, services.storage, services.workspaces, services.github);
-      }
       if (url.pathname === "/api/github/prs" && method === "GET") return json(await services.github.dashboard(url.searchParams.get("view") || "authored"));
       if (path[1] === "workspaces" && path[3] === "contents" && path.length === 4 && method === "POST") {
         const body = await readBody(request);
@@ -141,7 +130,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
           return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
         }
-        if (services.storage && method === "GET" && ["discussion", "review-draft"].includes(action)) await waitForReviewState(services.storage, scope);
         if (action === "track" && method === "POST" && services.inbox) {
           if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(number)) throw new Error("Invalid PR");
           await services.inbox.track(repo, number);
@@ -157,7 +145,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           await services.inbox.acknowledgeChanges(`${repo.toLowerCase()}/${number}`, { head: text(body.head, "head"), version: Number(body.version) });
           return json({ ok: true });
         }
-        if (action === "discussion" && services.storage) return await discussionApi(request, { scope: `${repo.toLowerCase()}/${number}`, repo, number }, services.storage, services.workspaces, services.github);
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
           return json(await services.github.contents(repo, number, text(body.head, "head"), text(body.base, "base"), text(body.path, "path"), text(body.oldPath, "oldPath"), body.single === true));
@@ -187,46 +174,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           if (review.commit === "all") await services.github.syncThreads(repo, number, review);
           return json(review);
         }
-        if (action === "review-draft" && services.storage) {
-          if (method === "GET") {
-            if (reviewReconciliation(services.storage, scope)?.state !== "running") await services.github.syncThreads(repo, number);
-            return json(await readReviewDraft(services.storage, `${repo.toLowerCase()}/${number}`));
-          }
-          if (method === "POST" && services.github.threadSync) {
-            const body = await readBody(request);
-            const draft = reviewSubmission({ ...body, event: "APPROVE" });
-            if (!Number.isSafeInteger(body.version) || Number(body.version) < 0) throw new Error("Invalid draft version");
-            return json(await services.github.threadSync.saveDraft(repo, number, { ...draft, version: Number(body.version) }, body.importing === true));
-          }
-        }
-        if (action === "review" && method === "POST") {
-          let submission = reviewSubmission(await readBody(request));
-          const changesReceipt = services.inbox?.reviewChangesReceipt(`${repo.toLowerCase()}/${number}`, submission.commitId);
-          let sent: ReviewDraft = submission;
-          const requestId = request.headers.get("Idempotency-Key") ?? undefined;
-          const receipt = requestId ? await services.github.submittedReview(repo, number, requestId, submission) : undefined;
-          if (services.storage && !receipt) await waitForReviewState(services.storage, scope);
-          const captured = services.storage && submission.baseCommitId ? captureSinceReview(services.storage.db, scope, submission.commitId, submission.baseCommitId) : undefined;
-          if (!receipt && submission.baseCommitId && services.storage && !captured) throw new Error("The reviewed comparison is no longer current. Refresh the PR before submitting.");
-          if (!receipt && services.github.threadSync && submission.comments.length) {
-            await services.github.threadSync.saveDraft(repo, number, submission, true);
-            const current = await services.github.review(repo, number, "all");
-            if (current.pr.head.sha !== submission.commitId || submission.baseCommitId && current.pr.base.sha !== submission.baseCommitId) throw new Error("The PR changed. Your comments are saved; review the latest changes before submitting.");
-            submission = { ...submission, comments: await services.github.threadSync.submission(repo, number, submission, current) };
-            sent = submission;
-          }
-          const review = receipt ?? await services.github.submitReview(repo, number, submission, requestId);
-          if (services.storage) await acknowledgeReview(services.storage, `${repo.toLowerCase()}/${number}`, sent, review.id);
-          services.inbox?.recordReview(`${repo.toLowerCase()}/${number}`, review, changesReceipt);
-          if (services.storage && captured) await services.storage.serialize("review", async () => services.storage!.db.transaction(() => {
-            const db = services.storage!.db;
-            if (!db.query("SELECT id FROM prs WHERE id=?").get(scope)) return;
-            new PrActivity(db).review(scope, review);
-            registerReviewChanges(db, scope, review.user.login);
-            recordSinceReview(db, scope, review.user.login, review.id, submission.commitId, captured.base, captured.units);
-          })());
-          return json({ ...review, ...(services.storage ? { biffDraft: await readReviewDraft(services.storage, `${repo.toLowerCase()}/${number}`) } : {}) });
-        }
       }
       return failure("API endpoint not found", 404);
     } catch (error) {
@@ -245,38 +192,9 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   return body as Record<string, unknown>;
 }
 
-/** Validate review coordinates before forwarding them to GitHub. */
-function reviewSubmission(body: Record<string, unknown>): ReviewSubmission {
-  if (!["COMMENT", "APPROVE", "REQUEST_CHANGES"].includes(String(body.event))) throw new Error("Invalid review action");
-  const commitId = text(body.commitId, "commitId");
-  if (!/^[a-f0-9]{40}$/.test(commitId)) throw new Error("Invalid head commit");
-  const baseCommitId = body.baseCommitId === undefined ? undefined : text(body.baseCommitId, "baseCommitId");
-  if (baseCommitId && !/^[a-f0-9]{40}$/.test(baseCommitId)) throw new Error("Invalid base commit");
-  if (typeof body.body !== "string" || body.body.length > 65000) throw new Error("Invalid review body");
-  if (!Array.isArray(body.comments) || body.comments.length > 100) throw new Error("Invalid inline comments");
-  const comments: DraftComment[] = body.comments.map((value: unknown) => {
-    if (!value || typeof value !== "object") throw new Error("Invalid inline comment");
-    const comment = value as Record<string, unknown>;
-    if (comment.side !== "LEFT" && comment.side !== "RIGHT") throw new Error("Invalid comment side");
-    const id = comment.id === undefined ? undefined : text(comment.id, "comment ID");
-    if (id && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id)) throw new Error("Invalid comment ID");
-    const commitId = comment.commitId === undefined ? undefined : text(comment.commitId, "comment commit");
-    const baseCommitId = comment.baseCommitId === undefined ? undefined : text(comment.baseCommitId, "comment base");
-    if ([commitId, baseCommitId].some((sha) => sha !== undefined && !/^[a-f0-9]{40}$/.test(sha))) throw new Error("Invalid comment commit");
-    return { path: text(comment.path, "path"), line: positiveInteger(comment.line, "line"), side: comment.side, body: text(comment.body, "comment"), ...(id ? { id } : {}), ...(commitId ? { commitId } : {}), ...(baseCommitId ? { baseCommitId } : {}), ...(comment.reanchor === true ? { reanchor: true } : {}) };
-  });
-  const ids = comments.flatMap((comment) => comment.id ? [comment.id] : []);
-  if (new Set(ids).size !== ids.length) throw new Error("Duplicate review comment IDs");
-  if (body.event !== "APPROVE" && !body.body.trim() && comments.length === 0) throw new Error("Write a review or add an inline comment first");
-  return { event: body.event as ReviewSubmission["event"], body: body.body, commitId, baseCommitId, comments };
-}
 
 function text(value: unknown, label: string): string {
   if (typeof value !== "string" || !value.trim() || value.length > 65000) throw new Error(`Invalid ${label}`);
-  return value;
-}
-function positiveInteger(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new Error(`Invalid ${label}`);
   return value;
 }
 function json(value: unknown): Response { return Response.json(value, { headers: { "Cache-Control": "no-store" } }); }

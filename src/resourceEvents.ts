@@ -1,4 +1,7 @@
 import { useEffect } from "react";
+import type { Discussion } from "../shared/discussion";
+import type { ReviewRef } from "../server/trpc/refs";
+import { trpc } from "./trpc";
 
 const sender = crypto.randomUUID();
 
@@ -37,21 +40,17 @@ export function notifyResource(channel: string) {
  *
  * A few open reviews can otherwise exhaust the browser's per-origin pool. Both
  * review and discussion streams send current state when a visible tab reconnects.
+ * `connect` opens a stream and returns the function that closes it.
  */
-export function subscribeVisibleEvents(url: string, onMessage: (event: MessageEvent<string>) => void, onError?: () => void) {
-  let events: EventSource | undefined;
+export function subscribeVisible(connect: () => () => void): () => void {
+  let close: (() => void) | undefined;
 
   /** Follow visibility rather than focus so side-by-side reviews stay live. */
   function syncVisibility() {
-    if (document.visibilityState === "visible") {
-      if (events) return;
-      const source = new EventSource(url);
-      events = source;
-      source.onmessage = (event) => { if (events === source) onMessage(event); };
-      source.onerror = () => { if (events === source) onError?.(); };
-    } else {
-      events?.close();
-      events = undefined;
+    if (document.visibilityState === "visible") close ??= connect();
+    else {
+      close?.();
+      close = undefined;
     }
   }
 
@@ -59,7 +58,29 @@ export function subscribeVisibleEvents(url: string, onMessage: (event: MessageEv
   syncVisibility();
   return () => {
     document.removeEventListener("visibilitychange", syncVisibility);
-    events?.close();
-    events = undefined;
+    close?.();
+    close = undefined;
   };
+}
+
+/** Follow a plain server-sent event stream, such as an agent session's `/events`, while the tab is visible. */
+export function subscribeVisibleEvents(url: string, onMessage: (event: MessageEvent<string>) => void, onError?: () => void) {
+  return subscribeVisible(() => {
+    const source = new EventSource(url);
+    let open = true;
+    source.onmessage = (event) => { if (open) onMessage(event); };
+    source.onerror = () => { if (open) onError?.(); };
+    return () => {
+      open = false;
+      source.close();
+    };
+  });
+}
+
+/** Follow a review's local discussion while the tab is visible, receiving the whole discussion after each change. */
+export function subscribeDiscussion(ref: ReviewRef, onData: (discussion: Discussion) => void): () => void {
+  return subscribeVisible(() => {
+    const subscription = trpc.review.discussionUpdates.subscribe(ref, { onData });
+    return () => subscription.unsubscribe();
+  });
 }

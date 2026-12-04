@@ -38,20 +38,20 @@ test.describe("Review update notice", () => {
         loads++;
         json = { pr: { number: 1, title: loads === 1 ? title : "Updated review", body: "PR description", user: { login: "me" }, state: "open",
           head: { sha: loads === 1 ? originalHead : head, ref: "feature" }, base: { sha: loads === 1 ? originalBase : base, ref: "main" } }, commit: "all", commits: [], patch };
-      } else if (path.endsWith("/review-draft")) {
-        if (route.request().method() === "POST") {
-          const incoming = route.request().postDataJSON() as ReviewDraft;
-          await saveGate;
-          if (failSave) return route.fulfill({ status: 503, json: { error: "Draft save unavailable" } });
-          draft = { ...incoming, version: (draft.version ?? 0) + 1 };
-        }
-        json = { ...draft, currentHead: head, currentBase: base };
       }
-      else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, version: 0, threads: [] };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
-    await mockApi(page);
+    // The saved draft reports the PR's current comparison, which is how the viewer learns the PR moved.
+    await mockApi(page, {
+      "pr.reviewDraft": () => ({ ...draft, currentHead: head, currentBase: base }),
+      "pr.saveReviewDraft": async (input) => {
+        await saveGate;
+        if (failSave) throw new Error("Draft save unavailable");
+        draft = { commitId: input.commitId, body: input.body, version: (draft.version ?? 0) + 1, comments: input.comments };
+        return { ...draft, currentHead: head, currentBase: base };
+      },
+    });
   });
 
   test("a newer head shows an informational update beside the PR title", async () => {

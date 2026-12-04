@@ -783,9 +783,7 @@ describe("Inbox", () => {
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
       });
       const api = createApi({ github, inbox, workspaces: new Workspaces(storage) });
-      const response = api(new Request("http://localhost/api/github/pr/example/repo/1/review", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event, commitId: activity.head, body: "My review", comments: [] }),
-      }));
+      const response = apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event, commitId: activity.head, body: "My review", comments: [] });
       await started.promise;
       const before = inbox.act(id, { action: "set", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }).item;
 
@@ -795,7 +793,7 @@ describe("Inbox", () => {
 
       // Then the durable snapshot changes only after success, without another GitHub read
       expect(before?.needsReview).toEqual(true);
-      expect(result.status).toEqual(200);
+      expect(result.id).toEqual(42);
       expect(inbox.act(id, { action: "set", personal: before!.personal }).item).toMatchObject({
         needsReview: false,
         activity: { reviewRequested: false, reviewDecision: decision, approvers: [...approvers].sort(), events: [{ key: "review:42", actor: "me", at: "2026-10-24T00:00:00Z", kind: "review", hasBody: true }] },
@@ -813,9 +811,7 @@ describe("Inbox", () => {
     const api = createApi({ github, inbox, workspaces: new Workspaces(storage) });
 
     // When the user submits an approval
-    await api(new Request("http://localhost/api/github/pr/example/repo/1/review", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "APPROVE", commitId: activity.head, body: "", comments: [] }),
-    }));
+    await apiClient(api, "http://localhost").pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: activity.head, body: "", comments: [] }).catch(() => undefined);
 
     // Then local review state is unchanged
     expect(inbox.queue("requested").items[0].activity).toEqual({ ...activity, approvers: [], changeRequesters: [], viewerHasApproved: false, viewerRequestedChanges: false, viewerReReviewRequested: false });

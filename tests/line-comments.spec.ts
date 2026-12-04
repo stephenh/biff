@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewThread } from "../shared/localReview";
-import { holdUntil, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { holdUntil, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
+import type { Discussion } from "../shared/discussion";
 
 test.describe("Line comments", () => {
   let browser: Browser;
@@ -31,18 +32,31 @@ test.describe("Line comments", () => {
         if (route.request().method() === "POST") readKeys = [...new Set([...readKeys, ...route.request().postDataJSON().keys])];
         return route.fulfill({ json: readKeys });
       }
-      if (url.endsWith("/discussion") && route.request().method() === "POST") {
-        const body = route.request().postDataJSON();
-        const target = threads.find((thread) => thread.id === body.threadId);
-        if (body.action === "resolve" && target) target.resolved = body.resolved;
-        discussionVersion++;
-      }
       const data = url.includes("/review?")
         ? { workspace, selected: revision, revisions: [revision], patch, identity: { id: "fixture" } }
-        : url.includes("/discussion") ? { identity: { id: "fixture" }, threads, version: discussionVersion } : [];
+        : [];
       return route.fulfill({ json: data });
     });
+
+    /** Every change bumps the discussion version, but only resolving changes a thread; replies are not added. */
+    function changed(): Discussion {
+      discussionVersion++;
+      return discussion();
+    }
+    function discussion(): Discussion {
+      return { identity: { id: "fixture", closed: false }, threads, version: discussionVersion };
+    }
     api = await mockApi(page, {
+      "review.discussion": () => discussion(),
+      "review.createThread": () => changed(),
+      "review.replyToThread": () => changed(),
+      "review.changeThreadMessage": () => changed(),
+      "review.publishThread": () => changed(),
+      "review.resolveLocalThread": (input) => {
+        const target = threads.find((thread) => thread.id === input.threadId);
+        if (target) target.resolved = input.resolved;
+        return changed();
+      },
       "review.commentReads": () => readKeys,
       "review.saveCommentReads": (input) => {
         readKeys = [...new Set([...readKeys, ...input.keys])];
@@ -150,11 +164,11 @@ test.describe("Line comments", () => {
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Please keep this change");
 
     // When the local reply is saved
-    const request = page.waitForRequest((request) => request.url().endsWith("/discussion") && request.method() === "POST");
+    const request = page.waitForRequest((request) => request.url().includes("/api/trpc/review.replyToThread"));
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
 
     // Then it targets the original thread without creating a new anchor
-    expect((await request).postDataJSON()).toEqual({ action: "reply", threadId: "thread", body: "Please keep this change" });
+    expect((await request).postDataJSON()).toMatchObject({ threadId: "thread", body: "Please keep this change" });
   });
 
   test("local threads open within the existing file-comments modal", async () => {
@@ -267,11 +281,10 @@ test.describe("Line comments", () => {
   test("the outer X respects an embedded composer's pending save", async () => {
     // Given an embedded reply whose save request is held
     let release: (() => void) | undefined;
-    await page.route("**/discussion", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+    api["review.replyToThread"] = async () => {
       await new Promise<void>((resolve) => { release = resolve; });
-      await route.fulfill({ status: 500, json: { error: "Save failed" } });
-    });
+      throw new Error("Save failed");
+    };
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Pending reply");
@@ -658,12 +671,12 @@ test.describe("Line comments", () => {
     // And the reply save is held
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/discussion", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+    const reply = api["review.replyToThread"];
+    api["review.replyToThread"] = async (input) => {
       started.resolve();
       await pending.promise;
-      return route.fallback();
-    });
+      return reply(input);
+    };
 
     // When an agent message arrives while saving the reply
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
@@ -677,7 +690,7 @@ test.describe("Line comments", () => {
 
   test("a failed local reply leaves its earlier messages unread", async () => {
     // Given a local reply whose save fails
-    await page.route("**/discussion", (route) => route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "Reply unavailable" } }) : route.fallback());
+    rejectWith(api, "review.replyToThread", "Reply unavailable");
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");
 

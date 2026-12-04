@@ -10,6 +10,7 @@ import { createApi } from "../server/api";
 import { GitHub } from "../server/github";
 import { Workspaces } from "../server/workspaces";
 import type { GitHubReview } from "../shared/types";
+import { apiClient } from "./apiClient";
 
 describe("sinceReview", () => {
   let storage: Storage;
@@ -124,13 +125,12 @@ describe("sinceReview", () => {
       return JSON.stringify({ id: 1, state: "APPROVED", body: "", user: { login: "me" }, commit_id: firstHead, submitted_at: "2026-11-04T12:00:01Z", html_url: current.pr.html_url });
     }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    const pending = api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "APPROVE", commitId: firstHead, baseCommitId: base, body: "", comments: [] }) }));
+    const pending = apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: firstHead, baseCommitId: base, body: "", comments: [] });
     await started.promise;
     // When the base changes the diff before GitHub returns success
     await reconcile(firstHead, "replacement", "d".repeat(40));
     held.resolve();
-    const result = await pending;
-    if (!result.ok) throw new Error(await result.text());
+    await pending;
     // Then the old submitted inventory is existing and the later hunk stays new
     expect(readSinceReview(storage.db, scope, "me").hunks).toMatchObject([{ sinceReview: "existing", present: false }, { sinceReview: "new", present: true }]);
   });
@@ -143,7 +143,7 @@ describe("sinceReview", () => {
     // When GitHub rejects the next submission
     const github = new GitHub(async () => { throw new Error("Submission rejected"); }, storage);
     const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
-    await api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "APPROVE", commitId: secondHead, baseCommitId: base, body: "", comments: [] }) }));
+    await apiClient(api).pr.submitReview.mutate({ repo: "example/repo", number: 1, event: "APPROVE", commitId: secondHead, baseCommitId: base, body: "", comments: [] }).catch(() => undefined);
     // Then neither membership nor the submitted review changes
     expect(readSinceReview(storage.db, scope, "me")).toEqual(before);
   });

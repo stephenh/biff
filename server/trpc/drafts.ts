@@ -1,0 +1,95 @@
+import { TRPCError } from "@trpc/server";
+import type { DiscussionComment, ReviewDraft, ReviewSubmission } from "../../shared/types";
+import { PrActivity } from "../prActivity";
+import { registerReviewChanges } from "../reviewChanges";
+import { acknowledgeReview, readReviewDraft } from "../reviewDrafts";
+import { reviewReconciliation, waitForReviewState } from "../reviewReconciliation";
+import { captureSinceReview, recordSinceReview } from "../sinceReview";
+import { CommitSha, DraftCommentInput, SubmissionId } from "./comments";
+import { procedure } from "./init";
+import { PullRequestRef, requireStorage } from "./refs";
+
+/** GitHub's receipt for a submitted review, with the saved draft left after removing what was sent. */
+export type SubmittedReview = DiscussionComment & { biffDraft?: ReviewDraft };
+
+/** Up to 100 line comments, each with its own draft ID, as GitHub's review API accepts them. */
+const DraftComments = DraftCommentInput.array().atMostLength(100).narrow((comments, ctx) => {
+  const ids = comments.flatMap((comment) => comment.id ? [comment.id] : []);
+  return new Set(ids).size === ids.length || ctx.reject({ message: "Duplicate review comment IDs" });
+});
+
+/** A review summary and its line comments, pinned to the comparison the reader reviewed. */
+const ReviewContent = { commitId: CommitSha, "baseCommitId?": CommitSha, body: "string <= 65000", comments: DraftComments } as const;
+
+/** Procedures for the reader's pending GitHub review on one PR. */
+export const prDraftProcedures = {
+  /** The durable review draft, with its comments moved to the PR's current head where they still match. */
+  reviewDraft: procedure.input(PullRequestRef).query(async (options): Promise<ReviewDraft> => {
+    const storage = requireStorage(options.ctx);
+    const scope = `${options.input.repo.toLowerCase()}/${options.input.number}`;
+    await waitForReviewState(storage, scope);
+    if (reviewReconciliation(storage, scope)?.state !== "running") await options.ctx.services.github.syncThreads(options.input.repo, String(options.input.number));
+    return readReviewDraft(storage, scope);
+  }),
+
+  /**
+   * Save the whole draft. `version` is the last one this tab saw, so a stale tab cannot overwrite another's edits.
+   *
+   * `importing` adds a browser-only draft from before drafts were saved in Biff, without replacing saved text.
+   */
+  saveReviewDraft: procedure.input(PullRequestRef.and({ ...ReviewContent, version: "number.integer >= 0", "importing?": "boolean" })).mutation((options): Promise<ReviewDraft> => {
+    const input = options.input;
+    const threadSync = options.ctx.services.github.threadSync;
+    if (!threadSync) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Review drafts are unavailable" });
+    const draft: ReviewDraft = { commitId: input.commitId, body: input.body, comments: input.comments, version: input.version };
+    return threadSync.saveDraft(input.repo, String(input.number), draft, input.importing === true);
+  }),
+
+  /**
+   * Submit a GitHub review, then remove what was sent from the draft and record what the reader reviewed.
+   *
+   * Line comments are saved and moved to the PR's head first, so a failed submission never loses them.
+   * A retried `submissionId` recovers an earlier success instead of submitting twice.
+   */
+  submitReview: procedure.input(PullRequestRef.and({ ...ReviewContent, event: "'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'", ...SubmissionId })).mutation(async (options): Promise<SubmittedReview> => {
+    const input = options.input;
+    const services = options.ctx.services;
+    const github = services.github;
+    const storage = services.storage;
+    const repo = input.repo;
+    const number = String(input.number);
+    const scope = `${repo.toLowerCase()}/${number}`;
+    if (input.event !== "APPROVE" && !input.body.trim() && input.comments.length === 0) throw new Error("Write a review or add an inline comment first");
+    let submission: ReviewSubmission = { event: input.event, body: input.body, commitId: input.commitId, baseCommitId: input.baseCommitId, comments: input.comments };
+
+    // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
+    const changesReceipt = services.inbox?.reviewChangesReceipt(scope, submission.commitId);
+    let sent: ReviewDraft = submission;
+    const receipt = input.submissionId ? await github.submittedReview(repo, number, input.submissionId, submission) : undefined;
+    if (storage && !receipt) await waitForReviewState(storage, scope);
+    const captured = storage && submission.baseCommitId ? captureSinceReview(storage.db, scope, submission.commitId, submission.baseCommitId) : undefined;
+    if (!receipt && submission.baseCommitId && storage && !captured) throw new Error("The reviewed comparison is no longer current. Refresh the PR before submitting.");
+
+    // Save line comments first and follow them to the current head, so a rejected review keeps them.
+    if (!receipt && github.threadSync && submission.comments.length) {
+      await github.threadSync.saveDraft(repo, number, submission, true);
+      const current = await github.review(repo, number, "all");
+      if (current.pr.head.sha !== submission.commitId || submission.baseCommitId && current.pr.base.sha !== submission.baseCommitId) throw new Error("The PR changed. Your comments are saved; review the latest changes before submitting.");
+      submission = { ...submission, comments: await github.threadSync.submission(repo, number, submission, current) };
+      sent = submission;
+    }
+    const review = receipt ?? await github.submitReview(repo, number, submission, input.submissionId);
+
+    // Remove the sent text from the draft and record the review for the inbox and "since review" diffs.
+    if (storage) await acknowledgeReview(storage, scope, sent, review.id);
+    services.inbox?.recordReview(scope, review, changesReceipt);
+    if (storage && captured) await storage.serialize("review", async () => storage.db.transaction(() => {
+      const db = storage.db;
+      if (!db.query("SELECT id FROM prs WHERE id=?").get(scope)) return;
+      new PrActivity(db).review(scope, review);
+      registerReviewChanges(db, scope, review.user.login);
+      recordSinceReview(db, scope, review.user.login, review.id, submission.commitId, captured.base, captured.units);
+    })());
+    return { ...review, ...(storage ? { biffDraft: await readReviewDraft(storage, scope) } : {}) };
+  }),
+};

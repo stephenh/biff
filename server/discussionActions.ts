@@ -1,0 +1,170 @@
+import type { Discussion } from "../shared/discussion";
+import type { Storage } from "./storage";
+import { readDiscussion, updateDiscussion, publishDiscussion, subscribeDiscussion } from "./discussionThreads";
+import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
+import { createHash } from "node:crypto";
+import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
+import type { ReviewThread } from "../shared/localReview";
+import type { GitHub } from "./github";
+import type { Workspaces } from "./workspaces";
+import { changeDiscussionMessage } from "./commentEdits";
+import { resolveDiscussionThread } from "./threadResolution";
+import { anchorComment, commentHunks } from "../shared/commentHunks";
+
+/** Where a discussion lives: a PR, or a local review in one registered working copy. */
+export type DiscussionSource = { scope: string; repo: string; number: string } | { scope: string; workspace: string };
+
+/** A new local thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
+export interface NewThread { path: string; line: number; endLine?: number; side: "LEFT" | "RIGHT"; commitId: string; baseCommitId?: string; body: string }
+
+/**
+ * Start a local thread. It stays in Biff until it is published.
+ *
+ * Anchors include both source versions, so a changed PR base cannot silently move a comment.
+ */
+export async function createThread(storage: Storage, workspaces: Workspaces, github: GitHub, source: DiscussionSource, input: NewThread): Promise<Discussion> {
+  const { path, side, line, commitId } = input;
+  if ("repo" in source && input.baseCommitId === undefined) throw new Error("Invalid comment text or anchor");
+  const baseCommitId = input.baseCommitId;
+  await requireReviewSnapshot(storage, source.scope, commitId);
+  const endLine = input.endLine ?? line;
+  if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
+
+  // Read the exact file versions the reader commented on, from the working copy or from GitHub.
+  let contents: FileDiffLoadedFiles;
+  let hunk: ReviewThread["hunk"];
+  if ("workspace" in source) contents = await workspaces.contents(source.workspace, commitId, path, baseCommitId);
+  else {
+    const review = await github.review(source.repo, source.number, "all");
+    if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId) throw new Error("The PR changed. Refresh before saving this comment.");
+    hunk = anchorComment(await commentHunks(review.patch), { path, side, line, body: "" }, endLine).anchor;
+    const file = parsePatchFiles(review.patch).flatMap((patch) => patch.files).find((entry) => entry.name === path);
+    if (!file) throw new Error("File is not in this PR diff");
+    contents = await github.contents(source.repo, source.number, commitId, baseCommitId, path, file.prevName ?? path, false);
+  }
+
+  // Keep a short excerpt so the thread stays readable after the file changes.
+  const sourceText = (side === "LEFT" ? contents.oldFile : contents.newFile).contents;
+  const lines = sourceText.split("\n");
+  if (sourceText.endsWith("\n") || !sourceText) lines.pop();
+  if (endLine > lines.length) throw new Error("Line outside reviewed file");
+  const thread: ReviewThread = {
+    id: crypto.randomUUID(), resolved: false, humanSequence: 1,
+    anchor: { path, side, line, endLine, commitId, baseCommitId, oldPath: contents.oldFile.name, fileHash: fileHash(contents), excerpt: lines.slice(Math.max(0, line - 3), endLine + 2).join("\n") },
+    messages: [{ id: crypto.randomUUID(), author: "user", body: input.body, createdAt: new Date().toISOString(), sequence: 1 }],
+    ...(hunk ? { hunk } : {}),
+  };
+  return updateDiscussion(storage, source.scope, (discussion) => { discussion.threads.push(thread); });
+}
+
+/** Publish a local thread's unsent messages to the PR this review is linked to. */
+export async function publishLocalThread(storage: Storage, github: GitHub, scope: string, threadId: string): Promise<Discussion> {
+  const identity = await reviewIdentity(storage, scope);
+  if (identity.pr) {
+    const [owner, name, number] = identity.pr.split("/");
+    await github.syncThreads(`${owner}/${name}`, number);
+  }
+  return publishDiscussion(storage, scope, threadId, (thread, pr) => publishThread(thread, pr, github));
+}
+
+/** Add the reader's reply to a local thread, which reopens it. */
+export function replyToThread(storage: Storage, scope: string, threadId: string, body: string): Promise<Discussion> {
+  return updateThread(storage, scope, threadId, (thread) => {
+    const sequence = Math.max(thread.humanSequence, ...thread.messages.map((message) => message.sequence)) + 1;
+    thread.messages.push({ id: crypto.randomUUID(), author: "user", body, createdAt: new Date().toISOString(), sequence });
+    thread.humanSequence = sequence;
+    thread.resolved = false;
+  });
+}
+
+/** Edit a message, or delete it when `body` is undefined; published messages change on GitHub too. */
+export function changeThreadMessage(storage: Storage, github: GitHub, scope: string, threadId: string, messageId: string, body: string | undefined): Promise<Discussion> {
+  return updateThread(storage, scope, threadId, async (thread, discussion) => {
+    await changeDiscussionMessage(discussion.threads, thread.id, messageId, body, github);
+  });
+}
+
+/** Resolve or reopen a local thread; `keys` are the messages the reader saw, which become read. */
+export function resolveLocalThread(storage: Storage, github: GitHub, scope: string, threadId: string, resolved: boolean, keys: string[] | undefined): Promise<Discussion> {
+  return updateThread(storage, scope, threadId, async (thread, discussion) => {
+    await resolveDiscussionThread(discussion, thread, { resolved, author: "user", keys }, github);
+  });
+}
+
+/** Change one existing thread inside the discussion's write queue. */
+function updateThread(storage: Storage, scope: string, threadId: string, change: (thread: ReviewThread, discussion: Discussion) => void | Promise<void>): Promise<Discussion> {
+  return updateDiscussion(storage, scope, async (discussion) => {
+    const thread = discussion.threads.find((entry) => entry.id === threadId);
+    if (!thread) throw new Error("Comment thread not found");
+    await change(thread, discussion);
+  });
+}
+
+/**
+ * Publish only unsent messages, retaining a per-message receipt for honest mixed thread status.
+ *
+ * Stable hidden markers recover a successful GitHub write whose response or local save was lost.
+ * They also prevent a retry after partial publication from duplicating earlier messages.
+ */
+async function publishThread(thread: ReviewThread, pr: string, github: GitHub): Promise<void> {
+  const [owner, name, number] = pr.split("/");
+  const repo = `${owner}/${name}`;
+  const existing = await github.inlineComments(repo, number);
+  let root = thread.messages[0].published?.id;
+  for (const message of thread.messages) {
+    if (message.published) continue;
+    const marker = `<!-- biff:${thread.id}:${message.id} -->`;
+    let posted = existing.find((comment) => comment.body.trimEnd().endsWith(marker));
+    if (!posted) {
+      const body = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}\n\n${marker}`;
+      if (root) posted = await github.comment(repo, number, body, root);
+      else {
+        const current = await github.pullRequest(repo, number);
+        if (current.state !== "open") rejectPublication(thread, "The PR is closed.");
+        const attachment = thread.attachment?.matched ? thread.attachment : undefined;
+        if (current.head.sha !== (attachment?.commitId ?? thread.anchor.commitId) || attachment && current.base.sha !== attachment.baseCommitId) rejectPublication(thread, "This comment needs re-anchoring. It is still saved in Biff; choose its location on the current PR before publishing.");
+        const contents = await github.contents(repo, number, current.head.sha, current.base.sha, thread.anchor.path, thread.anchor.oldPath ?? thread.anchor.path, false);
+        if (!attachment && fileHash(contents) !== thread.anchor.fileHash) rejectPublication(thread, "The PR's file diff differs from this comment's snapshot. Keep this comment local and review the current diff.");
+        const anchor = attachment ?? thread.anchor;
+        posted = await github.inlineComment(repo, number, anchor.commitId, { path: anchor.path, side: anchor.side, line: anchor.endLine, ...(anchor.endLine > anchor.line ? { start_line: anchor.line, start_side: anchor.side } : {}), body });
+      }
+    }
+    if (!posted || !Number.isSafeInteger(posted.id) || !posted.html_url) throw new Error("GitHub did not return a comment receipt. Retry to recover its publication status.");
+    root ??= posted.id;
+    message.published = { pr, id: posted.id, url: posted.html_url, publishedAt: new Date().toISOString() };
+    delete message.publicationPending;
+  }
+}
+
+/** A failed preflight made no external write, so these remaining messages are definitely local. */
+function rejectPublication(thread: ReviewThread, reason: string): never {
+  for (const message of thread.messages) if (!message.published) delete message.publicationPending;
+  throw new Error(reason);
+}
+
+/** Compare complete file versions, independent of abbreviated Git blob IDs or context width. */
+export function fileHash(contents: FileDiffLoadedFiles): string {
+  return createHash("sha256").update(JSON.stringify([contents.oldFile?.contents ?? contents.newFile.contents, contents.newFile.contents])).digest("hex");
+}
+
+/**
+ * Yield the discussion now and after every change, so tabs see agent replies without reloading.
+ *
+ * It subscribes before the first read, so a comment posted while connecting cannot be missed.
+ * Changes that arrive during a read collapse into one later snapshot, never an older one.
+ */
+export async function* discussionUpdates(storage: Storage, scope: string, signal: AbortSignal | undefined): AsyncGenerator<Discussion> {
+  let changed = Promise.withResolvers<void>();
+  let stale = true;
+  const unsubscribe = subscribeDiscussion(storage, () => { stale = true; changed.resolve(); });
+  const stopped = new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+  try {
+    while (!signal?.aborted) {
+      if (!stale) await Promise.race([changed.promise, stopped]);
+      if (signal?.aborted) return;
+      stale = false;
+      changed = Promise.withResolvers();
+      yield await readDiscussion(storage, scope);
+    }
+  } finally { unsubscribe(); }
+}
