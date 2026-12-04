@@ -29,6 +29,7 @@ import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import { prHunkProgress } from "./logicalHunks";
 import { reviewChangesStatus } from "./reviewChanges";
 import { invalidateSinceReview } from "./sinceReview";
+import { prAlias } from "../shared/reviewAlias";
 
 interface StatusPR {
   reviewDecision: string;
@@ -152,7 +153,7 @@ export class GitHub {
         throw new Error(result.errors.map((error) => error.message).join("; "));
       for (const pr of result.data.search.nodes.filter((pr) => Boolean(pr?.url))) {
         results.set(
-          `${pr.repository.nameWithOwner.toLowerCase()}/${pr.number}`,
+          prAlias(pr.repository.nameWithOwner, pr.number),
           this.rememberDashboardPR(pr, viewer),
         );
       }
@@ -249,10 +250,10 @@ export class GitHub {
     previous?: PullActivity,
   ): Promise<ActivitySnapshot> {
     pullEndpoint(repo, number);
-    const prKey = `${repo.toLowerCase()}/${number}`;
+    const alias = prAlias(repo, number);
     const activities = this.storage ? new PrActivity(this.storage.db) : undefined;
-    const discussionVersion = activities?.version(prKey);
-    const metadata = this.dashboardMetadata.get(`${repo.toLowerCase()}/${number}`);
+    const discussionVersion = activities?.version(alias);
+    const metadata = this.dashboardMetadata.get(prAlias(repo, number));
     if (!metadata) throw new Error("Load the PR queue before its activity");
     let events = previous?.events;
     let conversation: Conversation | undefined;
@@ -274,14 +275,14 @@ export class GitHub {
       ]);
       conversation = { comments, inline, reviews };
       events = conversationActivity(conversation);
-      if (discussionVersion === activities?.version(prKey))
+      if (discussionVersion === activities?.version(alias))
         await this.threadSync?.observe(repo, number, inline);
     }
     await this.threadSync?.refresh(
       repo,
       number,
       undefined,
-      this.dashboardComparisons.get(`${repo.toLowerCase()}/${number}`),
+      this.dashboardComparisons.get(prAlias(repo, number)),
     );
     return {
       ...metadata,
@@ -325,7 +326,7 @@ export class GitHub {
     // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
     const saved = this.storage?.db
       .query<{ author: string }, [string]>("SELECT author FROM prs WHERE id=?")
-      .get(`${repo.toLowerCase()}/${number}`);
+      .get(prAlias(repo, number));
     const author = saved?.author ?? (await this.pullRequest(repo, number)).user.login;
     return this.users.search(repo, search, author);
   }
@@ -470,7 +471,7 @@ export class GitHub {
       const source = pulls.find((entry) => entry.number === pr.number)!;
       if (!source.head.sha || !source.base.sha) continue;
       // A stacked PR nobody has opened in Biff has no lifetime, and so no progress.
-      const review = findReview(this.storage.db, `${repo.toLowerCase()}/${pr.number}`);
+      const review = findReview(this.storage.db, prAlias(repo, pr.number));
       const progress =
         review && prHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
       if (progress) pr.progress = progress;
@@ -513,9 +514,7 @@ export class GitHub {
     return {
       ...status,
       ...viewerReviewStatus(status, viewer),
-      ...(this.storage
-        ? reviewChangesStatus(this.storage.db, `${repo.toLowerCase()}/${number}`, viewer)
-        : {}),
+      ...(this.storage ? reviewChangesStatus(this.storage.db, prAlias(repo, number), viewer) : {}),
     };
   }
 
@@ -663,25 +662,25 @@ export class GitHub {
 
   /** Include pagination for long-running PR discussions and review threads. */
   async conversation(repo: string, number: string): Promise<Conversation> {
-    const prKey = `${repo.toLowerCase()}/${number}`;
+    const alias = prAlias(repo, number);
     const activities = this.storage ? new PrActivity(this.storage.db) : undefined;
-    const version = activities?.version(prKey);
+    const version = activities?.version(alias);
     const conversation = await this.fetchConversation(repo, number);
     const { comments, inline, reviews, viewer } = conversation;
     let importedVersion: number | undefined;
-    if (this.storage && activities && version === activities.version(prKey)) {
-      if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(prKey)) {
-        const [tracked] = await this.trackedPullRequests([prKey]);
+    if (this.storage && activities && version === activities.version(alias)) {
+      if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) {
+        const [tracked] = await this.trackedPullRequests([alias]);
         activities.summary(tracked.pr);
       }
-      const review = await reviewIdentity(this.storage, prKey);
-      if (version === activities.version(prKey)) {
-        activities.conversation(prKey, { comments, inline, reviews });
+      const review = await reviewIdentity(this.storage, alias);
+      if (version === activities.version(alias)) {
+        activities.conversation(alias, { comments, inline, reviews });
         this.storage.db
           .query("UPDATE prs SET conversation_viewer=? WHERE id=?")
-          .run(viewer!, prKey);
+          .run(viewer!, alias);
         invalidateSinceReview(this.storage.db, review.id, viewer!);
-        importedVersion = activities.version(prKey);
+        importedVersion = activities.version(alias);
       }
     }
     if (importedVersion !== undefined)
@@ -690,7 +689,7 @@ export class GitHub {
     return {
       ...conversation,
       inline: attached,
-      ...(activities ? { version: activities.version(prKey) } : {}),
+      ...(activities ? { version: activities.version(alias) } : {}),
     };
   }
 
@@ -787,7 +786,7 @@ export class GitHub {
         canReopen: thread.viewerCanUnresolve,
       };
       if (this.storage)
-        new PrActivity(this.storage.db).resolution(`${repo.toLowerCase()}/${number}`, resolution);
+        new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
       return resolution;
     }
     if (!(resolved ? thread.viewerCanResolve : thread.viewerCanUnresolve))
@@ -808,8 +807,7 @@ export class GitHub {
       canResolve: updated.viewerCanResolve,
       canReopen: updated.viewerCanUnresolve,
     };
-    if (this.storage)
-      new PrActivity(this.storage.db).resolution(`${repo.toLowerCase()}/${number}`, resolution);
+    if (this.storage) new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
     return resolution;
   }
 
@@ -823,7 +821,7 @@ export class GitHub {
     if (requestId !== undefined) {
       if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
         throw new Error("Invalid review submission ID");
-      const key = `${repo.toLowerCase()}/${number}:${requestId}`;
+      const key = `${prAlias(repo, number)}:${requestId}`;
       const existing = this.reviewWrites.get(key);
       if (existing) return existing;
       const task = this.publishReview(repo, number, submission, requestId);
@@ -843,7 +841,7 @@ export class GitHub {
   ): Promise<DiscussionComment | undefined> {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
       throw new Error("Invalid review submission ID");
-    const pending = this.reviewWrites.get(`${repo.toLowerCase()}/${number}:${requestId}`);
+    const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
     return this.reviewReceipt(repo, number, requestId, submission);
   }
@@ -972,18 +970,14 @@ export class GitHub {
     // Inline receipts are attached to their existing local message by ThreadSync/the publisher.
     // Allocating a second message here would race that acknowledgement's GitHub-ID constraint.
     if (this.storage && replyTo === undefined) {
-      await reviewIdentity(this.storage, `${repo.toLowerCase()}/${number}`);
+      await reviewIdentity(this.storage, prAlias(repo, number));
       this.storage.db.transaction(() =>
-        new PrActivity(this.storage!.db).comment(
-          `${repo.toLowerCase()}/${number}`,
-          comment,
-          "issue_comment",
-        ),
+        new PrActivity(this.storage!.db).comment(prAlias(repo, number), comment, "issue_comment"),
       )();
     } else if (this.storage)
       this.storage.db
         .query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?")
-        .run(`${repo.toLowerCase()}/${number}`);
+        .run(prAlias(repo, number));
     return comment;
   }
 
@@ -1023,7 +1017,7 @@ export class GitHub {
     if (this.storage)
       this.storage.db
         .query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?")
-        .run(`${repo.toLowerCase()}/${number}`);
+        .run(prAlias(repo, number));
     return published;
   }
 
@@ -1035,7 +1029,7 @@ export class GitHub {
   ): Promise<DiscussionComment | undefined> {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
       throw new Error("Invalid comment submission ID");
-    const pending = this.commentWrites.get(`${repo.toLowerCase()}/${number}:${requestId}`);
+    const pending = this.commentWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
     const marker = `<!-- biff:${requestId}:${requestId} -->`;
     return (await this.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`)).find(
@@ -1060,7 +1054,7 @@ export class GitHub {
     if (requestId === undefined) return write(body);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
       throw new Error("Invalid comment submission ID");
-    const key = `${repo.toLowerCase()}/${number}:${requestId}`;
+    const key = `${prAlias(repo, number)}:${requestId}`;
     const pending = this.commentWrites.get(key);
     if (pending) return pending;
 
@@ -1097,11 +1091,7 @@ export class GitHub {
       // A retry after GitHub accepted a deletion should still remove the saved local copy.
       if (body === undefined) {
         if (this.storage)
-          new PrActivity(this.storage.db).changeComment(
-            `${repo.toLowerCase()}/${number}`,
-            id,
-            kind,
-          );
+          new PrActivity(this.storage.db).changeComment(prAlias(repo, number), id, kind);
         return;
       }
       throw new Error("Comment not found in this PR");
@@ -1118,23 +1108,18 @@ export class GitHub {
       });
     }
     if (this.storage)
-      new PrActivity(this.storage.db).changeComment(
-        `${repo.toLowerCase()}/${number}`,
-        id,
-        kind,
-        body,
-      );
+      new PrActivity(this.storage.db).changeComment(prAlias(repo, number), id, kind, body);
   }
 
   /** Share head, checks, and current approvals between discovered requests and retained reviews. */
   private rememberDashboardPR(pr: DashboardPR, viewer: string): PullRequestSummary {
     const head = pr.commits.nodes.at(-1)?.commit;
     if (pr.baseRefOid)
-      this.dashboardComparisons.set(`${pr.repository.nameWithOwner.toLowerCase()}/${pr.number}`, {
+      this.dashboardComparisons.set(prAlias(pr.repository.nameWithOwner, pr.number), {
         head: pr.headRefOid,
         base: pr.baseRefOid,
       });
-    this.dashboardMetadata.set(`${pr.repository.nameWithOwner.toLowerCase()}/${pr.number}`, {
+    this.dashboardMetadata.set(prAlias(pr.repository.nameWithOwner, pr.number), {
       head: pr.headRefOid,
       headAuthor: head?.author.user?.login || "",
       ...reviewStatus(pr, viewer),

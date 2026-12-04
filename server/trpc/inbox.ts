@@ -4,6 +4,7 @@ import type { Inbox } from "../inbox";
 import { procedure, router, type ApiContext } from "./init";
 import { PullRequestRef } from "./refs";
 import type { InboxPR, InboxQueue, PersonalState } from "../../shared/inbox";
+import { reviewAlias } from "../../shared/reviewAlias";
 
 /** The PR after a triage command; every command except undo returns its own undo token and prior state. */
 type TriageReceipt = { item?: InboxPR; undo?: string; previous?: PersonalState };
@@ -62,10 +63,7 @@ export const inboxRouter = router({
   triage: procedure
     .input(type({ pr: PullRequestRef, change: InboxAction }))
     .mutation((options): Promise<TriageReceipt> => {
-      return requireInbox(options.ctx).save(
-        `${options.input.pr.repo.toLowerCase()}/${options.input.pr.number}`,
-        options.input.change,
-      );
+      return requireInbox(options.ctx).save(reviewAlias(options.input.pr), options.input.change);
     }),
 
   /** Mark a PR's new changes reviewed, up to the changes version the reader saw. */
@@ -73,10 +71,10 @@ export const inboxRouter = router({
     .input(type({ pr: PullRequestRef, head: "0 < string <= 200", version: "number.integer >= 0" }))
     .mutation(async (options): Promise<void> => {
       const input = options.input;
-      await requireInbox(options.ctx).acknowledgeChanges(
-        `${input.pr.repo.toLowerCase()}/${input.pr.number}`,
-        { head: input.head, version: input.version },
-      );
+      await requireInbox(options.ctx).acknowledgeChanges(reviewAlias(input.pr), {
+        head: input.head,
+        version: input.version,
+      });
     }),
 });
 

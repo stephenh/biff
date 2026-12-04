@@ -15,6 +15,7 @@ import type { Workspaces } from "./workspaces";
 import { changeDiscussionMessage } from "./changeDiscussionMessage";
 import { resolveDiscussionThread } from "./resolveDiscussionThread";
 import { anchorComment, commentHunks } from "../shared/commentHunks";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */
 export type DiscussionSource =
@@ -126,8 +127,8 @@ export async function publishLocalThread(
 ): Promise<Discussion> {
   const identity = await reviewIdentity(storage, alias);
   if (identity.pr) {
-    const [owner, name, number] = identity.pr.split("/");
-    await github.syncThreads(`${owner}/${name}`, number);
+    const { repo, number } = parsePrAlias(identity.pr);
+    await github.syncThreads(repo, number);
   }
   return publishDiscussion(storage, alias, threadId, (thread, pr) =>
     publishThread(thread, pr, github),
@@ -205,8 +206,7 @@ function updateThread(
  * They also prevent a retry after partial publication from duplicating earlier messages.
  */
 async function publishThread(thread: ReviewThread, pr: string, github: GitHub): Promise<void> {
-  const [owner, name, number] = pr.split("/");
-  const repo = `${owner}/${name}`;
+  const { repo, number } = parsePrAlias(pr);
   const existing = await github.inlineComments(repo, number);
   let root = thread.messages[0].published?.id;
   for (const message of thread.messages) {

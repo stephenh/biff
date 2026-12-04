@@ -10,6 +10,7 @@ import { CommitSha, DraftCommentInput, SubmissionId } from "./schemas";
 import { procedure } from "./init";
 import { ensureReviewId, findReviewId, PullRequestRef } from "./refs";
 import { findReview } from "../reviewStore";
+import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
 /** GitHub's receipt for a submitted review, with the saved draft left after removing what was sent. */
 export type SubmittedReview = DiscussionComment & { biffDraft?: ReviewDraft };
@@ -39,9 +40,9 @@ export const prDraftProcedures = {
     .input(type({ pr: PullRequestRef }))
     .query(async (options): Promise<ReviewDraft> => {
       const storage = options.ctx.services.storage;
-      const pr = `${options.input.pr.repo.toLowerCase()}/${options.input.pr.number}`;
-      await waitForReviewState(storage, pr);
-      if (reviewReconciliation(storage, pr)?.state !== "running")
+      const alias = reviewAlias(options.input.pr);
+      await waitForReviewState(storage, alias);
+      if (reviewReconciliation(storage, alias)?.state !== "running")
         await options.ctx.services.github.syncThreads(
           options.input.pr.repo,
           String(options.input.pr.number),
@@ -107,7 +108,7 @@ export const prDraftProcedures = {
       const storage = services.storage;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
-      const pr = `${repo.toLowerCase()}/${number}`;
+      const alias = prAlias(repo, number);
       if (input.event !== "APPROVE" && !input.body.trim() && input.comments.length === 0)
         throw new Error("Write a review or add an inline comment first");
       let submission: ReviewSubmission = {
@@ -119,12 +120,12 @@ export const prDraftProcedures = {
       };
 
       // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
-      const changesReceipt = services.inbox?.reviewChangesReceipt(pr, submission.commitId);
+      const changesReceipt = services.inbox?.reviewChangesReceipt(alias, submission.commitId);
       let sent: ReviewDraft = submission;
       const receipt = input.submissionId
         ? await github.submittedReview(repo, number, input.submissionId, submission)
         : undefined;
-      if (!receipt) await waitForReviewState(storage, pr);
+      if (!receipt) await waitForReviewState(storage, alias);
       const reviewed = await findReviewId(options.ctx, input.pr);
       const captured =
         submission.baseCommitId && reviewed
@@ -163,15 +164,15 @@ export const prDraftProcedures = {
         sent,
         review.id,
       );
-      services.inbox?.recordReview(pr, review, changesReceipt);
+      services.inbox?.recordReview(alias, review, changesReceipt);
       if (captured)
         await storage.serialize("review", async () =>
           storage.db.transaction(() => {
             const db = storage.db;
-            const current = findReview(db, pr);
-            if (!current || !db.query("SELECT id FROM prs WHERE id=?").get(pr)) return;
-            new PrActivity(db).review(pr, review);
-            registerReviewChanges(db, pr, review.user.login);
+            const current = findReview(db, alias);
+            if (!current || !db.query("SELECT id FROM prs WHERE id=?").get(alias)) return;
+            new PrActivity(db).review(alias, review);
+            registerReviewChanges(db, alias, review.user.login);
             recordSinceReview(
               db,
               current.id,

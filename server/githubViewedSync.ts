@@ -20,6 +20,7 @@ import type { ReconciliationReporter } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
 import { splitSemanticChanges } from "../shared/semanticChanges";
 import { identifyChanges, identifyMetadata } from "../shared/changeProgress";
+import { prAlias, parsePrAlias } from "../shared/reviewAlias";
 
 /** Project canonical hunk approvals onto GitHub's per-file Viewed flag. */
 export class GitHubViewedSync {
@@ -60,9 +61,9 @@ export class GitHubViewedSync {
     review: GitHubReview,
     reporter?: ReconciliationReporter,
   ) {
-    const pr = `${repo.toLowerCase()}/${number}`;
-    await this.serialize(pr, async () => {
-      const current = viewedSync(this.storage, pr);
+    const alias = prAlias(repo, number);
+    await this.serialize(alias, async () => {
+      const current = viewedSync(this.storage, alias);
       if (
         !current?.ready ||
         current.head !== review.pr.head.sha ||
@@ -76,7 +77,7 @@ export class GitHubViewedSync {
           );
           if (files.length !== review.pr.changed_files)
             throw new Error("Incomplete GitHub comparison; refresh the PR to retry");
-          const token = this.beginReconciliation(pr);
+          const token = this.beginReconciliation(alias);
           const remote = await this.github.viewedFiles(repo, number);
           if (Object.keys(remote.files).length !== files.length)
             throw new Error("Incomplete GitHub file list");
@@ -88,7 +89,14 @@ export class GitHubViewedSync {
             ...(await identifyMetadata(files, review.pr.head.sha)),
           ];
           if (
-            !(await prepareGitHubViewed(this.storage, pr, review.pr.head.sha, remote, units, token))
+            !(await prepareGitHubViewed(
+              this.storage,
+              alias,
+              review.pr.head.sha,
+              remote,
+              units,
+              token,
+            ))
           )
             throw new Error("Review state changed; retry reconciliation");
           reporter.sharedReady();
@@ -97,9 +105,9 @@ export class GitHubViewedSync {
             reconciled = await recordPrHunks(
               this.storage,
               this.github,
-              pr,
+              alias,
               review,
-              this.beginReconciliation(pr),
+              this.beginReconciliation(alias),
               reporter,
             );
           }
@@ -109,26 +117,26 @@ export class GitHubViewedSync {
           if (
             !(await observeGitHubViewed(
               this.storage,
-              pr,
+              alias,
               review.pr.head.sha,
               review.pr.base.sha,
               remote,
-              this.beginReconciliation(pr),
+              this.beginReconciliation(alias),
               false,
             ))
           )
             throw new Error("Review changed; retry reconciliation");
-        } else if (!(await this.observe(pr, repo, number, review))) return;
-      } else if (this.needsHistory(pr, review.pr.head.sha, review.pr.base.sha)) {
+        } else if (!(await this.observe(alias, repo, number, review))) return;
+      } else if (this.needsHistory(alias, review.pr.head.sha, review.pr.base.sha)) {
         // A legacy comparison can have complete progress but no retained hunk text.
         // Use the patch already loaded for the viewer without reimporting approvals.
         if (
           !(await recordPrHunks(
             this.storage,
             this.github,
-            pr,
+            alias,
             review,
-            this.beginReconciliation(pr),
+            this.beginReconciliation(alias),
             reporter,
           ))
         ) {
@@ -136,7 +144,7 @@ export class GitHubViewedSync {
         }
       }
       reporter?.sharedReady();
-      await this.sync(pr);
+      await this.sync(alias);
     });
   }
 
@@ -217,8 +225,7 @@ export class GitHubViewedSync {
   private async sync(pr: string) {
     let review = viewedSync(this.storage, pr);
     if (!review) return;
-    const [owner, name, number] = pr.split("/");
-    const repo = `${owner}/${name}`;
+    const { repo, number } = parsePrAlias(pr);
     try {
       if (
         review.ready &&

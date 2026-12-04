@@ -6,6 +6,7 @@ import type { Storage } from "./storage";
 import { mergeLogicalHunks } from "./logicalHunks";
 import { mergeViewedSync } from "./viewedFiles";
 import { invalidateReconciliations } from "./reconciliation";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 export interface ReviewMetadata extends ReviewIdentity {
   commits: string[];
@@ -328,7 +329,7 @@ export function recordPrChangeIds(storage: Storage, observations: PrHeadChange[]
           .get(review.id, entry.head);
         if (!observed) continue;
 
-        const repository = entry.pr.slice(0, entry.pr.lastIndexOf("/"));
+        const repository = parsePrAlias(entry.pr).repo;
         db.query("UPDATE review_commits SET change_id=? WHERE review_id=? AND commit_sha=?").run(
           entry.changeId,
           review.id,

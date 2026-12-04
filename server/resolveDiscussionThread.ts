@@ -2,6 +2,7 @@ import type { ReviewThread } from "../shared/localReview";
 import type { Discussion } from "../shared/discussion";
 import type { GitHub } from "./github";
 import { receiptSnapshot } from "./commentReadsApi";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 interface Resolution {
   resolved: boolean;
@@ -30,8 +31,7 @@ export async function resolveDiscussionThread(
   const published = thread.messages.find((message) => message.published)?.published;
   if (published) {
     if (!github) throw new Error("GitHub is required to resolve a published thread");
-    const [owner, name, number] = published.pr.split("/");
-    const repo = `${owner}/${name}`;
+    const { repo, number } = parsePrAlias(published.pr);
     const remote = (await github.reviewThreads(repo, number)).find(
       (entry) => entry.comments.nodes[0]?.databaseId === published.id,
     );

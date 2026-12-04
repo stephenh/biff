@@ -1,6 +1,7 @@
 import type { Storage } from "./storage";
 import type { Workspaces } from "./workspaces";
 import { recordPrChangeIds, type PrHeadChange } from "./reviewStore";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 const retryInterval = 120_000;
 
@@ -82,7 +83,7 @@ export class LocalPrLinks {
       while (this.pending.size) {
         const [pr, head] = this.pending.entries().next().value!;
         this.pending.delete(pr);
-        const repository = pr.slice(0, pr.lastIndexOf("/"));
+        const repository = parsePrAlias(pr).repo;
         const matches = new Map<string, string[]>();
         for (const candidate of repositories.filter((entry) =>
           entry.repositories.includes(repository),

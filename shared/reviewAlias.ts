@@ -6,10 +6,26 @@ export type AliasedReview = { repo: string; number: number } | { workspace: stri
  *
  * The server maps aliases to review lifetimes through `review_aliases`. The browser keys its caches,
  * save queues, and drafts by the same string, so one review has one key in both places.
- * GitHub repository names are case-insensitive, so `Acme/App/12` and `acme/app/12` are the same PR.
+ * GitHub repository names are case-insensitive, so `Acme/App/12` and `acme/app/12` are the same PR
+ * and have the same alias.
  */
 export function reviewAlias(review: AliasedReview): string {
   return "repo" in review
-    ? `${review.repo.toLowerCase()}/${review.number}`
+    ? prAlias(review.repo, review.number)
     : `jj/${review.workspace}/${review.id}`;
+}
+
+/** A PR's alias, such as `acme/app/12`, from its repository and number. */
+export function prAlias(repo: string, number: string | number): string {
+  return `${repo.toLowerCase()}/${number}`;
+}
+
+/**
+ * The repository and number a PR alias names, in the form GitHub calls take.
+ *
+ * I.e. `acme/app/12` is `{ repo: "acme/app", number: "12" }`.
+ */
+export function parsePrAlias(alias: string): { repo: string; number: string } {
+  const slash = alias.lastIndexOf("/");
+  return { repo: alias.slice(0, slash), number: alias.slice(slash + 1) };
 }

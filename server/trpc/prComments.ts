@@ -14,7 +14,8 @@ import { updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
 import { procedure } from "./init";
-import { ensureReviewId, PullRequestRef, requestAlias } from "./refs";
+import { ensureReviewId, PullRequestRef } from "./refs";
+import { reviewAlias } from "../../shared/reviewAlias";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
 /** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
@@ -30,7 +31,7 @@ export const prCommentProcedures = {
     .input(type({ pr: PullRequestRef, id: "number.integer > 0", resolved: "boolean" }))
     .mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
       const storage = options.ctx.services.storage;
-      const pr = await requestAlias(options.ctx, options.input.pr);
+      const alias = reviewAlias(options.input.pr);
       const conversation = await options.ctx.services.github.conversation(
         options.input.pr.repo,
         String(options.input.pr.number),
@@ -40,10 +41,10 @@ export const prCommentProcedures = {
         throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found in this PR" });
       const activities = new PrActivity(storage.db);
       storage.db.transaction(() => {
-        activities.comment(pr, comment, "issue_comment");
-        activities.resolveComment(pr, options.input.id, options.input.resolved);
+        activities.comment(alias, comment, "issue_comment");
+        activities.resolveComment(alias, options.input.id, options.input.resolved);
       })();
-      return { resolved: options.input.resolved, version: activities.version(pr) };
+      return { resolved: options.input.resolved, version: activities.version(alias) };
     }),
 
   /**
@@ -67,13 +68,14 @@ export const prCommentProcedures = {
       const github = options.ctx.services.github;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
-      const pr = await requestAlias(options.ctx, input.pr);
+      const alias = reviewAlias(input.pr);
       if (!input.complete && input.resolved === undefined)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
 
       // Resolve and reopen one GitHub thread one request at a time, in the order the server received them. Each reads the
       // conversation, may call GitHub, then updates the local discussion; two tabs toggling one thread must not interleave.
-      return options.ctx.services.storage.serialize(`github-thread:${pr}:${input.id}`, async () => {
+      const queue = `github-thread:${alias}:${input.id}`;
+      return options.ctx.services.storage.serialize(queue, async () => {
         // Find the thread and the messages the reader saw in it.
         const conversation = await github.conversation(repo, number);
         const root = conversation.inline.find(
@@ -104,7 +106,7 @@ export const prCommentProcedures = {
 
         // Keep linked local threads and read receipts in step with GitHub.
         const storage = options.ctx.services.storage;
-        const discussion = await updateDiscussion(storage, pr, (discussion) => {
+        const discussion = await updateDiscussion(storage, alias, (discussion) => {
           for (const thread of discussion.threads)
             if (thread.messages.some((message) => message.published?.id === root.id))
               thread.resolved = resolution.resolved;
@@ -114,7 +116,7 @@ export const prCommentProcedures = {
         for (const comment of comments) comment.reviewThread = resolution;
         return {
           ...conversation,
-          version: new PrActivity(storage.db).version(pr),
+          version: new PrActivity(storage.db).version(alias),
           commentReads: discussion.commentReads,
         };
       });
@@ -212,23 +214,19 @@ export const prCommentProcedures = {
       const value = input.action === "edit" ? input.body : undefined;
       const storage = options.ctx.services.storage;
       if (input.kind === "inline") {
-        await updateDiscussion(
-          storage,
-          await requestAlias(options.ctx, input.pr),
-          async (discussion) => {
-            const linked = discussion.threads.find((thread) =>
-              thread.messages.some((entry) => entry.published?.id === input.id),
-            );
-            if (linked?.messages.some((entry) => entry.publicationPending))
-              throw new Error("Finish the pending publication before changing this thread.");
-            await github.changeComment(repo, number, input.id, "inline", value);
-            // changeMessage can remove a thread, so iterate over a copy.
-            for (const thread of discussion.threads.slice()) {
-              const message = thread.messages.find((entry) => entry.published?.id === input.id);
-              if (message) changeMessage(discussion.threads, thread, message.id, value);
-            }
-          },
-        );
+        await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
+          const linked = discussion.threads.find((thread) =>
+            thread.messages.some((entry) => entry.published?.id === input.id),
+          );
+          if (linked?.messages.some((entry) => entry.publicationPending))
+            throw new Error("Finish the pending publication before changing this thread.");
+          await github.changeComment(repo, number, input.id, "inline", value);
+          // changeMessage can remove a thread, so iterate over a copy.
+          for (const thread of discussion.threads.slice()) {
+            const message = thread.messages.find((entry) => entry.published?.id === input.id);
+            if (message) changeMessage(discussion.threads, thread, message.id, value);
+          }
+        });
       } else await github.changeComment(repo, number, input.id, input.kind, value);
       return { saved: true };
     }),

@@ -1,5 +1,6 @@
 import type { ReviewThread } from "../shared/localReview";
 import type { GitHub } from "./github";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 /** Apply ownership and publication rules before changing a local or published message. */
 export async function changeDiscussionMessage(
@@ -20,8 +21,8 @@ export async function changeDiscussionMessage(
   // Keep the local message intact unless GitHub acknowledges the published edit or deletion.
   if (message.published) {
     if (!github) throw new Error("GitHub is required to change a published comment");
-    const [owner, name, number] = message.published.pr.split("/");
-    await github.changeComment(`${owner}/${name}`, number, message.published.id, "inline", body);
+    const { repo, number } = parsePrAlias(message.published.pr);
+    await github.changeComment(repo, number, message.published.id, "inline", body);
   }
   changeMessage(threads, thread, messageId, body);
   return thread;
