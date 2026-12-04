@@ -271,7 +271,7 @@ describe("reviewIdentity", () => {
   test("comment reads survive a daemon restart", async () => {
     // Given a local review with an opened comment
     const snapshot = await local();
-    await request(`${endpoint(snapshot)}/comment-reads`, { keys: ["local:message-one"] });
+    await caller().review.saveCommentReads({ ...localRef(snapshot), keys: ["local:message-one"] });
 
     // When the durable store is reopened
     await storage.close();
@@ -284,27 +284,27 @@ describe("reviewIdentity", () => {
   test("linking reviews merges comment read receipts from both views", async () => {
     // Given separately recorded local and PR receipts before association
     const snapshot = await local();
-    await request(`${endpoint(snapshot)}/comment-reads`, { keys: ["local:message-one"] });
+    await caller().review.saveCommentReads({ ...localRef(snapshot), keys: ["local:message-one"] });
     // And a comment read through the PR URL
-    await request(`${pr}/comment-reads`, { keys: ["github:42"] });
+    await caller().review.saveCommentReads({ ...pullRequest, keys: ["github:42"] });
 
     // When the shared commit links the reviews
     await request(`${pr}/review`);
 
     // Then both receipts are available through the local review
-    expect(await request(`${endpoint(snapshot)}/comment-reads`)).toEqual(["local:message-one", "github:42"]);
+    expect(await caller().review.commentReads(localRef(snapshot))).toEqual(["local:message-one", "github:42"]);
   });
 
   test("concurrent read acknowledgements retain every message", async () => {
     // Given a local review open in two tabs
     const snapshot = await local();
-    const path = `${endpoint(snapshot)}/comment-reads`;
+    const ref = localRef(snapshot);
 
     // When both tabs acknowledge different messages
-    await Promise.all([request(path, { keys: ["local:first"] }), request(path, { keys: ["local:second"] })]);
+    await Promise.all([caller().review.saveCommentReads({ ...ref, keys: ["local:first"] }), caller().review.saveCommentReads({ ...ref, keys: ["local:second"] })]);
 
     // Then neither acknowledgement replaces the other
-    expect((await request<string[]>(path)).sort()).toEqual(["local:first", "local:second"]);
+    expect((await caller().review.commentReads(ref)).sort()).toEqual(["local:first", "local:second"]);
   });
 
   test("a recorded child range does not adopt its parent's PR", async () => {

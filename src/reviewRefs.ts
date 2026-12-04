@@ -17,6 +17,13 @@ export function pullRequestRef(endpoint: string): PullRequestRef | undefined {
   return match ? { repo: `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`, number: Number(match[3]) } : undefined;
 }
 
+/** The PR an endpoint names, for actions that only exist on GitHub PRs. */
+export function requirePullRequestRef(endpoint: string): PullRequestRef {
+  const ref = pullRequestRef(endpoint);
+  if (!ref) throw new Error("This action is only available on GitHub PRs.");
+  return ref;
+}
+
 /** The local review an endpoint names, or undefined for PRs. */
 export function workspaceReviewRef(endpoint: string): WorkspaceReviewRef | undefined {
   const match = /^\/api\/workspaces\/([^/]+)\/changes\/([^/]+)$/.exec(endpoint);

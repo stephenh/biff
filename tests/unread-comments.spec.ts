@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../shared/types";
 import { inboxPR } from "./inbox-fixture";
-import { cachedRead, mockApi, type ApiHandlers } from "./fixtures/mockApi";
+import { cachedRead, mockApi, rejectWith, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Unread comment inbox", () => {
   let browser: Browser;
@@ -21,19 +21,9 @@ test.describe("Unread comment inbox", () => {
     };
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path.endsWith("/comment-reads")) {
-        if (route.request().method() === "POST") keys = [...new Set([...keys, ...route.request().postDataJSON().keys])];
-        return route.fulfill({ json: keys });
-      }
       if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: ["github:1", "general:3", "review:4"].filter((key) => !keys.includes(key)).length }] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
       if (path.endsWith("/review")) return route.fulfill({ json: { pr, commit: "all", commits: [], patch: "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n" } });
-      if (path.endsWith("/thread")) {
-        const body = route.request().postDataJSON();
-        if (body.action !== "complete") conversation.inline[0].reviewThread!.resolved = body.resolved;
-        if (body.resolved || body.action === "complete") keys = [...new Set([...keys, ...body.keys])];
-        return route.fulfill({ json: { ...conversation, commentReads: keys } });
-      }
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       if (path.endsWith("/viewed")) return route.fulfill({ json: { files: {} } });
       return route.fulfill({ json: [] });
@@ -41,6 +31,16 @@ test.describe("Unread comment inbox", () => {
     api = await mockApi(page, {
       "pr.metadata": () => cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
       "pr.conversation": () => cachedRead(conversation),
+      "pr.resolveThread": (input) => {
+        if (!input.complete) conversation.inline[0].reviewThread!.resolved = input.resolved!;
+        if (input.resolved || input.complete) keys = [...new Set([...keys, ...input.keys ?? []])];
+        return { ...conversation, version: 1, commentReads: keys };
+      },
+      "review.commentReads": () => keys,
+      "review.saveCommentReads": (input) => {
+        keys = [...new Set([...keys, ...input.keys])];
+        return keys;
+      },
     });
   });
 
@@ -147,12 +147,13 @@ test.describe("Unread comment inbox", () => {
     const started = Promise.withResolvers<void>();
     const submissions: { body: string; replyTo: number; id: string | undefined }[] = [];
     let fail = true;
-    await page.route("**/comment", async (route) => {
-      submissions.push({ ...route.request().postDataJSON(), id: route.request().headers()["idempotency-key"] });
+    api["pr.postComment"] = async (input) => {
+      submissions.push({ body: input.body, replyTo: input.replyTo!, id: input.submissionId });
       started.resolve();
       await pending.promise;
-      await route.fulfill({ status: fail ? 500 : 200, json: fail ? { error: "Reply unavailable" } : { id: 5 } });
-    });
+      if (fail) throw new Error("Reply unavailable");
+      return { id: 5, body: input.body, user: { login: "me" }, html_url: "" };
+    };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My reply");
@@ -193,7 +194,7 @@ test.describe("Unread comment inbox", () => {
 
   test("the row menu opens all comments after every thread is read", async () => {
     // Given read receipts covering every conversation
-    await page.route("**/comment-reads", (route) => route.fulfill({ json: ["github:1", "general:3", "review:4"] }));
+    api["review.commentReads"] = () => ["github:1", "general:3", "review:4"];
     await page.goto("/prs");
 
     // When Review comments is opened through the row actions
@@ -277,11 +278,12 @@ test.describe("Unread comment inbox", () => {
     // Given a resolution request held by the server
     const pending = Promise.withResolvers<void>();
     let fail = true;
-    await page.route("**/thread", async (route) => {
+    const resolve = api["pr.resolveThread"];
+    api["pr.resolveThread"] = async (input) => {
       await pending.promise;
-      if (fail) return route.fulfill({ status: 500, json: { error: "Resolution unavailable" } });
-      return route.fallback();
-    });
+      if (fail) throw new Error("Resolution unavailable");
+      return resolve(input);
+    };
     await openInboxComments(page);
     const inline = page.locator(".file-comment-thread").filter({ hasText: "Check this constant" });
     await inline.focus();
@@ -357,7 +359,11 @@ test.describe("Unread comment inbox", () => {
   test("a list acknowledgement can retry after the browser closes", async () => {
     // Given a failing read receipt from the unread-only inbox
     let fail = true;
-    await page.route("**/comment-reads", (route) => route.request().method() === "POST" && fail ? route.fulfill({ status: 500, json: { error: "Receipt unavailable" } }) : route.fallback());
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      if (fail) throw new Error("Receipt unavailable");
+      return saveReads(input);
+    };
     await openInboxComments(page);
     await expect(page.locator(".file-comment-thread").first()).toBeFocused();
 
@@ -525,11 +531,12 @@ test.describe("Unread comment inbox", () => {
     });
     // And published replies succeed while receipt writes are recorded
     const receipts: string[][] = [];
-    await page.route("**/comment", (route) => route.fulfill({ json: { id: 6 } }));
-    await page.route("**/comment-reads", (route) => {
-      if (route.request().method() === "POST") receipts.push(route.request().postDataJSON().keys);
-      return route.fallback();
-    });
+    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      receipts.push(input.keys);
+      return saveReads(input);
+    };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Here is my answer");
@@ -547,11 +554,11 @@ test.describe("Unread comment inbox", () => {
     api["pr.conversation"] = () => cachedRead({ viewer: "me", comments: [], reviews: [], inline });
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/comment", async (route) => {
+    api["pr.postComment"] = async (input) => {
       started.resolve();
       await pending.promise;
-      await route.fulfill({ json: { id: 6 } });
-    });
+      return { id: 6, body: input.body, user: { login: "me" }, html_url: "" };
+    };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -560,7 +567,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await started.promise;
     inline.push({ id: 7, in_reply_to_id: 1, user: { login: "alice" }, body: "A later question", html_url: "" });
-    const receipt = page.waitForResponse((response) => response.url().endsWith("/comment-reads") && response.request().method() === "POST");
+    const receipt = page.waitForResponse((response) => response.url().includes("/api/trpc/review.saveCommentReads"));
     pending.resolve();
     await receipt;
     // And the updated thread is reopened
@@ -573,11 +580,12 @@ test.describe("Unread comment inbox", () => {
   test("failed replies do not acknowledge messages", async () => {
     // Given an unread thread whose reply cannot be published
     const receipts: string[][] = [];
-    await page.route("**/comment", (route) => route.fulfill({ status: 500, json: { error: "Reply unavailable" } }));
-    await page.route("**/comment-reads", (route) => {
-      if (route.request().method() === "POST") receipts.push(route.request().postDataJSON().keys);
-      return route.fallback();
-    });
+    rejectWith(api, "pr.postComment", "Reply unavailable");
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      receipts.push(input.keys);
+      return saveReads(input);
+    };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Try to answer");
@@ -594,8 +602,15 @@ test.describe("Unread comment inbox", () => {
     // Given a successful reply followed by a failed read receipt
     let publications = 0;
     let fail = true;
-    await page.route("**/comment", (route) => { publications++; return route.fulfill({ json: { id: 6 } }); });
-    await page.route("**/comment-reads", (route) => route.request().method() === "POST" && fail ? route.fulfill({ status: 500, json: { error: "Receipt unavailable" } }) : route.fallback());
+    api["pr.postComment"] = (input) => {
+      publications++;
+      return { id: 6, body: input.body, user: { login: "me" }, html_url: "" };
+    };
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      if (fail) throw new Error("Receipt unavailable");
+      return saveReads(input);
+    };
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -620,7 +635,10 @@ test.describe("Unread comment inbox", () => {
       { id: 5, path: "file.ts", line: 2, user: { login: "alice" }, body: "Next question", html_url: "" },
     ] });
     const held = Promise.withResolvers<void>();
-    await page.route("**/comment", async (route) => { await held.promise; await route.fulfill({ json: { id: 6 } }); });
+    api["pr.postComment"] = async (input) => {
+      await held.promise;
+      return { id: 6, body: input.body, user: { login: "me" }, html_url: "" };
+    };
     await openInboxComments(page);
     await openThread(page, "First question");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -635,7 +653,7 @@ test.describe("Unread comment inbox", () => {
 
   test("replying to the final thread keeps the comments browser open", async () => {
     // Given the final unread thread in the inbox browser
-    await page.route("**/comment", (route) => route.fulfill({ json: { id: 6 } }));
+    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
@@ -650,7 +668,7 @@ test.describe("Unread comment inbox", () => {
 
   test("a new PR comment returns to the existing comments list", async () => {
     // Given a new PR comment composed from the comments browser
-    await page.route("**/comment", (route) => route.fulfill({ json: { id: 6 } }));
+    api["pr.postComment"] = (input) => ({ id: 6, body: input.body, user: { login: "me" }, html_url: "" });
     await openInboxComments(page);
     await page.getByRole("button", { name: "New PR comment", exact: true }).click();
     await page.getByRole("combobox", { name: "Discussion comment", exact: true }).fill("One more thought");

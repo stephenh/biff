@@ -7,6 +7,7 @@ import type { CommandOptions } from "../server/commands";
 import type { DiscussionComment } from "../shared/types";
 import { PrActivity } from "../server/prActivity";
 import { createCaller } from "../server/trpc/router";
+import { apiClient } from "./apiClient";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -119,8 +120,8 @@ describe("github", () => {
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a request from an unrelated website
     const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
-    const request = new Request("http://127.0.0.1:4567/api/github/pr/example/project/12/comment", {
-      method: "POST", headers: { Origin: "https://example.com", "Content-Type": "application/json" }, body: JSON.stringify({ body: "Should not be sent" }),
+    const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
+      method: "POST", headers: { Origin: "https://example.com", "Content-Type": "application/json" }, body: JSON.stringify({ repo: "example/project", number: 12, body: "Should not be sent" }),
     });
 
     // When the daemon handles it
@@ -165,11 +166,8 @@ describe("github", () => {
     const comment = { path: "src/a file.ts", line: 12, side: "LEFT" as const, body: "Keep this line.\n日本語" };
     const api = createApi({ github, workspaces: new Workspaces(new Storage()) });
 
-    // When the inline-comment endpoint receives it
-    const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/project/12/inline-comment", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commitId: head, comment }),
-    }));
-    if (!response.ok) throw new Error(await response.text());
+    // When the inline-comment procedure receives it
+    await apiClient(api).pr.postInlineComment.mutate({ repo: "example/project", number: 12, commitId: head, comment });
 
     // Then GitHub receives the exact reviewed commit, side, and text
     expect(written).toEqual([{ commit_id: head, ...comment }]);
@@ -480,15 +478,12 @@ describe("github", () => {
     const storage = new Storage();
     const api = createApi({ github: service, workspaces: new Workspaces(storage) });
     const id = "10000000-0000-4000-8000-000000000001";
-    const body = { commitId: head, comment: { path: "src/file.ts", line: 3, side: "RIGHT", body: "Publish only once" } };
+    const body = { commitId: head, comment: { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Publish only once" } };
 
     try {
       // When the same submission is sent twice
       for (let attempt = 0; attempt < 2; attempt++) {
-        const response = await api(new Request("http://127.0.0.1:4567/api/github/pr/example/project/12/inline-comment", {
-          method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": id }, body: JSON.stringify(body),
-        }));
-        if (!response.ok) throw new Error(await response.text());
+        await apiClient(api).pr.postInlineComment.mutate({ repo: "example/project", number: 12, ...body, submissionId: id });
       }
 
       // Then GitHub receives one comment with a recoverable receipt

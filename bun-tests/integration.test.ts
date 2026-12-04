@@ -11,7 +11,7 @@ import type { ReviewTimings } from "../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../src/changeProgress";
 import { parseInput } from "../src/patches";
 import { anchorComment, commentHunks, followComment } from "../shared/commentHunks";
-import { cachedRead, mockApi, type ApiHandlers } from "../tests/fixtures/mockApi";
+import { cachedRead, mockApi, type ApiHandlers, rejectWith } from "../tests/fixtures/mockApi";
 
 const head = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -62,6 +62,32 @@ describe("integration", () => {
         return state.progress;
       },
       "review.followUps": () => followUps,
+      "pr.reanchorThread": (input) => {
+        if (state.rejectAnchor) throw new Error("Anchor save rejected");
+        const comment = state.inline.find((entry) => entry.id === input.githubId)!;
+        comment.biffAttachment = { path: input.path, side: input.side, line: input.line, commitId: input.commitId, baseCommitId: input.baseCommitId, matched: true };
+        return comment.biffAttachment;
+      },
+      "pr.postInlineComment": (input) => {
+        if (state.rejectInline) throw new Error("GitHub rejected this line comment");
+        state.lineWrites.push({ commitId: input.commitId, comment: { path: input.comment.path, line: input.comment.line, side: input.comment.side, body: input.comment.body } });
+        acknowledgeDraft(state, { commitId: input.commitId, body: "", comments: [input.comment] });
+        return { ...input.comment, id: 99, user: { login: "reviewer" }, html_url: "", biffDraft: state.draft };
+      },
+      "pr.resolveThread": (input) => {
+        for (const comment of state.inline) if (comment.reviewThread?.id === input.id) comment.reviewThread.resolved = input.resolved!;
+        return { viewer: "reviewer", comments: [], inline: state.inline, reviews: [], version: 1, commentReads: [] };
+      },
+      "pr.changeComment": (input) => {
+        if (state.rejectInline) throw new Error("GitHub rejected this comment change");
+        if (input.action === "delete") state.inline = state.inline.filter((entry) => entry.id !== input.id);
+        else state.inline.find((entry) => entry.id === input.id)!.body = input.body!;
+        return { saved: true };
+      },
+      "pr.postComment": (input) => {
+        state.replies.push({ body: input.body, ...(input.replyTo ? { replyTo: input.replyTo } : {}) });
+        return { id: 100, body: input.body, user: { login: "reviewer" }, html_url: "" };
+      },
       // Flagging a hunk also approves it, as the server does in one durable operation.
       "review.setFollowUp": (input) => {
         const target = input.target;
@@ -921,7 +947,7 @@ describe("integration", () => {
   test("a failed GitHub resolution leaves the thread open", async () => {
     // Given an open thread whose mutation will fail
     state.inline = [{ ...inlineComment(42, "Please fix this."), reviewThread: { id: "THREAD_42", resolved: false, canResolve: true, canReopen: true } }];
-    await page.route("**/thread", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "GitHub rejected resolution" }) }));
+    rejectWith(api, "pr.resolveThread", "GitHub rejected resolution");
     await page.goto(`${url}/pr/example/project/12`);
     await commentBadge(page).click();
 
@@ -1623,12 +1649,12 @@ describe("integration", () => {
     // And the resolution request is held
     const gate = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/thread", async (route) => {
+    const resolve = api["pr.resolveThread"];
+    api["pr.resolveThread"] = async (input) => {
       started.resolve();
       await gate.promise;
-      state.inline[0].reviewThread!.resolved = true;
-      await route.fulfill({ json: { saved: true } });
-    });
+      return resolve(input);
+    };
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
 
@@ -1646,7 +1672,7 @@ describe("integration", () => {
   test("a failed resolution restores unresolved counts", async () => {
     // Given an unresolved thread whose resolution will fail
     state.inline = [{ ...inlineComment(42, "Keep me open."), reviewThread: { id: "THREAD_42", resolved: false, canResolve: true, canReopen: true } }];
-    await page.route("**/thread", (route) => route.fulfill({ status: 500, json: { error: "Could not resolve thread." } }));
+    rejectWith(api, "pr.resolveThread", "Could not resolve thread.");
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "Comments (1/1)", exact: true }).click();
 
@@ -1961,11 +1987,12 @@ describe("integration", () => {
     // And publication is held while the reader changes PR heads
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/inline-comment", async (route) => {
+    const post = api["pr.postInlineComment"];
+    api["pr.postInlineComment"] = async (input) => {
       started.resolve();
       await held.promise;
-      await fixtureResponse(route, state);
-    });
+      return post(input);
+    };
 
     try {
       // When publishing, navigating away, and returning on a new head before acknowledgement
@@ -2515,7 +2542,12 @@ describe("integration", () => {
     await page.goto(`${url}/pr/example/project/12`);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/thread-anchor", async (route) => { started.resolve(); await held.promise; await fixtureResponse(route, state); });
+    const reanchor = api["pr.reanchorThread"];
+    api["pr.reanchorThread"] = async (input) => {
+      started.resolve();
+      await held.promise;
+      return reanchor(input);
+    };
 
     try {
       // When choosing a new location without editing the published GitHub comment
@@ -2909,17 +2941,7 @@ async function fixtureResponse(route: Route, state: FixtureState) {
   else if (url.pathname === "/api/inbox") body = { updatedAt: Date.now(), refreshing: false, truncated: false, items: [{ id: "example/project/12", number: 12, title: "Improve the viewer", url: "https://github.com/example/project/pull/12", repository: { nameWithOwner: "example/project" }, author: { login: "reviewer" }, isDraft: false, updatedAt: "2026-10-15T00:00:00Z", personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 }, unread: false, needsReview: true, followUpCount: 0, activity: state.approvalActivity }] };
   else if (url.pathname.endsWith("/inbox")) body = {};
   else if (url.pathname.endsWith("/track")) body = { ok: true };
-  else if (url.pathname.endsWith("/comment-reads")) body = [];
   else if (url.pathname === "/api/workspaces/project/review") body = { workspace, revisions: [revision], selected: revision, patch: state.empty ? "" : state.patch };
-  else if (url.pathname.endsWith("/thread-anchor")) {
-    const update = route.request().postDataJSON();
-    if (state.rejectAnchor) { status = 400; body = { error: "Anchor save rejected" }; }
-    else {
-      const comment = state.inline.find((entry) => entry.id === update.githubId)!;
-      comment.biffAttachment = { path: update.path, side: update.side, line: update.line, commitId: update.commitId, baseCommitId: update.baseCommitId, matched: true };
-      body = comment.biffAttachment;
-    }
-  }
   else if (url.pathname.endsWith("/review-draft")) {
     state.draft ??= { commitId: state.prHead ?? head, version: 0, body: "", comments: [] };
     const hunks = await commentHunks(state.patch);
@@ -2951,32 +2973,6 @@ async function fixtureResponse(route: Route, state: FixtureState) {
       await route.fulfill({ contentType: "text/event-stream", body: `data: ${JSON.stringify(body)}\n\n` });
       return;
     }
-  }
-  else if (url.pathname.endsWith("/inline-comment") && route.request().method() === "POST") {
-    if (state.rejectInline) { status = 400; body = { error: "GitHub rejected this line comment" }; }
-    else {
-      const update = route.request().postDataJSON() as { commitId: string; comment: DraftComment };
-      state.lineWrites.push({ commitId: update.commitId, comment: { path: update.comment.path, line: update.comment.line, side: update.comment.side, body: update.comment.body } });
-      acknowledgeDraft(state, { commitId: update.commitId, body: "", comments: [update.comment] });
-      body = { id: 99, biffDraft: state.draft };
-    }
-  }
-  else if (url.pathname.endsWith("/thread") && route.request().method() === "POST") {
-    const update = route.request().postDataJSON() as { id: string; resolved: boolean };
-    for (const comment of state.inline) if (comment.reviewThread?.id === update.id) comment.reviewThread.resolved = update.resolved;
-    body = { viewer: "reviewer", comments: [], inline: state.inline, reviews: [], commentReads: [] };
-  }
-  else if (url.pathname.endsWith("/comment-edit") && route.request().method() === "POST") {
-    const update = route.request().postDataJSON() as { id: number; action: string; body?: string };
-    if (state.rejectInline) { status = 400; body = { error: "GitHub rejected this comment change" }; }
-    else {
-      if (update.action === "delete") state.inline = state.inline.filter((entry) => entry.id !== update.id);
-      else state.inline.find((entry) => entry.id === update.id)!.body = update.body!;
-      body = { saved: true };
-    }
-  }
-  else if (url.pathname.endsWith("/comment") && route.request().method() === "POST") {
-    state.replies.push(route.request().postDataJSON()); body = { id: 100 };
   }
   else if (url.pathname.endsWith("/viewed") && route.request().method() === "POST") {
     const update = route.request().postDataJSON() as { path: string; viewed: boolean };

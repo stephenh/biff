@@ -1,17 +1,14 @@
 import type { Storage } from "./storage";
 import { acceptSnapshot } from "./reviewSnapshots";
 import { prepareLocalReview } from "./localReview";
-import { localReview, recordPullRequest, commentReads } from "./reviewStore";
+import { localReview, recordPullRequest } from "./reviewStore";
 import { readReviewDraft, acknowledgeReview } from "./reviewDrafts";
-import { updateDiscussion } from "./discussionThreads";
 import type { DraftComment, ReviewDraft, ReviewSubmission } from "../shared/types";
 import { GitHub } from "./github";
 import { Workspaces } from "./workspaces";
 import type { Reviews } from "./reviews";
 import { reviewApi } from "./reviewApi";
 import { discussionApi } from "./discussionApi";
-import { changeMessage } from "./commentEdits";
-import { commentReadsResponse, receiptSnapshot } from "./commentReadsApi";
 import type { Inbox } from "./inbox";
 import { queueView, type InboxAction } from "../shared/inbox";
 import type { GitHubViewedSync } from "./githubViewedSync";
@@ -35,7 +32,6 @@ export interface Services { workspaces: Workspaces; github: GitHub; reviews?: Re
  */
 export function createApi(services: Services, publicOrigin?: string) {
   const publicUrl = configuredPublicOrigin(publicOrigin);
-  const threadWrites = new Map<string, Promise<Response>>();
   const prReads = services.prReads ?? (services.storage ? new PullRequestReads(services.storage, services.github) : undefined);
   const symbols = services.symbols ?? (services.storage ? new SymbolIndexes(services.storage) : undefined);
   if (services.reviews && services.storage) services.reviews.connectDiscussions();
@@ -112,12 +108,6 @@ export function createApi(services: Services, publicOrigin?: string) {
         const status = method === "POST" ? retryReviewReconciliation(services.storage, scope) : reviewReconciliation(services.storage, scope);
         return status ? json(status) : failure("Reopen the review to start reconciliation", 404);
       }
-      if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "comment-reads" && path.length === 6 && services.storage) {
-        if (!/^(?:[k-z]{32}|[a-f0-9]{64})$/.test(path[4])) throw new Error("Invalid review progress scope");
-        if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
-        if (method === "GET") await waitForReviewState(services.storage, `jj/${path[2]}/${path[4]}`);
-        return await commentReadsResponse(request, services.storage, `jj/${path[2]}/${path[4]}`);
-      }
       if (path[1] === "workspaces" && path[3] === "changes" && path[5] === "discussion" && path.length === 6 && services.storage) {
         if (!/^[a-f0-9]{64}$/.test(path[4])) throw new Error("Invalid review ID");
         if (!(await services.workspaces.list()).some((workspace) => workspace.id === path[2])) throw new Error("Working copy not found");
@@ -167,7 +157,6 @@ export function createApi(services: Services, publicOrigin?: string) {
           await services.inbox.acknowledgeChanges(`${repo.toLowerCase()}/${number}`, { head: text(body.head, "head"), version: Number(body.version) });
           return json({ ok: true });
         }
-        if (action === "comment-reads" && services.storage) return await commentReadsResponse(request, services.storage, `${repo.toLowerCase()}/${number}`);
         if (action === "discussion" && services.storage) return await discussionApi(request, { scope: `${repo.toLowerCase()}/${number}`, repo, number }, services.storage, services.workspaces, services.github);
         if (action === "contents" && method === "POST") {
           const body = await readBody(request);
@@ -210,54 +199,6 @@ export function createApi(services: Services, publicOrigin?: string) {
             return json(await services.github.threadSync.saveDraft(repo, number, { ...draft, version: Number(body.version) }, body.importing === true));
           }
         }
-        if (action === "thread-anchor" && method === "POST" && services.github.threadSync) {
-          const body = await readBody(request);
-          const location = reviewSubmission({ event: "APPROVE", commitId: body.commitId, body: "", comments: [{ ...body, body: "anchor" }] }).comments[0];
-          const expected = body.expected as Record<string, unknown> | undefined;
-          if (!expected || typeof expected.matched !== "boolean" || expected.side !== "LEFT" && expected.side !== "RIGHT") throw new Error("Missing thread attachment evidence");
-          return json(await services.github.threadSync.reanchor(repo, number, positiveInteger(body.githubId, "GitHub comment"), location, text(body.commitId, "head"), text(body.baseCommitId, "base"),
-            { path: text(expected.path, "expected path"), line: positiveInteger(expected.line, "expected line"), side: expected.side, commitId: text(expected.commitId, "expected head"), baseCommitId: text(expected.baseCommitId, "expected base"), matched: expected.matched }));
-        }
-        if (action === "comment-resolution" && method === "POST" && services.storage) {
-          const body = await readBody(request);
-          const id = positiveInteger(body.id, "PR comment");
-          if (typeof body.resolved !== "boolean") throw new Error("Invalid resolved state");
-          const conversation = await services.github.conversation(repo, number);
-          const comment = conversation.comments.find((comment) => comment.id === id);
-          if (!comment) throw new Error("Comment not found in this PR");
-          const activities = new PrActivity(services.storage.db);
-          const resolved = body.resolved;
-          services.storage.db.transaction(() => {
-            activities.comment(scope, comment, "issue_comment");
-            activities.resolveComment(scope, id, resolved);
-          })();
-          return json({ resolved: body.resolved, version: activities.version(scope) });
-        }
-        if (action === "thread" && method === "POST") {
-          const body = await readBody(request);
-          const id = text(body.id, "thread ID");
-          return await serializeThread(threadWrites, `${repo.toLowerCase()}/${number}:${id}`, async () => {
-            const complete = body.action === "complete";
-            if (!complete && typeof body.resolved !== "boolean") throw new Error("Invalid resolved state");
-            const conversation = await services.github.conversation(repo, number);
-            const root = conversation.inline.find((comment) => !comment.in_reply_to_id && comment.reviewThread?.id === id);
-            if (!root?.reviewThread) throw new Error("Thread not found in this PR");
-            const comments = conversation.inline.filter((comment) => comment.id === root.id || comment.in_reply_to_id === root.id);
-            const keys = receiptSnapshot(body.keys, comments.map((comment) => `github:${comment.id}`));
-            const own = Boolean(conversation.viewer && conversation.viewer.toLowerCase() === root.user.login.toLowerCase());
-            const resolved = complete ? root.reviewThread.resolved || (own && root.reviewThread.canResolve) : body.resolved as boolean;
-            const resolution = !complete || (own && root.reviewThread.canResolve && !root.reviewThread.resolved)
-              ? await services.github.resolveThread(repo, number, id, resolved) : root.reviewThread;
-
-            const scope = `${repo.toLowerCase()}/${number}`;
-            if (services.storage) await updateDiscussion(services.storage, scope, (discussion) => {
-              for (const thread of discussion.threads) if (thread.messages.some((message) => message.published?.id === root.id)) thread.resolved = resolution.resolved;
-              if (complete || resolution.resolved) discussion.commentReads = [...new Set([...(discussion.commentReads ?? []), ...keys])];
-            });
-            for (const comment of comments) comment.reviewThread = resolution;
-            return json({ ...conversation, version: services.storage ? new PrActivity(services.storage.db).version(scope) : undefined, commentReads: services.storage ? await commentReads(services.storage, scope) : undefined });
-          });
-        }
         if (action === "review" && method === "POST") {
           let submission = reviewSubmission(await readBody(request));
           const changesReceipt = services.inbox?.reviewChangesReceipt(`${repo.toLowerCase()}/${number}`, submission.commitId);
@@ -286,62 +227,12 @@ export function createApi(services: Services, publicOrigin?: string) {
           })());
           return json({ ...review, ...(services.storage ? { biffDraft: await readReviewDraft(services.storage, `${repo.toLowerCase()}/${number}`) } : {}) });
         }
-        if (action === "inline-comment" && method === "POST") {
-          const body = await readBody(request);
-          const submission = reviewSubmission({ event: "COMMENT", commitId: body.commitId, body: "", comments: [body.comment] });
-          let comment = submission.comments[0];
-          let head = submission.commitId;
-          const requestId = request.headers.get("Idempotency-Key") ?? undefined;
-          const receipt = requestId ? await services.github.submittedComment(repo, number, requestId) : undefined;
-          if (!receipt && services.github.threadSync && comment.id) {
-            // Admission is independent of GitHub publication, including callers without a prior draft save.
-            await services.github.threadSync.saveDraft(repo, number, submission, true);
-            const current = await services.github.review(repo, number, "all");
-            comment = (await services.github.threadSync.submission(repo, number, submission, current))[0];
-            head = current.pr.head.sha;
-          }
-          const posted = receipt ?? await services.github.inlineComment(repo, number, head, comment, requestId);
-          await services.github.threadSync?.observe(repo, number, [posted], comment.id);
-          return json({ ...posted, ...(services.storage ? { biffDraft: await readReviewDraft(services.storage, `${repo.toLowerCase()}/${number}`) } : {}) });
-        }
-        if (action === "comment" && method === "POST") {
-          const body = await readBody(request);
-          const replyTo = body.replyTo === undefined ? undefined : positiveInteger(body.replyTo, "replyTo");
-          return json(await services.github.comment(repo, number, text(body.body, "comment"), replyTo, request.headers.get("Idempotency-Key") ?? undefined));
-        }
-        if (action === "comment-edit" && method === "POST") {
-          const body = await readBody(request);
-          const id = positiveInteger(body.id, "comment ID");
-          if (body.kind !== "inline" && body.kind !== "general") throw new Error("Invalid comment kind");
-          if (body.action !== "edit" && body.action !== "delete") throw new Error("Invalid comment action");
-          const value = body.action === "edit" ? text(body.body, "comment") : undefined;
-          if (services.storage && body.kind === "inline") await updateDiscussion(services.storage, `${repo.toLowerCase()}/${number}`, async (discussion) => {
-            const linked = discussion.threads.find((thread) => thread.messages.some((entry) => entry.published?.id === id));
-            if (linked?.messages.some((entry) => entry.publicationPending)) throw new Error("Finish the pending publication before changing this thread.");
-            await services.github.changeComment(repo, number, id, "inline", value);
-            for (const thread of [...discussion.threads]) {
-              const message = thread.messages.find((entry) => entry.published?.id === id);
-              if (message) changeMessage(discussion.threads, thread, message.id, value);
-            }
-          });
-          else await services.github.changeComment(repo, number, id, body.kind, value);
-          return json({ saved: true });
-        }
       }
       return failure("API endpoint not found", 404);
     } catch (error) {
       return failure(error instanceof Error ? error.message : "Request failed", 400);
     }
   };
-}
-
-/** Preserve server admission order across tabs, including idempotent retries after remote success. */
-function serializeThread(writes: Map<string, Promise<Response>>, key: string, operation: () => Promise<Response>): Promise<Response> {
-  const previous = writes.get(key);
-  const task = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(operation);
-  writes.set(key, task);
-  void task.finally(() => { if (writes.get(key) === task) writes.delete(key); }).catch(() => {});
-  return task;
 }
 
 /** Parse bounded JSON bodies before running any command. */

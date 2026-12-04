@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReviewThread } from "../shared/localReview";
-import { mockApi } from "./fixtures/mockApi";
+import { holdUntil, mockApi, type ApiHandlers } from "./fixtures/mockApi";
 
 test.describe("Line comments", () => {
   let browser: Browser;
   let page: Page;
+  let api: ApiHandlers;
   let threads: ReviewThread[];
   let readKeys: string[];
   let discussionVersion: number;
@@ -25,6 +26,7 @@ test.describe("Line comments", () => {
     ] }];
     await page.route("**/api/**", (route) => {
       const url = route.request().url();
+      // Agent collaboration reviews still acknowledge over HTTP; local reviews use mockApi below.
       if (url.endsWith("/comment-reads")) {
         if (route.request().method() === "POST") readKeys = [...new Set([...readKeys, ...route.request().postDataJSON().keys])];
         return route.fulfill({ json: readKeys });
@@ -40,7 +42,13 @@ test.describe("Line comments", () => {
         : url.includes("/discussion") ? { identity: { id: "fixture" }, threads, version: discussionVersion } : [];
       return route.fulfill({ json: data });
     });
-    await mockApi(page);
+    api = await mockApi(page, {
+      "review.commentReads": () => readKeys,
+      "review.saveCommentReads": (input) => {
+        readKeys = [...new Set([...readKeys, ...input.keys])];
+        return readKeys;
+      },
+    });
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
   });
@@ -363,11 +371,7 @@ test.describe("Line comments", () => {
   test("Space acknowledges optimistically while navigation stays available", async () => {
     // Given a read request held by the server
     const pending = Promise.withResolvers<void>();
-    await page.route("**/comment-reads", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      await pending.promise;
-      return route.fallback();
-    });
+    holdUntil(api, "review.saveCommentReads", pending.promise);
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
 
     // When Space acknowledges and Escape closes before completion
@@ -383,7 +387,11 @@ test.describe("Line comments", () => {
   test("a failed acknowledgement rolls back and can retry after closing", async () => {
     // Given a thread with an unsent reply and a failing read request
     let fail = true;
-    await page.route("**/comment-reads", (route) => route.request().method() === "POST" && fail ? route.fulfill({ status: 500, json: { error: "Read receipt failed" } }) : route.fallback());
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      if (fail) throw new Error("Read receipt failed");
+      return saveReads(input);
+    };
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Keep this draft");
     await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
@@ -404,12 +412,12 @@ test.describe("Line comments", () => {
     // Given a held read receipt and an unsent reply
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/comment-reads", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = async (input) => {
       started.resolve();
       await pending.promise;
-      return route.fallback();
-    });
+      return saveReads(input);
+    };
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Still composing");
     await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
@@ -491,12 +499,12 @@ test.describe("Line comments", () => {
     await page.reload();
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    await page.route("**/comment-reads", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = async (input) => {
       started.resolve();
       await pending.promise;
-      return route.fallback();
-    });
+      return saveReads(input);
+    };
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
 
     // When both messages are read before the first save completes
@@ -562,7 +570,11 @@ test.describe("Line comments", () => {
     threads[0].messages.push({ id: "second", sequence: 2, author: "agent", body: "Second question", createdAt: "2026-10-17T12:01:00Z" });
     await page.reload();
     let fail = true;
-    await page.route("**/comment-reads", (route) => route.request().method() === "POST" && fail ? route.fulfill({ status: 500, json: { error: "Read receipt failed" } }) : route.fallback());
+    const saveReads = api["review.saveCommentReads"];
+    api["review.saveCommentReads"] = (input) => {
+      if (fail) throw new Error("Read receipt failed");
+      return saveReads(input);
+    };
     await page.getByRole("button", { name: "2 unread comments on line 3", exact: true }).click();
     await expect(page.locator("[data-comment-message]").first()).toBeFocused();
     await page.keyboard.press("Space");
@@ -580,11 +592,7 @@ test.describe("Line comments", () => {
     threads[0].messages.push({ id: "reply", sequence: 2, author: "agent", body: "Another question", createdAt: "2026-10-17T12:01:00Z" });
     await addSecondThread(page, threads);
     const held = Promise.withResolvers<void>();
-    await page.route("**/comment-reads", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      await held.promise;
-      return route.fallback();
-    });
+    holdUntil(api, "review.saveCommentReads", held.promise);
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await expect(page.locator(".file-comment-thread").first()).toBeFocused();
 

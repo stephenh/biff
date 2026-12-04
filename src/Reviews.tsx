@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
-import type { CommentAttachment, DiscussionComment, GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
+import type { CommentAttachment, GitHubReview, LocalReview, PullRequestStatus, StackPosition } from "../shared/types";
 import { post, useResource } from "./api";
 import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
@@ -30,6 +30,7 @@ import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "./navigation";
 import { commentPublications } from "./commentPublications";
 import { BiffBrand, ReviewNavigation } from "./ShellNavigation";
+import { requirePullRequestRef } from "./reviewRefs";
 
 interface ComposerBody { body: string }
 interface CommentSubmission { entry?: ComposerBody; body: string; id: string }
@@ -285,7 +286,7 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     if (!confirmed) return;
     const location = { ...active.line, commitId: props.review.pr.head.sha, baseCommitId: props.review.pr.base.sha, matched: true };
     attachments.save(String(id), location, confirmed, async (next, previous) => {
-      await post(`${props.endpoint}/thread-anchor`, { ...next, githubId: id, expected: previous });
+      await trpc.pr.reanchorThread.mutate({ ...requirePullRequestRef(props.endpoint), path: next.path, line: next.line, side: next.side, commitId: next.commitId, baseCommitId: next.baseCommitId, githubId: id, expected: previous });
       conversation.refresh();
     }, `Thread ${id} · ${location.path}:${location.line}`);
     setReanchorGitHub(undefined);
@@ -319,9 +320,8 @@ function PullRequestContent(props: { endpoint: string; review: GitHubReview; sta
     active.onSubmitted?.();
 
     backgroundSaves.submit(`github-comments:${props.endpoint}`, `${head}:${line.path}:${line.side}:${line.line}`, requestId, `Comment ${line.path}:${line.line}`, async () => {
-      const headers = { "Idempotency-Key": requestId };
       await draftState.flush();
-      const result = await post<DiscussionComment & { biffDraft?: typeof draftState.draft }>(`${props.endpoint}/inline-comment`, { commitId: head, comment: reviewComment }, headers);
+      const result = await trpc.pr.postInlineComment.mutate({ ...requirePullRequestRef(props.endpoint), commitId: head, comment: reviewComment, submissionId: requestId });
       commentPublications.acknowledge(props.endpoint, requestId, result);
       draftState.acknowledge({ commitId: head, body: "", comments: [reviewComment] }, result.biffDraft);
       setBodies((current) => {

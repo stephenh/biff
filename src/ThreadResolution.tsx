@@ -1,7 +1,8 @@
 import type { DiscussionComment } from "../shared/types";
-import { post } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Change the GitHub thread itself, retaining the previous state if GitHub rejects the write. */
 export function ThreadResolution(props: { endpoint: string; thread: DiscussionComment["reviewThread"]; keys: string[]; onChanged(): void }) {
@@ -15,7 +16,7 @@ export function ThreadResolution(props: { endpoint: string; thread: DiscussionCo
     if (!thread) return;
     setBusy(true); setError("");
     try {
-      await post(`${props.endpoint}/thread`, { id: thread.id, resolved: !thread.resolved, keys: props.keys });
+      await trpc.pr.resolveThread.mutate({ ...requirePullRequestRef(props.endpoint), id: thread.id, resolved: !thread.resolved, keys: props.keys });
       props.onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }

@@ -23,18 +23,17 @@ test.describe("PR comment resolution", () => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/inbox") return route.fulfill({ json: { updatedAt: Date.now(), items: [{ ...inboxPR(1, "My change"), repository: { nameWithOwner: "example/repo" }, author: { login: "me" }, unreadThreads: 1 }] } });
       if (path.endsWith("/review-draft")) return route.fulfill({ json: { commitId: "a".repeat(40), body: "", comments: [], version: 0 } });
-      if (path.endsWith("/comment-resolution")) {
-        const body = route.request().postDataJSON() as { id: number; resolved: boolean };
-        await hold;
-        if (fail) return route.fulfill({ status: 503, json: { error: "Resolution unavailable" } });
-        choices.set(body.id, body.resolved);
-        writes.push(body.resolved);
-        return route.fulfill({ json: { resolved: body.resolved } });
-      }
       if (path.endsWith("/discussion")) return route.fulfill({ json: { identity: { id: "fixture" }, threads: [], version: 0 } });
       return route.fulfill({ json: [] });
     });
     await mockApi(page, {
+      "pr.resolveComment": async (input) => {
+        await hold;
+        if (fail) throw new Error("Resolution unavailable");
+        choices.set(input.id, input.resolved);
+        writes.push(input.resolved);
+        return { resolved: input.resolved, version: writes.length };
+      },
       "pr.metadata": () => cachedRead({ number: 1, title: "My change", body: "", html_url: "", state: "open", draft: false, user: { login: "me" }, head: { sha: "a".repeat(40), ref: "feature" }, base: { sha: "b".repeat(40), ref: "main" } }),
       "pr.conversation": () => cachedRead({
         viewer: "me", reviews: [], inline: [], comments: [

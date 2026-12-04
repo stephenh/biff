@@ -1,9 +1,10 @@
 import type { Conversation, DraftComment } from "../shared/types";
 import { commentReadKey, conversationActivity, isCommentResolved, relevantComments } from "../shared/commentActivity";
 import type { LineThread } from "./lineComments";
-import { post } from "./api";
 import type { useConversation } from "./useConversation";
 import { publicationPending, publicationThreadId } from "./commentPublications";
+import { requirePullRequestRef } from "./reviewRefs";
+import { trpc } from "./trpc";
 
 /** Group replies under their roots and give local review comments their own previews. */
 export function buildThreads(conversation: Conversation | undefined, drafts: DraftComment[]): LineThread[] {
@@ -46,13 +47,13 @@ export async function saveThreadResolution(endpoint: string, conversation: Retur
   if (id.startsWith("general:")) {
     const comment = conversation.data?.comments.find((comment) => publicationThreadId(comment, "general") === id);
     if (!comment) throw new Error("This PR comment is no longer available.");
-    const result = await post<{ resolved: boolean; version?: number }>(`${endpoint}/comment-resolution`, { id: comment.id, resolved });
+    const result = await trpc.pr.resolveComment.mutate({ ...requirePullRequestRef(endpoint), id: comment.id, resolved });
     conversation.setData((current) => current && { ...current, version: result.version ?? current.version, comments: current.comments.map((entry) => entry.id === comment.id ? { ...entry, biffResolved: result.resolved } : entry) });
     return;
   }
   const target = conversation.data?.inline.find((comment) => publicationThreadId(comment, "inline") === id)?.reviewThread;
   if (!target) throw new Error("This GitHub thread cannot be resolved.");
-  const result = await post<Conversation>(`${endpoint}/thread`, { id: target.id, resolved, keys, ...(complete ? { action: "complete" } : {}) });
+  const result = await trpc.pr.resolveThread.mutate({ ...requirePullRequestRef(endpoint), id: target.id, resolved, keys, ...(complete ? { complete: true } : {}) });
   conversation.setData((current) => {
     if (!current) return result;
     // Different threads save independently; one response must not undo another acknowledgement.

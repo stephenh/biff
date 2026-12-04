@@ -8,6 +8,7 @@ import { isCommentResolved } from "../shared/commentActivity";
 import type { Conversation, DiscussionComment } from "../shared/types";
 import { PullRequestReads } from "../server/pullRequestReads";
 import { createCaller } from "../server/trpc/router";
+import { apiClient } from "./apiClient";
 
 describe("prCommentResolutions", () => {
   let storage: Storage;
@@ -50,7 +51,7 @@ describe("prCommentResolutions", () => {
   it("retains an explicit bot reopen when the conversation is fetched again", async () => {
     // Given an automatically resolved bot comment
     // When reopening it through Biff's API
-    await api(new Request(`${url}/comment-resolution`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, resolved: false }) }));
+    await apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 1, resolved: false });
     new PrActivity(storage.db).conversation("example/repo/1", { comments, inline: [], reviews: [] });
     const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
 
@@ -61,7 +62,7 @@ describe("prCommentResolutions", () => {
   it("persists a human comment's resolution", async () => {
     // Given an unresolved human comment
     // When resolving it through Biff's API
-    await api(new Request(`${url}/comment-resolution`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 4, resolved: true }) }));
+    await apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 4, resolved: true });
     const conversation = (await caller.pr.conversation({ repo: "example/repo", number: 1 })).data!;
 
     // Then fetching the conversation returns the durable choice
@@ -71,9 +72,9 @@ describe("prCommentResolutions", () => {
   it("rejects comments outside the requested PR", async () => {
     // Given no comment with this ID in the PR
     // When a caller tries to resolve it
-    const response = await api(new Request(`${url}/comment-resolution`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 999, resolved: true }) }));
+    const resolving = apiClient(api).pr.resolveComment.mutate({ repo: "example/repo", number: 1, id: 999, resolved: true });
 
     // Then the API rejects the unrelated comment
-    expect(response.status).toBe(400);
+    await expect(resolving).rejects.toThrow("Comment not found in this PR");
   });
 });

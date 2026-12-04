@@ -5,6 +5,7 @@ import { GitHub } from "../server/github";
 import { Storage } from "../server/storage";
 import { Workspaces } from "../server/workspaces";
 import type { DiscussionComment } from "../shared/types";
+import { apiClient } from "./apiClient";
 
 describe("threadActions", () => {
   let storage: Storage;
@@ -56,7 +57,7 @@ describe("threadActions", () => {
   it("completing an owned thread resolves it on GitHub", async () => {
     // Given the reader authored the root message
     // When the backend receives a completion intent without an ownership claim
-    await act({ action: "complete", keys: ["github:1", "github:2"] });
+    await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then GitHub reflects the resolution
     expect(resolved).toBe(true);
@@ -67,7 +68,7 @@ describe("threadActions", () => {
     owner = "teammate";
 
     // When the reader completes the thread
-    await act({ action: "complete", keys: ["github:1", "github:2"] });
+    await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then the backend leaves GitHub resolution unchanged
     expect(resolved).toBe(false);
@@ -78,7 +79,7 @@ describe("threadActions", () => {
     canResolve = false;
 
     // When the reader completes it
-    await act({ action: "complete", keys: ["github:1", "github:2"] });
+    await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then displayed comments are acknowledged without needing a second request
     expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
@@ -88,8 +89,8 @@ describe("threadActions", () => {
     // Given GitHub rejects the resolution
     fail = true;
 
-    // When resolution is attempted
-    await act({ resolved: true, keys: ["github:1"] });
+    // When resolution is attempted and GitHub's rejection reaches the client
+    await act({ resolved: true, keys: ["github:1"] }).catch(() => undefined);
 
     // Then the failed action has no read receipts
     expect(commentReadSnapshot(storage, "example/repo/1")).toEqual([]);
@@ -112,7 +113,7 @@ describe("threadActions", () => {
     const response = await act({ resolved: true, keys: ["github:1"] });
 
     // Then the client receives authoritative post-mutation permissions
-    expect((await response.json()).inline[0].reviewThread).toEqual({ id: "THREAD", resolved: true, canResolve: false, canReopen: true });
+    expect(response.inline[0].reviewThread).toEqual({ id: "THREAD", resolved: true, canResolve: false, canReopen: true });
   });
 
   it("a deleted displayed reply does not reject the remaining read receipts", async () => {
@@ -122,14 +123,14 @@ describe("threadActions", () => {
     deleted = [2];
 
     // When the original displayed-message snapshot is acknowledged
-    await act({ action: "complete", keys });
+    await act({ complete: true, keys });
 
     // Then the displayed IDs are recorded and the unseen reply stays unread
     expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(keys);
   });
 
   /** Exercise the real API contract, validation, GitHub adapter, and SQLite receipt store. */
-  async function act(body: Record<string, unknown>) {
-    return api(new Request("http://127.0.0.1:4567/api/github/pr/example/repo/1/thread", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "THREAD", ...body }) }));
+  function act(input: { resolved?: boolean; complete?: boolean; keys?: string[] }) {
+    return apiClient(api).pr.resolveThread.mutate({ repo: "example/repo", number: 1, id: "THREAD", ...input });
   }
 });

@@ -33,21 +33,27 @@ test.describe("Optimistic GitHub publication", () => {
       else if (path.endsWith("/review-draft")) {
         if (route.request().method() === "POST") draft = { ...route.request().postDataJSON(), version: (draft.version ?? 0) + 1 };
         json = draft;
-      } else if (path.endsWith("/inline-comment") || path.endsWith("/comment")) {
-        const body = route.request().postDataJSON();
-        attempts.push({ id: route.request().headers()["idempotency-key"], body });
-        await held.promise;
-        if (fail) return route.fulfill({ status: 503, json: { error: "GitHub unavailable" } });
-        const comment: DiscussionComment = { ...(body.comment ?? {}), id: 99 + published.length, body: body.comment?.body ?? body.body, in_reply_to_id: body.replyTo, user: { login: "me" }, html_url: "https://github.com/example/repo/pull/1#comment-99" };
-        published.push(comment);
-        json = comment;
       } else if (path.endsWith("/discussion")) json = { identity: { id: "fixture" }, threads: [], version: 0 };
       else if (path.endsWith("/viewed")) json = { files: {} };
       await route.fulfill({ json });
     });
-    await mockApi(page, { "pr.conversation": () => cachedRead({ ...conversation,
-      comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [],
-      inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] }) });
+    await mockApi(page, {
+      "pr.conversation": () => cachedRead({ ...conversation,
+        comments: includePublished ? published.filter((comment) => !comment.path && !comment.in_reply_to_id) : [],
+        inline: [...conversation.inline, ...(includePublished ? published.filter((comment) => comment.path || comment.in_reply_to_id) : [])] }),
+      "pr.postComment": (input) => publish(input.submissionId, { body: input.body, replyTo: input.replyTo }, { body: input.body, in_reply_to_id: input.replyTo }),
+      "pr.postInlineComment": (input) => publish(input.submissionId, { commitId: input.commitId, comment: input.comment }, input.comment),
+    });
+
+    /** Record each attempt, wait for the test to release GitHub, then publish or fail. */
+    async function publish(id: string | undefined, body: unknown, fields: Partial<DiscussionComment>): Promise<DiscussionComment> {
+      attempts.push({ id, body });
+      await held.promise;
+      if (fail) throw new Error("GitHub unavailable");
+      const comment: DiscussionComment = { ...fields, body: fields.body ?? "", id: 99 + published.length, user: { login: "me" }, html_url: "https://github.com/example/repo/pull/1#comment-99" };
+      published.push(comment);
+      return comment;
+    }
     await page.goto("/pr/example/repo/1");
     await page.locator("[data-biff-focused]").waitFor();
   });
