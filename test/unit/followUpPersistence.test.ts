@@ -1,7 +1,7 @@
 import { reviewIdFor } from "./reviewIds";
 import { updateDiscussion } from "../../server/discussionThreads";
 import { followUpHunk, followUpThread, followUps } from "../../server/followUps";
-import { commentReads } from "../../server/reviewStore";
+import { commentReads, type ReviewId } from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
@@ -11,7 +11,7 @@ import { ReviewStore } from "../../server/reviewStore";
 describe("followUpPersistence", () => {
   let directory: string;
   let storage: Storage;
-  const review = "a".repeat(64);
+  const review = "a".repeat(64) as ReviewId;
   const pr = "example/project/12";
   const change = { path: "file.ts", hash: "hash", oldLine: 1, newLine: 1, duplicate: false };
 

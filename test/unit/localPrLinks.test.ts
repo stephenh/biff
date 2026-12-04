@@ -7,6 +7,7 @@ import { hunkApprovals } from "../../server/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
 import { localReview, recordPullRequest, reviewIdentity } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
+import { reviewAlias } from "../../shared/reviewAlias";
 import { Workspaces } from "../../server/workspaces";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
@@ -62,7 +63,13 @@ describe("localPrLinks", () => {
 
     // Then the PR uses the original durable approvals without a local review refresh
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual(
-      await hunkApprovals(storage, reviewIdFor(storage, snapshot.identity!.id)),
+      await hunkApprovals(
+        storage,
+        reviewIdFor(
+          storage,
+          reviewAlias({ workspace: snapshot.workspace.id, id: snapshot.identity!.id }),
+        ),
+      ),
     );
   });
 

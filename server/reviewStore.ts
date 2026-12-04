@@ -9,6 +9,7 @@ import { invalidateReconciliations } from "./reconciliation";
 import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
 
 export interface ReviewMetadata extends ReviewIdentity {
+  id: ReviewId;
   commits: string[];
   changes: string[];
   bookmarkTips?: string[];
@@ -17,7 +18,7 @@ export interface ReviewMetadata extends ReviewIdentity {
   commentReads?: string[];
 }
 interface ReviewRow {
-  id: string;
+  id: ReviewId;
   pr: string | null;
   local_workspace: string | null;
   local_bookmark: string | null;
@@ -53,18 +54,13 @@ export class ReviewStore {
   constructor(private db: Database) {}
 
   /** Reconstruct history in its original order, including tips outside the selected commit range. */
-  get(id: string): ReviewMetadata {
+  get(id: ReviewId): ReviewMetadata {
     const row = this.db.query<ReviewRow, [string]>("SELECT * FROM reviews WHERE id=?").get(id)!;
     const commits = this.db
       .query<CommitRow, [string]>("SELECT * FROM review_commits WHERE review_id=?")
       .all(id);
     return {
-      id: row.id,
-      closed: Boolean(row.closed),
-      ...(row.pr === null ? {} : { pr: row.pr }),
-      ...(row.local_workspace === null
-        ? {}
-        : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark! } }),
+      ...storedReview(row),
       discussionVersion: row.discussion_version,
       commits: commitHistory(commits, "commit_position"),
       bookmarkTips: commitHistory(commits, "bookmark_tip_position"),
@@ -80,7 +76,7 @@ export class ReviewStore {
   }
 
   /** Receipts remain valid even when their remote message has not been fetched or was deleted. */
-  reads(id: string): string[] {
+  reads(id: ReviewId): string[] {
     return this.db
       .query<{ receipt_key: string }, [string]>(
         "SELECT receipt_key FROM review_comment_reads WHERE review_id=? ORDER BY position",
@@ -140,7 +136,7 @@ export class ReviewStore {
   private saveKeys(
     table: "review_changes" | "review_comment_reads",
     column: "change_id" | "receipt_key",
-    review: string,
+    review: ReviewId,
     keys: string[],
   ): void {
     const unique = [...new Set(keys)];
@@ -160,23 +156,20 @@ export class ReviewStore {
   }
 }
 
-/** Resolve only the requested review; reads of absent aliases do not allocate rows. */
+/** The lifetime an alias names, such as `owner/name/12`. Reads of absent aliases do not allocate rows. */
 export function findReview(db: Database, alias: string): StoredReview | undefined {
   const row = db
-    .query<ReviewRow, [string, string]>(
-      "SELECT * FROM reviews WHERE id=? OR id=(SELECT review_id FROM review_aliases WHERE alias=?)",
+    .query<ReviewRow, [string]>(
+      "SELECT reviews.* FROM review_aliases JOIN reviews ON reviews.id=review_aliases.review_id WHERE alias=?",
     )
-    .get(alias, alias);
-  return row
-    ? {
-        id: row.id as ReviewId,
-        closed: Boolean(row.closed),
-        ...(row.pr === null ? {} : { pr: row.pr }),
-        ...(row.local_workspace === null
-          ? {}
-          : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark! } }),
-      }
-    : undefined;
+    .get(alias);
+  return row ? storedReview(row) : undefined;
+}
+
+/** A review by its ID, if it still exists; linking a PR deletes the PR's review. */
+export function reviewById(db: Database, id: ReviewId): StoredReview | undefined {
+  const row = db.query<ReviewRow, [string]>("SELECT * FROM reviews WHERE id=?").get(id);
+  return row ? storedReview(row) : undefined;
 }
 
 /** Allocate inside the caller's transaction so alias failures cannot leave an orphan lifetime. */
@@ -226,7 +219,7 @@ export function localReview(
       const db = storage.db;
       const workspaceBookmark = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
       const previous = db
-        .query<{ review_id: string }, [string]>(
+        .query<{ review_id: ReviewId }, [string]>(
           "SELECT review_id FROM local_reviews WHERE workspace_bookmark=?",
         )
         .get(workspaceBookmark);
@@ -286,7 +279,7 @@ export function localReview(
         review.id,
       );
       discoverLinks(storage);
-      return findReview(db, review.id)!;
+      return reviewById(db, review.id)!;
     })(),
   );
 }
@@ -379,7 +372,7 @@ export function requireReviewSnapshot(
 }
 
 /** Add read receipts without rewriting unrelated review metadata or existing receipt identities. */
-export function addCommentReads(db: Database, review: string, keys: string[]): void {
+export function addCommentReads(db: Database, review: ReviewId, keys: string[]): void {
   for (const key of keys)
     db.query(`INSERT INTO review_comment_reads (review_id,receipt_key,position)
     SELECT ?,?,COALESCE(max(position)+1,0) FROM review_comment_reads WHERE review_id=? ON CONFLICT(review_id,receipt_key) DO NOTHING`).run(
@@ -405,13 +398,14 @@ export function commentReads(
 
 /** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate lifetimes for unseen PRs. */
 export function commentReadSnapshot(storage: Storage, alias: string): string[] {
-  return new ReviewStore(storage.db).reads(findReview(storage.db, alias)?.id ?? "");
+  const review = findReview(storage.db, alias);
+  return review ? new ReviewStore(storage.db).reads(review.id) : [];
 }
 
 /** Append observations without rewriting other commit roles or their synthetic IDs. */
 function addCommits(
   db: Database,
-  review: string,
+  review: ReviewId,
   role: "commit_position" | "bookmark_tip_position" | "pr_head_position",
   commits: string[],
   changeIds?: Map<string, string>,
@@ -437,7 +431,7 @@ function addCommits(
 function discoverLinks(storage: Storage): void {
   const db = storage.db;
   const pairs = db
-    .query<{ local: string; remote: string }, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
+    .query<{ local: ReviewId; remote: ReviewId }, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
     FROM reviews r JOIN review_commits rh ON rh.review_id=r.id AND rh.pr_head_position IS NOT NULL
     JOIN review_commits lh ON lh.bookmark_tip_position IS NOT NULL AND (lh.commit_sha=rh.commit_sha OR (
       lh.change_id=rh.change_id AND EXISTS (SELECT 1 FROM review_repositories repo
@@ -464,7 +458,7 @@ function discoverLinks(storage: Storage): void {
  * Only duplicate domain keys collapse. A remote candidate has no JJ changes, so its commit roles,
  * read receipts, draft state, threads, and file flags are the children that need transferring.
  */
-function mergeReviews(storage: Storage, from: string, to: string): void {
+function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
   db.query(`UPDATE reviews SET pr=(SELECT pr FROM reviews WHERE id=?),
     discussion_version=max(discussion_version,(SELECT discussion_version FROM reviews WHERE id=?))+1 WHERE id=?`).run(
@@ -551,4 +545,16 @@ function commitHistory(
     .filter((row) => row[column] !== null)
     .sort((a, b) => a[column]! - b[column]!)
     .map((row) => row.commit_sha);
+}
+
+/** The identity fields every review lookup returns. */
+function storedReview(row: ReviewRow): StoredReview {
+  return {
+    id: row.id,
+    closed: Boolean(row.closed),
+    ...(row.pr === null ? {} : { pr: row.pr }),
+    ...(row.local_workspace === null
+      ? {}
+      : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark! } }),
+  };
 }

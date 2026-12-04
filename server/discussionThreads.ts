@@ -9,6 +9,7 @@ import {
   ensureReview,
   findReview,
   newReviewId,
+  reviewById,
   ReviewStore,
   type ReviewId,
   type StoredReview,
@@ -85,7 +86,7 @@ export class DiscussionThreads {
   constructor(private db: Database) {}
 
   /** Reconstruct the existing discussion contract without exposing SQLite representation to callers. */
-  get(review: string): ReviewThread[] {
+  get(review: ReviewId): ReviewThread[] {
     // This API serves anchored diff discussions. General conversations and metadata-only imports
     // live in the same tables but must not be interpreted as line comments or editable drafts.
     // A follow-up can also retain anchor evidence while its message awaits hydration.
@@ -104,7 +105,7 @@ export class DiscussionThreads {
    *
    * A logical hunk can be shared, but each anchor retains its own duplicate-disambiguation coordinates and selected range.
    */
-  save(review: string, thread: ReviewThread) {
+  save(review: ReviewId, thread: ReviewThread) {
     this.db
       .query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_sequence,forked_from) VALUES (?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_sequence=excluded.human_sequence,forked_from=excluded.forked_from`)
@@ -218,7 +219,7 @@ export class DiscussionThreads {
   }
 
   /** Unique edits share a logical hunk across moves; duplicate edits retain position-dependent identity. */
-  private hunk(review: string, anchor: CommentHunkAnchor | undefined): string | null {
+  private hunk(review: ReviewId, anchor: CommentHunkAnchor | undefined): string | null {
     if (!anchor) return null;
     return logicalHunk(this.db, review, anchor.change);
   }
@@ -237,7 +238,7 @@ export function readReviewDiscussion(
   reviewId: ReviewId,
 ): Promise<StoredDiscussion> {
   return storage.serialize("review", async () =>
-    storage.db.transaction(() => discussionOf(storage.db, reviewById(storage.db, reviewId)))(),
+    storage.db.transaction(() => discussionOf(storage.db, existingReview(storage.db, reviewId)))(),
   );
 }
 
@@ -271,8 +272,8 @@ export function updateReviewDiscussion(
 ): Promise<StoredDiscussion> {
   return editDiscussion(
     storage,
-    (db) => reviewById(db, reviewId),
-    (db) => Boolean(db.query("SELECT id FROM reviews WHERE id=?").get(reviewId)),
+    (db) => existingReview(db, reviewId),
+    (db) => reviewById(db, reviewId) !== undefined,
     change,
   );
 }
@@ -350,7 +351,7 @@ async function editDiscussion(
 /** Persist changed anchored threads only; unanchored imports and general conversations stay untouched. */
 export function saveThreadChanges(
   db: Database,
-  review: string,
+  review: ReviewId,
   before: ReviewThread[],
   after: ReviewThread[],
 ): void {
@@ -553,26 +554,9 @@ function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
   };
 }
 
-/** A review's identity by ID; agent sessions only hold IDs of reviews that exist. */
-function reviewById(db: Database, reviewId: ReviewId): StoredReview {
-  const row = db
-    .query<
-      {
-        closed: number;
-        pr: string | null;
-        local_workspace: string | null;
-        local_bookmark: string | null;
-      },
-      [string]
-    >("SELECT closed,pr,local_workspace,local_bookmark FROM reviews WHERE id=?")
-    .get(reviewId);
-  if (!row) throw new Error("Review not found");
-  return {
-    id: reviewId,
-    closed: Boolean(row.closed),
-    ...(row.pr === null ? {} : { pr: row.pr }),
-    ...(row.local_workspace === null
-      ? {}
-      : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark ?? "" } }),
-  };
+/** Agent sessions only hold IDs of reviews that exist, so a missing one is an error. */
+function existingReview(db: Database, reviewId: ReviewId): StoredReview {
+  const review = reviewById(db, reviewId);
+  if (!review) throw new Error("Review not found");
+  return review;
 }

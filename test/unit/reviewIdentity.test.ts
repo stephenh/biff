@@ -4,6 +4,7 @@ import {
   commentReads,
   localReview,
   reviewIdentity,
+  ReviewStore,
 } from "../../server/reviewStore";
 import { hunkApprovals } from "../../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -469,7 +470,7 @@ describe("reviewIdentity", () => {
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the bookmark tip, not the unpushed working tip, links the review
-    expect((await reviewIdentity(storage, identity.id)).pr).toBe("example/project/12");
+    expect(new ReviewStore(storage.db).get(identity.id).pr).toBe("example/project/12");
   });
 
   test("linked local reviews derive the PR base without a URL override", async () => {

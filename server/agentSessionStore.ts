@@ -174,7 +174,7 @@ function sortedProperties(_key: string, value: unknown): unknown {
 }
 
 /** Agent feedback excludes review drafts and imported GitHub-only threads. */
-function sessionThreads(db: Database, review: string): ReviewThread[] {
+function sessionThreads(db: Database, review: ReviewId): ReviewThread[] {
   return new DiscussionThreads(db)
     .get(review)
     .filter((thread) => !thread.kind && !thread.discarded);

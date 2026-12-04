@@ -36,7 +36,7 @@ export interface LogicalHunk {
 }
 
 /** Share identity between approvals, comment anchors, and flags, including non-text review units. */
-export function logicalHunk(db: Database, review: string, change: ChangeIdentity): string {
+export function logicalHunk(db: Database, review: ReviewId, change: ChangeIdentity): string {
   const candidates = db
     .query<LogicalHunk, [string, string, string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
@@ -83,7 +83,7 @@ export function hunkIdentity(
 }
 
 /** Keep the existing approval API while storing its evidence on the canonical unit. */
-function reviewedHunks(db: Database, review: string): ReviewedChange[] {
+function reviewedHunks(db: Database, review: ReviewId): ReviewedChange[] {
   return db
     .query<LogicalHunk, [string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND reviewed_at IS NOT NULL ORDER BY rowid",
@@ -125,7 +125,7 @@ export function prHunkProgress(
  */
 export function reviewHunk(
   db: Database,
-  review: string,
+  review: ReviewId,
   change: ChangeIdentity,
   head: string,
   reviewedAt: string | null,
@@ -157,7 +157,7 @@ export function reviewHunk(
  *
  * Anchors retain their own original coordinates; only their logical identity changes when two rows match.
  */
-export function mergeLogicalHunks(db: Database, from: string, to: string): void {
+export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): void {
   for (const row of db
     .query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
     .all(from)) {

@@ -131,7 +131,7 @@ export async function reconcileFollowUpThreads(
  *
  * A placeholder has no invented message body. GitHub hydration reuses its thread key and supplies real messages.
  */
-function flagThread(db: Database, review: string, flag: ThreadFollowUp, enabled: boolean): void {
+function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enabled: boolean): void {
   const local = flag.id.startsWith("local:");
   const remoteId = local ? null : Number(flag.id.slice(7));
   let row = local

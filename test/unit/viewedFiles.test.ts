@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
 import { GitHubViewedSync } from "../../server/githubViewedSync";
 import { identifyChanges } from "../../shared/changeProgress";
-import { ReviewStore } from "../../server/reviewStore";
+import { ReviewStore, type ReviewId } from "../../server/reviewStore";
 import { parseInput } from "../../src/patches";
 import type { FileViewedState, GitHubReview } from "../../shared/types";
 
@@ -16,7 +16,7 @@ describe("viewedFiles", () => {
   let worker: GitHubViewedSync;
   let remote: FileViewedState;
   const scope = "example/repo/1";
-  const id = "a".repeat(64);
+  const id = "a".repeat(64) as ReviewId;
   const review: GitHubReview = {
     commit: "all",
     commits: [],
