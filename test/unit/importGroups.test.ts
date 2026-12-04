@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findImportGroups, importSourceMayHelp } from "../../src/importGroups";
+import { findImportGroups, importSourceMayHelp } from "../../shared/importGroups";
 import { parseInput } from "../../src/patches";
 
 describe("importGroups", () => {

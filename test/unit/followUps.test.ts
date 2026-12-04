@@ -16,7 +16,7 @@ import { reviewIdentity, localReview, recordPullRequest } from "../../server/rev
 import { updateDiscussion } from "../../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import { identifyChanges } from "../../src/changeProgress";
+import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";

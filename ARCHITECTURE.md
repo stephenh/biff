@@ -194,9 +194,9 @@ Persist **approvals**, not hunks: move the existing approval fields (`path`, con
 - Changing one hunk affects that hunk's approval and the derived file result. Unchanged hunks retain approval under the content-matching rules.
 - GitHub's Viewed flag is an external projection of the derived file result. Its last acknowledgement/error is synchronization bookkeeping, not another Biff review decision. Importing a GitHub Viewed mark must translate into hunk approvals for the corresponding comparison.
 
-Legacy explicit file approvals (`kind: "file"`) remain only as migration evidence in review JSON. They are not returned as current approvals and cannot short-circuit the hunk calculation. Loading an exactly matching comparison translates that evidence into review-unit approvals; a new progress write discards legacy evidence for the affected file so it cannot resurrect cleared approvals.
+Binary changes, renames, and mode changes have no text hunk to approve. So each such file gets one `metadata` review unit (`kind: "metadata"`), separate from its text hunks and included in the file action. Its identity captures the non-text change; binary/no-text units include blob evidence (or the head when blob IDs are absent). Text edits do not invalidate an unchanged rename/mode approval. Files with no reviewable units are complete; generated-file exclusions remain policy-derived. Non-text units are currently controlled through the file checkbox rather than a separate hunk UI.
 
-Binary changes, renames, and mode changes use a `metadata` review unit per file, separate from text hunks and included in the file action. Its identity captures the non-text change; binary/no-text units include blob evidence (or the head when blob IDs are absent). Text edits do not invalidate an unchanged rename/mode approval. Files with no reviewable units are complete; generated-file exclusions remain policy-derived. Non-text units are currently controlled through the file checkbox rather than a separate hunk UI.
+There is no whole-file identity: a review unit is either a text hunk or a `metadata` unit, and the API rejects anything else.
 
 ### Discussions: thread identity is not a GitHub coordinate
 

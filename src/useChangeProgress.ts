@@ -7,7 +7,7 @@ import {
   type ChangeIdentity,
   type ReviewedChange,
 } from "../shared/progress";
-import { identifyChanges, identifyMetadata, type ChangeBlock } from "./changeProgress";
+import { identifyChanges, identifyMetadata, type ChangeBlock } from "../shared/changeProgress";
 import { useResource } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";

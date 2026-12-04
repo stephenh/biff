@@ -86,7 +86,7 @@ export class Reviews {
         threads: [],
       };
       await this.syncDiscussion(review);
-      await this.save(review);
+      saveAgentSession(this.storage.db, review);
       return review;
     });
   }
@@ -95,7 +95,8 @@ export class Reviews {
   async get(id: string): Promise<ReviewSession> {
     return this.storage.serialize(`agent_session:${id}`, async () => {
       const review = await this.read(id);
-      if (!review.finished && (await this.syncDiscussion(review))) await this.save(review);
+      if (!review.finished && (await this.syncDiscussion(review)))
+        saveAgentSession(this.storage.db, review);
       review.commentReads = commentReadSnapshot(this.storage, review.discussionScope!);
       return review;
     });
@@ -124,7 +125,7 @@ export class Reviews {
         });
       }
       if (!review.finished) await this.syncDiscussion(review, review.threads);
-      await this.save(review);
+      saveAgentSession(this.storage.db, review);
       for (const wake of this.listeners) wake();
       return review;
     });
@@ -269,11 +270,6 @@ export class Reviews {
   private async read(id: string): Promise<ReviewSession> {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid review ID");
     return readAgentSession(this.storage.db, id);
-  }
-
-  /** Save counters and delivery observations atomically; snapshots and live comments are separate. */
-  private async save(review: ReviewSession) {
-    saveAgentSession(this.storage.db, review);
   }
 }
 

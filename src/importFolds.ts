@@ -1,5 +1,5 @@
 import type { ChangeContent, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
-import { findImportGroups, type ImportGroup } from "./importGroups";
+import { findImportGroups, type ImportGroup } from "../shared/importGroups";
 import { firstChangeLine } from "../shared/changeFocus";
 import { recordFileTiming } from "./diffMetrics";
 

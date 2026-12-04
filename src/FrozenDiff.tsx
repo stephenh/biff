@@ -33,8 +33,6 @@ export interface FrozenLocation {
 }
 
 interface FrozenDiffProps {
-  onSelectHunk?: (line: ReviewLine) => void;
-  embedded?: boolean;
   frozen: FrozenLocation;
   contents?: FileDiffLoadedFiles;
   loadContents?: FileDiffContentsLoader;
@@ -49,8 +47,7 @@ interface FrozenDiffProps {
 export function FrozenDiff(props: FrozenDiffProps) {
   const frozen = props.frozen;
   const file = frozen.file;
-  const collapseDeleted = useContext(CollapseDeletedContext);
-  const collapseOld = !props.embedded && collapseDeleted;
+  const collapseOld = useContext(CollapseDeletedContext);
   const [expanded, setExpanded] = useState(frozen.expandedImports);
   const [showUnmodified, setShowUnmodified] = useState(frozen.showUnmodified);
   const [error, setError] = useState("");
@@ -212,62 +209,56 @@ export function FrozenDiff(props: FrozenDiffProps) {
   }
 
   return (
-    <aside
-      className="frozen-diff"
-      aria-label={props.embedded ? "Historical hunks" : "Frozen diff"}
-      data-modal-scope={props.embedded ? undefined : true}
-    >
-      {!props.embedded && (
-        <div className="frozen-diff-heading">
-          <ModalHeader
-            title={
-              <span
-                className="frozen-diff-path"
-                title={`${file.name}:${frozen.location.line} (${frozen.location.side === "LEFT" ? "old" : "new"} file)`}
+    <aside className="frozen-diff" aria-label="Frozen diff" data-modal-scope>
+      <div className="frozen-diff-heading">
+        <ModalHeader
+          title={
+            <span
+              className="frozen-diff-path"
+              title={`${file.name}:${frozen.location.line} (${frozen.location.side === "LEFT" ? "old" : "new"} file)`}
+            >
+              Frozen · {file.name}:{frozen.location.line}
+              {frozen.location.side === "LEFT" ? " (old)" : ""}
+            </span>
+          }
+          closeLabel="Close frozen diff"
+          onClose={props.onClose}
+          shortcuts={[
+            ...textSelectionShortcuts,
+            { keys: "Escape", description: "Clear text selection, then close" },
+          ]}
+          actions={
+            <>
+              <button
+                onClick={returnToPin}
+                title="Return to frozen line"
+                aria-label="Return to frozen line"
               >
-                Frozen · {file.name}:{frozen.location.line}
-                {frozen.location.side === "LEFT" ? " (old)" : ""}
-              </span>
-            }
-            closeLabel="Close frozen diff"
-            onClose={props.onClose}
-            shortcuts={[
-              ...textSelectionShortcuts,
-              { keys: "Escape", description: "Clear text selection, then close" },
-            ]}
-            actions={
-              <>
-                <button
-                  onClick={returnToPin}
-                  title="Return to frozen line"
-                  aria-label="Return to frozen line"
-                >
-                  ↩
-                </button>
-                <button onClick={() => scrollLines(-1)} aria-label="Scroll frozen diff up">
-                  ↑
-                </button>
-                <button onClick={() => scrollLines(1)} aria-label="Scroll frozen diff down">
-                  ↓
-                </button>
-                <button
-                  onClick={() => {
-                    if (showUnmodified) pending.current = undefined;
-                    else preserveScroll();
-                    setShowUnmodified((current) => !current);
-                  }}
-                  disabled={file.isPartial && !props.loadContents}
-                  aria-label="Show unmodified lines in frozen diff"
-                  aria-pressed={showUnmodified}
-                  title="Toggle unmodified lines in frozen diff"
-                >
-                  Context
-                </button>
-              </>
-            }
-          />
-        </div>
-      )}
+                ↩
+              </button>
+              <button onClick={() => scrollLines(-1)} aria-label="Scroll frozen diff up">
+                ↑
+              </button>
+              <button onClick={() => scrollLines(1)} aria-label="Scroll frozen diff down">
+                ↓
+              </button>
+              <button
+                onClick={() => {
+                  if (showUnmodified) pending.current = undefined;
+                  else preserveScroll();
+                  setShowUnmodified((current) => !current);
+                }}
+                disabled={file.isPartial && !props.loadContents}
+                aria-label="Show unmodified lines in frozen diff"
+                aria-pressed={showUnmodified}
+                title="Toggle unmodified lines in frozen diff"
+              >
+                Context
+              </button>
+            </>
+          }
+        />
+      </div>
       <ActivityStatus
         label={`Load frozen source · ${file.name}`}
         loading={loading}
@@ -294,14 +285,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
               button.dataset.foldToggle!,
               button.getAttribute("aria-expanded") !== "true",
             );
-            return;
           }
-          if (!props.onSelectHunk || window.getSelection()?.isCollapsed === false) return;
-          const row =
-            origin instanceof Element ? origin.closest<HTMLElement>("[data-line-index]") : null;
-          const location =
-            row && lineLocation(activeDiff.current, Number(row.dataset.lineIndex!.split(",")[0]));
-          if (location) props.onSelectHunk(location);
         }}
       >
         <div className="surface">

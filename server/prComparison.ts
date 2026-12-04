@@ -55,7 +55,7 @@ export async function recordPrHunks(
  * import. Returns undefined for a single-commit view or a diff GitHub truncated, because recording
  * either one would mark the missing hunks as gone.
  */
-export async function classifyPrHunks(
+async function classifyPrHunks(
   github: Pick<GitHub, "contents">,
   pr: string,
   review: Pick<GitHubReview, "pr" | "patch" | "commit">,

@@ -142,8 +142,7 @@ body {
 .activity-slot[data-activity-state="idle"] .activity-toggle {
   opacity: 0.45;
 }
-.activity-slot[data-activity-state="error"] .activity-toggle,
-.activity-slot[data-activity-state="notice"] .activity-toggle {
+.activity-slot[data-activity-state="error"] .activity-toggle {
   color: #f0c77a;
 }
 .activity-slot[data-activity-state="saved"] .activity-toggle {
@@ -159,17 +158,6 @@ body {
   border-radius: 8px;
   background: var(--canvas);
   color: #f0c77a;
-}
-.activity-notice-badge {
-  top: 0;
-  right: -1px;
-  width: 14px;
-  height: 14px;
-  line-height: 14px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--canvas);
-  background: #f0c77a;
 }
 .activity-spinner {
   animation: activity-spin 1s linear infinite;
@@ -355,15 +343,13 @@ button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.primary,
-.button-link {
+.primary {
   color: #f3f2ff;
   border-color: #777be0;
   background: #6266c5;
   box-shadow: inset 0 1px 0 #ffffff14;
 }
-.primary:hover:not(:disabled),
-.button-link:hover {
+.primary:hover:not(:disabled) {
   background: #7175d4;
   border-color: #9296ec;
 }
@@ -1232,17 +1218,6 @@ input[type="range"] {
 diffs-container {
   display: block;
 }
-.collapse-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.collapse-control input {
-  accent-color: var(--accent);
-}
 code,
 pre {
   font-family: var(--biff-code-font);
@@ -1264,25 +1239,6 @@ kbd {
   justify-content: space-between;
   align-items: center;
 }
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  background: #080b11c9;
-  display: grid;
-  place-items: center;
-  padding: 30px;
-}
-.modal {
-  width: min(800px, 100%);
-  max-height: calc(100dvh - 60px);
-  overflow: auto;
-  padding: 28px;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: var(--popover-shadow);
-}
 h1 {
   margin: 0;
   font-size: 26px;
@@ -1299,9 +1255,6 @@ h2 {
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.modal p {
-  color: var(--muted);
-}
 textarea {
   width: 100%;
   height: 38vh;
@@ -1314,12 +1267,6 @@ textarea {
   font-family: var(--biff-code-font);
   font-size: 14px;
   line-height: 1.6;
-}
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 18px;
 }
 @media (max-width: 950px) {
   .brand span,
@@ -1570,14 +1517,6 @@ textarea::placeholder {
 .settings-checkbox input {
   width: auto;
   accent-color: var(--accent);
-}
-.viewer-source {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  color: #a9b4c5;
 }
 .review-page {
   flex: 1;
@@ -2387,13 +2326,6 @@ textarea::placeholder {
   color: var(--muted);
   background: var(--hover);
 }
-.button-link {
-  border-width: 1px;
-  border-style: solid;
-  padding: 9px 16px;
-  border-radius: 6px;
-  text-decoration: none;
-}
 .empty-state,
 .loading-state {
   padding: 48px 24px;
@@ -2463,15 +2395,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
 }
 .pr-summary .unread-thread-trigger {
   margin-left: 6px;
-}
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.panel-heading h2 {
-  margin: 0;
 }
 /* Writing a review uses the same reading scale as its rendered discussion. */
 .review-panel textarea {
@@ -2694,10 +2617,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
   background: transparent;
   color: var(--accent);
 }
-.comment-location-link:hover:not(:disabled) {
-  background: transparent;
-  color: var(--accent);
-}
 .discussion-comment {
   margin-block: 16px;
   padding: 16px;
@@ -2751,13 +2670,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
   padding: 20px 24px 18px;
   border-bottom: 1px solid var(--border);
 }
-.comment-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-height: 24px;
-}
 :is(.comment-overlay, .comment-detail) .modal-header h2 {
   margin: 0;
   font-size: 15px;
@@ -2777,13 +2689,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
 .comment-location > span:first-child {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.comment-line {
-  flex-shrink: 0;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--raised);
-  color: #b8bbc5;
 }
 .comment-outdated {
   color: #f0c77a;
@@ -3356,8 +3261,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
   min-width: 0;
 }
 .file-find-status,
-.file-find-note,
-.file-find-hint {
+.file-find-note {
   color: var(--muted);
   font-size: 12px;
 }

@@ -37,7 +37,6 @@ export interface LogicalHunk {
 
 /** Share identity between approvals, comment anchors, and flags, including non-text review units. */
 export function logicalHunk(db: Database, review: string, change: ChangeIdentity): string {
-  if (change.kind === "file") throw new Error("File completion must be derived from review units");
   const candidates = db
     .query<LogicalHunk, [string, string, string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
@@ -84,7 +83,7 @@ export function hunkIdentity(
 }
 
 /** Keep the existing approval API while storing its evidence on the canonical unit. */
-export function reviewedHunks(db: Database, review: string): ReviewedChange[] {
+function reviewedHunks(db: Database, review: string): ReviewedChange[] {
   return db
     .query<LogicalHunk, [string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND reviewed_at IS NOT NULL ORDER BY rowid",
@@ -131,7 +130,6 @@ export function reviewHunk(
   head: string,
   reviewedAt: string | null,
 ): void {
-  if (change.kind === "file") throw new Error("File completion must be derived from review units");
   const unreviewedAtMs = reviewedAt === null ? Date.now() : null;
   db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL,unreviewed_at_ms=COALESCE(?,unreviewed_at_ms)
     WHERE review_id=? AND path=? AND hash=? AND kind=? AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`).run(
@@ -225,26 +223,6 @@ export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<Rev
   return storage.serialize("review", async () => reviewedHunks(storage.db, reviewId));
 }
 
-/** A whole-file action changes its constituent units, never a separate file approval. */
-export function updateHunkApproval(
-  storage: Storage,
-  reviewId: ReviewId,
-  identity: ChangeIdentity,
-  reviewed: boolean,
-  head: string,
-  blocks: ChangeIdentity[] = [],
-): Promise<ReviewedChange[]> {
-  return updateHunkApprovals(
-    storage,
-    reviewId,
-    (identity.kind === "file" ? blocks : [identity]).map((entry) => ({
-      identity: entry,
-      reviewed,
-    })),
-    head,
-  );
-}
-
 /**
  * Commit a batch of approvals atomically.
  *
@@ -260,7 +238,6 @@ export function updateHunkApprovals(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       for (const change of changes) {
-        if (change.identity.kind === "file") throw new Error("Expected a hunk or metadata unit");
         reviewHunk(
           storage.db,
           reviewId,
@@ -422,21 +399,6 @@ export function needsFollowUpDiff(storage: Storage, reviewId: ReviewId, head: st
     storage.db
       .query(`SELECT id FROM reviews WHERE id=? AND pr_reconciled_head IS NOT ?
     AND EXISTS (SELECT 1 FROM logical_hunks WHERE review_id=reviews.id AND follow_up=1)`)
-      .get(reviewId, head),
-  );
-}
-
-/** A source cursor covers every unit, including unapproved and unflagged hunks. */
-export function needsHunkReconciliation(
-  storage: Storage,
-  reviewId: ReviewId,
-  source: "local" | "pr",
-  head: string,
-): boolean {
-  const column = source === "local" ? "local_reconciled_head" : "pr_reconciled_head";
-  return Boolean(
-    storage.db
-      .query(`SELECT id FROM reviews WHERE id=? AND ${column} IS NOT ?`)
       .get(reviewId, head),
   );
 }

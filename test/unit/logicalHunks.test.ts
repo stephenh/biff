@@ -3,12 +3,12 @@ import { reviewIdentity } from "../../server/reviewStore";
 import { updateDiscussion, readDiscussion } from "../../server/discussionThreads";
 import { followUpHunk, followUps } from "../../server/followUps";
 import {
-  updateHunkApproval,
   hunkApprovals,
   beginHunkReconciliation,
   parsePatchHunks,
   recordLatestHunks,
 } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";

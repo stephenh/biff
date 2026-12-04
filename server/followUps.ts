@@ -6,14 +6,23 @@ import type { ChangeIdentity } from "../shared/progress";
 import type { ReviewId } from "./reviewStore";
 import { invalidateReconciliations } from "./reconciliation";
 
-/** Use the same source-specific presence for sidebar lists and inbox counts. */
-export function readFollowUps(db: Database, review: string, source: "local" | "pr"): FollowUp[] {
+/**
+ * Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`.
+ *
+ * Sidebar lists and inbox counts both read this, so they agree on which flags a source shows.
+ */
+export function followUps(
+  storage: Storage,
+  reviewId: ReviewId,
+  source: "local" | "pr",
+): FollowUp[] {
+  const db = storage.db;
   const head = source === "local" ? "local_head" : "pr_head";
   const hunks: FollowUp[] = db
     .query<LogicalHunk, [string]>(
       `SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND ${head} IS NOT NULL ORDER BY rowid`,
     )
-    .all(review)
+    .all(reviewId)
     .map((row) => ({ ...hunkIdentity(row), type: "hunk", source, head: row[head]! }));
   const threads = db
     .query<
@@ -34,7 +43,7 @@ export function readFollowUps(db: Database, review: string, source: "local" | "p
     COALESCE(p.path,a.path) AS path,COALESCE(p.side,a.side) AS side,COALESCE(p.line,a.line) AS line
     FROM review_threads t JOIN thread_anchors a ON a.id=(SELECT max(id) FROM thread_anchors WHERE thread_id=t.id)
     LEFT JOIN thread_attachments p ON p.thread_id=t.id WHERE t.review_id=? AND t.follow_up=1 ORDER BY t.rowid`)
-    .all(review);
+    .all(reviewId);
   return [
     ...hunks,
     ...threads.map((row): ThreadFollowUp => {
@@ -53,15 +62,6 @@ export function readFollowUps(db: Database, review: string, source: "local" | "p
       };
     }),
   ];
-}
-
-/** Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`. */
-export function followUps(
-  storage: Storage,
-  reviewId: ReviewId,
-  source: "local" | "pr",
-): FollowUp[] {
-  return readFollowUps(storage.db, reviewId, source);
 }
 
 /** Flagging and approving a hunk is one durable operation. */
@@ -131,12 +131,7 @@ export async function reconcileFollowUpThreads(
  *
  * A placeholder has no invented message body. GitHub hydration reuses its thread key and supplies real messages.
  */
-export function flagThread(
-  db: Database,
-  review: string,
-  flag: ThreadFollowUp,
-  enabled: boolean,
-): void {
+function flagThread(db: Database, review: string, flag: ThreadFollowUp, enabled: boolean): void {
   const local = flag.id.startsWith("local:");
   const remoteId = local ? null : Number(flag.id.slice(7));
   let row = local

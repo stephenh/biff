@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
-import { identifyChanges } from "../../src/changeProgress";
+import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import {
   cachedRead,

@@ -1,5 +1,6 @@
 import { reviewIdFor } from "./reviewIds";
-import { hunkApprovals, updateHunkApproval, updateHunkApprovals } from "../../server/logicalHunks";
+import { hunkApprovals, updateHunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { viewedSync } from "../../server/viewedFiles";
 import { recordPullRequest } from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";

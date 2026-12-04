@@ -14,11 +14,7 @@ export interface ViewedSync {
 }
 
 /** Derive completion from current canonical units; the file row stores only remote receipts. */
-export function readViewedSync(
-  db: Database,
-  review: string,
-  path?: string,
-): ViewedSync | undefined {
+function readViewedSync(db: Database, review: string, path?: string): ViewedSync | undefined {
   const row = db
     .query<
       {

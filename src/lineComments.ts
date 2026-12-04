@@ -201,7 +201,7 @@ export function syncLineComments(
 }
 
 /** Compare GitHub file coordinates without confusing old and new sides. */
-export function sameLine(left: ReviewLine, right: ReviewLine): boolean {
+function sameLine(left: ReviewLine, right: ReviewLine): boolean {
   return left.path === right.path && left.line === right.line && left.side === right.side;
 }
 

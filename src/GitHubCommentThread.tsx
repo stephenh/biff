@@ -71,7 +71,6 @@ export function GitHubCommentThread(props: {
       body={draft.comment}
       onBodyChange={draft.setComment}
       stale={false}
-      storageError={draft.error ?? ""}
       onClose={props.onClose}
       onSaveComment={publish}
       onCommentChanged={props.onChanged}
