@@ -7,6 +7,7 @@ import type {
 } from "../shared/types";
 import type { GitHub } from "./github";
 import type { Storage } from "./storage";
+import type { ThreadSync } from "./threadSync";
 import { PrActivity } from "./prActivity";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import { registerReviewChanges, observeReviewChanges, reviewChangesStatus } from "./reviewChanges";
@@ -44,10 +45,9 @@ export class PullRequestReads {
 
   constructor(
     private storage: Storage,
-    private github: Pick<
-      GitHub,
-      "viewerLogin" | "pullRequest" | "status" | "fetchConversation" | "threadSync"
-    >,
+    private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation"> & {
+      threadSync: Pick<ThreadSync, "observe">;
+    },
     private now: () => number = Date.now,
   ) {}
 
@@ -185,13 +185,7 @@ export class PullRequestReads {
     );
     this.failures.delete(alias);
     if (saved !== undefined && discussion.status === "fulfilled") {
-      await this.github.threadSync?.observe(
-        repo,
-        number,
-        discussion.value.inline,
-        undefined,
-        saved,
-      );
+      await this.github.threadSync.observe(repo, number, discussion.value.inline, undefined, saved);
       await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
       const review = findReview(this.storage.db, alias);
       if (review)

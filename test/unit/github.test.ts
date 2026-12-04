@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { GitHub } from "../../server/github";
 import { createApi } from "../../server/api";
 import { Workspaces } from "../../server/workspaces";
@@ -17,10 +17,19 @@ describe("github", () => {
   let github: GitHub;
   let written: unknown[];
   let resolved: boolean;
+  let retryDelays: number[];
   beforeEach(() => {
     written = [];
     resolved = false;
-    github = new GitHub(runFixture);
+    github = new GitHub(runFixture, new Storage());
+    // Record read-retry delays instead of waiting seconds for them.
+    retryDelays = [];
+    spyOn(Bun, "sleep").mockImplementation(async (delay) => {
+      retryDelays.push(Number(delay));
+    });
+  });
+  afterEach(() => {
+    mock.restore();
   });
 
   /** Simulate GitHub at the command boundary without making network writes. */
@@ -28,6 +37,8 @@ describe("github", () => {
     const endpoint = args[2];
     if (endpoint === "graphql") {
       const query = args.find((arg) => arg.startsWith("query="))!;
+      // Saving a conversation records the PR's summary first.
+      if (query.includes("p0: repository")) return trackedFixture(args);
       if (query.includes("reviewThreads(")) {
         if (!args.includes("--paginate") || !args.includes("--slurp"))
           throw new Error("Review threads must include all pages");
@@ -128,10 +139,11 @@ describe("github", () => {
     if (endpoint === `repos/example/project/commits/${commit}`) return "single commit diff";
     if (endpoint.endsWith("/comments?per_page=100"))
       return JSON.stringify([
-        [{ id: 1, body: "First comment" }],
-        [{ id: 2, body: "Second comment" }],
+        [{ id: 1, body: "First comment", user: { login: "author" }, html_url: "" }],
+        [{ id: 2, body: "Second comment", user: { login: "author" }, html_url: "" }],
       ]);
-    if (endpoint.endsWith("/reviews?per_page=100")) return JSON.stringify([[{ id: 3 }]]);
+    if (endpoint.endsWith("/reviews?per_page=100"))
+      return JSON.stringify([[{ id: 3, body: "", user: { login: "author" }, html_url: "" }]]);
     throw new Error(`Unexpected fixture endpoint: ${endpoint}`);
   }
 
@@ -319,7 +331,7 @@ describe("github", () => {
 
   test("full PR context uses the merge base and both renamed paths", async () => {
     // Given a PR whose target branch has advanced beyond its merge base
-    const service = new GitHub(contextFixture);
+    const service = new GitHub(contextFixture, new Storage());
 
     // When a renamed file's omitted context is requested
     const result = await service.contents(
@@ -397,6 +409,7 @@ describe("github", () => {
     // Given a file that exists only at the PR head
     const service = new GitHub(
       fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), "export const added = true;\n"),
+      new Storage(),
     );
 
     // When its full source is loaded
@@ -421,6 +434,7 @@ describe("github", () => {
     // Given a file that exists only at the merge base
     const service = new GitHub(
       fileSourceFixture("export const removed = true;\n", new Error("gh: Not Found (HTTP 404)")),
+      new Storage(),
     );
 
     // When its full source is loaded
@@ -445,6 +459,7 @@ describe("github", () => {
     // Given a successful old-file read and a rate-limited new-file request
     const service = new GitHub(
       fileSourceFixture("before\n", new Error("gh: API rate limit exceeded (HTTP 403)")),
+      new Storage(),
     );
 
     // When full source is requested
@@ -469,6 +484,7 @@ describe("github", () => {
         new Error("gh: Not Found (HTTP 404)"),
         new Error("gh: Not Found (HTTP 404)"),
       ),
+      new Storage(),
     );
 
     // When full source is requested
@@ -488,7 +504,10 @@ describe("github", () => {
 
   test("single-commit source supports an added empty file", async () => {
     // Given a valid empty file added by the selected commit
-    const service = new GitHub(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""));
+    const service = new GitHub(
+      fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""),
+      new Storage(),
+    );
 
     // When source is loaded against that commit's parent
     const contents = await service.contents(
@@ -509,7 +528,7 @@ describe("github", () => {
   });
   test("dashboard activity combines paginated replies with published reviews", async () => {
     // Given paginated discussion and a pending draft review
-    const service = new GitHub(dashboardFixture);
+    const service = new GitHub(dashboardFixture, new Storage());
     await service.dashboard("authored");
 
     // When activity is fetched for the dashboard
@@ -526,7 +545,7 @@ describe("github", () => {
 
   test("dashboard check failures use GitHub's combined check status", async () => {
     // Given GitHub reports a failed check rollup
-    const service = new GitHub(dashboardFixture);
+    const service = new GitHub(dashboardFixture, new Storage());
     await service.dashboard("authored");
 
     // When the dashboard loads status
@@ -542,7 +561,7 @@ describe("github", () => {
     const service = new GitHub(async (args) => {
       searches.push(...args.filter((arg) => arg.startsWith("search=")));
       return dashboardFixture(args);
-    });
+    }, new Storage());
     // When an old dependency queue link loads
     await service.dashboard("dependabot");
     // Then discovery includes all review requests
@@ -555,7 +574,7 @@ describe("github", () => {
     const service = new GitHub(async (args) => {
       searches.push(...args.filter((arg) => arg.startsWith("search=")));
       return dashboardFixture(args);
-    });
+    }, new Storage());
     // When the review queue loads
     await service.dashboard("requested");
     // Then discovery does not exclude dependency updates
@@ -571,7 +590,7 @@ describe("github", () => {
           [{ id: 2, in_reply_to_id: 1, user: { login: "author" }, created_at: "2026-10-19" }],
         ]);
       return dashboardFixture(args);
-    });
+    }, new Storage());
     await service.dashboard("authored");
     const previous = {
       head,
@@ -599,7 +618,7 @@ describe("github", () => {
       const query = args.find((arg) => arg.startsWith("query="));
       if (query) batches.push([...query.matchAll(/p\d+: repository/g)].length);
       return trackedFixture(args);
-    });
+    }, new Storage());
 
     // When refreshing only their explicit repository/number identities
     await service.trackedPullRequests(
@@ -616,7 +635,7 @@ describe("github", () => {
       return args[2] === "graphql"
         ? JSON.stringify({ data: { p0: null } })
         : dashboardFixture(args);
-    });
+    }, new Storage());
 
     // When checking the remembered review
     const result = service.trackedPullRequests(["example/project/12"]);
@@ -627,7 +646,7 @@ describe("github", () => {
 
   test("tracked PRs supply the same cached activity metadata as discovery", async () => {
     // Given a known PR loaded without a discovery search
-    const service = new GitHub(trackedFixture);
+    const service = new GitHub(trackedFixture, new Storage());
     await service.trackedPullRequests(["example/project/12"]);
 
     // When the inbox refreshes its activity
@@ -647,7 +666,7 @@ describe("github", () => {
       };
       result.data.p0.pullRequest.author.login = "dependabot";
       return JSON.stringify(result);
-    });
+    }, new Storage());
 
     // When manually recovering a dependency PR
     const [result] = await service.trackedPullRequests(["example/project/12"]);
@@ -671,7 +690,7 @@ describe("github", () => {
         updatedAt: "2026-10-20T00:00:00Z",
       });
       return JSON.stringify(result);
-    });
+    }, new Storage());
 
     // When refreshing the tracked PR
     const [result] = await service.trackedPullRequests(["example/project/12"]);
@@ -683,7 +702,7 @@ describe("github", () => {
   test("the inline API forwards a stable submission receipt to GitHub", async () => {
     // Given a comment submitted with an idempotency key
     const fixture = publicationFixture();
-    const service = new GitHub(fixture.run);
+    const service = new GitHub(fixture.run, new Storage());
     const storage = new Storage();
     const api = createApi({ github: service, workspaces: new Workspaces(storage), storage });
     const id = "10000000-0000-4000-8000-000000000001";
@@ -715,7 +734,7 @@ describe("github", () => {
     // Given GitHub accepted the reply but its command response was lost
     const fixture = publicationFixture();
     fixture.state.loseResponse = true;
-    const service = new GitHub(fixture.run);
+    const service = new GitHub(fixture.run, new Storage());
     const id = "10000000-0000-4000-8000-000000000002";
     await service.comment("example/project", "12", "Keep this reply", 42, id).catch(() => {});
 
@@ -736,12 +755,18 @@ describe("github", () => {
       side: "RIGHT" as const,
       body: "Already published",
     };
-    await new GitHub(fixture.run).inlineComment("example/project", "12", head, comment, id);
+    await new GitHub(fixture.run, new Storage()).inlineComment(
+      "example/project",
+      "12",
+      head,
+      comment,
+      id,
+    );
     // And the PR receives new commits before the server restarts
     fixture.state.head = base;
 
     // When a fresh service receives a retry of the old submission
-    const recovered = await new GitHub(fixture.run).inlineComment(
+    const recovered = await new GitHub(fixture.run, new Storage()).inlineComment(
       "example/project",
       "12",
       head,
@@ -756,7 +781,7 @@ describe("github", () => {
   test("concurrent retries publish a submission only once", async () => {
     // Given two simultaneous requests with the same receipt
     const fixture = publicationFixture();
-    const service = new GitHub(fixture.run);
+    const service = new GitHub(fixture.run, new Storage());
     const id = "10000000-0000-4000-8000-000000000004";
 
     // When both requests reach the service
@@ -772,7 +797,7 @@ describe("github", () => {
   test("invalid submission IDs are rejected before publication", async () => {
     // Given an invalid receipt supplied by a client
     const fixture = publicationFixture();
-    const service = new GitHub(fixture.run);
+    const service = new GitHub(fixture.run, new Storage());
 
     // When it is used to publish a reply
     const result = service.comment("example/project", "12", "Do not publish", 42, "invalid");
@@ -783,7 +808,7 @@ describe("github", () => {
 
   test("dashboard approval names include only reviewers whose current decision is approved", async () => {
     // Given current approvals, changed decisions, dismissed reviews, and a deleted reviewer
-    const service = new GitHub(dashboardFixture);
+    const service = new GitHub(dashboardFixture, new Storage());
     await service.dashboard("requested");
 
     // When the inbox loads approval metadata
@@ -795,7 +820,7 @@ describe("github", () => {
 
   test("retained PRs keep approver names after their review request disappears", async () => {
     // Given a known PR refreshed by identity instead of review-request discovery
-    const service = new GitHub(trackedFixture);
+    const service = new GitHub(trackedFixture, new Storage());
     await service.trackedPullRequests(["example/project/12"]);
 
     // When its inbox activity loads
@@ -807,7 +832,7 @@ describe("github", () => {
 
   test("fresh approval decisions replace cached approvers even when discussion is unchanged", async () => {
     // Given an unchanged conversation with a stale approval list
-    const service = new GitHub(dashboardFixture);
+    const service = new GitHub(dashboardFixture, new Storage());
     await service.dashboard("requested");
     const previous = {
       head,
@@ -849,7 +874,7 @@ describe("github", () => {
         nodes: [{ requestedReviewer: { login: "someone-else" } }],
       };
       return JSON.stringify(response);
-    });
+    }, new Storage());
     await service.trackedPullRequests(["example/project/12"]);
 
     // When old conversation events are reused alongside fresh request metadata
@@ -881,7 +906,7 @@ describe("github", () => {
         nodes: [{ requestedReviewer: { login: "me" } }],
       };
       return JSON.stringify(response);
-    });
+    }, new Storage());
     await service.trackedPullRequests(["example/project/12"]);
 
     // When activity is assembled from the current GitHub state
@@ -897,7 +922,7 @@ describe("github", () => {
       if (args[2].endsWith("/comments?per_page=100"))
         return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
       throw new Error("Unexpected mutation");
-    });
+    }, new Storage());
 
     // When the authenticated user tries editing it
     const result = service.changeComment("example/project", "12", 1, "inline", "Replacement");
@@ -913,7 +938,7 @@ describe("github", () => {
       if (args[2].endsWith("/comments?per_page=100"))
         return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
       throw new Error("Unexpected mutation");
-    });
+    }, new Storage());
 
     // When the authenticated user tries deleting it
     const result = service.changeComment("example/project", "12", 1, "general");
@@ -929,7 +954,7 @@ describe("github", () => {
       if (!options?.env?.GODEBUG.split(",").includes("http2client=0"))
         throw new Error("stream error: stream ID 1; CANCEL; received from peer");
       return JSON.stringify({ head: { sha: head } });
-    });
+    }, new Storage());
 
     // When loading the PR through the normal adapter
     const pr = await service.pullRequest("example/project", "12");
@@ -959,7 +984,7 @@ describe("github", () => {
       if (args[2] === "repos/example/project/pulls/12")
         return JSON.stringify({ head: { sha: head } });
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When publishing through the retry-safe review operation
     await service.submitReview(
@@ -977,7 +1002,7 @@ describe("github", () => {
     // Given an unavailable GitHub connection
     const service = new GitHub(async () => {
       throw new Error("stream error: stream ID 1; CANCEL; received from peer");
-    });
+    }, new Storage());
 
     // When a review cannot be checked or published
     const result = service.submitReview(
@@ -1017,7 +1042,7 @@ describe("github", () => {
           ],
         ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When retrying the older summary-free attempt under its original submission ID
     const receipt = await service.submitReview(
@@ -1055,7 +1080,7 @@ describe("github", () => {
           ],
         ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When looking for a receipt for the unsent summary and those comments
     const receipt = await service.submittedReview(
@@ -1093,7 +1118,7 @@ describe("github", () => {
           ],
         ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When checking whether the edited comment was published
     const receipt = await service.submittedReview(
@@ -1137,7 +1162,7 @@ describe("github", () => {
           ],
         ]);
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When checking an approval containing those same words
     const receipt = await service.submittedReview(
@@ -1168,7 +1193,7 @@ describe("github", () => {
       if (args[2] === "repos/example/project/pulls/12")
         return JSON.stringify({ head: { sha: head } });
       throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
+    }, new Storage());
 
     // When publication is interrupted
     await service
@@ -1186,7 +1211,7 @@ describe("github", () => {
   test("the authenticated identity stays fixed until a new server instance resolves it", async () => {
     // Given the identity resolved at startup
     let login = "first-account";
-    const service = new GitHub(async () => JSON.stringify({ login }));
+    const service = new GitHub(async () => JSON.stringify({ login }), new Storage());
     await service.viewerLogin();
 
     // When gh's selected account changes before the server restarts
@@ -1198,7 +1223,10 @@ describe("github", () => {
 
   test("a new server instance resolves the current gh account", async () => {
     // Given the account selected by gh before startup
-    const service = new GitHub(async () => JSON.stringify({ login: "current-account" }));
+    const service = new GitHub(
+      async () => JSON.stringify({ login: "current-account" }),
+      new Storage(),
+    );
 
     // When startup resolves the authenticated identity
     const login = await service.viewerLogin();
@@ -1209,7 +1237,7 @@ describe("github", () => {
 
   test("PR header status includes personal approval before all required reviews are complete", async () => {
     // Given my current approval, another pending review, and failing checks
-    const service = new GitHub(statusFixture("APPROVED", "FAILURE"));
+    const service = new GitHub(statusFixture("APPROVED", "FAILURE"), new Storage());
 
     // When a PR is opened directly without first loading the queue
     const status = await service.status("example/project", "12");
@@ -1229,7 +1257,7 @@ describe("github", () => {
 
   test("another reviewer's approval does not count as my approval", async () => {
     // Given my earlier approval was replaced with requested changes
-    const service = new GitHub(statusFixture("CHANGES_REQUESTED", "SUCCESS"));
+    const service = new GitHub(statusFixture("CHANGES_REQUESTED", "SUCCESS"), new Storage());
 
     // When the current status is read
     const status = await service.status("example/project", "12");
@@ -1240,7 +1268,7 @@ describe("github", () => {
 
   test("the PR status lookup returns normalized indicators without loading the diff", async () => {
     // Given a standalone status lookup and no inbox or diff fixture
-    const service = new GitHub(statusFixture("APPROVED", "ERROR"));
+    const service = new GitHub(statusFixture("APPROVED", "ERROR"), new Storage());
 
     // When the header's status is read from GitHub
     const status = await service.status("example/project", "12");
@@ -1260,10 +1288,12 @@ describe("github", () => {
 
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {
     // Given GitHub could not read status
-    const service = new GitHub(async (args) =>
-      args[2] === "user"
-        ? JSON.stringify({ login: "me" })
-        : JSON.stringify({ errors: [{ message: "Status unavailable" }] }),
+    const service = new GitHub(
+      async (args) =>
+        args[2] === "user"
+          ? JSON.stringify({ login: "me" })
+          : JSON.stringify({ errors: [{ message: "Status unavailable" }] }),
+      new Storage(),
     );
 
     // When the header requests status
@@ -1292,7 +1322,7 @@ describe("github", () => {
           !body.reviewers.some((login) => login.toLowerCase() === reviewer.login.toLowerCase()),
       );
       return JSON.stringify(remote);
-    });
+    }, new Storage());
 
     // When I remove my outstanding request
     await service.removeReviewRequest("example/project", "12");
@@ -1313,7 +1343,7 @@ describe("github", () => {
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
         : JSON.stringify({ state: "open", requested_reviewers: [{ login: "other" }] });
-    });
+    }, new Storage());
 
     // When archive retries the removal
     const result = service.removeReviewRequest("example/project", "12");
@@ -1329,7 +1359,7 @@ describe("github", () => {
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
         : JSON.stringify({ state: "closed", requested_reviewers: [{ login: "me" }] });
-    });
+    }, new Storage());
 
     // When the closed PR is archived
     const result = service.removeReviewRequest("example/project", "12");
@@ -1345,7 +1375,7 @@ describe("github", () => {
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
         : JSON.stringify({ state: "open", requested_reviewers: [{ login: "me" }] });
-    });
+    }, new Storage());
 
     // When archive attempts the removal
     const result = service.removeReviewRequest("example/project", "12");
@@ -1356,7 +1386,7 @@ describe("github", () => {
 
   test("direct PR status distinguishes a re-review request from my earlier approval", async () => {
     // Given my approval and a newly outstanding request with different login casing
-    const service = new GitHub(statusFixture("APPROVED", "SUCCESS", true));
+    const service = new GitHub(statusFixture("APPROVED", "SUCCESS", true), new Storage());
 
     // When the PR is opened without first visiting the inbox
     const status = await service.status("example/project", "12");
@@ -1371,7 +1401,7 @@ describe("github", () => {
 
   test("an initial review request is not labeled as a re-review", async () => {
     // Given my first outstanding request and only another reviewer's approval
-    const service = new GitHub(statusFixture("COMMENTED", "SUCCESS", true));
+    const service = new GitHub(statusFixture("COMMENTED", "SUCCESS", true), new Storage());
 
     // When reading PR status
     const status = await service.status("example/project", "12");
@@ -1386,7 +1416,7 @@ describe("github", () => {
 
   test("direct PR status identifies my requested changes beside someone else's approval", async () => {
     // Given my change request and another reviewer's current approval
-    const service = new GitHub(statusFixture("CHANGES_REQUESTED", "SUCCESS"));
+    const service = new GitHub(statusFixture("CHANGES_REQUESTED", "SUCCESS"), new Storage());
 
     // When the PR header loads its status directly
     const status = await service.status("example/project", "12");
@@ -1420,7 +1450,7 @@ describe("github", () => {
           },
         },
       });
-    });
+    }, new Storage());
     // When the queue is discovered
     const prs = await service.dashboard("authored");
     // Then all four pages are represented, but older matching PRs are not scanned
@@ -1445,7 +1475,7 @@ describe("github", () => {
           },
         },
       });
-    });
+    }, new Storage());
     // When both pages load
     const prs = await service.dashboard("authored");
     // Then the same PR appears only once
@@ -1455,14 +1485,10 @@ describe("github", () => {
   test("a transient gateway failure retries a safe read before returning an error", async () => {
     // Given one failed read followed by successful GitHub metadata
     let attempts = 0;
-    const service = new GitHub(
-      async () => {
-        if (++attempts === 1) throw new Error("gh: HTTP 502");
-        return JSON.stringify({ head: { sha: head } });
-      },
-      undefined,
-      async () => {},
-    );
+    const service = new GitHub(async () => {
+      if (++attempts === 1) throw new Error("gh: HTTP 502");
+      return JSON.stringify({ head: { sha: head } });
+    }, new Storage());
     // When loading the PR
     const pr = await service.pullRequest("example/project", "12");
     // Then the caller receives the real metadata instead of a transient outage
@@ -1471,31 +1497,20 @@ describe("github", () => {
 
   test("server retries use increasing delays rather than immediate repeated calls", async () => {
     // Given a persistently unavailable read endpoint
-    const delays: number[] = [];
-    const service = new GitHub(
-      async () => {
-        throw new Error("gh: HTTP 502");
-      },
-      undefined,
-      async (delay) => {
-        delays.push(delay);
-      },
-    );
+    const service = new GitHub(async () => {
+      throw new Error("gh: HTTP 502");
+    }, new Storage());
     // When the bounded retry budget is exhausted
     await service.pullRequest("example/project", "12").catch(() => undefined);
     // Then retry delays grow while retaining a small jitter allowance
-    expect(delays.map((delay) => Math.floor(delay / 1000))).toEqual([1, 2]);
+    expect(retryDelays.map((delay) => Math.floor(delay / 1000))).toEqual([1, 2]);
   });
 
   test("persistent gateway failures name the operation after three attempts", async () => {
     // Given GitHub fails every attempt
-    const service = new GitHub(
-      async () => {
-        throw new Error("gh: HTTP 502");
-      },
-      undefined,
-      async () => {},
-    );
+    const service = new GitHub(async () => {
+      throw new Error("gh: HTTP 502");
+    }, new Storage());
     // When the read cannot recover
     const result = service.pullRequest("example/project", "12");
     // Then failure keeps useful operation context rather than only gh's raw error
@@ -1507,14 +1522,10 @@ describe("github", () => {
   test("permission failures are not retried as transient outages", async () => {
     // Given an authenticated request without repository permission
     let attempts = 0;
-    const service = new GitHub(
-      async () => {
-        attempts++;
-        throw new Error("gh: Forbidden (HTTP 403)");
-      },
-      undefined,
-      async () => {},
-    );
+    const service = new GitHub(async () => {
+      attempts++;
+      throw new Error("gh: Forbidden (HTTP 403)");
+    }, new Storage());
     // When the PR is requested
     await service.pullRequest("example/project", "12").catch(() => undefined);
     // Then only one request is made
@@ -1524,15 +1535,11 @@ describe("github", () => {
   test("a gateway error never automatically repeats a comment publication", async () => {
     // Given GitHub may have accepted a comment before its gateway failed
     let writes = 0;
-    const service = new GitHub(
-      async (args, options) => {
-        if (!options?.input) throw new Error("Unexpected read");
-        writes++;
-        throw new Error("gh: HTTP 502");
-      },
-      undefined,
-      async () => {},
-    );
+    const service = new GitHub(async (args, options) => {
+      if (!options?.input) throw new Error("Unexpected read");
+      writes++;
+      throw new Error("gh: HTTP 502");
+    }, new Storage());
     // When publication returns an uncertain failure
     await service.comment("example/project", "12", "Please check this").catch(() => undefined);
     // Then read-retry policy does not duplicate the write

@@ -28,7 +28,7 @@ describe("activeTime", () => {
       workspaces: new Workspaces(storage),
       github: new GitHub(async (args) => {
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-      }),
+      }, storage),
     };
     api = createApi(services);
     // Procedures validate input exactly as over HTTP; the outbox tests below still go through fetch.

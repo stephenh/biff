@@ -8,6 +8,7 @@ import {
 import { reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
+import type { ThreadSync } from "./threadSync";
 import { randomUUID } from "node:crypto";
 import type {
   InboxAction,
@@ -48,7 +49,7 @@ interface Source {
     head: string,
   ): Promise<{ patch: string; commits: string[] }>;
   removeReviewRequest?(repo: string, number: string): Promise<void>;
-  syncThreads?(repo: string, number: string): Promise<void>;
+  threadSync?: Pick<ThreadSync, "refresh">;
 }
 interface StoredPR {
   id: string;
@@ -581,7 +582,7 @@ export class Inbox {
       })();
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
     if (needsReviewChangesBaseline(this.db, id) && this.tracked(id)?.state === "OPEN") {
-      await this.source.syncThreads?.(row.repository.nameWithOwner, String(row.number));
+      await this.source.threadSync?.refresh(row.repository.nameWithOwner, String(row.number));
     }
   }
 

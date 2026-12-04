@@ -20,6 +20,7 @@ import {
 } from "../../server/reviewReconciliation";
 import type { HunkComparison } from "../../shared/hunkHistory";
 import { createCaller } from "../../server/trpc/router";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("seenHunks", () => {
   let storage: Storage;
@@ -178,7 +179,11 @@ describe("seenHunks", () => {
       await reconcile("first", comparison);
     });
     const caller = createCaller({
-      services: { storage, workspaces: new Workspaces(storage), github: new GitHub() },
+      services: {
+        storage,
+        workspaces: new Workspaces(storage),
+        github: new GitHub(offlineGitHub, storage),
+      },
     });
     const pending = caller.review.seeHunk({
       review: { repo: "example/repo", number: 1 },

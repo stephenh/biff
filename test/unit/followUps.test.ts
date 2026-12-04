@@ -24,6 +24,7 @@ import type { ChangeIdentity } from "../../shared/progress";
 import type { LocalReview } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussion";
 import { createCaller } from "../../server/trpc/router";
+import { offlineGitHub } from "./offlineGitHub";
 
 const patch =
   "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
@@ -35,7 +36,7 @@ describe("followUps", () => {
     try {
       const caller = createCaller({
         services: {
-          github: new GitHub(undefined, storage),
+          github: new GitHub(offlineGitHub, storage),
           workspaces: new Workspaces(storage),
           storage,
         },

@@ -236,7 +236,7 @@ describe("localPrLinks", () => {
       if (args[2].includes("/commits?")) return JSON.stringify([[{ sha: head }]]);
       if (args[2].includes("/compare/")) return snapshot.patch;
       throw new Error(`Unexpected GitHub fixture request: ${args.join(" ")}`);
-    });
+    }, storage);
     const api = createApi({ storage, workspaces, github, localPrLinks: links });
 
     try {

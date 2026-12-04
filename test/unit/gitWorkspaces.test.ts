@@ -12,6 +12,7 @@ import { AgentSessions } from "../../server/agentSessions";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("gitWorkspaces", () => {
   let directory: string;
@@ -359,7 +360,7 @@ describe("gitWorkspaces", () => {
         storage,
         workspaces,
         agentSessions: new AgentSessions(storage),
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
       },
     });
     // When an agent starts its default review
@@ -373,7 +374,9 @@ describe("gitWorkspaces", () => {
     await featureCommit();
     const workspace = await workspaces.add(repo);
     const review = await workspaces.review(workspace.id, "HEAD");
-    const caller = createCaller({ services: { storage, workspaces, github: new GitHub() } });
+    const caller = createCaller({
+      services: { storage, workspaces, github: new GitHub(offlineGitHub, storage) },
+    });
     // When its progress is read
     const approvals = caller.review.approvals({
       review: { workspace: workspace.id, id: review.progressScope! },
@@ -439,7 +442,7 @@ describe("gitWorkspaces", () => {
         storage,
         workspaces,
         agentSessions: new AgentSessions(storage),
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
       },
     });
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
@@ -559,7 +562,7 @@ describe("gitWorkspaces", () => {
         storage,
         workspaces,
         agentSessions: new AgentSessions(storage),
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
       },
     });
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
@@ -634,7 +637,7 @@ describe("gitWorkspaces", () => {
     await runCommand(["git", "init", "--initial-branch=main"], { cwd: unborn });
     await writeFile(join(unborn, "new.ts"), "new\n");
     const workspace = await workspaces.add(unborn);
-    const api = createApi({ storage, workspaces, github: new GitHub() });
+    const api = createApi({ storage, workspaces, github: new GitHub(offlineGitHub, storage) });
     const review = await apiClient(api, "http://localhost").workspaces.review.query({
       id: workspace.id,
     });
@@ -679,7 +682,7 @@ describe("gitWorkspaces", () => {
         storage,
         workspaces,
         agentSessions: new AgentSessions(storage),
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
       },
     });
     const first = await caller.agentReview.start({ path: repo, agentSession: "history" });

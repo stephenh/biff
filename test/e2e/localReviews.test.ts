@@ -11,6 +11,7 @@ import { runCommand } from "../../server/commands";
 import type { ReviewSession } from "../../shared/reviewSession";
 import { forwardReview, type FeedbackPrompt } from "../../integrations/feedback";
 import { biffClient } from "../../bin/client";
+import { offlineGitHub } from "../unit/offlineGitHub";
 
 describe("localReviews", () => {
   let directory: string;
@@ -39,7 +40,7 @@ describe("localReviews", () => {
     const api = createApi({
       agentSessions: sessions,
       workspaces,
-      github: new GitHub(undefined, storage),
+      github: new GitHub(offlineGitHub, storage),
       storage,
     });
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, fetch: api });

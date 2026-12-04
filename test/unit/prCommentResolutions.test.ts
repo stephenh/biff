@@ -41,7 +41,7 @@ describe("prCommentResolutions", () => {
           { data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } },
         ]);
       return JSON.stringify([args[2].includes("/issues/1/comments") ? comments : []]);
-    });
+    }, storage);
     const prReads = new PullRequestReads(storage, github);
     api = createApi({ github, storage, workspaces: new Workspaces(storage), prReads });
     // Resolution writes still go over HTTP; the saved conversation is read through its procedure.

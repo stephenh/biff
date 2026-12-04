@@ -4,6 +4,7 @@ import { GitHub } from "../../server/github";
 import { Inbox } from "../../server/inbox";
 import { Storage } from "../../server/storage";
 import { Workspaces } from "../../server/workspaces";
+import { offlineGitHub } from "./offlineGitHub";
 
 const publicOrigin = "https://biff.draconian.app";
 
@@ -14,7 +15,7 @@ describe("api", () => {
 
   beforeEach(() => {
     storage = new Storage();
-    const github = new GitHub(undefined, storage);
+    const github = new GitHub(offlineGitHub, storage);
     inbox = new Inbox(storage, "me", github);
     services = { github, inbox, workspaces: new Workspaces(storage), storage };
   });

@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createApi } from "./api";
 import { GitHub } from "./github";
+import { runCommand } from "./commands";
 import { Workspaces } from "./workspaces";
 import { AgentSessions } from "./agentSessions";
 import { Inbox } from "./inbox";
@@ -15,7 +16,7 @@ const data =
   join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "biff");
 const dist = resolve(import.meta.dir, "../dist");
 const storage = new Storage(join(data, "inbox.sqlite"));
-const github = new GitHub(undefined, storage);
+const github = new GitHub(runCommand, storage);
 const viewer = await github.viewerLogin();
 const inbox = new Inbox(storage, viewer, github);
 inbox.start();

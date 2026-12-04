@@ -175,7 +175,7 @@ export const prCommentProcedures = {
       const receipt = input.submissionId
         ? await github.submittedComment(repo, number, input.submissionId)
         : undefined;
-      if (!receipt && github.threadSync && comment.id) {
+      if (!receipt && comment.id) {
         // Admission is independent of GitHub publication, including callers without a prior draft save.
         await github.threadSync.saveDraft(repo, number, submission, true);
         const current = await github.review(repo, number, "all");
@@ -185,7 +185,7 @@ export const prCommentProcedures = {
 
       const posted =
         receipt ?? (await github.inlineComment(repo, number, head, comment, input.submissionId));
-      await github.threadSync?.observe(repo, number, [posted], comment.id);
+      await github.threadSync.observe(repo, number, [posted], comment.id);
       const storage = options.ctx.services.storage;
       return {
         ...posted,
@@ -261,13 +261,7 @@ export const prCommentProcedures = {
     )
     .mutation((options): Promise<CommentAttachment> => {
       const input = options.input;
-      const threadSync = options.ctx.services.github.threadSync;
-      if (!threadSync)
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "Thread attachments are unavailable",
-        });
-      return threadSync.reanchor(
+      return options.ctx.services.github.threadSync.reanchor(
         input.pr.repo,
         String(input.pr.number),
         input.githubId,

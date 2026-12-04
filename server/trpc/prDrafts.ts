@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { TRPCError } from "@trpc/server";
 import type { DiscussionComment, ReviewDraft, ReviewSubmission } from "../../shared/types";
 import { PrActivity } from "../prActivity";
 import { registerReviewChanges } from "../reviewChanges";
@@ -43,7 +42,7 @@ export const prDraftProcedures = {
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
       if (reviewReconciliation(storage, alias)?.state !== "running")
-        await options.ctx.services.github.syncThreads(
+        await options.ctx.services.github.threadSync.refresh(
           options.input.pr.repo,
           String(options.input.pr.number),
         );
@@ -66,19 +65,13 @@ export const prDraftProcedures = {
     )
     .mutation((options): Promise<ReviewDraft> => {
       const input = options.input;
-      const threadSync = options.ctx.services.github.threadSync;
-      if (!threadSync)
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "Review drafts are unavailable",
-        });
       const draft: ReviewDraft = {
         commitId: input.commitId,
         body: input.body,
         comments: input.comments,
         version: input.version,
       };
-      return threadSync.saveDraft(
+      return options.ctx.services.github.threadSync.saveDraft(
         input.pr.repo,
         String(input.pr.number),
         draft,
@@ -137,7 +130,7 @@ export const prDraftProcedures = {
         );
 
       // Save line comments first and follow them to the current head, so a rejected review keeps them.
-      if (!receipt && github.threadSync && submission.comments.length) {
+      if (!receipt && submission.comments.length) {
         await github.threadSync.saveDraft(repo, number, submission, true);
         const current = await github.review(repo, number, "all");
         if (

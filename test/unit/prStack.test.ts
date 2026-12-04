@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { stackPosition, type StackPullRequest } from "../../server/prStack";
 import { GitHub } from "../../server/github";
+import { Storage } from "../../server/storage";
 
 describe("prStack", () => {
   test("numbers the middle of a stack from the bottom regardless of API ordering", () => {
@@ -63,7 +64,7 @@ describe("prStack", () => {
       )
         throw new Error("Expected paginated open PRs");
       return JSON.stringify([[pull(10, "main", "first")], [pull(20, "first", "second")]]);
-    });
+    }, new Storage());
     // When the bottom PR's stack is loaded
     const result = await github.stack("example/project", "10");
     // Then the later page contributes to the total

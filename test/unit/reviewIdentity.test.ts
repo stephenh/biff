@@ -46,7 +46,7 @@ describe("reviewIdentity", () => {
     remote = await workspaces.bookmarkReview(id, "feature");
     state = "open";
     targetTip = undefined;
-    api = createApi({ workspaces, storage, github: new GitHub(githubFixture) });
+    api = createApi({ workspaces, storage, github: new GitHub(githubFixture, storage) });
   });
 
   afterEach(async () => {
@@ -87,7 +87,9 @@ describe("reviewIdentity", () => {
     return apiClient(api);
   }
   function caller() {
-    return createCaller({ services: { workspaces, storage, github: new GitHub(githubFixture) } });
+    return createCaller({
+      services: { workspaces, storage, github: new GitHub(githubFixture, storage) },
+    });
   }
 
   /** Name a snapshot's local review for typed procedures. */

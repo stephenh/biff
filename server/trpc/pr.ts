@@ -70,13 +70,13 @@ export const prRouter = router({
           { head: review.pr.head.sha, base: review.pr.base.sha },
           files,
           async (reporter) => {
-            await services.github.syncThreads(repo, number, review);
+            await services.github.threadSync.refresh(repo, number, review);
             await viewedSync.prepare(repo, number, review, reporter);
           },
         );
         return { ...review, reconciliation: true };
       }
-      if (review.commit === "all") await services.github.syncThreads(repo, number, review);
+      if (review.commit === "all") await services.github.threadSync.refresh(repo, number, review);
       return review;
     }),
 
