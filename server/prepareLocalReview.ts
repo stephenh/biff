@@ -7,6 +7,7 @@ import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./l
 import { acceptSnapshot } from "./reviewSnapshots";
 import { startReviewReconciliation } from "./reviewReconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 /** Attach the shared durable review lifetime and PR comparison to a local or agent snapshot. */
 export async function prepareLocalReview(
@@ -19,14 +20,14 @@ export async function prepareLocalReview(
   let identity = await localReview(storage, snapshot);
   const reconciliation = beginHunkReconciliation(storage, identity.id, "local");
   if (identity.pr) {
-    const [owner, repo, number] = identity.pr.split("/");
-    const pr = await github.pullRequest(`${owner}/${repo}`, number);
+    const { repo, number } = parsePrAlias(identity.pr);
+    const pr = await github.pullRequest(repo, number);
     if (pr.state === "closed") {
       await closeReview(storage, identity.id);
       identity = await localReview(storage, snapshot);
     } else if (workspaces && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.
-      const base = await github.mergeBase(`${owner}/${repo}`, pr.base.sha, pr.head.sha);
+      const base = await github.mergeBase(repo, pr.base.sha, pr.head.sha);
       snapshot = await workspaces.bookmarkReview(
         snapshot.workspace.id,
         snapshot.bookmark,

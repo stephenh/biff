@@ -11,6 +11,7 @@ import type {
 import { commentReadSnapshot } from "./reviewStore";
 import { findReview } from "./reviewStore";
 import type { Storage } from "./storage";
+import { prAlias } from "../shared/reviewAlias";
 
 export interface ActivitySnapshot extends PullActivity {
   conversation?: Conversation;
@@ -57,7 +58,7 @@ export class PrActivity {
       ON CONFLICT(id) DO UPDATE SET number=excluded.number, title=excluded.title, url=excluded.url, repository=excluded.repository,
         author=excluded.author, is_draft=excluded.is_draft, updated_at=excluded.updated_at, created_at=excluded.created_at`)
       .run(
-        `${pr.repository.nameWithOwner.toLowerCase()}/${pr.number}`,
+        prAlias(pr.repository.nameWithOwner, pr.number),
         pr.number,
         pr.title,
         pr.url,
@@ -71,7 +72,7 @@ export class PrActivity {
 
   /** Store the full overview without changing discussion, receipts, or inbox ownership. */
   metadata(repo: string, pr: PullRequest, at = Date.now()): void {
-    const id = `${repo.toLowerCase()}/${pr.number}`;
+    const id = prAlias(repo, pr.number);
     const saved = this.db
       .query<{ updated_at: string; created_at: string | null }, [string]>(
         "SELECT updated_at,created_at FROM prs WHERE id=?",

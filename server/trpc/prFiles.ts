@@ -5,6 +5,7 @@ import { PullRequestRef } from "./refs";
 import { PathOrRevision } from "./schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ViewedFiles } from "../../shared/types";
+import { reviewAlias } from "../../shared/reviewAlias";
 
 /** Procedures for one GitHub PR's files and Viewed flags. */
 export const prFileProcedures = {
@@ -39,9 +40,8 @@ export const prFileProcedures = {
     .query(async (options): Promise<ViewedFiles> => {
       const input = options.input;
       return (
-        options.ctx.services.githubViewedSync?.status(
-          `${input.pr.repo.toLowerCase()}/${input.pr.number}`,
-        ) ?? (await options.ctx.services.github.viewedFiles(input.pr.repo, String(input.pr.number)))
+        options.ctx.services.githubViewedSync?.status(reviewAlias(input.pr)) ??
+        (await options.ctx.services.github.viewedFiles(input.pr.repo, String(input.pr.number)))
       );
     }),
 
@@ -55,8 +55,8 @@ export const prFileProcedures = {
           code: "PRECONDITION_FAILED",
           message: "GitHub Viewed sync is unavailable",
         });
-      const pr = `${options.input.pr.repo.toLowerCase()}/${options.input.pr.number}`;
-      await sync.retry(pr);
-      return sync.status(pr);
+      const alias = reviewAlias(options.input.pr);
+      await sync.retry(alias);
+      return sync.status(alias);
     }),
 };

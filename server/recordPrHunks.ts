@@ -12,6 +12,7 @@ import type { ReconciliationReporter } from "./reviewReconciliation";
 import { captureHunkTexts } from "../shared/hunkText";
 import { needsHunkHistory } from "./hunkHistory";
 import { findReview } from "./reviewStore";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 /**
  * Classify a complete PR diff, then record its hunks as the latest PR hunks.
@@ -42,8 +43,8 @@ export async function recordPrHunks(
   if (!hunks) return false;
 
   // Import sources take seconds to download; a push in the meantime makes this diff stale.
-  const [owner, name, number] = pr.split("/");
-  const latest = await github.pullRequest(`${owner}/${name}`, number);
+  const { repo, number } = parsePrAlias(pr);
+  const latest = await github.pullRequest(repo, number);
   if (latest.head.sha !== head || latest.base.sha !== base) return false;
   return recordLatestHunks(storage, reviewId, hunks, head, "pr", token, base);
 }
@@ -71,8 +72,7 @@ async function classifyPrHunks(
   const blocks = await identifyChanges(files);
   const metadata = await identifyMetadata(files, head);
   const texts = captureHunkTexts(files, blocks, metadata);
-  const [owner, name, number] = pr.split("/");
-  const repo = `${owner}/${name}`;
+  const { repo, number } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
   let cursor = 0;
 

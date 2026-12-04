@@ -32,6 +32,7 @@ import {
   acknowledgeReviewChanges,
   type ReviewChangesReceipt,
 } from "./reviewChanges";
+import { prAlias, parsePrAlias } from "../shared/reviewAlias";
 
 interface Source {
   dashboard(view: string): Promise<PullRequestSummary[]>;
@@ -219,7 +220,7 @@ export class Inbox {
   /** Remember a URL-opened PR without treating navigation as Restore or Mark read. */
   async track(repo: string, number: string): Promise<void> {
     if (!this.source.trackedPullRequests) throw new Error("Tracked PR lookup is unavailable");
-    const [result] = await this.source.trackedPullRequests([`${repo.toLowerCase()}/${number}`]);
+    const [result] = await this.source.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => {
       this.saveSummary(result.pr);
@@ -401,8 +402,8 @@ export class Inbox {
     this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
     this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(id);
     try {
-      const [owner, repo, number] = id.split("/");
-      await this.source.removeReviewRequest(`${owner}/${repo}`, number);
+      const { repo, number } = parsePrAlias(id);
+      await this.source.removeReviewRequest(repo, number);
       return this.db.transaction(() => {
         // Persist the absent request as the baseline for detecting a later re-request, even after restart.
         this.db.query("UPDATE prs SET review_requested=0 WHERE id=?").run(id);
@@ -745,5 +746,5 @@ export class Inbox {
 
 /** One PR shares personal state across both queues and repository-name casing. */
 function prId(pr: PullRequestSummary) {
-  return `${pr.repository.nameWithOwner.toLowerCase()}/${pr.number}`;
+  return prAlias(pr.repository.nameWithOwner, pr.number);
 }

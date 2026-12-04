@@ -15,6 +15,7 @@ import { conversationActivity } from "../shared/commentActivity";
 import { reconcileFollowUpThreads } from "./followUps";
 import { invalidateSinceReview } from "./sinceReview";
 import { findReview } from "./reviewStore";
+import { prAlias } from "../shared/reviewAlias";
 
 /** Each cached PR projection and the snapshot type it serves. */
 export interface CachedSnapshots {
@@ -58,10 +59,10 @@ export class PullRequestReads {
     force = false,
   ): Promise<CachedRead<CachedSnapshots[R]>> {
     const viewer = await this.github.viewerLogin();
-    const pr = `${repo.toLowerCase()}/${number}`;
-    const row = this.storage.db.query<Row, [string]>("SELECT * FROM prs WHERE id=?").get(pr);
+    const alias = prAlias(repo, number);
+    const row = this.storage.db.query<Row, [string]>("SELECT * FROM prs WHERE id=?").get(alias);
     const activities = new PrActivity(this.storage.db);
-    const failure = this.failures.get(pr);
+    const failure = this.failures.get(alias);
     const sameViewer =
       (resource === "status" ? row?.status_viewer : row?.conversation_viewer)?.toLowerCase() ===
       viewer.toLowerCase();
@@ -75,16 +76,16 @@ export class PullRequestReads {
     if (resource === "metadata" && row?.metadata_json)
       data = JSON.parse(row.metadata_json) as PullRequest;
     if (resource === "status" && sameViewer) {
-      const status = activities.status(pr);
+      const status = activities.status(alias);
       if (status)
         data = {
           ...status,
           ...viewerReviewStatus(status, viewer),
-          ...reviewChangesStatus(this.storage.db, pr, viewer),
+          ...reviewChangesStatus(this.storage.db, alias, viewer),
         };
     }
     if (resource === "conversation" && row?.conversation_refreshed_at_ms)
-      data = activities.readConversation(this.storage, pr, viewer, sameViewer);
+      data = activities.readConversation(this.storage, alias, viewer, sameViewer);
     const due = updatedAt === undefined || updatedAt === null || this.now() - updatedAt >= interval;
     const error = row?.refresh_error ?? failure?.error;
     const coolingDown =
@@ -92,7 +93,7 @@ export class PullRequestReads {
     if (force || (due && !coolingDown)) this.refresh(repo, number);
     const sync: PullRequestSync = {
       updatedAt: updatedAt ?? null,
-      refreshing: this.pending.has(pr),
+      refreshing: this.pending.has(alias),
       ...(error ? { error } : {}),
     };
     // The branches above choose the snapshot by `resource`, which TypeScript cannot follow through `R`.
@@ -101,22 +102,22 @@ export class PullRequestReads {
 
   /** Coalesce tabs and retry requests; the next local poll sees the committed result. */
   refresh(repo: string, number: string): Promise<void> {
-    const pr = `${repo.toLowerCase()}/${number}`;
-    const existing = this.pending.get(pr);
+    const alias = prAlias(repo, number);
+    const existing = this.pending.get(alias);
     if (existing) return existing;
     const task = this.storage
-      .serialize(`github-read:${pr}`, () => this.fetch(repo, number))
+      .serialize(`github-read:${alias}`, () => this.fetch(repo, number))
       .catch((cause) => {
         // An invalid URL need not allocate a fake PR merely to show its first-load failure.
         const error = cause instanceof Error ? cause.message : String(cause);
         this.storage.db
           .query("UPDATE prs SET refresh_error=?,refresh_attempted_at_ms=? WHERE id=?")
-          .run(error, this.now(), pr);
-        this.failures.set(pr, { error, at: this.now() });
+          .run(error, this.now(), alias);
+        this.failures.set(alias, { error, at: this.now() });
         if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
       })
-      .finally(() => this.pending.delete(pr));
-    this.pending.set(pr, task);
+      .finally(() => this.pending.delete(alias));
+    this.pending.set(alias, task);
     return task;
   }
 
@@ -132,9 +133,9 @@ export class PullRequestReads {
    * never turn the last complete conversation into an empty or partially fetched conversation.
    */
   private async fetch(repo: string, number: string): Promise<void> {
-    const pr = `${repo.toLowerCase()}/${number}`;
+    const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
-    const version = activities.version(pr);
+    const version = activities.version(alias);
     const viewer = await this.github.viewerLogin();
     const [metadata, status, discussion] = await Promise.allSettled([
       this.github.pullRequest(repo, number),
@@ -143,44 +144,46 @@ export class PullRequestReads {
     ]);
     const saved = await this.storage.serialize("review", async () =>
       this.storage.db.transaction(() => {
-        if (activities.version(pr) !== version) return;
+        if (activities.version(alias) !== version) return;
         const now = this.now();
         if (metadata.status === "fulfilled") {
           activities.metadata(repo, metadata.value, now);
           if (status.status === "fulfilled") {
-            activities.save(pr, {
+            activities.save(alias, {
               ...status.value,
               head: metadata.value.head.sha,
-              headAuthor: activities.status(pr)?.headAuthor ?? "",
+              headAuthor: activities.status(alias)?.headAuthor ?? "",
               events: [],
               reuseDiscussion: true,
             });
             this.storage.db
               .query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?")
-              .run(now, viewer, pr);
+              .run(now, viewer, alias);
           }
         }
-        if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(pr)) return;
+        if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) return;
         if (discussion.status === "fulfilled") {
-          activities.conversation(pr, discussion.value);
+          activities.conversation(alias, discussion.value);
           this.storage.db
             .query("UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?")
-            .run(now, viewer, pr);
+            .run(now, viewer, alias);
         }
         this.storage.db
           .query("UPDATE prs SET refresh_attempted_at_ms=?,refresh_error=NULL WHERE id=?")
-          .run(now, pr);
-        registerReviewChanges(this.storage.db, pr, viewer);
-        observeReviewChanges(this.storage.db, pr, viewer);
+          .run(now, alias);
+        registerReviewChanges(this.storage.db, alias, viewer);
+        observeReviewChanges(this.storage.db, alias, viewer);
         if (metadata.status === "fulfilled" && metadata.value.state === "closed") {
-          this.storage.db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(pr);
+          this.storage.db
+            .query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?")
+            .run(alias);
         }
-        const review = findReview(this.storage.db, pr);
+        const review = findReview(this.storage.db, alias);
         if (review) invalidateSinceReview(this.storage.db, review.id, viewer);
-        return activities.version(pr);
+        return activities.version(alias);
       })(),
     );
-    this.failures.delete(pr);
+    this.failures.delete(alias);
     if (saved !== undefined && discussion.status === "fulfilled") {
       await this.github.threadSync?.observe(
         repo,
@@ -189,8 +192,8 @@ export class PullRequestReads {
         undefined,
         saved,
       );
-      await autoReadComments(this.storage, pr, conversationActivity(discussion.value));
-      const review = findReview(this.storage.db, pr);
+      await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
+      const review = findReview(this.storage.db, alias);
       if (review)
         await reconcileFollowUpThreads(
           this.storage,

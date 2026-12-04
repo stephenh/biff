@@ -8,7 +8,7 @@ import { prCommentProcedures } from "./prComments";
 import { prDraftProcedures } from "./prDrafts";
 import { prFileProcedures } from "./prFiles";
 import { procedure, router } from "./init";
-import { findReviewId, PullRequestRef, requestAlias } from "./refs";
+import { findAliasReviewId, PullRequestRef } from "./refs";
 import type {
   CachedRead,
   Conversation,
@@ -20,6 +20,7 @@ import type {
   StackPosition,
 } from "../../shared/types";
 import type { SinceReview } from "../../shared/sinceReview";
+import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
 /**
  * A PR whose saved projection the browser polls.
@@ -48,16 +49,16 @@ export const prRouter = router({
       const services = options.ctx.services;
       const repo = options.input.pr.repo;
       const number = String(options.input.pr.number);
-      const prKey = `${repo.toLowerCase()}/${number}`;
+      const alias = prAlias(repo, number);
       const review = await services.github.review(repo, number, options.input.commit || "all");
       await recordPullRequest(
         services.storage,
-        prKey,
+        alias,
         review.commits.map((commit) => commit.sha),
         review.pr.state === "closed",
         review.pr.head.sha,
       );
-      if (review.pr.state !== "closed") services.localPrLinks?.schedule(prKey, review.pr.head.sha);
+      if (review.pr.state !== "closed") services.localPrLinks?.schedule(alias, review.pr.head.sha);
       const viewedSync = services.githubViewedSync;
       if (review.commit === "all" && viewedSync) {
         const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) =>
@@ -65,7 +66,7 @@ export const prRouter = router({
         );
         startReviewReconciliation(
           services.storage,
-          prKey,
+          alias,
           { head: review.pr.head.sha, base: review.pr.base.sha },
           files,
           async (reporter) => {
@@ -148,11 +149,11 @@ export const prRouter = router({
     .input(type({ pr: PullRequestRef }))
     .query(async (options): Promise<SinceReview> => {
       const storage = options.ctx.services.storage;
-      const pr = await requestAlias(options.ctx, options.input.pr);
-      await waitForReviewState(storage, pr);
+      const alias = reviewAlias(options.input.pr);
+      await waitForReviewState(storage, alias);
       const viewer = await options.ctx.services.github.viewerLogin();
-      registerReviewChanges(storage.db, pr, viewer);
-      const reviewId = await findReviewId(options.ctx, options.input.pr);
+      registerReviewChanges(storage.db, alias, viewer);
+      const reviewId = await findAliasReviewId(options.ctx, alias);
       return reviewId
         ? readSinceReview(storage.db, reviewId, viewer)
         : { head: null, base: null, hunks: [] };
