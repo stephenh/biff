@@ -51,3 +51,49 @@ jobs:
       - run: bun run build
 
       - run: bun test
+
+  e2e:
+    # Each shard runs a quarter of the spec files; the "Playwright" job below is the required check.
+    name: Playwright shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: |
+          bunx playwright install --with-deps chromium
+          echo "CHROMIUM_PATH=$(bun -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
+
+      # Specs mock the API, so no jj, GitHub, or Biff daemon is needed; Playwright starts Vite itself.
+      - run: bunx playwright test --shard=${{ matrix.shard }}/4 --workers=2
+
+      - name: Upload the failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  e2e-result:
+    # Branch protection requires this one check rather than each shard; rename both together.
+    name: Playwright
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to pass
+        run: test "${{ needs.e2e.result }}" = success
