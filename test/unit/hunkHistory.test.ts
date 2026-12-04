@@ -12,7 +12,7 @@ import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import type { GitHubReview } from "../../shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
-import { captureHunkTexts, renderHunkText } from "../../shared/hunkText";
+import { captureHunkTexts, renderHunkTexts } from "../../shared/hunkText";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
 
@@ -260,7 +260,8 @@ describe("hunkHistory", () => {
       newLine: 10,
     };
     // When its standalone reference patch is parsed
-    const file = parsePatchFiles(renderHunkText("example.ts", text), undefined, true)[0].files[0];
+    const file = parsePatchFiles(renderHunkTexts("example.ts", [text]), undefined, true)[0]
+      .files[0];
     // Then the renderer receives the exact new-side content
     expect(file.additionLines).toEqual(["after"]);
   });
@@ -275,7 +276,7 @@ describe("hunkHistory", () => {
     const blocks = await identifyChanges(files);
     const captured = captureHunkTexts(files, blocks).get(blocks[0])!;
     // When the retained hunk is reconstructed
-    const rendered = parsePatchFiles(renderHunkText("example.ts", captured), undefined, true)[0]
+    const rendered = parsePatchFiles(renderHunkTexts("example.ts", [captured]), undefined, true)[0]
       .files[0];
     // Then its original empty old-side range is preserved
     expect(rendered.hunks[0]).toMatchObject({

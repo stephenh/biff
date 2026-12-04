@@ -6,7 +6,7 @@ export interface ChangeIdentity {
   oldLine: number;
   newLine: number;
   duplicate: boolean;
-  kind?: "file" | "metadata";
+  kind?: "metadata";
 }
 export interface ReviewedChange extends ChangeIdentity {
   head: string;

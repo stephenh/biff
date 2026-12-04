@@ -47,10 +47,10 @@ import { semanticDividerCSS } from "./semanticDividers";
 import { createSmoothScroll, type SmoothScroll } from "./smoothScroll";
 import { useStableCallback } from "./useStableCallback";
 import { foldedImportAt, firstNonImportChange, importGroups, importGroupId } from "./importFolds";
-import { importSourceMayHelp } from "./importGroups";
+import { importSourceMayHelp } from "../shared/importGroups";
 import { useChangeProgress } from "./useChangeProgress";
 import { useReconciliation } from "./useReconciliation";
-import { isImportOnly, type ChangeBlock } from "./changeProgress";
+import { isImportOnly, type ChangeBlock } from "../shared/changeProgress";
 import { SearchOverlay } from "./SearchOverlay";
 import { FilePicker } from "./FilePicker";
 import { FileSearch } from "./FileSearch";
@@ -101,8 +101,6 @@ export interface ViewerProps {
   whitespaceHidden?: boolean;
   patch: string;
   source?: string;
-  allowImport?: boolean;
-  onSelectLine?: (line: ReviewLine | undefined) => void;
   focus?: CodeLocation & { request: number };
   viewedFiles?: Record<string, FileViewedState>;
   loadDiffFiles?: FileDiffContentsLoader;
@@ -132,7 +130,7 @@ export interface ViewerProps {
 export function Viewer(props: ViewerProps) {
   const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
-  const [entries, setEntries] = useState(() =>
+  const [entries] = useState(() =>
     groupFiles(
       parseInput(
         props.patch,
@@ -181,12 +179,10 @@ export function Viewer(props: ViewerProps) {
     files[index]?.name ?? "",
   );
   const progress = useChangeProgress(files, props.progressEndpoint, props.progressHead);
-  const [source, setSource] = useState(props.source ?? "Example changes");
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{
     path: string;
-    oldPath?: string;
     location?: ReviewLine;
     request: number;
   }>();
@@ -237,7 +233,6 @@ export function Viewer(props: ViewerProps) {
   const deletionPress = useRef(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(0);
-  const [pasteOpen, setPasteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
   const [symbolsPainted, setSymbolsPainted] = useState(false);
@@ -264,7 +259,6 @@ export function Viewer(props: ViewerProps) {
     query: string;
     request: number;
   }>();
-  const [patch, setPatch] = useState("");
   const { viewport, virtualizer, diffInstance, attachViewport, virtualMetrics } =
     useDiffVirtualizer(() => {
       if (!pendingScroll.current && !openAtFileStart.current && renderedFile.current === file) {
@@ -282,7 +276,6 @@ export function Viewer(props: ViewerProps) {
     undefined,
   );
   const focusRequest = useRef<ReviewLine | undefined>(undefined);
-  const upload = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef(true);
   const openAtFileStart = useRef(true);
   const navigationVersion = useRef(0);
@@ -295,7 +288,7 @@ export function Viewer(props: ViewerProps) {
   const fileSearchOpen = fileSearch?.file === file;
   const fileSearchQuery = fileSearchOpen ? fileSearch.query : "";
   const sourceThreads = props.commentThreads ?? props.inlineThreads ?? [];
-  const resolutionScope = `thread-resolution:${props.progressEndpoint ?? source}`;
+  const resolutionScope = `thread-resolution:${props.progressEndpoint ?? props.source ?? "Example changes"}`;
   const resolutions = useThreadResolutions(resolutionScope, sourceThreads, props.onResolveComment);
   const commentThreads = resolutions.threads;
   const unreadThreadsByFile = useMemo(
@@ -1231,11 +1224,10 @@ export function Viewer(props: ViewerProps) {
   }
 
   /** Open old hunks without changing the current file, selection, or scroll target. */
-  function openHistorical(path = file.name, oldPath = file.prevName) {
+  function openHistorical() {
     setFrozen(undefined);
     setHistorical({
-      path,
-      oldPath,
+      path: file.name,
       location: lineLocation(activeDiff.current, position.lineIndex ?? hunks[position.hunkIndex]),
       request: (historical?.request ?? 0) + 1,
     });
@@ -1487,7 +1479,6 @@ export function Viewer(props: ViewerProps) {
       } else {
         for (const previous of root!.querySelectorAll("[data-biff-focused]"))
           previous.removeAttribute("data-biff-focused");
-        props.onSelectLine?.(undefined);
         element.scrollTop +=
           element.querySelector("diffs-container")!.getBoundingClientRect().top -
           element.getBoundingClientRect().top -
@@ -1515,7 +1506,6 @@ export function Viewer(props: ViewerProps) {
     if (location) {
       saveReviewPosition(positionScope, location);
       if (!searchOpen) navigation.remember({ path: file.name, line: location });
-      props.onSelectLine?.(location);
       const block = focusedChange(file, progress.blocks, location);
       if (block) history.see(block);
     }
@@ -1570,33 +1560,6 @@ export function Viewer(props: ViewerProps) {
       location,
       (viewport.current?.clientHeight ?? 0) / 2,
     );
-  }
-
-  /** Parse first so a rejected upload leaves the current review intact. */
-  function load(text: string, name: string) {
-    try {
-      const parsed = parseInput(text, false, "Imported patch");
-      setFrozen(undefined);
-      setEntries(groupFiles(parsed));
-      fileSlide.current?.slide.cancel();
-      fileSlide.current = undefined;
-      selectFile(0, false);
-      setSource(name);
-      setError("");
-      setPasteOpen(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not read this patch.");
-    }
-  }
-
-  /** Read dropped and selected files through the same input path. */
-  async function openFiles(selected: File[]) {
-    try {
-      const texts = await Promise.all(selected.map((entry) => entry.text()));
-      load(texts.join("\n"), selected.map((entry) => entry.name).join(", "));
-    } catch {
-      setError("Could not read the selected files.");
-    }
   }
 
   useEffect(() => {
@@ -1684,12 +1647,12 @@ export function Viewer(props: ViewerProps) {
   }
 
   useEffect(() => {
-    if (!viewport.current || pasteOpen) return;
+    if (!viewport.current) return;
     return installClickSelection(viewport.current, (lineIndex) => {
       focusRequest.current = undefined;
       selectLine(lineIndex, false);
     });
-  }, [file, pasteOpen]);
+  }, [file]);
 
   /** Resolve historical comments before recording their best-effort current coordinate. */
   function jumpToCode(location: CodeLocation, origin?: CodeLocation) {
@@ -1751,7 +1714,6 @@ export function Viewer(props: ViewerProps) {
         !event.altKey &&
         event.key.toLowerCase() === "o" &&
         props.symbolSource &&
-        !pasteOpen &&
         !document.querySelector("[data-comment-overlay], [popover]:popover-open, dialog[open]")
       ) {
         event.preventDefault();
@@ -1763,7 +1725,6 @@ export function Viewer(props: ViewerProps) {
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
         event.key.toLowerCase() === "p" &&
-        !pasteOpen &&
         !document.querySelector("[data-comment-overlay], [popover]:popover-open")
       ) {
         event.preventDefault();
@@ -1775,7 +1736,6 @@ export function Viewer(props: ViewerProps) {
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
         event.key.toLowerCase() === "f" &&
-        !pasteOpen &&
         !document.querySelector("[data-comment-overlay]")
       ) {
         event.preventDefault();
@@ -1791,7 +1751,6 @@ export function Viewer(props: ViewerProps) {
         return;
       }
       if (
-        pasteOpen ||
         document.querySelector(
           '[data-comment-overlay], [popover]:popover-open, dialog[open], [role="dialog"]:not([popover])',
         ) ||
@@ -1935,7 +1894,6 @@ export function Viewer(props: ViewerProps) {
     historical,
     historicalHunkCount,
     props.historicalEndpoint,
-    pasteOpen,
     searchOpen,
     fileSearch,
     fileSearchOpen,
@@ -1963,35 +1921,10 @@ export function Viewer(props: ViewerProps) {
     <SymbolNavigationContext.Provider value={symbolNavigation}>
       <div
         className="app"
+        // Without these, dropping a file makes the browser navigate away from the review.
         onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (event.dataTransfer.files.length) void openFiles(Array.from(event.dataTransfer.files));
-        }}
+        onDrop={(event) => event.preventDefault()}
       >
-        {props.allowImport !== false && (
-          <header>
-            <span className="viewer-source" title={source}>
-              {source}
-            </span>
-            <div className="actions">
-              <button onClick={() => upload.current?.click()}>Open patch</button>
-              <button onClick={() => setPasteOpen(true)}>Paste diff</button>
-            </div>
-            <input
-              hidden
-              ref={upload}
-              type="file"
-              multiple
-              accept=".diff,.patch,text/plain"
-              onChange={(event) => {
-                if (event.target.files?.length) void openFiles(Array.from(event.target.files));
-                event.target.value = "";
-              }}
-            />
-          </header>
-        )}
-
         <div className="reading-pane">
           {props.progressEndpoint &&
             reviewProgressTarget &&
@@ -2258,7 +2191,7 @@ export function Viewer(props: ViewerProps) {
             </aside>
           )}
 
-          {error && !pasteOpen && (
+          {error && (
             <div className="error" role="alert">
               {error}
               <button onClick={() => setError("")} aria-label="Dismiss error">
@@ -2310,7 +2243,6 @@ export function Viewer(props: ViewerProps) {
                     endpoint={props.historicalEndpoint}
                     comparisonQuery={history.query}
                     path={historical.path}
-                    oldPath={historical.oldPath}
                     location={historical.location}
                     onSelectHunk={selectHistoricalHunk}
                     onClose={closeFrozen}
@@ -2466,57 +2398,6 @@ export function Viewer(props: ViewerProps) {
             onAccept={acceptSearchResult}
             onClose={() => setSearchOpen(false)}
           />
-        )}
-
-        {pasteOpen && (
-          <div className="modal-backdrop" onClick={() => setPasteOpen(false)}>
-            <section
-              className="modal"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="paste-title"
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setPasteOpen(false);
-                if (event.key === "Tab") {
-                  const controls = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLElement>("textarea, button"),
-                  ).filter(
-                    (control) =>
-                      control.getClientRects().length > 0 && !control.matches(":disabled"),
-                  );
-                  const next = event.shiftKey ? controls.at(-1) : controls[0];
-                  const boundary = event.shiftKey ? controls[0] : controls.at(-1);
-                  if (document.activeElement === boundary) {
-                    event.preventDefault();
-                    next?.focus();
-                  }
-                }
-              }}
-            >
-              <ModalHeader
-                title="Bring your own diff."
-                titleId="paste-title"
-                closeLabel="Close paste diff"
-                onClose={() => setPasteOpen(false)}
-              />
-              <p>Paste a unified patch from Git, Jujutsu, or GitHub.</p>
-              {error && <p role="alert">{error}</p>}
-              <textarea
-                autoFocus
-                aria-label="Unified diff"
-                placeholder="diff --git a/example.ts b/example.ts"
-                value={patch}
-                onChange={(event) => setPatch(event.target.value)}
-              />
-              <div className="modal-actions">
-                <button onClick={() => setPasteOpen(false)}>Cancel</button>
-                <button className="primary" onClick={() => load(patch, "Pasted diff")}>
-                  Open diff
-                </button>
-              </div>
-            </section>
-          </div>
         )}
       </div>
     </SymbolNavigationContext.Provider>

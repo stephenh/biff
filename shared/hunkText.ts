@@ -74,12 +74,11 @@ export function hunkLineCounts(text: string): { old: number; new: number } {
   };
 }
 
-/** Build the small standalone patch needed by the reference renderer. */
-export function renderHunkText(path: string, text: HunkText, kind: string = ""): string {
-  return renderHunkTexts(path, [{ ...text, kind }]);
-}
-
-/** Several logical hunks from one comparison share a single file header. */
+/**
+ * Build the small standalone patch needed by the reference renderer.
+ *
+ * Several logical hunks from one comparison share a single file header.
+ */
 export function renderHunkTexts(path: string, texts: (HunkText & { kind?: string })[]): string {
   const oldPath = JSON.stringify(`a/${path}`);
   const newPath = JSON.stringify(`b/${path}`);

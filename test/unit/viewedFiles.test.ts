@@ -1,5 +1,6 @@
 import { reviewIdFor } from "./reviewIds";
-import { hunkApprovals, updateHunkApproval } from "../../server/logicalHunks";
+import { hunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";

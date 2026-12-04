@@ -51,7 +51,7 @@ export function notifyResource(channel: string) {
  * review and discussion streams send current state when a visible tab reconnects.
  * `connect` opens a stream and returns the function that closes it.
  */
-export function subscribeVisible(connect: () => () => void): () => void {
+function subscribeVisible(connect: () => () => void): () => void {
   let close: (() => void) | undefined;
 
   /** Follow visibility rather than focus so side-by-side reviews stay live. */

@@ -1,7 +1,8 @@
 import { Component, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useSearch } from "wouter";
-import { WorkingCopies, PullRequests } from "./Dashboards";
+import { WorkingCopies } from "./WorkingCopies";
+import { PullRequests } from "./PullRequests";
 import { WorkingCopyReview, PullRequestReview } from "./Reviews";
 import { CollapseDeletedContext, ReadingTypographyContext, useReadingSettings } from "./Settings";
 import { WorkspaceCollaboration } from "./WorkspaceCollaboration";

@@ -35,45 +35,32 @@ export function ActivityIndicator(props: { global?: boolean }) {
   const entries = [
     ...[...reads.values()].map((entry) => ({
       ...entry,
-      status: entry.error ? "error" : entry.notice ? "notice" : entry.kind,
+      status: entry.error ? "error" : entry.kind,
     })),
-    ...saves.map((entry) => ({
-      ...entry,
-      kind: "saving" as const,
-      notice: undefined,
-      actionLabel: undefined,
-      actionDisabled: false,
-    })),
+    ...saves.map((entry) => ({ ...entry, kind: "saving" as const })),
   ].filter((entry) => activities.owner(entry.scope) === (props.global ? null : owner));
   const failures = entries.filter((entry) => entry.status === "error");
-  const notices = entries.filter((entry) => entry.status === "notice");
-  const pending = entries.filter(
-    (entry) => entry.status !== "error" && entry.status !== "notice" && entry.status !== "saved",
-  );
+  const pending = entries.filter((entry) => entry.status !== "error" && entry.status !== "saved");
   const saved = entries.some((entry) => entry.status === "saved");
   const writing = pending.some((entry) => entry.kind !== "loading");
   const busy = pending.length > 0;
   const [spinning, setSpinning] = useState(false);
   const state = failures.length
     ? "error"
-    : notices.length
-      ? "notice"
-      : busy && spinning
-        ? writing
-          ? "saving"
-          : "loading"
-        : saved && !busy
-          ? "saved"
-          : "idle";
+    : busy && spinning
+      ? writing
+        ? "saving"
+        : "loading"
+      : saved && !busy
+        ? "saved"
+        : "idle";
   const label = failures.length
     ? `${failures.length} ${failures.length === 1 ? "operation needs" : "operations need"} attention`
-    : notices.length
-      ? `${notices[0]!.label}: ${notices[0]!.actionLabel ?? "Action needed"}`
-      : busy
-        ? `${writing ? "Saving or syncing" : "Loading"} (${pending.length})`
-        : saved
-          ? "Saved"
-          : "No pending activity";
+    : busy
+      ? `${writing ? "Saving or syncing" : "Loading"} (${pending.length})`
+      : saved
+        ? "Saved"
+        : "No pending activity";
 
   useEffect(() => {
     if (!busy) {
@@ -143,8 +130,6 @@ export function ActivityIndicator(props: { global?: boolean }) {
               <path d="M6 15H5a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 15 6a4.5 4.5 0 0 1 .5 9H14" />
               {state === "saving" ? (
                 <path className="activity-spinner" d="M13 14a3 3 0 1 1-3-3" />
-              ) : state === "notice" ? (
-                <path d="M6 15h8" />
               ) : (
                 <path d="M10 11v6m-2-2 2 2 2-2" />
               )}
@@ -152,14 +137,9 @@ export function ActivityIndicator(props: { global?: boolean }) {
           )}
         </svg>
         {failures.length > 0 && <span className="activity-badge">{failures.length}</span>}
-        {!failures.length && notices.length > 0 && (
-          <span className="activity-badge activity-notice-badge" aria-hidden="true">
-            !
-          </span>
-        )}
       </button>
       <span className="sr-only" role="status" aria-live="polite">
-        {state === "error" || state === "notice" || state === "saved" ? label : ""}
+        {state === "error" || state === "saved" ? label : ""}
       </span>
       <section
         id={id}
@@ -184,23 +164,12 @@ export function ActivityIndicator(props: { global?: boolean }) {
         />
         {!entries.length && <p className="muted">No pending activity.</p>}
         <div className="activity-list">
-          {[
-            ...failures,
-            ...notices,
-            ...entries.filter((entry) => entry.status !== "error" && entry.status !== "notice"),
-          ].map((entry) => (
+          {[...failures, ...entries.filter((entry) => entry.status !== "error")].map((entry) => (
             <div className="activity-entry" key={entry.id}>
               <div>
                 <strong>{entry.label}</strong>
-                <span
-                  className={
-                    entry.status === "error" || entry.status === "notice"
-                      ? "activity-failure"
-                      : "muted"
-                  }
-                >
+                <span className={entry.status === "error" ? "activity-failure" : "muted"}>
                   {entry.error ||
-                    entry.notice ||
                     (entry.status === "saved"
                       ? "Saved"
                       : entry.kind === "saving"
@@ -210,10 +179,8 @@ export function ActivityIndicator(props: { global?: boolean }) {
                           : "Loading…")}
                 </span>
               </div>
-              {(entry.status === "error" || entry.status === "notice") && entry.retry && (
-                <button disabled={entry.actionDisabled} onClick={entry.retry}>
-                  {entry.actionLabel ?? "Retry"}
-                </button>
+              {entry.status === "error" && entry.retry && (
+                <button onClick={entry.retry}>Retry</button>
               )}
             </div>
           ))}

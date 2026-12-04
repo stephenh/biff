@@ -5,7 +5,6 @@ import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { trpc } from "./trpc";
-export { PullRequests } from "./PullRequests";
 
 /** Persistent entry points to stable local repository directories. */
 export function WorkingCopies() {

@@ -12,7 +12,7 @@ import { workspacesRouter } from "./workspaces";
  *
  * The browser imports only `AppRouter` as a type, so server code never reaches the bundle.
  */
-export const appRouter = router({
+const appRouter = router({
   agentReview: agentReviewRouter,
   inbox: inboxRouter,
   pr: prRouter,

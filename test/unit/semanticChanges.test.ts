@@ -15,8 +15,8 @@ import {
 import { createTwoFilesPatch } from "diff";
 import { splitSemanticChanges } from "../../shared/semanticChanges";
 import { matchesChange } from "../../shared/progress";
-import { identifyChanges, isImportOnly } from "../../src/changeProgress";
-import { findImportGroups } from "../../src/importGroups";
+import { identifyChanges, isImportOnly } from "../../shared/changeProgress";
+import { findImportGroups } from "../../shared/importGroups";
 import { changeStarts, lineLocation } from "../../src/navigation";
 import { parseInput } from "../../src/patches";
 import { Storage } from "../../server/storage";

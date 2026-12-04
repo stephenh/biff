@@ -22,7 +22,6 @@ export function HistoricalDiff(props: {
   endpoint: string;
   comparisonQuery: string;
   path: string;
-  oldPath?: string;
   location?: ReviewLine;
   onSelectHunk(line: ReviewLine): void;
   onClose(): void;

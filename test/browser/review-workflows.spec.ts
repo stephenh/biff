@@ -21,7 +21,7 @@ import type { InboxQueue, PullActivity } from "../../shared/inbox";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../src/diffMetrics";
-import { identifyChanges, identifyMetadata } from "../../src/changeProgress";
+import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { anchorComment, commentHunks, followComment } from "../../shared/commentHunks";
 import {

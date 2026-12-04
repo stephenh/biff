@@ -14,7 +14,7 @@ import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { LocalReview } from "../../shared/types";
-import { identifyChanges } from "../../src/changeProgress";
+import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";

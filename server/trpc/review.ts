@@ -18,13 +18,13 @@ import { reviewDiscussionProcedures } from "./reviewDiscussion";
 import { reviewFileProcedures } from "./reviewFiles";
 import { procedure, router } from "./init";
 import { DurableReviewRef, ensureReviewId, findReviewId, reviewAlias, ReviewRef } from "./refs";
-import { ActiveTimeSegment, HunkComparison, HunkIdentity, UnitIdentity } from "./schemas";
+import { ActiveTimeSegment, ChangeIdentity, HunkComparison, HunkIdentity } from "./schemas";
 import type { ApiContext } from "./init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
 import type { ReviewIdentity, ReviewedChange } from "../../shared/progress";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
-const ApprovalChange = type({ identity: UnitIdentity, reviewed: "boolean" });
+const ApprovalChange = type({ identity: ChangeIdentity, reviewed: "boolean" });
 
 /** A follow-up flag on one hunk at a head, or on one local or GitHub thread. */
 const FollowUpTarget = type({
@@ -168,7 +168,7 @@ export const reviewRouter = router({
 
   /** Record that the reader encountered a hunk, once its comparison is classified. */
   seeHunk: procedure
-    .input(type({ review: ReviewRef }).and(HunkComparison).and({ identity: UnitIdentity }))
+    .input(type({ review: ReviewRef }).and(HunkComparison).and({ identity: ChangeIdentity }))
     .mutation(async (options): Promise<{ seenAt: string }> => {
       const storage = options.ctx.services.storage;
       await waitForReviewComparison(storage, await reviewAlias(options.ctx, options.input.review));

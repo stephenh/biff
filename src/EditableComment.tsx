@@ -9,7 +9,6 @@ export function EditableComment(props: {
   header: ReactNode;
   body: string;
   own: boolean;
-  onOpen?(): void;
   onEdit(body: string): Promise<void>;
   onDelete(): Promise<void>;
 }) {
@@ -82,10 +81,6 @@ export function EditableComment(props: {
           disabled={busy}
           onChange={(event) => setBody(event.target.value)}
         />
-      ) : props.onOpen ? (
-        <button className="comment-preview" onClick={props.onOpen}>
-          <Markdown body={props.body} preview />
-        </button>
       ) : (
         <Markdown body={props.body} />
       )}

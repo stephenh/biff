@@ -11,7 +11,8 @@ import {
   startReviewReconciliation,
   waitForReviewState,
 } from "../../server/reviewReconciliation";
-import { hunkApprovals, updateHunkApproval } from "../../server/logicalHunks";
+import { hunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { splitSemanticChanges } from "../../shared/semanticChanges";

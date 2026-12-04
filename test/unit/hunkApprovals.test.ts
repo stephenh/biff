@@ -1,9 +1,10 @@
 import { reviewIdFor } from "./reviewIds";
-import { updateHunkApproval, updateHunkApprovals, hunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApprovals, hunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
-import { identifyChanges, identifyFiles, identifyMetadata } from "../../shared/changeProgress";
+import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
 import { fileReviewed, matchesChange } from "../../shared/progress";
 import { parseInput } from "../../src/patches";
 
@@ -45,10 +46,13 @@ describe("hunkApprovals", () => {
   test("marking a file stores only its units and clearing a hunk makes it incomplete", async () => {
     // Given a two-hunk file marked reviewed as a batch
     storage = new Storage();
-    const files = parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n");
-    const blocks = await identifyChanges(files);
-    const [file] = await identifyFiles(files, blocks);
-    await updateHunkApproval(storage, reviewIdFor(storage, "review"), file, true, "head", blocks);
+    const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n"));
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, "review"),
+      blocks.map((identity) => ({ identity, reviewed: true })),
+      "head",
+    );
 
     // When one hunk is cleared
     const records = await updateHunkApproval(
@@ -61,27 +65,25 @@ describe("hunkApprovals", () => {
 
     // Then the file is incomplete even though it was marked as a whole
     expect(
-      fileReviewed(file.path, blocks, (unit) =>
+      fileReviewed("file.ts", blocks, (unit) =>
         records.some((record) => matchesChange(record, unit)),
       ),
     ).toBe(false);
   });
 
   test("a failed batch rolls back earlier changes in the same transaction", async () => {
-    // Given an unreviewed file
+    // Given an unreviewed two-hunk file
     storage = new Storage();
-    const files = parseInput(patch);
-    const [block] = await identifyChanges(files);
-    const [file] = await identifyFiles(files, [block]);
+    const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n"));
+    // And a database that rejects the second hunk
+    storage.db.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON logical_hunks
+      WHEN NEW.hash='${blocks[1].hash}' BEGIN SELECT RAISE(ABORT, 'rejected'); END`);
 
-    // When a batch starts with a valid update but later contains an invalid file approval
+    // When both hunks are marked reviewed in one batch
     await updateHunkApprovals(
       storage,
       reviewIdFor(storage, "review"),
-      [
-        { identity: block, reviewed: true },
-        { identity: file, reviewed: true },
-      ],
+      blocks.map((identity) => ({ identity, reviewed: true })),
       "head",
     ).catch(() => {});
 
@@ -144,11 +146,14 @@ describe("hunkApprovals", () => {
 
   test("clearing a hunk after file approval survives restart", async () => {
     // Given a file marked reviewed
-    const files = parseInput(patch);
-    const [block] = await identifyChanges(files);
-    const [file] = await identifyFiles(files, [block]);
+    const [block] = await identifyChanges(parseInput(patch));
     storage = new Storage(`${directory}/state.sqlite`);
-    await updateHunkApproval(storage, reviewIdFor(storage, "review"), file, true, "head", [block]);
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, "review"),
+      [{ identity: block, reviewed: true }],
+      "head",
+    );
 
     // When the hunk is cleared and the database reopens
     await updateHunkApproval(storage, reviewIdFor(storage, "review"), block, false, "head");

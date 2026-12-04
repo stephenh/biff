@@ -836,7 +836,6 @@ function PullRequestContent(props: {
           setBodies((current) => ({ ...current, [bodyKey]: { body: value } }))
         }
         stale={stale}
-        storageError={draftState.storageError}
         onClose={() => setActive(undefined)}
         onSaveComment={saveComment}
         onSaveReviewComment={saveReviewComment}
@@ -899,7 +898,6 @@ function PullRequestContent(props: {
             progressHead={props.review.pr.head.sha}
             patch={props.review.patch}
             source={props.source}
-            allowImport={false}
             focus={focus}
             inlineThreads={visibleThreads}
             commentThreads={commentThreads}
@@ -921,7 +919,6 @@ function PullRequestContent(props: {
             symbolSource={symbolSource}
             patch={props.review.patch}
             source={props.source}
-            allowImport={false}
             loadDiffFiles={loadDiffFiles}
             whitespaceHidden
           />
@@ -1007,7 +1004,7 @@ function PatchViewer(props: ViewerProps & { patch: string; source: string }) {
         <p>This revision has an empty diff. Choose another revision or refresh after editing.</p>
       </div>
     );
-  return <Viewer {...props} allowImport={false} whitespaceHidden />;
+  return <Viewer {...props} whitespaceHidden />;
 }
 
 function LoadState(props: { loading: boolean; error?: string }) {

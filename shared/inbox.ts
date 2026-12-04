@@ -8,10 +8,6 @@ export interface TrackedPullRequest {
   view: QueueView;
 }
 
-/** Unknown queue links fall back to the user's own PRs. */
-export function queueView(value: string | null): QueueView {
-  return value === "requested" || value === "dependabot" ? "requested" : "authored";
-}
 export type InboxFilter = "todo" | "waiting" | "follow-ups" | "snoozed" | "archived" | "all";
 export interface Activity {
   key: string;

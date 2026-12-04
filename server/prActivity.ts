@@ -524,20 +524,6 @@ export class PrActivity {
         .run(JSON.stringify(reviewThread), Number(reviewThread.resolved), thread);
   }
 
-  /** Return only explicit choices; an absent value keeps the automatic bot default. */
-  commentResolutions(pr: string): Map<number, boolean> {
-    return new Map(
-      this.db
-        .query<
-          { github_id: number; biff_resolved: number },
-          [string]
-        >(`SELECT github_id,biff_resolved FROM review_messages
-      WHERE github_pr=? AND github_kind='issue_comment' AND biff_resolved IS NOT NULL`)
-        .all(pr)
-        .map((row) => [row.github_id, Boolean(row.biff_resolved)]),
-    );
-  }
-
   /** Store explicit bot reopens as well as resolutions; remote refreshes leave this flag alone. */
   resolveComment(pr: string, id: number, resolved: boolean): void {
     const result = this.db

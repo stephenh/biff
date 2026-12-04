@@ -13,7 +13,7 @@ interface TextPosition {
 const controls = "button, a, input, textarea, select, [contenteditable]";
 
 /** Read inside the shadow root, rather than the host-retargeted document range. */
-export function diffSelectionRange(root: ShadowRoot): StaticRange | Range | undefined {
+function diffSelectionRange(root: ShadowRoot): StaticRange | Range | undefined {
   const selection = document.getSelection();
   if (!selection?.rangeCount) return;
   if (selection.getComposedRanges) return selection.getComposedRanges({ shadowRoots: [root] })[0];

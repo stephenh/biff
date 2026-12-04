@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { ReviewId } from "./reviewStore";
 import {
@@ -31,14 +30,9 @@ export function recordActiveTime(
       ON CONFLICT(client_id) DO UPDATE SET ended_at_ms=max(ended_at_ms,excluded.ended_at_ms) WHERE review_id=excluded.review_id`);
       for (const segment of segments)
         upsert.run(reviewId, segment.id, segment.head, segment.startedAt, segment.endedAt);
-      return summary(storage.db, reviewId);
+      return activeTimeSummary(storage, reviewId);
     })(),
   );
-}
-
-/** Total reading time for one review lifetime. */
-export function activeTimeSummary(storage: Storage, reviewId: ReviewId): ActiveTimeSummary {
-  return summary(storage.db, reviewId);
 }
 
 /** Validate untrusted segments before they reach SQLite. */
@@ -63,14 +57,14 @@ export function parseActiveTimeSegments(value: unknown, now = Date.now()): Activ
   });
 }
 
-/** Summarize every segment stored for one canonical lifetime. */
-function summary(db: Database, review: string): ActiveTimeSummary {
-  const rows = db
+/** Total reading time for one review lifetime, summarized from every stored segment. */
+export function activeTimeSummary(storage: Storage, reviewId: ReviewId): ActiveTimeSummary {
+  const rows = storage.db
     .query<
       { id: string; head: string | null; startedAt: number; endedAt: number },
       [string]
     >(`SELECT client_id AS id,
     head_sha AS head,started_at_ms AS startedAt,ended_at_ms AS endedAt FROM review_active_time WHERE review_id=? ORDER BY started_at_ms`)
-    .all(review);
+    .all(reviewId);
   return summarizeActiveTime(rows);
 }

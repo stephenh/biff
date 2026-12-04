@@ -1,11 +1,8 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHub } from "../../server/github";
-import {
-  beginHunkReconciliation,
-  recordLatestHunks,
-  updateHunkApproval,
-} from "../../server/logicalHunks";
+import { beginHunkReconciliation, recordLatestHunks } from "../../server/logicalHunks";
+import { updateHunkApproval } from "./updateHunkApproval";
 import { reviewIdentity } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
 import type { ChangeIdentity } from "../../shared/progress";

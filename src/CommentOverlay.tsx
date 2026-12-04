@@ -23,7 +23,6 @@ interface Props {
   reads: ReturnType<typeof useCommentReads>;
   body: string;
   stale: boolean;
-  storageError: string;
   onBodyChange(body: string): void;
   onClose(): void;
   onSaveComment(): void;
