@@ -1,6 +1,12 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxQueue } from "./inbox-fixture";
-import { holdUntil, fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
+import {
+  holdUntil,
+  fakeApi,
+  prReviewFixture,
+  rejectWith,
+  type ApiHandlers,
+} from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
 test.describe("Activity", () => {
@@ -109,5 +115,28 @@ test.describe("Activity", () => {
 
     // Then background polling stays quiet
     await expect(indicator).toHaveAttribute("data-activity-state", "idle");
+  });
+
+  test("a failed load names what it loads and which PR", async () => {
+    // Given a PR whose follow-ups cannot be read
+    api["pr.review"] = (input) =>
+      prReviewFixture({
+        pr: {
+          number: input.pr.number,
+          head: { sha: "a".repeat(40) },
+          base: { sha: "b".repeat(40) },
+        },
+        patch: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n",
+      });
+    rejectWith(api, "review.followUps", "Follow-ups unavailable");
+    await page.goto("/pr/example/repo/1");
+
+    // When the reader opens Activity
+    await activity(page, "Activity: 1 operation needs attention").click();
+
+    // Then the failure names the resource and its PR
+    await expect(
+      page.getByText("Load follow-ups · example/repo #1", { exact: true }),
+    ).toBeVisible();
   });
 });

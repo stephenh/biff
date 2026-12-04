@@ -2,7 +2,7 @@ import { useRef } from "react";
 import type { FollowUp } from "../shared/followUps";
 import type { ChangeIdentity } from "../shared/progress";
 import { matchesChange } from "../shared/progress";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import { reviewRef } from "./reviewRefs";
@@ -16,6 +16,7 @@ export function useFollowUps(endpoint?: string) {
     ref
       ? {
           key: `${endpoint}/follow-ups`,
+          label: resourceLabel("Load follow-ups", ref),
           load: (signal) => trpc.review.followUps.query({ review: ref }, { signal }),
         }
       : null,

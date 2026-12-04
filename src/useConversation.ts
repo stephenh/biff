@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { Conversation } from "../shared/types";
-import { latestVersion, useResource } from "./api";
+import { latestVersion, useResource, resourceLabel } from "./api";
 import { commentPublications } from "./commentPublications";
 import { backgroundSaves } from "./optimisticSave";
 import { pullRequestRef } from "./reviewRefs";
@@ -13,6 +13,7 @@ export function useConversation(endpoint: string) {
     pr
       ? {
           key: `${endpoint}/conversation`,
+          label: resourceLabel("Load GitHub comments", pr),
           cached: (signal, refresh) => trpc.pr.conversation.query({ pr, refresh }, { signal }),
         }
       : null,

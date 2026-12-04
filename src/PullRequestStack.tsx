@@ -4,7 +4,7 @@ import type { PullRequestStatus, StackPosition } from "../shared/types";
 import { ModalHeader } from "./ModalHeader";
 import { ProgressRing } from "./ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { matchesShortcut, type Shortcut } from "./shortcuts";
 import { trpc } from "./trpc";
 
@@ -170,6 +170,10 @@ function StackStatus(props: {
       ? null
       : {
           key: `/api/github/pr/${props.repository}/${props.number}/status`,
+          label: resourceLabel("Refresh PR status", {
+            repo: props.repository,
+            number: props.number,
+          }),
           load: async (signal) =>
             (
               await trpc.pr.status.query(

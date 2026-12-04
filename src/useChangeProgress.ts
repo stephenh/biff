@@ -8,7 +8,7 @@ import {
   type ReviewedChange,
 } from "../shared/progress";
 import { identifyChanges, identifyMetadata, type ChangeBlock } from "../shared/changeProgress";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import { reviewRef } from "./reviewRefs";
@@ -21,6 +21,7 @@ export function useChangeProgress(files: FileDiffMetadata[], endpoint?: string, 
     ref
       ? {
           key: `${endpoint}/progress`,
+          label: resourceLabel("Load review progress", ref),
           load: (signal) => trpc.review.approvals.query({ review: ref }, { signal }),
         }
       : null,

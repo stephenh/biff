@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffOptions } from "@pierre/diffs";
 import type { ReviewLine } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { ActivityStatus } from "./ActivityStatus";
 import { ModalHeader } from "./ModalHeader";
 import { parseInput } from "./patches";
@@ -37,6 +37,7 @@ export function HistoricalDiff(props: {
     ref
       ? {
           key: `${props.endpoint}/historical?path=${encodeURIComponent(props.path)}&${props.comparisonQuery}`,
+          label: resourceLabel("Load historical hunks", ref),
           load: (signal) =>
             trpc.review.historicalHunks.query({ review: ref, ...historical }, { signal }),
         }

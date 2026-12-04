@@ -15,7 +15,7 @@ function ResourceFixture() {
   const versioned = new URLSearchParams(window.location.search).has("versioned");
   const endpoint = `/api/resource-fixture/${source}`;
   const resource = useResource<Snapshot>(
-    { key: endpoint, load: (signal) => readJson(endpoint, { signal }) },
+    { key: endpoint, label: "Load fixture", load: (signal) => readJson(endpoint, { signal }) },
     { reconcile: versioned ? latestVersion : undefined },
   );
   useResourceEvents(resource.refreshQuiet, "resource-fixture");

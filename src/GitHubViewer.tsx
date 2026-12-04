@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { ViewedFiles } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { Viewer, type ViewerProps } from "./Viewer";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
@@ -13,6 +13,7 @@ export function GitHubViewer(props: ViewerProps & { endpoint: string }) {
   const ref = requirePullRequestRef(props.endpoint);
   const resource = useResource<ViewedFiles>({
     key: `${props.endpoint}/viewed`,
+    label: resourceLabel("Read GitHub Viewed status", ref),
     load: (signal) => trpc.pr.viewed.query({ pr: ref }, { signal }),
   });
   const scope = `viewed-sync:${props.endpoint}`;

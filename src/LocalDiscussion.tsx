@@ -3,7 +3,7 @@ import { CommentMessages } from "./CommentMessages";
 import type { Discussion } from "../shared/discussion";
 import type { ReviewMessage, ReviewThread } from "../shared/localReview";
 import type { CommentSelection, LineThread } from "./lineComments";
-import { latestVersion, useResource } from "./api";
+import { latestVersion, useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { EditableComment } from "./EditableComment";
@@ -38,6 +38,7 @@ export function useLocalDiscussion(
     ref
       ? {
           key: `${endpoint}/discussion`,
+          label: resourceLabel("Load local comments", ref),
           load: (signal) => trpc.review.discussion.query({ review: ref }, { signal }),
         }
       : null,

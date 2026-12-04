@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import type { LineThread } from "./lineComments";
 import { useOptimisticSave } from "./useOptimisticSave";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
@@ -18,7 +18,9 @@ export function useCommentReads(
 ) {
   const receiptsApi = endpoint ? commentReadsApi(endpoint) : undefined;
   const resource = useResource<string[]>(
-    !receiptsApi ? null : { key: `${endpoint}/comment-reads`, load: receiptsApi.load },
+    !receiptsApi
+      ? null
+      : { key: `${endpoint}/comment-reads`, label: receiptsApi.label, load: receiptsApi.load },
   );
   const [saved, setSaved] = useState<{ endpoint: string; keys: string[] }>();
   const scope = `comment-reads:${endpoint}`;
@@ -102,6 +104,7 @@ function commentReadsApi(endpoint: string) {
   const session = agentReviewId(endpoint);
   if (session) {
     return {
+      label: "Load comment read state",
       load: (signal: AbortSignal) =>
         trpc.agentReview.commentReads.query({ id: session }, { signal }),
       save: (keys: string[]) => trpc.agentReview.saveCommentReads.mutate({ id: session, keys }),
@@ -110,6 +113,7 @@ function commentReadsApi(endpoint: string) {
   const ref = reviewRef(endpoint);
   if (!ref) return undefined;
   return {
+    label: resourceLabel("Load comment read state", ref),
     load: (signal: AbortSignal) => trpc.review.commentReads.query({ review: ref }, { signal }),
     save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ review: ref, keys }),
   };

@@ -73,7 +73,7 @@ import { findDiffLine, revealDiffLine } from "./diffViewport";
 import { canLoadDiffSource, fullSourceDiff } from "./fullSourceDiff";
 import { readReviewPosition, saveReviewPosition } from "./reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import type { SinceReview } from "../shared/sinceReview";
 import { useHunkHistory } from "./useHunkHistory";
 import { useReviewSymbols, type ReviewSymbolSource } from "./useReviewSymbols";
@@ -200,6 +200,7 @@ export function Viewer(props: ViewerProps) {
     sinceReviewPr && reconciliation.complete
       ? {
           key: `${props.sinceReviewEndpoint}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`,
+          label: resourceLabel("Load changes since your review", sinceReviewPr),
           load: (signal) => trpc.pr.sinceReview.query({ pr: sinceReviewPr }, { signal }),
         }
       : null,

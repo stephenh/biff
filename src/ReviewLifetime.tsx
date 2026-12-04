@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { ReviewIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { reviewRef } from "./reviewRefs";
@@ -127,6 +127,7 @@ function useReviewIdentity(endpoint: string) {
     ref
       ? {
           key: `${endpoint}/identity`,
+          label: resourceLabel("Find linked review", ref),
           load: (signal) => trpc.review.identity.query({ review: ref }, { signal }),
         }
       : null,

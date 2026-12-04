@@ -8,7 +8,7 @@ import type {
   PullRequestStatus,
   StackPosition,
 } from "../shared/types";
-import { useResource } from "./api";
+import { useResource, resourceLabel } from "./api";
 import { trpc } from "./trpc";
 import { SearchControlTarget, Viewer } from "./Viewer";
 import type { ViewerProps } from "./Viewer";
@@ -53,6 +53,7 @@ export function WorkingCopyReview(props: { id: string }) {
   const revision = new URLSearchParams(search).get("rev") || "all";
   const resource = useResource<LocalReview>({
     key: `/api/workspaces/${props.id}/review?${search}`,
+    label: "Load review",
     load: (signal) =>
       trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }),
   });
@@ -289,28 +290,23 @@ export function WorkspaceReviewView(props: {
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
   const repository = `${props.owner}/${props.repo}`;
   const endpoint = `/api/github/pr/${repository}/${props.number}`;
+  const pr = { repo: repository, number: Number(props.number) };
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
   const resource = useResource<GitHubReview>({
     key: `${endpoint}/review?commit=${encodeURIComponent(commit)}`,
-    load: (signal) =>
-      trpc.pr.review.query(
-        { pr: { repo: repository, number: Number(props.number) }, commit },
-        { signal },
-      ),
+    label: resourceLabel("Load review", pr),
+    load: (signal) => trpc.pr.review.query({ pr, commit }, { signal }),
   });
   const stack = useResource<StackPosition | null>({
     key: `${endpoint}/stack`,
-    load: (signal) =>
-      trpc.pr.stack.query({ pr: { repo: repository, number: Number(props.number) } }, { signal }),
+    label: resourceLabel("Load PR stack", pr),
+    load: (signal) => trpc.pr.stack.query({ pr }, { signal }),
   });
   const status = useResource<PullRequestStatus>({
     key: `${endpoint}/status`,
-    cached: (signal, refresh) =>
-      trpc.pr.status.query(
-        { pr: { repo: repository, number: Number(props.number) }, refresh },
-        { signal },
-      ),
+    label: resourceLabel("Refresh PR status", pr),
+    cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
   const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,

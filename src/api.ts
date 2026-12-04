@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useActivity } from "./activity";
 import type { CachedRead, PullRequestSync } from "../shared/types";
+import type { ReviewRef } from "../server/trpc/refs";
 
 interface ResourceOptions<T> {
   reconcile?(current: T | undefined, incoming: T): T;
@@ -9,15 +10,19 @@ interface ResourceOptions<T> {
 /**
  * A resource read through a typed tRPC procedure.
  *
- * `key` identifies the resource, names it in Activity, and matches reconciliation retries. It is
- * the old endpoint path, such as `/api/github/pr/acme/app/12/status`, so labels and retries keep working.
+ * `key` identifies the resource and matches reconciliation retries. It is the old endpoint path, such as
+ * `/api/github/pr/acme/app/12/status`. `label` names the resource in Activity; see `resourceLabel`.
  *
  * `load` reads once. `cached` reads a saved PR projection: the resource polls it, and an explicit
  * Retry passes `refresh` so the server starts its shared background refresh.
  */
 export type ResourceSource<T> =
-  | { key: string; load(signal: AbortSignal): Promise<T> }
-  | { key: string; cached(signal: AbortSignal, refresh: boolean): Promise<CachedRead<T>> };
+  | { key: string; label: string; load(signal: AbortSignal): Promise<T> }
+  | {
+      key: string;
+      label: string;
+      cached(signal: AbortSignal, refresh: boolean): Promise<CachedRead<T>>;
+    };
 
 /**
  * Own the last acknowledged snapshot; features project optimistic intent over this data.
@@ -94,7 +99,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   }, [url]);
   const activity = useActivity({
     scope: url ? `load:${url}` : undefined,
-    label: resourceLabel(url),
+    label: source?.label ?? "",
     loading: visible.loading && !quiet.current,
     error: visible.error,
     retry: refresh,
@@ -201,30 +206,12 @@ export function latestVersion<T extends { version?: number }>(
     : incoming;
 }
 
-/** Use domain labels rather than raw API URLs in shared activity details. */
-function resourceLabel(url: string | null): string {
-  if (!url) return "Load data";
-  const path = url.split("?")[0];
-  const action = path.split("/").at(-1)!;
-  const names: Record<string, string> = {
-    review: "Load review",
-    progress: "Load review progress",
-    history: "Load hunk history",
-    historical: "Load historical hunks",
-    "follow-ups": "Load follow-ups",
-    "comment-reads": "Load comment read state",
-    conversation: "Load GitHub comments",
-    discussion: "Load local comments",
-    status: "Refresh PR status",
-    stack: "Load PR stack",
-    identity: "Find linked review",
-    workspaces: "Load working copies",
-    viewed: "Read GitHub Viewed status",
-    metadata: "Load PR overview",
-    mentions: "Find repository users",
-    "failed-checks": "Load failed CI checks",
-    "active-time": "Load review time",
-  };
-  const pr = path.match(/\/github\/pr\/([^/]+)\/([^/]+)\/(\d+)/);
-  return `${names[action] ?? "Load data"}${pr ? ` · ${pr[1]}/${pr[2]} #${pr[3]}` : ""}`;
+/**
+ * Name a resource in Activity by what it loads and, for a PR, which PR.
+ *
+ * I.e. `resourceLabel("Load review progress", { repo: "acme/app", number: 12 })` is
+ * `Load review progress · acme/app #12`. Local reviews add nothing, because the page already names them.
+ */
+export function resourceLabel(action: string, review?: ReviewRef): string {
+  return review && "repo" in review ? `${action} · ${review.repo} #${review.number}` : action;
 }
