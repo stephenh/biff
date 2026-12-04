@@ -1,5 +1,10 @@
 import { reviewIdFor } from "./reviewIds";
-import { commentReads, commentReadSnapshot, closeReview } from "../../server/reviewStore";
+import {
+  commentReads,
+  commentReadSnapshot,
+  closeReview,
+  type ReviewId,
+} from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
@@ -8,7 +13,7 @@ import { ReviewStore } from "../../server/reviewStore";
 describe("reviewStore", () => {
   let directory: string;
   let storage: Storage;
-  const id = "a".repeat(64);
+  const id = "a".repeat(64) as ReviewId;
   const metadata = {
     id,
     pr: "example/repo/1",

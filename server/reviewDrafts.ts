@@ -14,7 +14,7 @@ interface DraftState {
 }
 
 /** Read only the summary and edit version belonging to this review. */
-export function readDraftState(db: Database, review: string): DraftState | undefined {
+export function readDraftState(db: Database, review: ReviewId): DraftState | undefined {
   const row = db
     .query<{ version: number; body: string; commit_id: string }, [string]>(
       "SELECT version,body,commit_id FROM review_draft_state WHERE review_id=?",

@@ -155,7 +155,7 @@ describe("seenHunks", () => {
   test("linking review lifetimes preserves seen evidence", async () => {
     // Given a seen local identity and an unseen matching PR identity
     const local = ensureReview(storage.db, "local");
-    const [unit] = await reconcile("first", comparison, "local", local.id);
+    const [unit] = await reconcile("first", comparison, "local", "local");
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review

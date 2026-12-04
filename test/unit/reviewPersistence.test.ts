@@ -1,7 +1,12 @@
 import type { ReviewIdentity } from "../../shared/progress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import { ReviewStore, recordPullRequest, reviewIdentity } from "../../server/reviewStore";
+import {
+  ReviewStore,
+  recordPullRequest,
+  reviewIdentity,
+  type ReviewId,
+} from "../../server/reviewStore";
 import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
 import type { ReviewThread } from "../../shared/discussion";
 
@@ -126,7 +131,7 @@ describe("reviewPersistence", () => {
   function seedLink(): void {
     const store = new ReviewStore(storage.db);
     store.save({
-      id: "local",
+      id: "local" as ReviewId,
       closed: false,
       local: { workspace: "workspace", bookmark: "feature" },
       commits: ["shared"],
@@ -134,7 +139,7 @@ describe("reviewPersistence", () => {
       bookmarkTips: ["shared"],
     });
     store.save({
-      id: "remote",
+      id: "remote" as ReviewId,
       closed: false,
       pr: "example/repo/1",
       commits: ["shared"],

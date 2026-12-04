@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { ViewedFiles } from "../shared/types";
-import { findReview } from "./reviewStore";
+import { findReview, type ReviewId } from "./reviewStore";
 import { logicalHunk, needsPrComparison } from "./logicalHunks";
 import type { ChangeIdentity } from "../shared/progress";
 import { currentReconciliation, type HunkReconciliation } from "./reconciliation";
@@ -14,7 +14,7 @@ export interface ViewedSync {
 }
 
 /** Derive completion from current canonical units; the file row stores only remote receipts. */
-function readViewedSync(db: Database, review: string, path?: string): ViewedSync | undefined {
+function readViewedSync(db: Database, review: ReviewId, path?: string): ViewedSync | undefined {
   const row = db
     .query<
       {
@@ -57,7 +57,7 @@ function readViewedSync(db: Database, review: string, path?: string): ViewedSync
 }
 
 /** Move the PR's authoritative file receipts before deleting its retired review identity. */
-export function mergeViewedSync(db: Database, from: string, to: string): void {
+export function mergeViewedSync(db: Database, from: ReviewId, to: ReviewId): void {
   const source = db
     .query<
       {
@@ -78,7 +78,8 @@ export function mergeViewedSync(db: Database, from: string, to: string): void {
 
 /** File completion is derived from canonical approvals, never separately persisted intent. */
 export function viewedSync(storage: Storage, pr: string, path?: string): ViewedSync | undefined {
-  return readViewedSync(storage.db, findReview(storage.db, pr)?.id ?? "", path);
+  const review = findReview(storage.db, pr);
+  return review && readViewedSync(storage.db, review.id, path);
 }
 
 /** Resume registered PRs without requiring a browser to reopen them. */
