@@ -61,8 +61,7 @@ export interface InboxList {
 }
 export type InboxAction =
   | { action: "archive" | "restore" | "unsnooze" | "snooze" }
-  | { action: "set"; personal: PersonalState }
-  | { action: "undo"; token: string };
+  | { action: "set"; personal: PersonalState };
 
 /** All includes history; active work excludes archives and unexpired snoozes. */
 export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now()): boolean {

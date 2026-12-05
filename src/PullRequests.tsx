@@ -180,7 +180,7 @@ function InboxView() {
       )}
       <ActivityScope scope={inboxSaveScope} />
       {triage.undo && (
-        <div key={triage.undo.token} className="inbox-notice" role="status">
+        <div key={triage.undo.shownAt} className="inbox-notice" role="status">
           {triage.undo.label}{" "}
           <button
             title="Restore the previous inbox state; this does not re-request a GitHub review"

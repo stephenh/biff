@@ -42,6 +42,7 @@ export const schemaMigrations: Migration[] = [
   { version: 46, apply: separatePrReads },
   { version: 47, apply: derivedWaiting },
   { version: 48, apply: knownMessageText },
+  { version: 49, apply: stateUndo },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -582,4 +583,11 @@ function knownMessageText(db: Database): void {
     "UPDATE review_messages SET remote_deleted_at=? WHERE body_known=0 AND remote_deleted_at IS NULL",
   ).run(new Date().toISOString());
   db.exec("ALTER TABLE review_messages DROP COLUMN body_known;");
+}
+
+/**
+ * Drop the `undo` table; Undo now sets the personal state that the triage command answered with.
+ */
+function stateUndo(db: Database): void {
+  db.exec("DROP TABLE undo;");
 }

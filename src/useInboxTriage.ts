@@ -12,12 +12,13 @@ const reviewChangesScope = "review-changes";
  * Archive, snooze, and restore inbox PRs, and offer to undo the latest change for five seconds.
  *
  * Each command changes the displayed row now and saves in the background. The server answers a
- * triage command with an undo token, which the Undo notice sends back.
+ * triage command with the PR's personal state before it, which the Undo notice sets again.
+ * `shownAt` tells notices for repeated commands apart.
  */
 export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   const [undo, setUndo] = useState<{
     id: string;
-    token: string;
+    shownAt: number;
     label: string;
     previous: PersonalState;
   }>();
@@ -47,27 +48,24 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
           pr: pullRequestRef(pr),
           change: { action: "set", personal },
         });
-        // Every triage command except undo returns its own undo token.
-        if (result.undo && result.previous)
-          setUndo({
-            id: pr.id,
-            token: result.undo,
-            label: actionLabel(action),
-            previous: result.previous,
-          });
+        setUndo({
+          id: pr.id,
+          shownAt: Date.now(),
+          label: actionLabel(action),
+          previous: result.previous,
+        });
         void resource.reload();
       },
       failed: () => void resource.reload(),
     });
   }
 
-  /** Undo only the action recorded by this notification. */
+  /** Restore the personal state from before this notification's action, whatever happened since. */
   function undoAction() {
     if (!undo) return;
     const current = resource.data?.prs.find((pr) => pr.id === undo.id);
     if (!current) return;
     const previous = undo.previous;
-    const token = undo.token;
     updateItem(undo.id, (item) => ({ ...item, personal: previous }));
     backgroundWrite({
       scope: inboxSaveScope,
@@ -75,7 +73,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
       send: async () => {
         await trpc.inbox.triage.mutate({
           pr: pullRequestRef(current),
-          change: { action: "undo", token },
+          change: { action: "set", personal: previous },
         });
         void resource.reload();
       },

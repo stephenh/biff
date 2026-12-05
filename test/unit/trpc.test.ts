@@ -57,15 +57,16 @@ describe("trpc", () => {
   });
 
   test("a domain rejection answers 400 with its message, like the hand-written routes", async () => {
-    // Given an inbox with no undoable action
+    // Given a PR with no new changes to acknowledge
     const body = JSON.stringify({
       pr: { repo: "example/project", number: 12 },
-      change: { action: "undo", token: "missing" },
+      head: "a".repeat(40),
+      version: 1,
     });
 
-    // When the browser asks to undo one
+    // When the browser marks changes reviewed at a version the server never had
     const response = await api(
-      new Request(`${origin}/api/trpc/inbox.triage`, {
+      new Request(`${origin}/api/trpc/inbox.acknowledgeChanges`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
@@ -74,7 +75,9 @@ describe("trpc", () => {
 
     // Then the domain's message comes back as a client error rather than a server failure
     expect(response.status).toEqual(400);
-    expect((await response.json()).error.message).toEqual("Undo has expired");
+    expect((await response.json()).error.message).toEqual(
+      "The PR changed. Refresh it before marking its changes reviewed.",
+    );
   });
 
   test("tRPC procedures keep the API's cross-origin protection", async () => {
