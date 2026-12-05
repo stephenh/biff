@@ -60,6 +60,14 @@ async function reset(): Promise<void> {
 /** An empty in-memory database with fresh fakes, and every service built over them. */
 function fresh(): Omit<TestServer, "reset"> {
   const github = new FakeGitHub();
+  // GitHub's My PRs search is `author:@me`, but FakeGitHub's finds every PR, and unit tests rely on
+  // that. Each tracked PR keeps the first tab that saves it, so without this filter the two tabs'
+  // refreshes would race to claim a Needs Review PR.
+  const search = github.searchPullRequests.bind(github);
+  github.searchPullRequests = async (tab) =>
+    (await search(tab)).filter(
+      (read) => tab === "requested" || read.pr.author.login.toLowerCase() === github.login,
+    );
   const workingCopies = new FakeWorkspaceProvider();
   const services = createServices(new Storage(":memory:"), github, github.login, workingCopies);
   return { services, github, workingCopies, faults: new Map() };

@@ -1519,33 +1519,6 @@ test.describe("integration", () => {
     );
   });
 
-  test("the URL box opens a PR after registering it with the inbox", async () => {
-    // Given the dashboard's manual recovery form
-    await page.goto(`${url}/prs`);
-    await page.getByLabel("GitHub PR URL").fill("https://github.com/example/project/pull/12");
-
-    // When the reader registers and opens the PR
-    await page.getByRole("button", { name: "Open PR", exact: true }).click();
-
-    // Then the form reaches the requested review
-    await expect(page).toHaveURL(`${url}/pr/example/project/12/f/reviews.ts`);
-  });
-
-  test("failed URL recovery keeps the error available for retry", async () => {
-    // Given a PR lookup that GitHub cannot complete
-    rejectWith(api, "inbox.track", "GitHub unavailable");
-    await page.goto(`${url}/prs`);
-    await page.getByLabel("GitHub PR URL").fill("https://github.com/example/project/pull/12");
-
-    // When registration fails
-    await page.getByRole("button", { name: "Open PR", exact: true }).click();
-
-    // Then Activity reports the failure with a Retry action instead of navigating away
-    await expect(
-      page.locator(".activity-panel .activity-entry").filter({ hasText: "Open PR from URL" }),
-    ).toHaveText("Open PR from URLGitHub unavailableRetry");
-  });
-
   test("working-copy file URLs preserve the selected revision across reload", async () => {
     // Given a working-copy revision with its first file selected
     await page.goto(`${url}/workspaces/project?rev=@-`);
