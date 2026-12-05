@@ -165,6 +165,53 @@ export function gitPatch(files: Record<string, FileChange>): string {
 }
 
 /**
+ * Each file's text before and after a diff whose hunks cover the whole file, such as `demo.diff`.
+ *
+ * It is `gitPatch` in reverse: context lines go to both sides, `-` lines to `before` and `+`
+ * lines to `after`. A diff with partial hunks would lose the lines between them, so it throws.
+ * I.e. `@@ -1,2 +1,2 @@` with ` a`, `-b` and `+c` gives `{ before: "a\nb\n", after: "a\nc\n" }`.
+ */
+export function filesFromPatch(patch: string): Record<string, FileChange> {
+  const files: Record<string, FileChange> = {};
+  for (const section of patch.split(/^(?=diff --git )/m).filter(Boolean)) {
+    const path = /^diff --git a\/\S+ b\/(\S+)/.exec(section)![1]!;
+    const before: string[] = [];
+    const after: string[] = [];
+    let hunk = false;
+    for (const line of section.split("\n")) {
+      // Each hunk must start where the previous one ended, so together they cover the file.
+      const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+      if (header) {
+        if (!continues(Number(header[1]), before) || !continues(Number(header[2]), after))
+          throw new Error(`${path}: a hunk skips lines, so the whole file isn't in the diff`);
+        hunk = true;
+        continue;
+      }
+      // Lines before the first hunk are the file's headers, such as `--- a/src/reviews.ts`.
+      if (!hunk) continue;
+      if (line.startsWith(" ") || line.startsWith("-")) before.push(line.slice(1));
+      if (line.startsWith(" ") || line.startsWith("+")) after.push(line.slice(1));
+    }
+    files[path] = { before: text(before), after: text(after) };
+  }
+  return files;
+}
+
+/** Lines as file text, each ending in a newline. An empty list gives an empty file. */
+function text(lines: string[]): string {
+  return lines.map((line) => `${line}\n`).join("");
+}
+
+/**
+ * Whether a hunk side starting at `start` follows the lines read so far.
+ *
+ * An empty side, such as an added file's old side, starts at line 0 rather than 1.
+ */
+function continues(start: number, lines: string[]): boolean {
+  return start === lines.length + 1 || (start === 0 && lines.length === 0);
+}
+
+/**
  * A hunk header's start and count, as Git writes them.
  *
  * Git omits a count of one. An empty side, such as an added file's old side, starts at line 0;

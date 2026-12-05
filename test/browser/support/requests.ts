@@ -78,6 +78,24 @@ export async function failRequests<Path extends ProcedurePath>(
   return { stop: () => page.unroute(url, handler) };
 }
 
+/**
+ * Record the input of every request the browser sends to one procedure from now on.
+ *
+ * The returned list grows as requests go out, so a test can poll it. I.e. a failed save and its
+ * Retry leave two inputs. A test compares them to check the browser resent the same submission.
+ */
+export function recordRequests<Path extends ProcedurePath>(
+  page: Page,
+  path: Path,
+): ProcedureInput<Path>[] {
+  const inputs: ProcedureInput<Path>[] = [];
+  const matches = procedureUrl(path);
+  page.on("request", (request) => {
+    if (matches(new URL(request.url()))) inputs.push(inputOf(request) as ProcedureInput<Path>);
+  });
+  return inputs;
+}
+
 /** Matches exactly one procedure's URL, such as `/api/trpc/review.saveApprovals?input=…`. */
 function procedureUrl(path: ProcedurePath): (url: URL) => boolean {
   return (url) => url.pathname === `/api/trpc/${path}`;
