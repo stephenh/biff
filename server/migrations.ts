@@ -29,6 +29,7 @@ export function migrate(
     { version: 35, apply: columnNames },
     { version: 36, apply: reviewWideSequences },
     { version: 37, apply: unforkedThreads },
+    { version: 38, apply: unpendingMessages },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -379,4 +380,16 @@ function columnNames(db: Database): void {
  */
 function unforkedThreads(db: Database): void {
   db.exec("ALTER TABLE review_threads DROP COLUMN forked_from;");
+}
+
+/**
+ * Drop `review_messages.publication_pending`.
+ *
+ * Publishing used to mark messages pending, post them outside the discussion's write queue, and
+ * merge the receipts back afterwards. It now posts and saves receipts in one thread change, so a
+ * message is either published or local. A daemon that stops mid-publish leaves it local, and the
+ * next conversation refresh links what GitHub accepted by its marker.
+ */
+function unpendingMessages(db: Database): void {
+  db.exec("ALTER TABLE review_messages DROP COLUMN publication_pending;");
 }

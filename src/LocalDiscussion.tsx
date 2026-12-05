@@ -76,10 +76,8 @@ export function useLocalDiscussion(
   /** A comment remains local until a separate publish request succeeds. */
   async function mutate(change: (ref: ReviewRef) => Promise<Discussion>): Promise<void> {
     if (!review) throw new Error("Open All changes to comment on this review.");
-    const result = await change(review);
-    resource.setData(result);
+    resource.setData(await change(review));
     onChanged?.();
-    if (result.publicationError) throw new Error(result.publicationError);
   }
 
   /**
@@ -382,9 +380,7 @@ function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
 function localAuthor(message: ReviewMessage, thread: ReviewThread): string {
   const status = message.published
     ? `GitHub${thread.messages.some((entry) => !entry.published) ? " · Local" : ""}`
-    : message.publicationPending
-      ? "Publication unconfirmed"
-      : "Local";
+    : "Local";
   return `${message.author === "agent" ? "Agent" : "You"} · ${status}`;
 }
 

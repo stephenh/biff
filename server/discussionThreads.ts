@@ -23,7 +23,6 @@ import { readDraftState, draftIntent } from "./reviewDrafts";
 export type StoredDiscussion = Discussion & { identity: StoredReview; humanSequence: number };
 
 const listeners = perStorage(() => new Set<() => void>());
-const publications = perStorage(() => new Map<string, Promise<void>>());
 
 interface ThreadRow {
   id: string;
@@ -66,7 +65,6 @@ interface MessageRow {
   body: string;
   created_at: string;
   sequence: number;
-  publication_pending: number;
   github_pr: string | null;
   github_id: number | null;
   github_url: string | null;
@@ -200,9 +198,9 @@ export class DiscussionThreads {
     }
     for (const message of thread.messages)
       this.db
-        .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,publication_pending,github_pr,github_id,github_url,published_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
-      publication_pending=excluded.publication_pending,github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,body_known=1`)
+        .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_id,github_url,published_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
+      github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,body_known=1`)
         .run(
           message.id,
           thread.id,
@@ -211,7 +209,6 @@ export class DiscussionThreads {
           message.body,
           message.createdAt,
           message.sequence,
-          Number(Boolean(message.publicationPending)),
           message.published?.pr ?? null,
           message.published?.id ?? null,
           message.published?.url ?? null,
@@ -336,58 +333,6 @@ export function subscribeDiscussion(storage: Storage, listener: () => void): () 
   return () => {
     subscribers.delete(listener);
   };
-}
-
-/**
- * Publish captured pending messages without holding the discussion write queue during GitHub calls.
- *
- * Thread publication is serialized across callers. Replies saved in flight remain local and are never
- * silently added to the captured outgoing batch; successful partial receipts survive failed writes.
- */
-export function publishDiscussion(
-  storage: Storage,
-  alias: string,
-  threadId: string,
-  publish: (thread: ReviewThread, pr: string) => Promise<void>,
-): Promise<Discussion> {
-  const pending = publications(storage);
-  const previous = pending.get(threadId) ?? Promise.resolve();
-  const result = previous.then(async () => {
-    const snapshot = await updateDiscussion(storage, alias, (discussion) => {
-      if (!discussion.identity.pr)
-        throw new Error("Open the matching PR in Biff before publishing.");
-      const thread = discussion.threads.find((entry) => entry.id === threadId);
-      if (!thread) throw new Error("Comment thread not found");
-      for (const message of thread.messages)
-        if (!message.published) message.publicationPending = true;
-    });
-    const sent = snapshot.threads.find((entry) => entry.id === threadId)!;
-    let publicationError: string | undefined;
-    try {
-      await publish(sent, snapshot.identity.pr!);
-    } catch (error) {
-      publicationError = error instanceof Error ? error.message : String(error);
-    }
-    const saved = await updateDiscussion(storage, alias, (discussion) => {
-      const thread = discussion.threads.find((entry) => entry.id === threadId)!;
-      for (const message of sent.messages) {
-        const target = thread.messages.find((entry) => entry.id === message.id)!;
-        if (message.published) target.published = message.published;
-        if (message.publicationPending) target.publicationPending = true;
-        else delete target.publicationPending;
-      }
-    });
-    return { ...saved, publicationError };
-  });
-  const settled = result.then(
-    () => {},
-    () => {},
-  );
-  pending.set(threadId, settled);
-  void settled.then(() => {
-    if (pending.get(threadId) === settled) pending.delete(threadId);
-  });
-  return result;
 }
 
 /**
@@ -572,7 +517,6 @@ function messageFromRow(row: MessageRow): ReviewMessage {
     createdAt: row.created_at,
     sequence: row.sequence,
     ...(row.login ? { login: row.login } : {}),
-    ...(row.publication_pending ? { publicationPending: true } : {}),
     ...(row.github_id !== null
       ? {
           published: {

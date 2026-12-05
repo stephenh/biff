@@ -344,20 +344,20 @@ describe("discussion", () => {
     expect(result.threads[0].messages[1].published).toBeUndefined();
   });
 
-  test("lost publication responses remain explicitly unconfirmed", async () => {
+  test("a lost publication response fails the publish", async () => {
     // Given a publication whose GitHub response will be lost
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     loseResponse = true;
 
     // When publishing the comment
-    const result = await client().review.publishThread.mutate({
+    const result = client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
     });
 
-    // Then it is not mislabeled as definitely unpublished
-    expect(result.threads[0].messages[0].publicationPending).toBe(true);
+    // Then the browser sees a failure it can retry
+    await expect(result).rejects.toThrow("Connection lost after GitHub accepted the comment");
   });
 
   test("retrying an interrupted publication does not duplicate the GitHub comment", async () => {
@@ -365,10 +365,9 @@ describe("discussion", () => {
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     loseResponse = true;
-    await client().review.publishThread.mutate({
-      review: local,
-      threadId: discussion.threads[0].id,
-    });
+    await client()
+      .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
+      .catch(() => {});
 
     // When the user retries publication
     await client().review.publishThread.mutate({
@@ -560,17 +559,14 @@ describe("discussion", () => {
     await started.promise;
 
     // When another local reply arrives before the remote request finishes
-    try {
-      await client().review.replyToThread.mutate({
-        submissionId: crypto.randomUUID(),
-        review: local,
-        threadId: discussion.threads[0].id,
-        body: "Keep this new reply local.",
-      });
-    } finally {
-      release.resolve();
-    }
-    await publishing;
+    const replying = client().review.replyToThread.mutate({
+      submissionId: crypto.randomUUID(),
+      review: local,
+      threadId: discussion.threads[0].id,
+      body: "Keep this new reply local.",
+    });
+    release.resolve();
+    await Promise.all([publishing, replying]);
     const result = await client().review.discussion.query({ review: local });
 
     // Then only the original message was published
@@ -1173,6 +1169,66 @@ describe("discussion", () => {
     ]);
   });
 
+  test("a failed publication leaves its message local", async () => {
+    // Given a local thread whose publish GitHub accepted without Biff hearing back
+    const discussion = await comment();
+    await client().pr.review.query({ pr });
+    loseResponse = true;
+    await client()
+      .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
+      .catch(() => {});
+
+    // When reading the discussion
+    const saved = await client().review.discussion.query({ review: local });
+
+    // Then the message has no receipt, because nothing was saved
+    expect(saved.threads[0].messages[0].published).toBeUndefined();
+  });
+
+  test("a conversation refresh links a comment whose publish response was lost", async () => {
+    // Given a local thread whose publish GitHub accepted without Biff hearing back
+    const discussion = await comment();
+    await client().pr.review.query({ pr });
+    loseResponse = true;
+    await client()
+      .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
+      .catch(() => {});
+
+    // When the PR's conversation refreshes
+    await services.github.conversation("example/project", "12");
+    const saved = await client().review.discussion.query({ review: local });
+
+    // Then the local message carries GitHub's receipt
+    expect(saved.threads[0].messages[0].published).toMatchObject({ id: 1 });
+  });
+
+  test("a message edited after a lost publish is posted again with its new text", async () => {
+    // Given a local message whose publish GitHub accepted without Biff hearing back
+    const discussion = await comment();
+    const thread = discussion.threads[0];
+    await client().pr.review.query({ pr });
+    loseResponse = true;
+    await client()
+      .review.publishThread.mutate({ review: local, threadId: thread.id })
+      .catch(() => {});
+    // And the reader then edits the still-local message
+    await client().review.changeThreadMessage.mutate({
+      review: local,
+      action: "edit",
+      threadId: thread.id,
+      messageId: thread.messages[0].id,
+      body: "Edited after the lost publish.",
+    });
+
+    // When the reader publishes again
+    await client().review.publishThread.mutate({ review: local, threadId: thread.id });
+
+    // Then GitHub also receives the edited text, rather than Biff claiming the older comment
+    expect(published.map((entry) => entry.body)).toEqual([
+      `Please explain these values.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
+      `Edited after the lost publish.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
+    ]);
+  });
   /** Set up a real shared discussion and publication before exercising either route. */
   async function publishedSession(): Promise<ReviewSession> {
     const discussion = await comment();
