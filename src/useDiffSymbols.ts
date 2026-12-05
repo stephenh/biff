@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import type { ReviewSymbol } from "../shared/symbols";
 import { installDiffSymbols, type SymbolLookup } from "./diffSymbols";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 
 export const SymbolNavigationContext = createContext<
   | {

@@ -1,7 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { selectedSourceText, textPointIndex, type TextPoint } from "./selectedSourceText";
 import { lineLocation } from "./navigation";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 interface Word {
   start: TextPoint;

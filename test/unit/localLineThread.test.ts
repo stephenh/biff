@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ReviewThread } from "../../shared/discussion";
-import { localLineThread } from "../../src/localLineThread";
+import { localLineThread } from "../../src/LocalThreadDialog";
 
 describe("localLineThread", () => {
   it("asks the reader to read only messages somebody else wrote", () => {

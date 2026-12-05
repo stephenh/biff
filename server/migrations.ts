@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { changeHashInput } from "../shared/changeText";
+import { changeHashInput } from "../shared/changeProgress";
 
 interface Migration {
   version: number;

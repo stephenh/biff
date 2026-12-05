@@ -1,4 +1,6 @@
-import { useCallback, useInsertionEffect, useRef } from "react";
+import { useCallback, useEffect, useInsertionEffect, useRef } from "react";
+
+// Small React hooks that are not tied to one feature.
 
 /** Keep renderer callbacks current before child layout effects without changing their identity. */
 export function useStableCallback<Args extends unknown[], Result>(
@@ -10,4 +12,15 @@ export function useStableCallback<Args extends unknown[], Result>(
     latest.current = callback;
   });
   return useCallback((...args: Args) => latest.current(...args), []);
+}
+
+/** Name the page in the browser tab, and restore the previous name when it closes. */
+export function useDocumentTitle(title: string) {
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${title} — Biff`;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
 }

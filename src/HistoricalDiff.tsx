@@ -9,15 +9,15 @@ import { parseInput } from "./patches";
 import { closestChangeLine, lineLocation } from "./navigation";
 import { groupHunkHistory, type HunkHistory, type HunkHistoryGroup } from "../shared/hunkHistory";
 import { renderHunkTexts } from "../shared/hunkText";
-import { diffHighlightOptions } from "./diffHighlights";
+import { diffHighlightOptions } from "./config";
 import { findDiffLine } from "./diffViewport";
 import { useDiffTextSelection } from "./useDiffTextSelection";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 import { textSelectionShortcuts } from "./shortcutDefinitions";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 /** Show previously seen hunks without assigning ancestors to today's hunks. */
 export function HistoricalDiff(props: {

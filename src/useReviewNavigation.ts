@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReviewLine } from "../shared/types";
 import { reviewFileRoute } from "./fileRoute";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 
 export interface ReviewNavigationTarget {
   path: string;

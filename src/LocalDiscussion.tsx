@@ -11,7 +11,7 @@ import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import { DiscussionDrawer } from "./DiscussionDrawer";
 import { LocalThreadDialog, ThreadPublication } from "./LocalThreadDialog";
-import { localLineThread } from "./localLineThread";
+import { localLineThread } from "./LocalThreadDialog";
 import { Markdown } from "./Markdown";
 
 interface Snapshot {

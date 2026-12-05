@@ -1,7 +1,7 @@
 import { setDefaultTimeout } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { preloadHighlighter } from "@pierre/diffs";
-import { diffHighlightOptions } from "../../src/diffHighlights";
+import { diffHighlightOptions } from "../../src/config";
 
 // Pierre's first highlighter wins process-wide, even for later explicit preferences.
 // Renderer tests must exercise the backend the browser uses, regardless of file order.

@@ -3,7 +3,7 @@ import { identifyChanges, type ChangeBlock } from "./changeProgress";
 import { hideWhitespace } from "./hideWhitespace";
 import { matchesChange } from "./progress";
 import { splitSemanticChanges } from "./semanticChanges";
-import { normalizeIndentation } from "./changeText";
+import { normalizeIndentation } from "./changeProgress";
 import type { DraftComment } from "./types";
 
 export interface CommentHunks {

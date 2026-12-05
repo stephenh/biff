@@ -8,7 +8,7 @@ import {
 import { createTwoFilesPatch } from "diff";
 import { parseInput } from "../../src/patches";
 import type { DiffTiming } from "../../src/diffMetrics";
-import { diffHighlightOptions } from "../../src/diffHighlights";
+import { diffHighlightOptions } from "../../src/config";
 
 type DiffNode = NonNullable<HunksRenderResult["unifiedContentAST"]>[number];
 const before =
