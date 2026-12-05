@@ -50,6 +50,7 @@ describe("migrations", () => {
       { version: 33 },
       { version: 34 },
       { version: 35 },
+      { version: 36 },
     ]);
   });
 
@@ -125,6 +126,7 @@ describe("migrations", () => {
       { version: 33 },
       { version: 34 },
       { version: 35 },
+      { version: 36 },
       { version: 999 },
     ]);
   });
@@ -185,7 +187,12 @@ describe("migrations", () => {
       db.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
         INSERT INTO schema_migrations VALUES (19),(20);
         CREATE TABLE review_snapshots (id TEXT PRIMARY KEY,snapshot_json TEXT NOT NULL);
-        ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
+        DROP TABLE agent_sessions;
+        CREATE TABLE agent_sessions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, review_id TEXT NOT NULL,
+          discussion_scope TEXT, sequence INTEGER NOT NULL, human_sequence INTEGER NOT NULL,
+          acknowledged INTEGER NOT NULL, finished INTEGER NOT NULL);
+        CREATE TABLE agent_session_threads (id INTEGER PRIMARY KEY);
+        CREATE TABLE agent_session_messages (id INTEGER PRIMARY KEY);
         INSERT INTO reviews (id,local_workspace) VALUES ('local','workspace');
         INSERT INTO review_commits (id,review_id,commit_sha,bookmark_tip_position) VALUES (42,'local','old-head',0);`);
       db.query("INSERT INTO review_snapshots VALUES (?,?)").run(
@@ -491,7 +498,70 @@ describe("migrations", () => {
       db.close();
     }
   });
+
+  test("the review-wide sequence upgrade redelivers only to sessions with unacknowledged feedback", () => {
+    // Given a version-35 database whose review has a session-era stamp of 5 at discussion version 3
+    const db = version35Database();
+    try {
+      // And one open session that handled everything, and one with feedback it hasn't acknowledged
+      db.exec(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,human_sequence,acknowledged,updated_at,finished) VALUES
+        ('caught-up','ws1','agent','snapshot','${"a".repeat(64)}',2,2,'2026-12-04',0),
+        ('pending','ws1','agent','snapshot','${"a".repeat(64)}',4,2,'2026-12-04',0);`);
+      // When the upgrade runs
+      migrate(db);
+      // Then the caught-up session acknowledges the new counter and the other starts again from 0
+      expect(db.query("SELECT id,acknowledged FROM agent_sessions ORDER BY id").all()).toEqual([
+        { id: "caught-up", acknowledged: 5 },
+        { id: "pending", acknowledged: 0 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the review-wide sequence upgrade names each session's review with a local alias", () => {
+    // Given a version-35 database with a session on a single commit's review
+    const db = version35Database();
+    try {
+      db.exec(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,human_sequence,acknowledged,updated_at,finished) VALUES
+        ('session','ws1','agent','snapshot','${"a".repeat(64)}',0,0,'2026-12-04',0);`);
+      // When the upgrade runs
+      migrate(db);
+      // Then the browser and agent commands can name that review as a local review
+      expect(
+        db
+          .query("SELECT review_id FROM review_aliases WHERE alias=?")
+          .get(`jj/ws1/${"a".repeat(64)}`),
+      ).toEqual({ review_id: "a".repeat(64) });
+    } finally {
+      db.close();
+    }
+  });
 });
+
+/**
+ * A database as version 35 left it, with one review named `collaboration/session`.
+ *
+ * Its thread carries a stamp of 5 from a session's own numbering, above its discussion version of 3.
+ */
+function version35Database(): Database {
+  const db = new Database(":memory:");
+  createSchema(db);
+  migrate(db);
+  db.exec(`CREATE TABLE agent_session_threads (id INTEGER PRIMARY KEY);
+    CREATE TABLE agent_session_messages (id INTEGER PRIMARY KEY);
+    ALTER TABLE reviews DROP COLUMN human_sequence;
+    ALTER TABLE agent_sessions RENAME COLUMN finished_human_sequence TO human_sequence;
+    ALTER TABLE agent_sessions ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
+    DELETE FROM schema_migrations WHERE version=36;`);
+  const id = "a".repeat(64);
+  findOrCreateReview(db, "collaboration/session", id);
+  db.query("UPDATE reviews SET discussion_version=3 WHERE id=?").run(id);
+  db.query(
+    "INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,5)",
+  ).run(id);
+  return db;
+}
 
 /** Exercise the real upgrade against deliberately seeded pre-upgrade data. */
 function rerunIndentationMigration(db: Database): void {

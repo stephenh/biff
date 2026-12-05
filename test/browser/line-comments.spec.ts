@@ -906,7 +906,7 @@ test.describe("Line comments", () => {
   });
 
   test("replying in a collaborative review reads earlier agent messages", async () => {
-    // Given a collaborative review using the same local thread
+    // Given a collaborative review whose session shares the review's local thread
     const snapshot = localReviewFixture({
       workspace: { id: "fixture", name: "fixture", path: "/fixture" },
       selected: { commit_id: "a".repeat(40), change_id: "qwerty", description: "Comment fixture" },
@@ -918,7 +918,6 @@ test.describe("Line comments", () => {
       agentSession: "fixture",
       snapshot,
       reviewId: "c".repeat(64) as ReviewId,
-      sequence: 1,
       humanSequence: 0,
       acknowledged: 0,
       updatedAt: "2026-10-17T12:00:00Z",
@@ -927,12 +926,6 @@ test.describe("Line comments", () => {
     };
     api["agentReview.get"] = () => session;
     api["agentReview.refresh"] = () => session;
-    api["agentReview.reply"] = () => session;
-    api["agentReview.commentReads"] = () => readKeys;
-    api["agentReview.saveCommentReads"] = (input) => {
-      readKeys = [...new Set([...readKeys, ...input.keys])];
-      return readKeys;
-    };
     await page.goto(`/workspaces/fixture?review=${session.id}`);
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");

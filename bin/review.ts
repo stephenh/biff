@@ -32,14 +32,13 @@ export async function reviewCommand(args: string[], origin: string) {
   } else if (action === "reply") {
     const body = option(args, "--body");
     if (!body || !args[2]) throw new Error("Usage: biff review reply ID THREAD --body TEXT");
-    review = await biff.reply.mutate({ id, threadId: args[2], body, author: "agent" });
+    review = await biff.reply.mutate({ id, threadId: args[2], body });
   } else if (action === "resolve" || action === "reopen") {
     if (!args[2]) throw new Error(`Usage: biff review ${action} ID THREAD`);
     review = await biff.resolve.mutate({
       id,
       threadId: args[2],
       resolved: action === "resolve",
-      author: "agent",
     });
   } else if (action === "ack") {
     const value = Number(args[2]);

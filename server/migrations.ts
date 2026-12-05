@@ -27,6 +27,7 @@ export function migrate(
     { version: 33, apply: timestampUnits },
     { version: 34, apply: unreviewedHunks },
     { version: 35, apply: columnNames },
+    { version: 36, apply: reviewWideSequences },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -38,6 +39,40 @@ export function migrate(
       migration.apply(db);
       db.query("INSERT INTO schema_migrations (version) VALUES (?)").run(migration.version);
     })();
+}
+
+/**
+ * Stamp human discussion changes with one review-wide counter instead of per-session copies.
+ *
+ * Agent sessions used to copy their review's threads into `agent_session_threads` and
+ * `agent_session_messages` and number them per session. Now they read the review's discussion, and
+ * `reviews.human_sequence` holds the discussion version of the reader's last change.
+ *
+ * - Old stamps are small per-thread or per-session counts. Raising `discussion_version` above all of
+ *   them keeps new stamps, which are the next version, after every existing message.
+ * - An open session that had delivered everything acknowledges the new counter. One with
+ *   unacknowledged feedback acknowledges 0, so its agent receives the whole discussion again rather
+ *   than losing that feedback.
+ * - A finished session keeps its frozen threads, numbered as before, with `human_sequence` renamed to
+ *   say it only matters once the session finished.
+ * - A session on a single commit had a review named `collaboration/<session>`. It also gets the
+ *   ordinary local alias `jj/<workspace>/<review>`, which agent commands and the browser now use.
+ */
+function reviewWideSequences(db: Database): void {
+  db.exec(`DROP TABLE agent_session_messages;
+    DROP TABLE agent_session_threads;
+    ALTER TABLE reviews ADD COLUMN human_sequence INTEGER NOT NULL DEFAULT 0;
+    UPDATE reviews SET discussion_version=max(discussion_version,
+      COALESCE((SELECT max(human_sequence) FROM review_threads WHERE review_id=reviews.id),0),
+      COALESCE((SELECT max(m.sequence) FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+        WHERE t.review_id=reviews.id),0));
+    UPDATE reviews SET human_sequence=discussion_version;
+    UPDATE agent_sessions SET acknowledged=CASE WHEN human_sequence>acknowledged THEN 0
+      ELSE (SELECT human_sequence FROM reviews WHERE id=agent_sessions.review_id) END WHERE finished=0;
+    ALTER TABLE agent_sessions DROP COLUMN sequence;
+    ALTER TABLE agent_sessions RENAME COLUMN human_sequence TO finished_human_sequence;
+    INSERT OR IGNORE INTO review_aliases (alias,review_id)
+      SELECT 'jj/'||workspace_id||'/'||review_id,review_id FROM agent_sessions;`);
 }
 
 /**

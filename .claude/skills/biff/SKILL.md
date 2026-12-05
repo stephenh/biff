@@ -23,7 +23,7 @@ The default target is the working copy (`@`), without inferring a parent bookmar
 
 ## Portable feedback loop (Claude Code and other hosts)
 
-1. Run `biff review wait <id>`. It returns immediately for unacknowledged user feedback, or after a bounded 25-second wait. Read `acknowledged` and `humanSequence`; a timeout without new feedback is not the end of the review.
+1. Run `biff review wait <id>`. It returns immediately for unacknowledged user feedback, or after a bounded 25-second wait. Read `acknowledged` and `humanSequence`; a timeout without new feedback is not the end of the review. Both count changes to the whole review's discussion, so they can jump by more than one.
 2. For new feedback, read threads whose `humanSequence` exceeds `acknowledged` (including user resolution changes). Use the whole thread for context, and avoid repeating responses to message IDs you already handled. Comments contain an immutable commit ID, old/new side, line range, and code excerpt. Compare those against the current file before editing; the agent may already have changed the referenced lines. If `finished` is true, go directly to Finish below.
 3. Address requests, ask clarifying questions in the thread when needed, and post a concise reply:
 
@@ -40,6 +40,6 @@ The default target is the working copy (`@`), without inferring a parent bookmar
 
 ## Finish
 
-The user can click **Finish review** in Biff. Stop waiting when `finished` is true, acknowledge the final batch in portable mode, and summarize outstanding threads. Finishing closes posting; do not attempt further replies or edits from a finished review without asking to start another round. Only run `biff review finish <id>` when the user asks to finish.
+Stop waiting when `finished` is true, acknowledge the final batch in portable mode, and summarize outstanding threads. Finishing closes posting; do not attempt further replies or edits from a finished review without asking to start another round. Only run `biff review finish <id>` when the user asks to finish.
 
 Review sessions live in Biff's shared SQLite database at `$BIFF_DATA_DIR/inbox.sqlite` (default `~/.local/share/biff/inbox.sqlite`, respecting `XDG_DATA_HOME`). They survive daemon restarts and are pruned after seven inactive days when another review starts. They are not GitHub comments.

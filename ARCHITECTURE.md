@@ -42,23 +42,23 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 
 ### Module map
 
-| Module                                      | Actual responsibility                                                                                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/api.ts`                             | Origin and host checks, then hands `/api/trpc/*` to tRPC; also serves `/api/health` and GitHub attachment images                                                  |
-| `server/trpc/*.ts`                          | tRPC procedures grouped by area (`review`, `pr`, `inbox`, `agentReview`, ...); ArkType input validation in `schemas.ts`, alias resolution in `refs.ts`            |
-| `server/trpc/agentReview.ts`                | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, local comment creation, and some duplicated thread rules |
-| `server/discussionActions.ts`               | Local thread commands shared by standalone and agent-session routes: create, reply, edit/delete, resolve/reopen, publication, and human read receipts             |
-| `server/reviewStore.ts`                     | Reviews and their aliases: find or create by alias, link local reviews to PRs and merge them, close, comment read receipts                                        |
-| `server/agentSessions.ts` (`AgentSessions`) | Agent sessions, delivery cursors, shared-discussion projection/merge, notifications, long polling                                                                 |
-| `server/inbox.ts`                           | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination                                                              |
-| `server/github.ts`                          | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior                                        |
-| `server/pullRequestReads.ts`                | SQLite-backed overview/status/conversation queries, per-PR background refresh deduplication, last-good snapshots and retry feedback                               |
-| `server/workspaces.ts`                      | Workspace registrations, JJ queries, bookmark/base selection, immutable source loading                                                                            |
-| `server/githubViewedSync.ts`                | Daemon-driven reconciliation of Biff progress to GitHub Viewed, persisted acknowledgements/errors on the existing review record                                   |
-| `server/storage.ts`                         | SQLite schema setup/evolution, connection ownership, asynchronous serialization                                                                                   |
-| `server/migrations.ts`                      | Ordered schema migrations on top of the frozen baseline in `schema.ts`                                                                                            |
-| `server/discussionThreads.ts`               | Relational threads, messages, logical hunks, anchor evidence, and current attachments                                                                             |
-| `server/threadSync.ts`                      | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates                                                                |
+| Module                                      | Actual responsibility                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/api.ts`                             | Origin and host checks, then hands `/api/trpc/*` to tRPC; also serves `/api/health` and GitHub attachment images                                       |
+| `server/trpc/*.ts`                          | tRPC procedures grouped by area (`review`, `pr`, `inbox`, `agentReview`, ...); ArkType input validation in `schemas.ts`, alias resolution in `refs.ts` |
+| `server/trpc/agentReview.ts`                | Agent-session procedures for the CLI, the OpenCode plugin, and the collaboration view: session commands, plus the agent's replies and resolutions      |
+| `server/discussionActions.ts`               | Local thread commands for the browser and agents alike: create, reply, edit/delete, resolve/reopen, publication, and human read receipts               |
+| `server/reviewStore.ts`                     | Reviews and their aliases: find or create by alias, link local reviews to PRs and merge them, close, comment read receipts                             |
+| `server/agentSessions.ts` (`AgentSessions`) | Agent sessions: snapshot, review, acknowledgement cursor, finishing, notifications, long polling                                                       |
+| `server/inbox.ts`                           | Cached PR queues/activity, tracking, personal state, undo, auto-archive policy, refresh coordination                                                   |
+| `server/github.ts`                          | `gh` adapter, REST/GraphQL calls, permissions, publication deduplication, review preflight, and some cache/policy behavior                             |
+| `server/pullRequestReads.ts`                | SQLite-backed overview/status/conversation queries, per-PR background refresh deduplication, last-good snapshots and retry feedback                    |
+| `server/workspaces.ts`                      | Workspace registrations, JJ queries, bookmark/base selection, immutable source loading                                                                 |
+| `server/githubViewedSync.ts`                | Daemon-driven reconciliation of Biff progress to GitHub Viewed, persisted acknowledgements/errors on the existing review record                        |
+| `server/storage.ts`                         | SQLite schema setup/evolution, connection ownership, asynchronous serialization                                                                        |
+| `server/migrations.ts`                      | Ordered schema migrations on top of the frozen baseline in `schema.ts`                                                                                 |
+| `server/discussionThreads.ts`               | Relational threads, messages, logical hunks, anchor evidence, and current attachments                                                                  |
+| `server/threadSync.ts`                      | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates                                                     |
 
 These are concrete service classes and functions, not a layered entity model. `server/services.ts` builds them once for the daemon and for tests. `AgentSessions` owns agent sessions, which attach to the reviews that `reviewStore.ts` stores.
 
@@ -71,14 +71,14 @@ These are concrete service classes and functions, not a layered entity model. `s
 | Local lookup / alias               | Bookmark lookup selects a review; aliases address the canonical review                                             | `local_reviews`, `review_aliases`                                                                           |
 | Review snapshot                    | Immutable base/head, file versions, and selected change range; distinct from the review                            | Response DTOs and agent-session snapshots                                                                   |
 | Hunk/non-text approval             | Content identity within a review; coordinates disambiguate duplicate edits                                         | `logical_hunks.reviewed_head`/`reviewed_at`; file completion is derived                                     |
-| Thread/message                     | Stable UUIDs owned by the review; local, review-draft, or imported GitHub thread                                   | `review_threads`, `review_messages`; local threads are projected into agent sessions                        |
+| Thread/message                     | Stable UUIDs owned by the review; local, review-draft, or imported GitHub thread                                   | `review_threads`, `review_messages`; agent sessions read the local threads of their review                  |
 | Logical hunk / anchor              | Content identity plus a side-relative line offset; original evidence survives head changes                         | `logical_hunks`, append-only `thread_anchors`, mutable `thread_attachments`                                 |
 | GitHub thread/comment              | GitHub identities and permissions; Biff may attach the thread elsewhere without changing GitHub coordinates        | GitHub plus message-level publication receipts and Biff attachments                                         |
 | Review draft                       | PR-wide summary; its version is the browser's edit time and the newest save wins; comments are independent threads | `review_draft_state`                                                                                        |
 | Comment read receipt               | Exact message identity, not a thread-wide read bit                                                                 | `review_comment_reads`                                                                                      |
 | Follow-up                          | Personal flag on a block or canonical thread                                                                       | `logical_hunks.follow_up`, `review_threads.follow_up`                                                       |
 | GitHub file-review synchronization | Head/file classification, last acknowledged remote state, errors                                                   | `review_files`, plus `reviews.viewed_sync_head`/`viewed_sync_base`/`viewed_sync_error`                      |
-| Agent session                      | Conversation attachment, delivery sequences/acknowledgement, expiration                                            | `agent_sessions`, `agent_session_threads`, `agent_session_messages`                                         |
+| Agent session                      | Conversation attachment, acknowledgement of the review's human changes, expiration                                 | `agent_sessions`, plus `reviews.human_sequence`                                                             |
 | Inbox                              | Cached remote facts plus separate personal decisions                                                               | `prs`, `inbox_queues`, `inbox_queue_prs`, `inbox_tracked_prs`, `pr_user_state`, `undo`, `inbox_preferences` |
 
 The important distinction is **logical review ≠ code snapshot ≠ agent session ≠ GitHub PR**. A bookmark name is a lookup, not durable proof of identity. A GitHub Viewed flag is a coarse remote projection, not a replacement for content-based Biff progress.
@@ -99,9 +99,9 @@ Domain operations read and write targeted rows inside short SQLite transactions.
   - PR attention (`reviewChanges`, keyed by `pr`)
   - reconciliation jobs
 
-Other coordination is separate: session writes serialize per workspace and per session; publication and Viewed synchronization use their own maps. These locks do not form one canonical per-thread command boundary. Everything using one `Storage` shares its discussion listeners (`perStorage`), so inbox synchronization wakes attached browsers and agents.
+Other coordination is separate: starting a session serializes per workspace; publication and Viewed synchronization use their own maps. These locks do not form one canonical per-thread command boundary. Everything using one `Storage` shares its discussion listeners (`perStorage`), so inbox synchronization wakes attached browsers and agents.
 
-Review/session mutations can update the durable discussion and then save the session in separate commits. Recovery/projection can repair some differences, but this is not an atomic unit of work spanning both records.
+Agent sessions don't copy threads. Every human change to a discussion stamps `reviews.human_sequence` with the discussion version it commits, in the same transaction. A session reads its review's threads and that stamp, and stores only its snapshot, review, and the stamp its agent acknowledged.
 
 ### External state and jobs
 
@@ -136,7 +136,7 @@ Review/session mutations can update the durable discussion and then save the ses
 
 `Viewer.tsx` is the major integration point: patch parsing, progress, follow-ups, file and line navigation, URL state, source hydration, comment jumps, search, import/deletion expansion, animation, and rendering. Pierre Diffs supplies the diff rendering/highlighting substrate. Modules such as `DiffSurface`, `diffViewport`, `importGroups`, and `navigation` encapsulate parts of the renderer, but the viewer still coordinates many independent lifecycles.
 
-Comment surfaces adapt local, GitHub, and session data into `LineThread` UI models. `FileComments`, `PullRequestComments`, and the composers share presentation primitives, but not all command implementations. `ModalHeader`, shortcut scopes, and native dialog ownership are useful established conventions.
+Comment surfaces adapt local and GitHub data into `LineThread` UI models. `FileComments`, `PullRequestComments`, and the composers share presentation primitives, but not all command implementations. `ModalHeader`, shortcut scopes, and native dialog ownership are useful established conventions.
 
 ### Four kinds of state
 
@@ -157,11 +157,11 @@ The source diff is immutable input. A hydrated renderer object is not a new auth
 - Refresh uses a mixture of polling, focus listeners, SSE, DOM events, and `BroadcastChannel`. These are useful delivery mechanisms but do not provide a shared authoritative cache or uniform stale-response policy.
 - Writes follow the plain convention in `AGENTS.md`: show the change, send the mutation without waiting, and on failure reload the server's state and offer Retry in Activity. `useResource().mutate` does this for a resource's own data, and `backgroundWrite` for anything else. The browser does not queue, coalesce, or order writes. A read that overlaps one of a resource's writes does not replace its data, so a poll cannot briefly undo the change; the write's answer, or the reload after it fails, is newer.
 - Pending writes are **in memory**, not a durable offline outbox. Closing/reloading the page can lose unacknowledged operations; the warning is intentional. Review drafts are the exception: their browser copy survives a reload and is saved again.
-- Progress, seen hunks, comment reads, follow-ups, inbox triage, thread resolution, and thread re-anchoring use this convention. Each thread's owner saves its resolution: the conversation for GitHub threads and PR comments, the local discussion for local threads, and the agent session for its threads.
+- Progress, seen hunks, comment reads, follow-ups, inbox triage, thread resolution, and thread re-anchoring use this convention. Each thread's owner saves its resolution: the conversation for GitHub threads and PR comments, and the local discussion for local threads, including those an agent session shares.
 - Publishing a comment or review is an append. The composer stays open with its text until GitHub accepts the comment, then adds GitHub's receipt to the conversation and closes; a failure keeps the text and offers Retry in Activity. Each submission carries an ID the server deduplicates, so Retry cannot post twice.
 - The review draft saves the whole draft shortly after the reader stops typing. Each save carries the time it was made as its version, and the server ignores a save older than the one it holds, so the browser does not order saves and the last save wins across tabs. Until the server confirms the newest edit, the browser keeps a copy, so a failed save or a closed tab cannot lose text. Publishing a review locks the draft until the request ends; success clears what was sent, and a failure unlocks the draft with Retry in Activity.
 - Composers that must stay open until the server answers, such as editing a comment or saving a local reply, keep their text and report through `backgroundWrite`. Their Retry resends the failed write. `writeReceipts` in `backgroundWrite.ts` holds every write's Activity entry and drives the unsaved-work warning.
-- Resource keys and Activity scopes use the review's alias (`shared/reviewAlias.ts`), such as `acme/app/12/progress`. A local review, its linked PR, and an agent session can share one durable entity but have different aliases.
+- Resource keys and Activity scopes use the review's alias (`shared/reviewAlias.ts`), such as `acme/app/12/progress`. A local review and its linked PR share one durable entity but have different aliases. An agent session uses its review's local alias.
 
 Keep navigation and selection in React, recoverable text in draft stores, and server state in the resource that loaded it. Do not add a second server snapshot to a feature hook to compensate for read races.
 
@@ -297,15 +297,12 @@ These are observed code paths or design limitations, not hypothetical reasons to
 
 | Finding                                                     | Evidence and consequence                                                                                                                   | Cleanup       |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| Agent sessions keep their own thread rules                  | `trpc/agentReview.ts` duplicates thread creation and replies from `discussionActions.ts`                                                   | C1/B3         |
-| Thread ownership cleanup is partial                         | Standalone and session resolve/reopen and edit/delete share implementations; reply/publication coordination remains separate               | C1/B1         |
 | Read snapshot contract is permissive                        | `receiptSnapshot(undefined, available)` acknowledges all fetched messages; general receipt POST validates shape, not membership            | C2            |
 | One lock for every review                                   | 26 operations run inside `storage.serialize("review", …)`, so one review's operations wait for every other review's                        | B2            |
-| Split session/discussion ownership                          | `AgentSessions.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                    | B3            |
 | Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates     | B4            |
 | Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required         | C3 (complete) |
 | Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, receipts, inbox, broadcasts, and SSE each handle freshness differently             | F4            |
-| Resource identity follows aliases                           | Alias-keyed resources can show one linked review or thread differently in local, PR, and session views until each reloads                  | F4            |
+| Resource identity follows aliases                           | Alias-keyed resources can show one linked review or thread differently in local and PR views until each reloads                            | F4            |
 | Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy             | C4            |
 | Append retry guarantees vary                                | Browser composers send submission IDs, but the `biff review reply` CLI does not; whole-review submission needs explicit uncertain outcomes | C5            |
 | Shutdown does not drain streams                             | Services are required and built once, with shutdown wiring; open live streams are cut off rather than drained                              | B5            |
@@ -332,7 +329,7 @@ This is the API contract decision above, and it addresses debt B6. GraphQL stays
 - **What:** procedures live in `server/trpc/`, validate input with ArkType 3 through Standard Schema, and serve `/api/trpc/*` behind the same host and origin checks as every other route. The browser calls them through `src/trpc.ts`, which imports only the `AppRouter` type.
 - **Why now:** fixtures in browser tests stubbed URLs with untyped JSON. When endpoints changed shape, nothing failed until specs timed out weeks later. Router types now flow to the client and to the fake API in `test/browser/fixtures/fakeApi.ts`, so a changed procedure fails `tsc` instead.
 - **Migration:** endpoints moved one group per PR. Each PR moved the server route, its client call sites, the bun API tests (to `createCaller` or the typed `apiClient`), and the specs that stub it (to the fake API).
-- **Other clients:** the `biff` CLI and the OpenCode plugin use the same router through `bin/client.ts`. `biff` registers its working copy with `workspaces.add`, and `biff review` and the plugin call `agentReview.*`. The collaboration view follows a session with the `agentReview.updates` subscription.
+- **Other clients:** the `biff` CLI and the OpenCode plugin use the same router through `bin/client.ts`. `biff` registers its working copy with `workspaces.add`, and `biff review` and the plugin call `agentReview.*`. The collaboration view follows a session's snapshot with the `agentReview.updates` subscription, and its threads with the review's own discussion procedures.
 - **What stays HTTP:** `server/api.ts` keeps two routes. `/api/health` lets the CLI find a running Biff, and its `version` (2 since agent reviews moved) lets an older daemon fail clearly. `<img>` tags in rendered Markdown load `/api/github/attachment/*`.
 - **Live updates:** the local discussion streams over SSE as a tRPC subscription (`review.discussionUpdates`), through `httpSubscriptionLink`. Hidden tabs still close their streams, through `subscribeVisible` in `src/resourceEvents.ts`.
 - **Unchanged:** reads still go through `useResource`, and writes through the background-save conventions in `AGENTS.md`. tRPC replaces the transport, not Biff's caching, Activity, or optimistic-save behavior.

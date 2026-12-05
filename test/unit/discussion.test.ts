@@ -445,7 +445,6 @@ describe("discussion", () => {
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "These values cover the boundary.",
-      author: "agent",
     });
     const result = await client().review.discussion.query({ review: local });
 
@@ -496,7 +495,6 @@ describe("discussion", () => {
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Fixed locally.",
-      author: "agent",
     });
     const result = await client().review.discussion.query({ review: local });
 
@@ -642,7 +640,7 @@ describe("discussion", () => {
     expect(updated.humanSequence).toBeGreaterThan(session.humanSequence);
   });
 
-  test("deleting the last local comment removes its thread from an attached session", async () => {
+  test("deleting the last local comment wakes the attached agent", async () => {
     // Given a local comment also visible to an agent
     const discussion = await comment();
     const thread = discussion.threads[0];
@@ -652,18 +650,17 @@ describe("discussion", () => {
       agentSession: "agent-session",
     });
 
-    // When the user deletes it and the agent updates its acknowledgment
+    // When the user deletes it, and with it the thread
     await client().review.changeThreadMessage.mutate({
       review: local,
       action: "delete",
       threadId: thread.id,
       messageId: thread.messages[0].id,
     });
-    await client().agentReview.acknowledge.mutate({ id: session.id, sequence: session.sequence });
-    const saved = await client().review.discussion.query({ review: local });
+    const updated = await client().agentReview.get.query({ id: session.id });
 
-    // Then the deleted thread is not resurrected by the session
-    expect(saved.threads).toEqual([]);
+    // Then the deletion is new feedback for the agent
+    expect(updated.humanSequence).toBeGreaterThan(session.humanSequence);
   });
 
   test("editing a published local message updates GitHub and preserves its receipt marker", async () => {
@@ -786,7 +783,6 @@ describe("discussion", () => {
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Agent answer",
-      author: "agent",
     });
     const current = await client().review.discussion.query({ review: local });
 
@@ -803,7 +799,7 @@ describe("discussion", () => {
     await expect(result).rejects.toThrow("You can only change your own comments.");
   });
 
-  test("collaboration rejects deleting an agent message", async () => {
+  test("local discussion rejects deleting an agent message", async () => {
     // Given a shared thread with an agent reply
     const discussion = await comment();
     const session = await client().agentReview.start.mutate({
@@ -815,19 +811,18 @@ describe("discussion", () => {
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Agent answer",
-      author: "agent",
     });
     const current = await client().review.discussion.query({ review: local });
 
-    // When the user attempts deletion through the collaboration API
-    const result = client().agentReview.changeMessage.mutate({
-      id: session.id,
+    // When the user attempts to delete that reply
+    const result = client().review.changeThreadMessage.mutate({
+      review: local,
       action: "delete",
       threadId: current.threads[0].id,
       messageId: current.threads[0].messages[1].id,
     });
 
-    // Then the linked discussion enforces ownership too
+    // Then ownership is enforced for deletion too
     await expect(result).rejects.toThrow("You can only change your own comments.");
   });
   test("resolving a local thread persists only its displayed message receipts", async () => {
@@ -869,17 +864,16 @@ describe("discussion", () => {
       id: session.id,
       threadId: session.threads[0].id,
       resolved: true,
-      author: "agent",
     });
 
     // Then GitHub agrees with the requested resolution
     expect(threadResolved).toBe(true);
   });
 
-  test.each(["standalone", "session"])(
-    "%s reopening updates the published GitHub thread",
+  test.each(["reader", "agent"])(
+    "the %s reopening updates the published GitHub thread",
     async (entry) => {
-      // Given a published thread resolved through the standalone discussion
+      // Given a published thread the reader resolved
       const session = await publishedSession();
       const threadId = session.threads[0].id;
       await client().review.resolveLocalThread.mutate({
@@ -888,20 +882,14 @@ describe("discussion", () => {
         resolved: true,
       });
 
-      // When either entry point reopens that thread
-      if (entry === "standalone")
+      // When either the reader or the agent reopens that thread
+      if (entry === "reader")
         await client().review.resolveLocalThread.mutate({
           review: local,
           threadId,
           resolved: false,
         });
-      else
-        await client().agentReview.resolve.mutate({
-          id: session.id,
-          threadId,
-          resolved: false,
-          author: "user",
-        });
+      else await client().agentReview.resolve.mutate({ id: session.id, threadId, resolved: false });
 
       // Then GitHub is reopened in either case
       expect(threadResolved).toBe(false);
@@ -913,43 +901,15 @@ describe("discussion", () => {
     const session = await publishedSession();
     const thread = session.threads[0];
 
-    // When an agent resolves it, even with supplied read keys
+    // When an agent resolves it
     await client().agentReview.resolve.mutate({
       id: session.id,
       threadId: thread.id,
       resolved: true,
-      author: "agent",
-      keys: thread.messages.map((message) => `local:${message.id}`),
     });
 
     // Then no human read receipts are created
     expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual([]);
-  });
-
-  test("human session resolution acknowledges only displayed messages", async () => {
-    // Given a published thread displayed before another reply arrives
-    const session = await publishedSession();
-    const thread = session.threads[0];
-    const keys = thread.messages.map((message) => `local:${message.id}`);
-    // And a newer reply in the shared discussion
-    await client().review.replyToThread.mutate({
-      submissionId: crypto.randomUUID(),
-      review: local,
-      threadId: thread.id,
-      body: "New reply",
-    });
-
-    // When the human resolves the earlier snapshot through the session API
-    await client().agentReview.resolve.mutate({
-      id: session.id,
-      threadId: thread.id,
-      resolved: true,
-      author: "user",
-      keys,
-    });
-
-    // Then the newer reply stays unread in the canonical discussion
-    expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual(keys);
   });
 
   test("failed session resolution leaves the shared thread unresolved", async () => {
@@ -957,13 +917,12 @@ describe("discussion", () => {
     const session = await publishedSession();
     rejectResolution = true;
 
-    // When the session attempts resolution
+    // When the agent attempts resolution
     await client()
       .agentReview.resolve.mutate({
         id: session.id,
         threadId: session.threads[0].id,
         resolved: true,
-        author: "user",
       })
       .catch(() => {});
 
@@ -973,18 +932,17 @@ describe("discussion", () => {
     );
   });
 
-  test("failed session resolution leaves messages unread", async () => {
+  test("a failed resolution of a published local thread leaves messages unread", async () => {
     // Given a published thread whose remote resolution will fail
     const session = await publishedSession();
     rejectResolution = true;
 
-    // When a human attempts to resolve and acknowledge its messages
+    // When the reader attempts to resolve and acknowledge its messages
     await client()
-      .agentReview.resolve.mutate({
-        id: session.id,
+      .review.resolveLocalThread.mutate({
+        review: local,
         threadId: session.threads[0].id,
         resolved: true,
-        author: "user",
       })
       .catch(() => {});
 
@@ -992,35 +950,14 @@ describe("discussion", () => {
     expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual([]);
   });
 
-  test("editing a published message through the session updates GitHub", async () => {
-    // Given a published message shared with an agent session
-    const session = await publishedSession();
-    const thread = session.threads[0];
-    const message = thread.messages[0];
-
-    // When the human edits it through the session endpoint
-    await client().agentReview.changeMessage.mutate({
-      id: session.id,
-      action: "edit",
-      threadId: thread.id,
-      messageId: message.id,
-      body: "Updated through the session.",
-    });
-
-    // Then GitHub receives the edit with its publication marker intact
-    expect(published[0].body).toBe(
-      `Updated through the session.\n\n<!-- biff:${thread.id}:${message.id} -->`,
-    );
-  });
-
-  test("deleting a published message through the session removes it from GitHub", async () => {
+  test("deleting a published local message removes it from GitHub", async () => {
     // Given a published thread with one message
     const session = await publishedSession();
     const thread = session.threads[0];
 
-    // When the human deletes that message through the session endpoint
-    await client().agentReview.changeMessage.mutate({
-      id: session.id,
+    // When the reader deletes that message
+    await client().review.changeThreadMessage.mutate({
+      review: local,
       action: "delete",
       threadId: thread.id,
       messageId: thread.messages[0].id,
@@ -1030,16 +967,16 @@ describe("discussion", () => {
     expect(published).toEqual([]);
   });
 
-  test("a rejected session edit preserves the acknowledged local message", async () => {
+  test("a rejected edit of a published message preserves the local message", async () => {
     // Given a published message whose GitHub edit will fail
     const session = await publishedSession();
     const thread = session.threads[0];
     rejectChanges = true;
 
-    // When the human attempts an edit through the session endpoint
+    // When the reader attempts an edit
     await client()
-      .agentReview.changeMessage.mutate({
-        id: session.id,
+      .review.changeThreadMessage.mutate({
+        review: local,
         action: "edit",
         threadId: thread.id,
         messageId: thread.messages[0].id,
@@ -1178,32 +1115,6 @@ describe("discussion", () => {
     await expect(reply).rejects.toThrow("This submission ID belongs to another comment.");
   });
 
-  test("a retried agent-session comment saves one thread", async () => {
-    // Given an agent review and a comment whose response was lost
-    const session = await client().agentReview.start.mutate({
-      path: directory,
-      bookmark: "feature",
-      agentSession: "retry-agent",
-    });
-    const input = {
-      id: session.id,
-      path: "file.ts",
-      line: 1,
-      side: "RIGHT" as const,
-      commitId: session.snapshot.selected.commit_id,
-      baseCommitId: session.snapshot.base?.commit_id,
-      body: "Saved once",
-      submissionId: "20000000-0000-4000-8000-000000000005",
-    };
-    await client().agentReview.createThread.mutate(input);
-
-    // When the browser retries it
-    const retried = await client().agentReview.createThread.mutate(input);
-
-    // Then the session holds one thread
-    expect(retried.threads.map((thread) => thread.messages[0].body)).toEqual(["Saved once"]);
-  });
-
   test("a retried agent reply adds no message and wakes nobody", async () => {
     // Given an agent's reply whose response was lost
     const session = await publishedSession();
@@ -1211,7 +1122,6 @@ describe("discussion", () => {
       id: session.id,
       threadId: session.threads[0].id,
       body: "Agent replied once",
-      author: "agent" as const,
       submissionId: "20000000-0000-4000-8000-000000000006",
     };
     const first = await client().agentReview.reply.mutate(reply);
