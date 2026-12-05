@@ -1,52 +1,44 @@
-import { useMemo } from "react";
-import { useResource, resourceLabel } from "./api";
+import { useMemo, useState } from "react";
 import type { LineThread } from "./lineComments";
-import { notifyResource, useResourceEvents } from "./resourceEvents";
+import { backgroundWrite } from "./backgroundWrite";
+import { notifyResource } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /**
- * Explicit message receipts share one durable source across dashboard and thread views.
+ * Show which messages the reader has read, and mark more read without waiting for the save.
  *
- * Queue snapshots per thread, retaining optimistic intent across modal dismissal and navigation.
+ * `receipts` come from the parent's resource, such as the PR conversation or local discussion,
+ * which already loads them. Keys marked read here show as read at once; the parent's next poll or
+ * stream delivers them as saved. A failed save forgets them again, so they show as unread.
  */
 export function useCommentReads(
-  owner: ReviewRef | undefined,
+  review: ReviewRef | undefined,
   threads: LineThread[],
-  receipts?: string[],
+  receipts: string[] | undefined,
 ) {
-  const receiptsApi = owner && commentReadsApi(owner);
-  const resource = useResource<string[]>(
-    !receiptsApi
-      ? null
-      : {
-          key: `${receiptsApi.key}/comment-reads`,
-          label: receiptsApi.label,
-          load: receiptsApi.load,
-        },
-  );
-  // A parent's snapshot can carry receipts this hook has not read yet.
-  const known = useMemo(
-    () => new Set([...(resource.data ?? []), ...(receipts ?? [])]),
-    [resource.data, receipts],
-  );
-
-  useResourceEvents(resource.refreshQuiet, receiptsApi ? "biff-comment-reads" : undefined, 15000);
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set());
+  const known = useMemo(() => new Set([...(receipts ?? []), ...marked]), [receipts, marked]);
+  const scope = review && `${reviewAlias(review)}/comment-reads`;
 
   /** Snapshot exact displayed IDs: a reply arriving during this save remains unread. */
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
-    if (!receiptsApi) return;
+    if (!review || !scope) return;
     const keys = selected.filter((key) => messageKeys(thread).includes(key));
-    resource.mutate(
-      `Read ${thread.location.path}:${thread.location.line}`,
-      (current) => [...new Set([...(current ?? []), ...keys])],
-      async () => {
-        const saved = await receiptsApi.save(keys);
+    backgroundWrite({
+      scope,
+      label: `Read ${thread.location.path}:${thread.location.line}`,
+      // Retry runs this again, so it shows the keys as read again too.
+      send: async () => {
+        setMarked((current) => new Set([...current, ...keys]));
+        await trpc.review.saveCommentReads.mutate({ review, keys });
+        // The inbox shows unread counts from the same receipts.
         notifyResource("biff-comment-reads");
-        return saved;
       },
-    );
+      failed: () =>
+        setMarked((current) => new Set([...current].filter((key) => !keys.includes(key)))),
+    });
   }
 
   const annotated = useMemo(
@@ -57,23 +49,7 @@ export function useCommentReads(
       }),
     [threads, known],
   );
-  return {
-    threads: annotated,
-    markRead,
-    scope: resource.activity,
-    activity: resource.activity,
-    error: resource.error,
-  };
-}
-
-/** PRs and local reviews keep receipts per review. */
-function commentReadsApi(owner: ReviewRef) {
-  return {
-    key: reviewAlias(owner),
-    label: resourceLabel("Load comment read state", owner),
-    load: (signal: AbortSignal) => trpc.review.commentReads.query({ review: owner }, { signal }),
-    save: (keys: string[]) => trpc.review.saveCommentReads.mutate({ review: owner, keys }),
-  };
+  return { threads: annotated, markRead, scope };
 }
 
 /** Local UUIDs survive edits, publication, and switching between collaboration and ordinary reviews. */

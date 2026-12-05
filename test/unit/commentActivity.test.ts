@@ -102,9 +102,7 @@ describe("commentActivity", () => {
       // When the background refresh admitted by the cold read imports the bot messages
       await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });
       await services.prReads.drain();
-      const reads = await caller.review.commentReads({
-        review: { repo: "example/repo", number: 1 },
-      });
+      const reads = await commentReads(storage, reviewIdFor(storage, "example/repo/1"));
 
       // Then consumers receive ordinary persisted read receipts
       expect(reads).toEqual(["general:1", "general:3", "general:4"]);

@@ -79,7 +79,12 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     if (!thread) throw new Error("Comment thread not found");
     change(thread);
     state.discussion = { ...state.discussion, version: state.discussion.version + 1 };
-    return state.discussion;
+    return savedDiscussion();
+  }
+
+  /** The discussion as the server answers with it, which carries the review's read receipts. */
+  function savedDiscussion(): Discussion {
+    return { ...state.discussion, commentReads: state.reads };
   }
 
   /** Whether a message with this submission ID was already saved. */
@@ -106,14 +111,20 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         head: { sha: "a".repeat(40), ref: "feature" },
         base: { sha: "b".repeat(40), ref: "main" },
       }),
-    "pr.conversation": () => cachedRead({ viewer: "me", comments: [], inline: [], reviews: [] }),
+    "pr.conversation": () =>
+      cachedRead({
+        viewer: "me",
+        comments: [],
+        inline: [],
+        reviews: [],
+        commentReads: state.reads,
+      }),
     "pr.sinceReview": () => ({ head: null, base: null, hunks: [] }),
     "review.activeTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
     "review.recordActiveTime": () => ({ totalMs: 0, lastActiveAt: null, byHead: [] }),
     "review.seenHunks": (input) => ({ head: input.head, base: input.base, hunks: [] }),
     "review.seeHunk": () => ({ seenAt: new Date().toISOString() }),
     "review.historicalHunks": () => ({ observations: [], missing: 0 }),
-    "review.commentReads": () => state.reads,
     "review.saveCommentReads": (input) => {
       state.reads = [...new Set([...state.reads, ...input.keys])];
       return state.reads;
@@ -149,12 +160,12 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       baseCommitId: input.baseCommitId,
       matched: true,
     }),
-    "review.discussion": () => state.discussion,
+    "review.discussion": () => savedDiscussion(),
     // No live updates unless a spec sends some; the browser reconnects after each answer, as it would to a restarted server.
     "review.discussionUpdates": () => [],
     // Like the server, a repeated submission ID returns what its first attempt saved.
     "review.createThread": (input) => {
-      if (hasMessage(input.submissionId)) return state.discussion;
+      if (hasMessage(input.submissionId)) return savedDiscussion();
       const thread: ReviewThread = {
         id: crypto.randomUUID(),
         resolved: false,
@@ -183,7 +194,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         version: state.discussion.version + 1,
         threads: [...state.discussion.threads, thread],
       };
-      return state.discussion;
+      return savedDiscussion();
     },
     "review.publishThread": (input) => changeThread(input.threadId, () => {}),
     "review.replyToThread": (input) =>

@@ -151,7 +151,6 @@ export function CommentMessages(props: {
           );
         })}
       </div>
-      <ActivityScope scope={props.reads.activity} />
       <ActivityScope scope={props.reads.scope} />
     </>
   );

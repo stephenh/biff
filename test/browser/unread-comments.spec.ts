@@ -15,6 +15,8 @@ test.describe("Unread comment inbox", () => {
   let browser: Browser;
   let page: Page;
   let api: ApiHandlers;
+  /** Read receipts the fake server has saved, which the PR conversation carries. */
+  let keys: string[];
   test.beforeAll(async () => {
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
@@ -28,7 +30,7 @@ test.describe("Unread comment inbox", () => {
   });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    let keys: string[] = [];
+    keys = [];
     const pr = {
       title: "My change",
       body: "Description belongs in overview",
@@ -88,13 +90,12 @@ test.describe("Unread comment inbox", () => {
       "inbox.refresh": queue,
       "pr.metadata": () =>
         cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
-      "pr.conversation": () => cachedRead(conversation),
+      "pr.conversation": () => cachedRead({ ...conversation, commentReads: keys }),
       "pr.resolveThread": (input) => {
         if (!input.complete) conversation.inline[0].reviewThread!.resolved = input.resolved!;
         if (input.resolved || input.complete) keys = [...new Set([...keys, ...(input.keys ?? [])])];
         return { ...conversation, version: 1, commentReads: keys };
       },
-      "review.commentReads": () => keys,
       "review.saveCommentReads": (input) => {
         keys = [...new Set([...keys, ...input.keys])];
         return keys;
@@ -273,7 +274,7 @@ test.describe("Unread comment inbox", () => {
 
   test("the row menu opens all comments after every thread is read", async () => {
     // Given read receipts covering every conversation
-    api["review.commentReads"] = () => ["github:1", "general:3", "review:4"];
+    keys = ["github:1", "general:3", "review:4"];
     await page.goto("/prs");
 
     // When Review comments is opened through the row actions
