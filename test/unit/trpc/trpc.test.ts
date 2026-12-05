@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
 import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
-import type { StackPullRequest } from "../../../src/server/pullRequests/prStack";
 import { testServices } from "../../support/testServices";
 
 describe("trpc", () => {
@@ -14,7 +13,7 @@ describe("trpc", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    api = createApi(testServices(storage, new GhClient(githubFixture)));
+    api = createApi(testServices(storage, stackedGitHub()));
   });
   afterEach(async () => {
     await storage.close();
@@ -98,7 +97,7 @@ describe("trpc", () => {
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
     await findOrCreateReview(storage, "example/project/12");
-    const api = createApi(testServices(storage, new GhClient(githubFixture)));
+    const api = createApi(testServices(storage, stackedGitHub()));
     const input = encodeURIComponent(
       JSON.stringify({ review: { repo: "example/project", number: 12 } }),
     );
@@ -160,24 +159,18 @@ describe("trpc", () => {
   });
 });
 
-/** Serve GitHub's open-PR list, where PR 12's base branch is PR 11's head branch. */
-async function githubFixture(args: string[]): Promise<string> {
-  if (!args[2]?.startsWith("repos/example/project/pulls?state=open"))
-    throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-  const repo = { full_name: "example/project" };
-  const pulls: StackPullRequest[] = [
-    {
-      number: 11,
-      title: "Base change",
-      base: { ref: "main", repo },
-      head: { ref: "base-change", repo },
-    },
-    {
-      number: 12,
-      title: "Top change",
-      base: { ref: "base-change", repo },
-      head: { ref: "top-change", repo },
-    },
-  ];
-  return JSON.stringify([pulls]);
+/** GitHub with two open PRs, where PR 12's base branch is PR 11's head branch. */
+function stackedGitHub(): FakeGitHub {
+  const github = new FakeGitHub();
+  github.open("example/project/11", {
+    title: "Base change",
+    baseRef: "main",
+    headRef: "base-change",
+  });
+  github.open("example/project/12", {
+    title: "Top change",
+    baseRef: "base-change",
+    headRef: "top-change",
+  });
+  return github;
 }

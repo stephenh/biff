@@ -1,5 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import {
   recordPullRequest,
   findOrCreateLocalReview,
@@ -28,6 +28,7 @@ describe("reviewIdentity", () => {
   let storage: Storage;
   let workspaces: Workspaces;
   let services: Services;
+  let github: FakeGitHub;
   let api: ReturnType<typeof createApi>;
   let id: string;
   let remote: LocalReview;
@@ -45,7 +46,14 @@ describe("reviewIdentity", () => {
     await writeFile(`${directory}/file.ts`, "after();\n");
     await jj("bookmark", "create", "feature");
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, new GhClient(githubFixture));
+    github = new FakeGitHub();
+    github.open("example/project/12");
+    // Serve file contents from the real repository, as GitHub would after a push.
+    github.readFile = (sha, path) =>
+      runCommand(["jj", "file", "show", "-r", sha, path], { cwd: directory }).catch(
+        () => undefined,
+      );
+    services = testServices(storage, github);
     workspaces = services.workspaces;
     id = (await workspaces.add(directory)).id;
     remote = await workspaces.bookmarkReview(id, "feature");
@@ -59,38 +67,20 @@ describe("reviewIdentity", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  /** Exercise real JJ snapshots while GitHub returns the pushed immutable snapshot. */
-  async function githubFixture(args: string[]): Promise<string> {
-    const paths = [...remote.patch.matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)].map(
-      (match) => match[1],
-    );
-    if (args[2] === "repos/example/project/pulls/12")
-      return JSON.stringify({
-        node_id: "PR_12",
-        state,
-        changed_files: paths.length,
-        head: { sha: remote.selected.commit_id },
-        base: { sha: targetTip ?? remote.base!.commit_id, ref: "main" },
-      });
-    // Saving PR progress may mark files viewed.
-    if (args[2] === "graphql" && args.some((arg) => arg.includes("FileAsViewed")))
-      return JSON.stringify({ data: {} });
-    // Serve file contents from the real repository, as GitHub would after a push.
-    const contents = args[2].match(/^repos\/example\/project\/contents\/(.+)\?ref=(\w+)$/);
-    if (contents) {
-      const shown = await runCommand(["jj", "file", "show", "-r", contents[2], contents[1]], {
-        cwd: directory,
-      }).catch(() => undefined);
-      if (shown === undefined) throw new Error("gh: Not Found (HTTP 404)");
-      return shown;
-    }
-    if (args[2].startsWith("repos/example/project/pulls/12/commits"))
-      return JSON.stringify([remote.revisions.map((revision) => ({ sha: revision.commit_id }))]);
-    if (args[2].startsWith("repos/example/project/compare/"))
-      return args.includes("Accept: application/vnd.github.diff")
-        ? remote.patch
-        : JSON.stringify({ merge_base_commit: { sha: remote.base!.commit_id } });
-    throw new Error(`Unexpected GitHub fixture request: ${args.join(" ")}`);
+  /**
+   * Copy the pushed snapshot into the fake PR: its commits, diff and head, state and base.
+   *
+   * `targetTip` is the base branch's new tip, after the branch moved past the merge base.
+   */
+  function syncGitHub() {
+    const pr = github.pr("example/project/12");
+    pr.activity.head = remote.selected.commit_id;
+    pr.base = targetTip ?? remote.base!.commit_id;
+    pr.mergeBase = remote.base!.commit_id;
+    pr.state = state === "open" ? "OPEN" : "CLOSED";
+    pr.changedFiles = [...remote.patch.matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)].length;
+    pr.commits = remote.revisions.map((revision) => commitAt(revision.commit_id));
+    pr.patch = remote.patch;
   }
 
   /** Run JJ in the disposable repository. */
@@ -103,12 +93,15 @@ describe("reviewIdentity", () => {
     return client().workspaces.review.query({ id: id, bookmark: "feature" });
   }
 
-  /** Call typed procedures with this test's real services. */
-  /** The typed client the browser uses, sending real HTTP requests into this fixture's API. */
+  /** Sync GitHub, then return the browser's typed client, which sends HTTP requests to the API. */
   function client() {
+    syncGitHub();
     return apiClient(api);
   }
+
+  /** Call typed procedures with this test's real services, after syncing GitHub. */
   function caller() {
+    syncGitHub();
     return createCaller(services);
   }
 
@@ -154,7 +147,7 @@ describe("reviewIdentity", () => {
     });
     await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, new GhClient(githubFixture));
+    services = testServices(storage, github);
     await recordPullRequest(storage, "example/project/12", [snapshot.selected.commit_id]);
 
     // Then no legacy copy restores the mark
@@ -404,7 +397,7 @@ describe("reviewIdentity", () => {
     // When the durable store is reopened
     await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, new GhClient(githubFixture));
+    services = testServices(storage, github);
 
     // Then the message retains its read receipt
     expect(commentReadsByAlias(storage, `jj/${id}/${snapshot.progressScope}`)).toEqual([

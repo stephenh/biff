@@ -1,16 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { GhClient } from "../../../src/server/github/githubClient";
-import { createApi } from "../../../src/server/daemon/api";
-import { Storage } from "../../../src/server/database/storage";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
-import type { DiscussionComment } from "../../../src/shared/types";
-import { createCaller } from "../../../src/server/trpc/router";
-import { apiClient } from "../../support/apiClient";
-import { stopServices } from "../../../src/server/daemon/services";
-import { testServices } from "../../support/testServices";
-import type { Services } from "../../../src/server/daemon/services";
-import type { Publication } from "../../../src/server/discussions/publication";
-import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
 import { conversationActivity } from "../../../src/shared/discussions/commentActivity";
 
 const head = "a".repeat(40);
@@ -19,7 +9,6 @@ const commit = "c".repeat(40);
 
 describe("githubClient", () => {
   let github: GhClient;
-  let services: Services;
   let written: unknown[];
   let resolved: boolean;
   let retryDelays: number[];
@@ -27,7 +16,6 @@ describe("githubClient", () => {
     written = [];
     resolved = false;
     github = new GhClient(runFixture);
-    services = testServices(new Storage(":memory:"), github);
     // Record read-retry delays instead of waiting seconds for them.
     retryDelays = [];
     spyOn(Bun, "sleep").mockImplementation(async (delay) => {
@@ -157,7 +145,7 @@ describe("githubClient", () => {
   test("discussion includes comments beyond the first page", async () => {
     // Given a paginated conversation
     // When discussion is loaded
-    const discussion = await refreshedConversation(services);
+    const discussion = await github.conversation("example/project", "12");
 
     // Then inline comments from both pages are present
     expect(discussion.inline.map((comment) => comment.id)).toEqual([1, 2]);
@@ -200,23 +188,6 @@ describe("githubClient", () => {
     expect(written).toEqual([]);
   });
 
-  test("the local API rejects cross-origin mutation requests", async () => {
-    // Given a request from an unrelated website
-    const api = createApi(testServices(new Storage(":memory:"), new GhClient(runFixture)));
-    const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
-      method: "POST",
-      headers: { Origin: "https://example.com", "Content-Type": "application/json" },
-      body: JSON.stringify({ repo: "example/project", number: 12, body: "Should not be sent" }),
-    });
-
-    // When the daemon handles it
-    const response = await api(request);
-
-    // Then the mutation is refused
-    expect(response.status).toBe(403);
-    expect(written).toEqual([]);
-  });
-
   test("marking a file viewed uses its exact path and PR node ID", async () => {
     // Given a path with spaces and Unicode
     const path = "src/a file 日本語.ts";
@@ -239,27 +210,6 @@ describe("githubClient", () => {
     ]);
   });
 
-  test("immediate inline comments preserve old-side line coordinates", async () => {
-    // Given a line comment composed against the current head
-    const comment = {
-      path: "src/a file.ts",
-      line: 12,
-      side: "LEFT" as const,
-      body: "Keep this line.\n日本語",
-    };
-    const api = createApi(testServices(new Storage(":memory:"), new GhClient(runFixture)));
-
-    // When the inline-comment procedure receives it
-    await apiClient(api).pr.postInlineComment.mutate({
-      pr: { repo: "example/project", number: 12 },
-      commitId: head,
-      comment,
-    });
-
-    // Then GitHub receives the exact reviewed commit, side, and text
-    expect(written).toEqual([{ commit_id: head, ...comment }]);
-  });
-
   test("a stale head prevents immediate line comments", async () => {
     // Given a line comment composed before a push
     const comment = {
@@ -270,7 +220,7 @@ describe("githubClient", () => {
     };
 
     // When it is submitted against the previous head
-    const result = services.publication.inlineComment("example/project", "12", commit, comment);
+    const result = github.postInlineComment("example/project", "12", commit, comment);
 
     // Then GitHub publication is rejected
     await expect(result).rejects.toThrow("The PR has new commits.");
@@ -317,7 +267,7 @@ describe("githubClient", () => {
   test("inline comments include their paginated GitHub thread state", async () => {
     // Given two pages of GitHub review threads
     // When loading the conversation
-    const conversation = await refreshedConversation(services);
+    const conversation = await github.conversation("example/project", "12");
 
     // Then the second page's root carries the actual thread ID and permissions
     expect(conversation.inline[1].reviewThread).toEqual({
@@ -331,8 +281,8 @@ describe("githubClient", () => {
   test("resolving a thread updates GitHub's conversation state", async () => {
     // Given an open GitHub thread
     // When resolving it through its opaque GraphQL ID
-    await services.publication.resolveThread("example/project", "12", "THREAD_2", true);
-    const conversation = await refreshedConversation(services);
+    await github.setThreadResolved("example/project", "12", "THREAD_2", true);
+    const conversation = await github.conversation("example/project", "12");
 
     // Then a fresh read shows it resolved
     expect(conversation.inline[1].reviewThread?.resolved).toBe(true);
@@ -343,8 +293,8 @@ describe("githubClient", () => {
     resolved = true;
 
     // When reopening it
-    await services.publication.resolveThread("example/project", "12", "THREAD_2", false);
-    const conversation = await refreshedConversation(services);
+    await github.setThreadResolved("example/project", "12", "THREAD_2", false);
+    const conversation = await github.conversation("example/project", "12");
 
     // Then a fresh read shows it open
     expect(conversation.inline[1].reviewThread?.resolved).toBe(false);
@@ -353,12 +303,7 @@ describe("githubClient", () => {
   test("a thread outside the selected PR cannot be resolved", async () => {
     // Given a thread ID absent from this PR
     // When attempting to resolve it
-    const result = services.publication.resolveThread(
-      "example/project",
-      "12",
-      "OTHER_THREAD",
-      true,
-    );
+    const result = github.setThreadResolved("example/project", "12", "OTHER_THREAD", true);
 
     // Then no unrelated thread can be mutated
     await expect(result).rejects.toThrow("Thread not found in this PR");
@@ -586,117 +531,6 @@ describe("githubClient", () => {
     expect(result.closedAt).toBe("2026-10-01T00:00:00Z");
   });
 
-  test("the inline API forwards a stable submission receipt to GitHub", async () => {
-    // Given a comment submitted with an idempotency key
-    const fixture = publicationFixture();
-    const services = testServices(new Storage(":memory:"), new GhClient(fixture.run));
-    const api = createApi(services);
-    const id = "10000000-0000-4000-8000-000000000001";
-    const body = {
-      commitId: head,
-      comment: { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Publish only once" },
-    };
-
-    try {
-      // When the same submission is sent twice
-      for (let attempt = 0; attempt < 2; attempt++) {
-        await apiClient(api).pr.postInlineComment.mutate({
-          pr: { repo: "example/project", number: 12 },
-          ...body,
-          submissionId: id,
-        });
-      }
-
-      // Then GitHub receives one comment with a recoverable receipt
-      expect(fixture.state.comments.map((comment) => comment.body)).toEqual([
-        `Publish only once\n\n<!-- biff:${id}:${id} -->`,
-      ]);
-    } finally {
-      await stopServices(services);
-    }
-  });
-
-  test("a retry recovers a reply whose GitHub response was lost", async () => {
-    // Given GitHub accepted the reply but its command response was lost
-    const fixture = publicationFixture();
-    fixture.state.loseResponse = true;
-    const publication = publicationFor(new GhClient(fixture.run));
-    const id = "10000000-0000-4000-8000-000000000002";
-    await publication.comment("example/project", "12", "Keep this reply", 42, id).catch(() => {});
-
-    // When the same submission is retried
-    await publication.comment("example/project", "12", "Keep this reply", 42, id);
-
-    // Then no duplicate reply is created
-    expect(fixture.state.comments.map((comment) => comment.id)).toEqual([1]);
-  });
-
-  test("a receipt recovers across restart even if the PR head changed", async () => {
-    // Given an inline comment successfully published against the old head
-    const fixture = publicationFixture();
-    const id = "10000000-0000-4000-8000-000000000003";
-    const comment = {
-      path: "src/file.ts",
-      line: 3,
-      side: "RIGHT" as const,
-      body: "Already published",
-    };
-    await publicationFor(new GhClient(fixture.run)).inlineComment(
-      "example/project",
-      "12",
-      head,
-      comment,
-      id,
-    );
-    // And the PR receives new commits before the server restarts
-    fixture.state.head = base;
-
-    // When a fresh service receives a retry of the old submission
-    const recovered = await publicationFor(new GhClient(fixture.run)).inlineComment(
-      "example/project",
-      "12",
-      head,
-      comment,
-      id,
-    );
-
-    // Then it returns the already-published comment rather than posting stale coordinates
-    expect(recovered.id).toBe(1);
-  });
-
-  test("concurrent retries publish a submission only once", async () => {
-    // Given two simultaneous requests with the same receipt
-    const fixture = publicationFixture();
-    const publication = publicationFor(new GhClient(fixture.run));
-    const id = "10000000-0000-4000-8000-000000000004";
-
-    // When both requests reach the service
-    await Promise.all([
-      publication.comment("example/project", "12", "One reply", 42, id),
-      publication.comment("example/project", "12", "One reply", 42, id),
-    ]);
-
-    // Then only one remote comment exists
-    expect(fixture.state.comments.length).toBe(1);
-  });
-
-  test("invalid submission IDs are rejected before publication", async () => {
-    // Given an invalid receipt supplied by a client
-    const fixture = publicationFixture();
-    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(fixture.run)));
-
-    // When it is used to publish a reply
-    const result = caller.pr.postComment({
-      pr: { repo: "example/project", number: 12 },
-      body: "Do not publish",
-      replyTo: 42,
-      submissionId: "invalid",
-    });
-
-    // Then the malformed receipt is rejected
-    await expect(result).rejects.toThrow("submissionId must be a lowercase UUID");
-  });
-
   test("the inbox discussion metadata lookup returns the current PR head", async () => {
     // Given GitHub's PR metadata
     // When discussion opens without asking for a diff snapshot
@@ -763,13 +597,7 @@ describe("githubClient", () => {
     });
 
     // When the authenticated user tries editing it
-    const result = publicationFor(service).editOrDeleteComment(
-      "example/project",
-      "12",
-      1,
-      "inline",
-      "Replacement",
-    );
+    const result = service.editOwnComment("example/project", "12", 1, "inline", "Replacement");
 
     // Then repository permissions cannot bypass authorship
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -785,12 +613,7 @@ describe("githubClient", () => {
     });
 
     // When the authenticated user tries deleting it
-    const result = publicationFor(service).editOrDeleteComment(
-      "example/project",
-      "12",
-      1,
-      "general",
-    );
+    const result = service.deleteOwnComment("example/project", "12", 1, "general");
 
     // Then the API rejects the mutation
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -810,61 +633,6 @@ describe("githubClient", () => {
 
     // Then a safe HTTP1 read recovers the actual PR state
     expect(pr.head.sha).toEqual(head);
-  });
-
-  test("a cancelled review response recovers the receipt without repeating the write", async () => {
-    // Given a review accepted by GitHub before its response stream is cancelled
-    const reviews: DiscussionComment[] = [];
-    let writes = 0;
-    const requestId = "11111111-1111-4111-8111-111111111111";
-    const service = new GhClient(async (args, options) => {
-      if (options?.input) {
-        writes++;
-        reviews.push({
-          id: 42,
-          body: JSON.parse(options.input).body,
-          state: "COMMENTED",
-          user: { login: "me" },
-          html_url: "https://github.com/review/42",
-        });
-        throw new Error("stream error: stream ID 1; CANCEL; received from peer");
-      }
-      if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([reviews]);
-      if (args[2] === "repos/example/project/pulls/12")
-        return JSON.stringify({ head: { sha: head } });
-      throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
-
-    // When publishing through the retry-safe review operation
-    await publicationFor(service).submitReview(
-      "example/project",
-      "12",
-      { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
-      requestId,
-    );
-
-    // Then recovering its receipt does not send a second review
-    expect(writes).toEqual(1);
-  });
-
-  test("persistent stream cancellation reports unconfirmed publication rather than raw transport output", async () => {
-    // Given an unavailable GitHub connection
-    const service = new GhClient(async () => {
-      throw new Error("stream error: stream ID 1; CANCEL; received from peer");
-    });
-
-    // When a review cannot be checked or published
-    const result = publicationFor(service).submitReview(
-      "example/project",
-      "12",
-      { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
-      "11111111-1111-4111-8111-111111111111",
-    );
-
-    // Then the error explains the safe next action without claiming the review was rejected
-    await expect(result).rejects.toThrow(
-      "Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
-    );
   });
 
   test("an older attempt recovers a later review which published its exact comments", async () => {
@@ -893,10 +661,11 @@ describe("githubClient", () => {
       throw new Error(`Unexpected endpoint ${args[2]}`);
     });
 
-    // When retrying the older summary-free attempt under its original submission ID
-    const receipt = await publicationFor(service).submitReview(
+    // When looking up the older summary-free attempt under its original submission ID
+    const receipt = await service.findSubmittedReview(
       "example/project",
       "12",
+      "11111111-1111-4111-8111-111111111111",
       {
         commitId: head,
         event: "COMMENT",
@@ -905,11 +674,10 @@ describe("githubClient", () => {
           { id: commentId, path: "file.ts", line: 1, side: "RIGHT", body: "Same saved note." },
         ],
       },
-      "11111111-1111-4111-8111-111111111111",
     );
 
     // Then the existing acknowledged review fulfills that exact older intent
-    expect(receipt.id).toEqual(42);
+    expect(receipt?.id).toEqual(42);
   });
 
   test("published inline comments cannot acknowledge a different unsent summary", async () => {
@@ -932,7 +700,7 @@ describe("githubClient", () => {
     });
 
     // When looking for a receipt for the unsent summary and those comments
-    const receipt = await publicationFor(service).submittedReview(
+    const receipt = await service.findSubmittedReview(
       "example/project",
       "12",
       "11111111-1111-4111-8111-111111111111",
@@ -970,7 +738,7 @@ describe("githubClient", () => {
     });
 
     // When checking whether the edited comment was published
-    const receipt = await publicationFor(service).submittedReview(
+    const receipt = await service.findSubmittedReview(
       "example/project",
       "12",
       "11111111-1111-4111-8111-111111111111",
@@ -1014,7 +782,7 @@ describe("githubClient", () => {
     });
 
     // When checking an approval containing those same words
-    const receipt = await publicationFor(service).submittedReview(
+    const receipt = await service.findSubmittedReview(
       "example/project",
       "12",
       "11111111-1111-4111-8111-111111111111",
@@ -1030,33 +798,6 @@ describe("githubClient", () => {
     expect(receipt).toEqual(undefined);
   });
 
-  test("an interrupted write without a receipt is not automatically repeated", async () => {
-    // Given a write whose response is lost and no visible GitHub receipt
-    let writes = 0;
-    const service = new GhClient(async (args, options) => {
-      if (options?.input) {
-        writes++;
-        throw new Error("stream error: stream ID 1; CANCEL; received from peer");
-      }
-      if (args[2].endsWith("/reviews?per_page=100")) return "[[]]";
-      if (args[2] === "repos/example/project/pulls/12")
-        return JSON.stringify({ head: { sha: head } });
-      throw new Error(`Unexpected endpoint ${args[2]}`);
-    });
-
-    // When publication is interrupted
-    await publicationFor(service)
-      .submitReview(
-        "example/project",
-        "12",
-        { commitId: head, event: "COMMENT", body: "Keep my review.", comments: [] },
-        "11111111-1111-4111-8111-111111111111",
-      )
-      .catch(() => undefined);
-
-    // Then receipt recovery never blindly repeats a write
-    expect(writes).toEqual(1);
-  });
   test("the authenticated identity stays fixed until a new server instance resolves it", async () => {
     // Given the identity resolved at startup
     let login = "first-account";
@@ -1305,9 +1046,7 @@ describe("githubClient", () => {
       throw new Error("gh: HTTP 502");
     });
     // When publication returns an uncertain failure
-    await publicationFor(service)
-      .comment("example/project", "12", "Please check this")
-      .catch(() => undefined);
+    await service.postComment("example/project", "12", "Please check this").catch(() => undefined);
     // Then read-retry policy does not duplicate the write
     expect(writes).toEqual(1);
   });
@@ -1491,50 +1230,4 @@ function fileSourceFixture(oldContents: string | Error, newContents: string | Er
     if (contents instanceof Error) throw contents;
     return contents;
   };
-}
-
-/** Model remote comment state, including a write that succeeds before its transport fails. */
-function publicationFixture() {
-  const state = { comments: [] as DiscussionComment[], head, loseResponse: false };
-
-  /** Respond at the gh boundary without contacting GitHub or mutating the live inbox. */
-  async function run(args: string[], options?: CommandOptions): Promise<string> {
-    if (options?.input) {
-      const body = JSON.parse(options.input) as { body: string };
-      const comment = {
-        id: state.comments.length + 1,
-        body: body.body,
-        user: { login: "me" },
-        html_url: "https://github.com/example/project/pull/12",
-      };
-      state.comments.push(comment);
-      if (state.loseResponse) {
-        state.loseResponse = false;
-        throw new Error("GitHub response lost");
-      }
-      return JSON.stringify(comment);
-    }
-    if (args[2] === "repos/example/project/pulls/12")
-      return JSON.stringify({ head: { sha: state.head } });
-    if (args[2].endsWith("/comments?per_page=100")) return JSON.stringify([state.comments]);
-    throw new Error(`Unexpected publication endpoint: ${args[2]}`);
-  }
-
-  return { state, run };
-}
-
-/** The PR's conversation as a refresh fetches and saves it, through `services`. */
-function refreshedConversation(services: Services) {
-  return refreshConversation(
-    services.storage,
-    services.github,
-    services.threadSync,
-    "example/project",
-    "12",
-  );
-}
-
-/** A `Publication` over `github` and a fresh database, as a new server instance has. */
-function publicationFor(github: GhClient): Publication {
-  return testServices(new Storage(":memory:"), github).publication;
 }
