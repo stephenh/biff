@@ -98,6 +98,7 @@ describe("localReviews", () => {
   /** Post an anchored comment through real JJ content lookup. */
   async function comment(body = "Please explain this value") {
     return biff.agentReview.createThread.mutate({
+      submissionId: crypto.randomUUID(),
       id: review.id,
       path: "example.ts",
       side: "RIGHT",

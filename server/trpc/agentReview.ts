@@ -5,7 +5,7 @@ import { hasSubmittedMessage, newMessage, updateReviewDiscussion } from "../disc
 import { prepareLocalReview } from "../prepareLocalReview";
 import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../discussionActions";
-import { CommentText, ReadKeys, SubmissionId } from "./schemas";
+import { CommentText, ReadKeys, RequiredSubmissionId, SubmissionId } from "./schemas";
 import { procedure, router } from "./init";
 import type { ReviewThread } from "../../shared/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
@@ -157,7 +157,7 @@ export const agentReviewRouter = router({
         commitId: Text,
         "baseCommitId?": Text,
         body: CommentText,
-        ...SubmissionId,
+        ...RequiredSubmissionId,
       }),
     )
     .mutation(async (options): Promise<ReviewSession> => {

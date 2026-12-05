@@ -36,7 +36,8 @@ export function LocalThreadDialog(props: {
   /** Reviews that can publish pass the PR to publish to, which is missing until the PR is open in Biff. */
   publication?: { pr?: string; onPublish(): Promise<void> };
   onClose(): void;
-  onSave(body: string): Promise<void>;
+  /** Save the text; `submissionId` lets the server ignore a repeat of the same message. */
+  onSave(body: string, submissionId: string): Promise<void>;
   /** Resolve or reopen the thread in the background. */
   onResolve(): void;
   onEdit(messageId: string, body: string): Promise<void>;
@@ -62,6 +63,7 @@ export function LocalThreadDialog(props: {
   function act(action: "save" | "publish") {
     const thread = props.readThread;
     const text = body;
+    const submissionId = submissionFor(key, text);
     backgroundWrite({
       id: key,
       scope: key,
@@ -74,13 +76,14 @@ export function LocalThreadDialog(props: {
         try {
           if (action === "publish") await props.publication?.onPublish();
           else {
-            await props.onSave(text);
+            await props.onSave(text, submissionId);
             // A failed reply acknowledges nothing; a successful reply reads only its displayed snapshot.
             // Keeping receipts separate from the reply means a receipt retry cannot post it twice.
             if (thread) props.reads.markRead(thread);
             setBody("");
             try {
               localStorage.removeItem(key);
+              localStorage.removeItem(`${key}:submission`);
             } catch {
               /* The durable save already succeeded. */
             }
@@ -221,6 +224,32 @@ export function LocalThreadDialog(props: {
       </div>
     </CommentFrame>
   );
+}
+
+/**
+ * Give each composed message one submission ID, kept beside its draft until the server saves it.
+ *
+ * Retry, a second click, or a reload after a lost response sends the same ID for the same text, so
+ * the server adds the message once. Changed text is a new message and gets a new ID.
+ */
+function submissionFor(draftKey: string, body: string): string {
+  const key = `${draftKey}:submission`;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? "null") as {
+      id: string;
+      body: string;
+    } | null;
+    if (saved?.body === body) return saved.id;
+  } catch {
+    /* Without storage, the ID still lasts for this click and its Retry. */
+  }
+  const id = crypto.randomUUID();
+  try {
+    localStorage.setItem(key, JSON.stringify({ id, body }));
+  } catch {
+    /* As above. */
+  }
+  return id;
 }
 
 /** Summarize mixed threads without presenting unpublished replies as already sent. */

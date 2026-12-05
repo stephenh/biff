@@ -3684,6 +3684,37 @@ test.describe("integration", () => {
       "The server's summary.",
     );
   });
+
+  test("a retry after a lost response saves a local comment once", async () => {
+    // Given the server saves the next local comment but its response is lost
+    const create = api["review.createThread"];
+    let saved: Discussion | undefined;
+    let lose = true;
+    api["review.createThread"] = async (input) => {
+      saved = await create(input);
+      if (lose) {
+        lose = false;
+        throw new Error("Response lost");
+      }
+      return saved;
+    };
+    await page.goto(`${url}/pr/example/project/12`);
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Save this once.");
+    await page.getByRole("button", { name: "Save locally", exact: true }).click();
+    await activityFailure(page, "Response lost");
+
+    // When the reader retries from Activity
+    await retryInActivity(page);
+    await expect(page.getByLabel("Inline comment", { exact: true })).toBeHidden();
+
+    // Then the server holds the comment once
+    expect(
+      saved?.threads.flatMap((thread) =>
+        thread.messages.filter((message) => message.body === "Save this once."),
+      ).length,
+    ).toEqual(1);
+  });
 });
 
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */
