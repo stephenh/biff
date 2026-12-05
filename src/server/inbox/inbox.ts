@@ -40,6 +40,25 @@ import {
   type ReviewChangesReceipt,
 } from "./reviewChanges";
 import { prAlias, parsePrAlias } from "../../shared/reviewAlias";
+import {
+  deleteAutoArchived,
+  queryInboxQueue,
+  queryInboxRepository,
+  queryQueuedPrIds,
+  upsertInboxRepository,
+  upsertPersonal,
+  storeQueue,
+  upsertQueueError,
+  upsertTrackedPr,
+  updateAutoArchived,
+  queryPersonal,
+  queryTrackedPr,
+  queryTrackedPrs,
+  queryTrackedPrsByCheck,
+  queryUnarchivedTrackedIds,
+  updateUnarchived,
+  type Personal,
+} from "./inboxStore";
 
 /** What the inbox reads from and asks of GitHub. `GitHub` implements it; tests use one stateful fake. */
 export type InboxSource = Pick<
@@ -62,30 +81,6 @@ interface StoredPR {
   created_at: string | null;
   conversation_pr_updated_at: string | null;
   refresh_error: string | null;
-}
-interface StoredPersonal {
-  archived_at_ms: number | null;
-  restored_until_ms: number;
-  snooze_until_ms: number;
-}
-/** Personal choices as stored: `archivedAt` is when the reader archived the PR, or null. */
-interface Personal {
-  archivedAt: number | null;
-  restoredUntil: number;
-  snoozeUntil: number;
-}
-interface StoredQueue {
-  id: number;
-  updated_at_ms: number;
-  error: string | null;
-}
-interface TrackedPR {
-  id: string;
-  /** The column keeps its original name; it holds the inbox tab. */
-  view: InboxTab;
-  state: TrackedPullRequest["state"];
-  closed_at_ms: number | null;
-  auto_archived_at_ms: number | null;
 }
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
@@ -130,9 +125,7 @@ export class Inbox {
   /** Polling and explicit refreshes share the same per-tab admission guard. */
   private wake(): void {
     for (const tab of ["authored", "requested"] as const) {
-      const saved = this.db
-        .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-        .get(tab);
+      const saved = queryInboxQueue(this.db, tab);
       if (
         (!saved || this.now() - saved.updated_at_ms >= interval) &&
         this.now() >= (this.retryAt.get(tab) ?? 0)
@@ -147,12 +140,8 @@ export class Inbox {
    * Automatic archives still refresh for reply discovery; manual archives opt out.
    */
   list(tab: InboxTab): InboxList {
-    const saved = this.db
-      .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-      .get(tab);
-    const remembered = this.db
-      .query<TrackedPR, [string]>("SELECT * FROM inbox_tracked_prs WHERE view=?")
-      .all(tab);
+    const saved = queryInboxQueue(this.db, tab);
+    const remembered = queryTrackedPrs(this.db, tab);
     // Message receipts and local follow-ups can change eligibility between GitHub refreshes.
     if (!this.pending.has(tab))
       this.archiveEligible(
@@ -161,26 +150,14 @@ export class Inbox {
       );
     // Browser reads also recover stale tabs between daemon ticks.
     for (const other of ["authored", "requested"] as const) {
-      const snapshot =
-        other === tab
-          ? saved
-          : this.db
-              .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-              .get(other);
+      const snapshot = other === tab ? saved : queryInboxQueue(this.db, other);
       if (
         (!snapshot || this.now() - snapshot.updated_at_ms >= interval) &&
         this.now() >= (this.retryAt.get(other) ?? 0)
       )
         void this.refresh(other, false, false);
     }
-    const ids = saved
-      ? this.db
-          .query<{ pr_id: string }, [number]>(
-            "SELECT pr_id FROM inbox_queue_prs WHERE queue_id=? ORDER BY pr_id",
-          )
-          .all(saved.id)
-          .map((row) => row.pr_id)
-      : [];
+    const ids = saved ? queryQueuedPrIds(this.db, saved.id) : [];
     // Keep history searchable independently of current discovery membership.
     return {
       prs: [...new Set([...ids, ...remembered.map((row) => row.id)])]
@@ -199,18 +176,8 @@ export class Inbox {
     tab: InboxTab,
     value?: NonNullable<InboxList["preferences"]>,
   ): NonNullable<InboxList["preferences"]> {
-    if (value)
-      this.db
-        .query(
-          "INSERT INTO inbox_preferences (queue_view, repository) VALUES (?, ?) ON CONFLICT(queue_view) DO UPDATE SET repository=excluded.repository",
-        )
-        .run(tab, value.repository);
-    const saved = this.db
-      .query<{ repository: string }, [string]>(
-        "SELECT repository FROM inbox_preferences WHERE queue_view=?",
-      )
-      .get(tab);
-    return { repository: saved?.repository ?? "" };
+    if (value) upsertInboxRepository(this.db, tab, value.repository);
+    return { repository: queryInboxRepository(this.db, tab) ?? "" };
   }
 
   /** Remember a URL-opened PR without treating navigation as Restore or Mark read. */
@@ -235,11 +202,7 @@ export class Inbox {
     const task = this.fetch(tab, includeArchived, force)
       .catch((error) => {
         this.retryAt.set(tab, this.now() + interval);
-        this.db
-          .query(
-            "INSERT INTO inbox_queues(queue_view, updated_at_ms, error) VALUES (?, 0, ?) ON CONFLICT(queue_view) DO UPDATE SET error=excluded.error",
-          )
-          .run(tab, error instanceof Error ? error.message : String(error));
+        upsertQueueError(this.db, tab, error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
         this.pending.delete(tab);
@@ -275,7 +238,7 @@ export class Inbox {
     archivedAt = this.now(),
   ): { item?: InboxPR; previous: PersonalState } {
     return this.db.transaction(() => {
-      const before = this.storedPersonal(id);
+      const before = queryPersonal(this.db, id);
       const next = { ...before };
       // Archiving an archived PR keeps its original time; un-archiving clears it.
       if (action.action === "set") {
@@ -289,7 +252,7 @@ export class Inbox {
       } else if (action.action === "snooze") {
         next.snoozeUntil = this.now() + 86_400_000;
       } else if (action.action === "unsnooze") next.snoozeUntil = 0;
-      this.savePersonal(id, next);
+      upsertPersonal(this.db, id, next);
       return { item: this.item(id), previous: personalState(before) };
     })();
   }
@@ -357,16 +320,9 @@ export class Inbox {
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
     // `remembered` is this tab's tracked PRs that discovery did not return, least
     // recently checked first (never checked counts as 0, so those lead).
-    const remembered = this.db
-      .query<
-        { id: string; state: string; checked_at_ms: number | null },
-        [string]
-      >(`SELECT id,state,checked_at_ms
-      FROM inbox_tracked_prs WHERE view=? ORDER BY coalesce(checked_at_ms,0),id`)
-      .all(tab)
-      .filter(
-        (row) => !discoveredIds.has(row.id) && (includeArchived || !this.personal(row.id).archived),
-      );
+    const remembered = queryTrackedPrsByCheck(this.db, tab).filter(
+      (row) => !discoveredIds.has(row.id) && (includeArchived || !this.personal(row.id).archived),
+    );
     // Retain all history locally, but rotate at most one batch of completed PRs per cycle.
     // This still discovers old replies without making every saved PR a two-minute subscription.
     // A closed or merged PR is due when its last check was 30 or more minutes ago (or a
@@ -398,27 +354,8 @@ export class Inbox {
       // registered membership instead of overwriting it with the older snapshot.
       // The queue is the PRs read now, plus every unarchived PR tracked in this tab.
       // That also keeps closed PRs that were not due this cycle in the list.
-      const queued = new Set([
-        ...ids,
-        ...this.db
-          .query<{ id: string }, [string]>(
-            "SELECT id FROM inbox_tracked_prs WHERE view=? AND auto_archived_at_ms IS NULL",
-          )
-          .all(tab)
-          .map((row) => row.id),
-      ]);
-      const queue = this.db
-        .query<
-          { id: number },
-          [string, number]
-        >(`INSERT INTO inbox_queues (queue_view, updated_at_ms) VALUES (?, ?)
-        ON CONFLICT(queue_view) DO UPDATE SET updated_at_ms=excluded.updated_at_ms, error=NULL RETURNING id`)
-        .get(tab, this.now())!;
-      this.db.query("DELETE FROM inbox_queue_prs WHERE queue_id=?").run(queue.id);
-      const add = this.db.query(
-        "INSERT INTO inbox_queue_prs (queue_id, pr_id) SELECT ?, id FROM prs WHERE id=?",
-      );
-      for (const id of queued) add.run(queue.id, id);
+      const queued = new Set([...ids, ...queryUnarchivedTrackedIds(this.db, tab)]);
+      storeQueue(this.db, tab, this.now(), queued);
     })();
     this.retryAt.delete(tab);
     // Bound GitHub subprocesses even when a tab contains a hundred PRs.
@@ -609,11 +546,7 @@ export class Inbox {
         : Number.isFinite(timestamp)
           ? timestamp
           : (this.tracked(id)?.closed_at_ms ?? this.now());
-    this.db
-      .query(`INSERT INTO inbox_tracked_prs (id, view, state, closed_at_ms, checked_at_ms) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed_at_ms=excluded.closed_at_ms,
-      checked_at_ms=excluded.checked_at_ms, auto_archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.auto_archived_at_ms END`)
-      .run(id, result.tab, result.state, closedAt, this.now());
+    upsertTrackedPr(this.db, id, result.tab, result.state, closedAt, this.now());
   }
 
   /**
@@ -653,20 +586,18 @@ export class Inbox {
           item.personal.restoredUntil <= this.now() &&
           Boolean(approved || oldEnough);
         // Keep the first archive time; clear it when the PR no longer qualifies.
-        this.db
-          .query("UPDATE inbox_tracked_prs SET auto_archived_at_ms=? WHERE id=?")
-          .run(archive ? (tracked.auto_archived_at_ms ?? this.now()) : null, id);
+        updateAutoArchived(
+          this.db,
+          id,
+          archive ? (tracked.auto_archived_at_ms ?? this.now()) : null,
+        );
       }
-      this.db
-        .query(`DELETE FROM inbox_queue_prs
-        WHERE queue_id=(SELECT id FROM inbox_queues WHERE queue_view=?)
-          AND pr_id IN (SELECT id FROM inbox_tracked_prs WHERE auto_archived_at_ms IS NOT NULL)`)
-        .run(tab);
+      deleteAutoArchived(this.db, tab);
     })();
   }
 
   private tracked(id: string) {
-    return this.db.query<TrackedPR, [string]>("SELECT * FROM inbox_tracked_prs WHERE id=?").get(id);
+    return queryTrackedPr(this.db, id);
   }
 
   private stored(id: string) {
@@ -690,39 +621,14 @@ export class Inbox {
       viewerRequestedAt(this.db, id, this.viewer) !== undefined &&
       this.tracked(id)?.state === "OPEN"
     )
-      this.db
-        .query(`UPDATE pr_user_state SET archived_at_ms=NULL, snooze_until_ms=0, restored_until_ms=0
-        WHERE id=? AND archived_at_ms IS NOT NULL`)
-        .run(id);
+      updateUnarchived(this.db, id);
     registerReviewChanges(this.db, id, this.viewer);
     observeReviewChanges(this.db, id, this.viewer);
   }
 
   /** The personal choices the browser sees. */
   private personal(id: string): PersonalState {
-    return personalState(this.storedPersonal(id));
-  }
-
-  /** Missing personal state means no archive, restore window, or snooze. */
-  private storedPersonal(id: string): Personal {
-    const saved = this.db
-      .query<StoredPersonal, [string]>(
-        "SELECT archived_at_ms, restored_until_ms, snooze_until_ms FROM pr_user_state WHERE id=?",
-      )
-      .get(id);
-    return {
-      archivedAt: saved?.archived_at_ms ?? null,
-      restoredUntil: saved?.restored_until_ms ?? 0,
-      snoozeUntil: saved?.snooze_until_ms ?? 0,
-    };
-  }
-
-  /** Persist personal choices independently of GitHub snapshots and tab membership. */
-  private savePersonal(id: string, state: Personal) {
-    this.db
-      .query(`INSERT INTO pr_user_state (id, archived_at_ms, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET archived_at_ms=excluded.archived_at_ms, restored_until_ms=excluded.restored_until_ms, snooze_until_ms=excluded.snooze_until_ms`)
-      .run(id, state.archivedAt, state.restoredUntil, state.snoozeUntil);
+    return personalState(queryPersonal(this.db, id));
   }
 }
 

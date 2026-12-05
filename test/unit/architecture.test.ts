@@ -56,27 +56,14 @@ const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
   },
   "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
   "src/server/discussions/reviewDrafts.ts": { read: ["review_threads", "thread_attachment_heads"] },
-  "src/server/discussions/threadSync.ts": {
-    write: ["thread_attachment_heads"],
-    read: ["pr_user_state"],
-  },
+  "src/server/discussions/threadSync.ts": { write: ["thread_attachment_heads"] },
   "src/server/github/github.ts": { write: ["prs"] },
-  "src/server/inbox/inbox.ts": {
-    write: [
-      "inbox_preferences",
-      "inbox_queue_prs",
-      "inbox_queues",
-      "inbox_tracked_prs",
-      "pr_user_state",
-      "prs",
-    ],
-  },
-  "src/server/inbox/reviewChanges.ts": { write: ["pr_reviews", "pr_user_state"] },
+  "src/server/inbox/inbox.ts": { write: ["prs"] },
+  "src/server/inbox/reviewChanges.ts": { write: ["pr_reviews"] },
   "src/server/progress/followUps.ts": {
     write: ["review_threads", "thread_anchors"],
     read: ["review_messages", "thread_attachments"],
   },
-  "src/server/progress/logicalHunks.ts": { read: ["pr_user_state"] },
   "src/server/progress/sinceReview.ts": { write: ["pr_reviews"] },
   "src/server/pullRequests/prActivity.ts": {
     write: [

@@ -19,7 +19,7 @@ import {
   type HunkIdentity,
 } from "../../shared/diffs/hunkIdentity";
 import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
-import { recordReviewableChanges } from "../inbox/reviewChanges";
+import { queryChangesViewer, updateReviewableChanges } from "../inbox/inboxStore";
 import { invalidateSinceReview, latestSubmittedReview } from "./sinceReview";
 import { captureHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import {
@@ -124,11 +124,7 @@ export function recordLatestHunks(
       // The reviewable units at the previous PR head. A reviewable unit outside this
       // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = queryReviewableHunkIds(db, reviewId, previous?.prHead ?? null);
-      const viewer = db
-        .query<{ changes_viewer: string | null }, [string]>(
-          "SELECT changes_viewer FROM pr_user_state WHERE id=?",
-        )
-        .get(pr)?.changes_viewer;
+      const viewer = queryChangesViewer(db, pr);
       if (source === "pr" && viewer) invalidateSinceReview(db, reviewId, viewer);
       // Truthy when the viewer has submitted a review with a known base. Then hunks
       // seen for the first time are marked as new since that review.
@@ -164,7 +160,7 @@ export function recordLatestHunks(
       // - the PR was open before this run;
       // - a reviewable unit appeared that the previous PR head did not have.
       if (source === "pr" && base && previous?.prBase && !wasClosed && newReviewableChanges) {
-        recordReviewableChanges(db, pr);
+        updateReviewableChanges(db, pr);
       }
       return true;
     })(),

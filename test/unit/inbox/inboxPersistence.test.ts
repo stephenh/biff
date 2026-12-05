@@ -3,11 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import { PrActivity } from "../../../src/server/pullRequests/prActivity";
-import {
-  recordReviewableChanges,
-  reviewChangesStatus,
-  reviewWaitingStatus,
-} from "../../../src/server/inbox/reviewChanges";
+import { reviewChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
+import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
 import { FakeInboxSource } from "../../fakes/FakeInboxSource";
 
 describe("inboxPersistence", () => {
@@ -91,7 +88,7 @@ describe("inboxPersistence", () => {
       commit_id: "abc",
       html_url: summary.url,
     });
-    recordReviewableChanges(storage.db, id);
+    updateReviewableChanges(storage.db, id);
 
     // When a new server opens the same database before refreshing GitHub
     await reopen();
@@ -115,7 +112,7 @@ describe("inboxPersistence", () => {
       commit_id: "abc",
       html_url: summary.url,
     });
-    recordReviewableChanges(storage.db, id);
+    updateReviewableChanges(storage.db, id);
 
     // When a different authenticated reader projects the cached status
     const status = reviewChangesStatus(storage.db, id, "other");
