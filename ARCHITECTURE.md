@@ -295,20 +295,19 @@ Domain DTOs should not expose a renderer's mutable internal object graph. Mainta
 
 These are observed code paths or design limitations, not hypothetical reasons to change stacks. The corresponding cleanup IDs are in [TODO.md](TODO.md).
 
-| Finding                                                     | Evidence and consequence                                                                                                                   | Cleanup       |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| Read snapshot contract is permissive                        | `receiptSnapshot(undefined, available)` acknowledges all fetched messages; general receipt POST validates shape, not membership            | C2            |
-| One lock for every review                                   | 26 operations run inside `storage.serialize("review", …)`, so one review's operations wait for every other review's                        | B2            |
-| Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates     | B4            |
-| Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required         | C3 (complete) |
-| Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, inbox, broadcasts, and SSE each handle freshness differently                       | F4            |
-| Resource identity follows aliases                           | Alias-keyed resources can show one linked review or thread differently in local and PR views until each reloads                            | F4            |
-| Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy             | C4            |
-| Append retry guarantees vary                                | Browser composers send submission IDs, but the `biff review reply` CLI does not; whole-review submission needs explicit uncertain outcomes | C5            |
-| Shutdown does not drain streams                             | Services are required and built once, with shutdown wiring; open live streams are cut off rather than drained                              | B5            |
-| Original schema evolution is still constructor logic        | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts`                                  | B7            |
-| Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation                                       | F5            |
-| Tests/docs have drifted from behavior                       | Browser expectations still reference old comment counts/toolbar labels; README still mentions filesystem progress storage                  | Q1–Q2         |
+| Finding                                                     | Evidence and consequence                                                                                                               | Cleanup       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| One lock for every review                                   | 26 operations run inside `storage.serialize("review", …)`, so one review's operations wait for every other review's                    | B2            |
+| Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates | B4            |
+| Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required     | C3 (complete) |
+| Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, inbox, broadcasts, and SSE each handle freshness differently                   | F4            |
+| Resource identity follows aliases                           | Alias-keyed resources can show one linked review or thread differently in local and PR views until each reloads                        | F4            |
+| Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy         | C4            |
+| Whole-review submission can be uncertain                    | `GitHub.submitReview` recovers comments by marker but doesn't report when it can't tell whether GitHub accepted the review             | C5            |
+| Shutdown does not drain streams                             | Services are required and built once, with shutdown wiring; open live streams are cut off rather than drained                          | B5            |
+| Original schema evolution is still constructor logic        | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts`                              | B7            |
+| Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation                                   | F5            |
+| Tests/docs have drifted from behavior                       | Browser expectations still reference old comment counts/toolbar labels; README still mentions filesystem progress storage              | Q1–Q2         |
 
 ## 7. Eventual Joist / GraphQL / React direction
 

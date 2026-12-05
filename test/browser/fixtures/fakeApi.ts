@@ -130,14 +130,20 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       return state.reads;
     },
     "pr.resolveComment": (input) => ({ resolved: input.resolved, version: 1 }),
-    "pr.resolveThread": () => ({
-      viewer: "me",
-      comments: [],
-      inline: [],
-      reviews: [],
-      version: 1,
-      commentReads: state.reads,
-    }),
+    // Like the server, resolving reads exactly the displayed messages the browser names, and their keys are required.
+    "pr.resolveThread": (input) => {
+      if (!Array.isArray(input.keys)) throw new Error("Invalid keys");
+      if (input.resolved || input.complete)
+        state.reads = [...new Set([...state.reads, ...input.keys])];
+      return {
+        viewer: "me",
+        comments: [],
+        inline: [],
+        reviews: [],
+        version: 1,
+        commentReads: state.reads,
+      };
+    },
     "pr.postComment": (input) => ({
       id: commentIds++,
       body: input.body,
@@ -216,10 +222,13 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         if (input.action === "edit") message.body = input.body!;
         else thread.messages = thread.messages.filter((entry) => entry !== message);
       }),
-    "review.resolveLocalThread": (input) =>
-      changeThread(input.threadId, (thread) => {
+    "review.resolveLocalThread": (input) => {
+      if (!Array.isArray(input.keys)) throw new Error("Invalid keys");
+      return changeThread(input.threadId, (thread) => {
         thread.resolved = input.resolved;
-      }),
+        if (input.resolved) state.reads = [...new Set([...state.reads, ...input.keys])];
+      });
+    },
     "pr.reviewDraft": () => state.draft,
     // Like the server, a save older than the stored one changes nothing.
     "pr.saveReviewDraft": (input) => {

@@ -200,7 +200,7 @@ describe("threadActions", () => {
   });
 
   /** Exercise the real API contract, validation, GitHub adapter, and SQLite receipt store. */
-  function act(input: { resolved?: boolean; complete?: boolean; keys?: string[] }) {
+  function act(input: { resolved?: boolean; complete?: boolean; keys: string[] }) {
     return apiClient(api).pr.resolveThread.mutate({
       pr: { repo: "example/repo", number: 1 },
       id: "THREAD",

@@ -127,7 +127,7 @@ export const reviewDiscussionProcedures = {
 
   /** Resolve or reopen a local thread; `keys` are the displayed messages, which become read. */
   resolveLocalThread: procedure
-    .input(ThreadRef.and({ resolved: "boolean", "keys?": ReadKeys }))
+    .input(ThreadRef.and({ resolved: "boolean", keys: ReadKeys }))
     .mutation(async (options): Promise<Discussion> => {
       const input = options.input;
       const source = await discussionSource(options.ctx, input.review);

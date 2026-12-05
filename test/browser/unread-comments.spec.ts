@@ -93,7 +93,7 @@ test.describe("Unread comment inbox", () => {
       "pr.conversation": () => cachedRead({ ...conversation, commentReads: keys }),
       "pr.resolveThread": (input) => {
         if (!input.complete) conversation.inline[0].reviewThread!.resolved = input.resolved!;
-        if (input.resolved || input.complete) keys = [...new Set([...keys, ...(input.keys ?? [])])];
+        if (input.resolved || input.complete) keys = [...new Set([...keys, ...input.keys])];
         return { ...conversation, version: 1, commentReads: keys };
       },
       "review.saveCommentReads": (input) => {

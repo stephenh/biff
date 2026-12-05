@@ -6,11 +6,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ## Open
 
-### C2 — Reading a thread marks only the messages the reader saw
-
-- **Today:** `receiptSnapshot` in `server/discussionActions.ts` treats a resolve request with no message keys as "every message in the thread". If a reply arrives between loading the thread and pressing Space, it is marked read without being seen. The browser always sends keys, `saveCommentReads` requires them, and the CLI no longer resolves as the reader (`biff review resolve` resolves as the agent and reads nothing).
-- **Goal:** make `keys` required on `review.resolveLocalThread` and `pr.resolveThread`, and delete the fallback.
-
 ### C4 — GitHub Viewed sync policy
 
 - **Today:** `server/githubViewedSync.ts` (about 300 lines) and `server/reconciliation.ts` push Viewed marks derived from hunk progress and pull marks made on GitHub.
@@ -18,7 +13,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### C5 — Retries that can append twice
 
-- `agentReview.reply` still accepts requests without a `submissionId`, because the `biff review reply` CLI sends none. An agent that reruns the command after a lost response posts twice.
 - `GitHub.submitReview` recovers published comments by their markers, but doesn't say when it can't tell whether GitHub accepted the review.
 
 ### B2 — One lock for every review
@@ -63,8 +57,9 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 - **B5 (most):** `createServices` builds every service once for the daemon and for tests; `Services` and `InboxSource` have no optional members; SIGTERM/SIGINT drain work and close SQLite.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.
 - **B7:** schema changes are ordered migrations in `server/migrations.ts`.
+- **C2:** every human read, resolve and complete request names the messages the reader saw (`keys` is required), so a reply that arrives after loading stays unread. The fallback that read every message is gone.
 - **C3:** hunk approvals live in `hunk_approvals`, and file completion is derived from them.
-- **C5 (most):** local comments, local replies and agent-session messages carry a `submissionId`, and the server dedupes by it.
+- **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once.
 - **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The review draft uses "last save wins, and publishing locks the draft".
 - **Q1:** CI runs the unit, e2e and full Playwright suites on every PR.
 - **Q2:** terminology follows the ARCHITECTURE.md domain table; an audit of remaining names is in progress.

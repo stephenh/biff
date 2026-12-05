@@ -210,7 +210,8 @@ export function changeMessage(
  * Resolve or reopen a local thread, whichever view or agent asks; a published thread changes on GitHub first.
  *
  * When the reader resolves, `keys` are the messages they saw, which become read, and attached
- * agents wake. An agent's resolution reads nothing and wakes nobody.
+ * agents wake. A reply that arrived after the reader loaded the thread isn't in `keys`, so it stays
+ * unread. An agent's resolution sends no keys, reads nothing and wakes nobody.
  */
 export function resolveLocalThread(
   storage: Storage,
@@ -218,7 +219,7 @@ export function resolveLocalThread(
   alias: string,
   threadId: string,
   resolved: boolean,
-  keys: string[] | undefined,
+  keys: string[],
   author: "user" | "agent" = "user",
 ): Promise<Discussion> {
   return updateThread(storage, alias, threadId, async (thread, discussion) => {
@@ -235,25 +236,9 @@ export function resolveLocalThread(
     thread.resolved = resolved;
     if (author === "agent") return;
     humanChange(discussion, thread);
-    if (resolved)
-      markRead(
-        discussion,
-        receiptSnapshot(
-          keys,
-          thread.messages.map((message) => `local:${message.id}`),
-        ),
-      );
+    // A displayed message may have been deleted before the request arrived; its receipt is harmless.
+    if (resolved) markRead(discussion, keys);
   });
-}
-
-/**
- * Limit acknowledgement to the displayed message snapshot; late replies stay unread.
- *
- * A caller that sends no keys acknowledges every message available now. A displayed message may
- * have been deleted before the request arrived; its receipt is harmless.
- */
-export function receiptSnapshot(keys: string[] | undefined, available: string[]): string[] {
-  return keys === undefined ? available : [...new Set(keys)];
 }
 
 /** The last line of a new comment's range, which may span at most 500 lines. */
