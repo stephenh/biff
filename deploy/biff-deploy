@@ -40,8 +40,9 @@ if [[ ! -f $release/.built ]]; then
   echo "$sha" > "$release/.built"
 fi
 
-# Back up the database only when this release changes migrations; it is large.
-if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$(cat "$previous/.built")" "$sha" -- server/migrations.ts; then
+# Back up the database only when this release changes migrations; it is large. Migrations moved from
+# server/ to src/server/database/, so check both paths: a deploy can cross the move.
+if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$(cat "$previous/.built")" "$sha" -- server/migrations.ts src/server/database/migrations.ts; then
   backup=$data/backups/$(date +%Y%m%d-%H%M%S)-before-deploy-$short
   mkdir -p "$backup"
   echo "Migrations changed; backing up the database to $backup"

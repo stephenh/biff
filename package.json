@@ -5,13 +5,14 @@
     "biff": "./bin/biff.ts"
   },
   "type": "module",
+  "main": "server/index.ts",
   "scripts": {
     "test": "bun test",
     "test:unit": "bun test test/unit",
     "test:e2e": "bun test test/e2e",
     "test:browser": "playwright test",
     "dev": "bun server/dev.ts",
-    "start": "bun server/index.ts",
+    "start": "bun .",
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
