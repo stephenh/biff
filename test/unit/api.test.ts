@@ -1,26 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createApi, type ServiceOptions } from "../../server/api";
-import { GitHub } from "../../server/github";
-import { Inbox } from "../../server/inbox";
+import { createApi } from "../../server/api";
+import { stopServices, type Services } from "../../server/services";
 import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 const publicOrigin = "https://biff.draconian.app";
 
 describe("api", () => {
-  let storage: Storage;
-  let services: ServiceOptions;
-  let inbox: Inbox;
+  let services: Services;
 
   beforeEach(() => {
-    storage = new Storage();
-    const github = new GitHub(offlineGitHub, storage);
-    inbox = new Inbox(storage, "me", github);
-    services = { github, inbox, workspaces: new Workspaces(storage), storage };
+    services = testServices(new Storage(), offlineGitHub, "me");
   });
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
   });
 
   test.each(["127.0.0.1", "localhost", "[::1]"])(
@@ -45,7 +39,7 @@ describe("api", () => {
     await api(preferencesRequest("http://127.0.0.1:4567"));
 
     // Then the preference is saved
-    expect(inbox.preferences("authored")).toEqual({ repository: "example/project" });
+    expect(services.inbox.preferences("authored")).toEqual({ repository: "example/project" });
   });
 
   test.each(["https://biff.draconian.app", "http://rebind.example", "http://100.70.106.46:4567"])(
@@ -75,7 +69,7 @@ describe("api", () => {
     );
 
     // Then the preference is saved
-    expect(inbox.preferences("authored").repository).toBe("example/project");
+    expect(services.inbox.preferences("authored").repository).toBe("example/project");
   });
 
   test("rejects cross-origin localhost writes", async () => {
@@ -120,7 +114,7 @@ describe("api", () => {
       if (!response.ok) throw new Error(await response.text());
 
       // Then the real HTTP request saves the preference
-      expect(inbox.preferences("authored").repository).toBe("example/project");
+      expect(services.inbox.preferences("authored").repository).toBe("example/project");
     } finally {
       await server.stop(true);
     }
@@ -134,7 +128,7 @@ describe("api", () => {
     await api(preferencesRequest("http://127.0.0.1:4567", { Origin: "http://127.0.0.1:4567" }));
 
     // Then local writes still work
-    expect(inbox.preferences("authored").repository).toBe("example/project");
+    expect(services.inbox.preferences("authored").repository).toBe("example/project");
   });
 
   test.each([
@@ -211,7 +205,7 @@ describe("api", () => {
     );
 
     // Then the preference remains unchanged
-    expect(inbox.preferences("authored").repository).toBe("");
+    expect(services.inbox.preferences("authored").repository).toBe("");
   });
 
   test("rejects cross-site reads without Origin", async () => {

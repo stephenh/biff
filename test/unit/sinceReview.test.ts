@@ -10,9 +10,9 @@ import { captureSinceReview, readSinceReview, recordSinceReview } from "../../se
 import { registerReviewChanges } from "../../server/reviewChanges";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import type { GitHubReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 describe("sinceReview", () => {
   let storage: Storage;
@@ -215,7 +215,7 @@ describe("sinceReview", () => {
         html_url: current.pr.html_url,
       });
     }, storage);
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const api = createApi(testServices(storage, github, "me"));
     const pending = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
       event: "APPROVE",
@@ -245,7 +245,7 @@ describe("sinceReview", () => {
     const github = new GitHub(async () => {
       throw new Error("Submission rejected");
     }, storage);
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const api = createApi(testServices(storage, github, "me"));
     await apiClient(api)
       .pr.submitReview.mutate({
         pr: { repo: "example/repo", number: 1 },

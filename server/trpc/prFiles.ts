@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { TRPCError } from "@trpc/server";
 import { procedure } from "./init";
 import { PullRequestRef } from "./refs";
 import { PathOrRevision } from "./schemas";
@@ -34,13 +33,13 @@ export const prFileProcedures = {
       );
     }),
 
-  /** GitHub's Viewed flags, with the background sync's progress and failures when it is running. */
+  /** GitHub's Viewed flags, with the background sync's progress and failures once it has prepared this PR. */
   viewed: procedure
     .input(type({ pr: PullRequestRef }))
     .query(async (options): Promise<ViewedFiles> => {
       const input = options.input;
       return (
-        options.ctx.services.githubViewedSync?.status(reviewAlias(input.pr)) ??
+        options.ctx.services.githubViewedSync.status(reviewAlias(input.pr)) ??
         (await options.ctx.services.github.viewedFiles(input.pr.repo, String(input.pr.number)))
       );
     }),
@@ -50,11 +49,6 @@ export const prFileProcedures = {
     .input(type({ pr: PullRequestRef }))
     .mutation(async (options): Promise<ViewedFiles | undefined> => {
       const sync = options.ctx.services.githubViewedSync;
-      if (!sync)
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "GitHub Viewed sync is unavailable",
-        });
       const alias = reviewAlias(options.input.pr);
       await sync.retry(alias);
       return sync.status(alias);

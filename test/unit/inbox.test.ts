@@ -11,9 +11,9 @@ import type { PullRequestSummary } from "../../shared/types";
 import type { TrackedPullRequest } from "../../shared/inbox";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 const day = 86_400_000;
 const flaggedBlock = {
@@ -278,12 +278,7 @@ describe("Inbox", () => {
   test("the public API persists Archive without removing the GitHub snapshot", async () => {
     // Given a populated inbox served by the local API
     await inbox.refresh("authored");
-    const api = createApi({
-      inbox,
-      github: new GitHub(offlineGitHub, storage),
-      workspaces: new Workspaces(storage),
-      storage,
-    });
+    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
 
     // When the browser archives the PR through its normal procedures
     await apiClient(api).inbox.triage.mutate({
@@ -528,12 +523,7 @@ describe("Inbox", () => {
       },
       () => now,
     );
-    const api = createApi({
-      inbox,
-      github: new GitHub(offlineGitHub, storage),
-      workspaces: new Workspaces(storage),
-      storage,
-    });
+    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
 
     // When the URL box registers it before opening the review
     await apiClient(api).inbox.track.mutate({ pr: { repo: "example/repo", number: 1 } });
@@ -857,12 +847,7 @@ describe("Inbox", () => {
       { key: "inline:1", thread: "inline:1", actor: "reviewer", at: "", kind: "reply" },
     ];
     await inbox.refresh("authored");
-    const api = createApi({
-      inbox,
-      storage,
-      github: new GitHub(offlineGitHub, storage),
-      workspaces: new Workspaces(storage),
-    });
+    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
 
     // When the reader acknowledges its exact displayed message
     await apiClient(api).review.saveCommentReads.mutate({
@@ -1094,7 +1079,7 @@ describe("Inbox", () => {
         }
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
       }, storage);
-      const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
+      const api = createApi({ ...testServices(storage, github, "me"), inbox });
       const response = apiClient(api, "http://localhost").pr.submitReview.mutate({
         pr: { repo: "example/repo", number: 1 },
         event,
@@ -1151,7 +1136,7 @@ describe("Inbox", () => {
         return JSON.stringify({ head: { sha: activity.head } });
       throw new Error("Review rejected");
     }, storage);
-    const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
+    const api = createApi({ ...testServices(storage, github, "me"), inbox });
 
     // When the user submits an approval
     await apiClient(api, "http://localhost")
@@ -1376,12 +1361,7 @@ describe("Inbox", () => {
   test("the full-state save used by the UI clears my GitHub request before acknowledging Archive", async () => {
     // Given an outstanding request served through the normal inbox API
     await inbox.refresh("requested");
-    const api = createApi({
-      inbox,
-      github: new GitHub(offlineGitHub, storage),
-      workspaces: new Workspaces(storage),
-      storage,
-    });
+    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
 
     // When the browser saves its optimistic archived state
     const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({

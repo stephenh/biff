@@ -3,7 +3,6 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect as browserExpect, type Browser } from "@playwright/test";
 import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
 import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
@@ -11,13 +10,15 @@ import { runCommand } from "../../server/commands";
 import type { ReviewSession } from "../../shared/reviewSession";
 import { forwardReview, type FeedbackPrompt } from "../../integrations/feedback";
 import { biffClient } from "../../bin/client";
-import { offlineGitHub } from "../unit/offlineGitHub";
+import { stopServices, type Services } from "../../server/services";
+import { testServices } from "../unit/testServices";
 
 describe("localReviews", () => {
   let directory: string;
   let storage: Storage;
   let repo: string;
   let sessions: AgentSessions;
+  let services: Services;
   let workspaces: Workspaces;
   let server: ReturnType<typeof Bun.serve>;
   let uiServer: ReturnType<typeof Bun.spawn>;
@@ -35,14 +36,10 @@ describe("localReviews", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 1;\n");
     await runCommand(["jj", "new"], { cwd: repo });
     storage = new Storage(join(directory, "biff.sqlite"));
-    sessions = new AgentSessions(storage);
-    workspaces = new Workspaces(storage);
-    const api = createApi({
-      agentSessions: sessions,
-      workspaces,
-      github: new GitHub(offlineGitHub, storage),
-      storage,
-    });
+    services = testServices(storage);
+    sessions = services.agentSessions;
+    workspaces = services.workspaces;
+    const api = createApi(services);
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, fetch: api });
     biff = biffClient(server.url.origin);
     // Serve source through Vite so fresh checkouts do not need a pre-existing dist/.
@@ -89,7 +86,7 @@ describe("localReviews", () => {
     uiServer?.kill();
     await uiServer?.exited;
     await server?.stop(true);
-    await storage.close();
+    await stopServices(services);
     await rm(directory, { recursive: true, force: true });
   });
 

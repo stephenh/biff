@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import type { DiscussionComment } from "../../shared/types";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 describe("threadActions", () => {
   let storage: Storage;
@@ -104,7 +104,7 @@ describe("threadActions", () => {
           : [],
       ]);
     }, storage);
-    api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    api = createApi(testServices(storage, github, "reader"));
   });
   afterEach(async () => {
     await storage.close();

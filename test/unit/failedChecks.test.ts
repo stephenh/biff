@@ -1,43 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import { GitHub } from "../../server/github";
 import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import { createCaller } from "../../server/trpc/router";
+import { stopServices } from "../../server/services";
+import { testServices } from "./testServices";
 
 describe("failedChecks", () => {
   test("failed check runs retain provider job links and omit passing or pending runs", async () => {
     // Given a head with failed, timed-out, passing, and pending jobs
-    const github = checksFixture([
-      checksPage([
-        {
-          __typename: "CheckRun",
-          name: "CircleCI / tests",
-          conclusion: "FAILURE",
-          detailsUrl:
-            "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123",
-          url: "https://github.com/example/repo/runs/123",
-        },
-        {
-          __typename: "CheckRun",
-          name: "Lint",
-          conclusion: "SUCCESS",
-          detailsUrl: "https://ci.example/lint",
-        },
-        {
-          __typename: "CheckRun",
-          name: "Deploy",
-          conclusion: null,
-          detailsUrl: "https://ci.example/deploy",
-        },
-        {
-          __typename: "CheckRun",
-          name: "Integration",
-          conclusion: "TIMED_OUT",
-          detailsUrl: "https://ci.example/integration",
-        },
-        null,
+    const github = new GitHub(
+      checksFixture([
+        checksPage([
+          {
+            __typename: "CheckRun",
+            name: "CircleCI / tests",
+            conclusion: "FAILURE",
+            detailsUrl:
+              "https://app.circleci.com/pipelines/github/example/repo/42/workflows/workflow/jobs/123",
+            url: "https://github.com/example/repo/runs/123",
+          },
+          {
+            __typename: "CheckRun",
+            name: "Lint",
+            conclusion: "SUCCESS",
+            detailsUrl: "https://ci.example/lint",
+          },
+          {
+            __typename: "CheckRun",
+            name: "Deploy",
+            conclusion: null,
+            detailsUrl: "https://ci.example/deploy",
+          },
+          {
+            __typename: "CheckRun",
+            name: "Integration",
+            conclusion: "TIMED_OUT",
+            detailsUrl: "https://ci.example/integration",
+          },
+          null,
+        ]),
       ]),
-    ]);
+      new Storage(),
+    );
 
     // When the failed checks are requested
     const checks = await github.failedChecks("example/repo", "12");
@@ -54,30 +58,33 @@ describe("failedChecks", () => {
 
   test("legacy failures on later pages are included", async () => {
     // Given legacy commit statuses on multiple GitHub pages
-    const github = checksFixture([
-      checksPage([
-        {
-          __typename: "StatusContext",
-          context: "ci/build",
-          state: "SUCCESS",
-          targetUrl: "https://ci.example/build",
-        },
+    const github = new GitHub(
+      checksFixture([
+        checksPage([
+          {
+            __typename: "StatusContext",
+            context: "ci/build",
+            state: "SUCCESS",
+            targetUrl: "https://ci.example/build",
+          },
+        ]),
+        checksPage([
+          {
+            __typename: "StatusContext",
+            context: "ci/tests",
+            state: "FAILURE",
+            targetUrl: "https://ci.example/tests/failed-step",
+          },
+          {
+            __typename: "StatusContext",
+            context: "ci/lint",
+            state: "ERROR",
+            targetUrl: "https://ci.example/lint",
+          },
+        ]),
       ]),
-      checksPage([
-        {
-          __typename: "StatusContext",
-          context: "ci/tests",
-          state: "FAILURE",
-          targetUrl: "https://ci.example/tests/failed-step",
-        },
-        {
-          __typename: "StatusContext",
-          context: "ci/lint",
-          state: "ERROR",
-          targetUrl: "https://ci.example/lint",
-        },
-      ]),
-    ]);
+      new Storage(),
+    );
 
     // When the failures are requested
     const checks = await github.failedChecks("example/repo", "12");
@@ -91,17 +98,20 @@ describe("failedChecks", () => {
 
   test("a check without a provider URL links to its GitHub result", async () => {
     // Given a failed GitHub check without an external details URL
-    const github = checksFixture([
-      checksPage([
-        {
-          __typename: "CheckRun",
-          name: "Tests",
-          conclusion: "FAILURE",
-          detailsUrl: null,
-          url: "https://github.com/example/repo/runs/123",
-        },
+    const github = new GitHub(
+      checksFixture([
+        checksPage([
+          {
+            __typename: "CheckRun",
+            name: "Tests",
+            conclusion: "FAILURE",
+            detailsUrl: null,
+            url: "https://github.com/example/repo/runs/123",
+          },
+        ]),
       ]),
-    ]);
+      new Storage(),
+    );
 
     // When failures are requested
     const checks = await github.failedChecks("example/repo", "12");
@@ -112,16 +122,19 @@ describe("failedChecks", () => {
 
   test("unsafe provider links fall back to the PR checks page", async () => {
     // Given an untrusted status URL supplied by an external provider
-    const github = checksFixture([
-      checksPage([
-        {
-          __typename: "StatusContext",
-          context: "ci/tests",
-          state: "FAILURE",
-          targetUrl: "javascript:alert(1)",
-        },
+    const github = new GitHub(
+      checksFixture([
+        checksPage([
+          {
+            __typename: "StatusContext",
+            context: "ci/tests",
+            state: "FAILURE",
+            targetUrl: "javascript:alert(1)",
+          },
+        ]),
       ]),
-    ]);
+      new Storage(),
+    );
 
     // When failures are requested
     const checks = await github.failedChecks("example/repo", "12");
@@ -134,7 +147,10 @@ describe("failedChecks", () => {
 
   test("partial GitHub errors do not present an incomplete failure list", async () => {
     // Given a later page failed to load
-    const github = checksFixture([checksPage([]), { errors: [{ message: "Checks unavailable" }] }]);
+    const github = new GitHub(
+      checksFixture([checksPage([]), { errors: [{ message: "Checks unavailable" }] }]),
+      new Storage(),
+    );
 
     // When failures are requested
     const result = github.failedChecks("example/repo", "12");
@@ -145,24 +161,25 @@ describe("failedChecks", () => {
 
   test("the API exposes failure links without reading the diff", async () => {
     // Given only a CI lookup fixture
-    const github = checksFixture([
-      checksPage([
-        {
-          __typename: "StatusContext",
-          context: "ci/tests",
-          state: "FAILURE",
-          targetUrl: "https://ci.example/tests",
-        },
+    const services = testServices(
+      new Storage(),
+      checksFixture([
+        checksPage([
+          {
+            __typename: "StatusContext",
+            context: "ci/tests",
+            state: "FAILURE",
+            targetUrl: "https://ci.example/tests",
+          },
+        ]),
       ]),
-    ]);
-    const storage = new Storage();
-    const caller = createCaller({
-      services: { github, workspaces: new Workspaces(storage), storage },
-    });
+    );
 
     // When the failure chooser opens
-    const checks = await caller.pr.failedChecks({ pr: { repo: "example/repo", number: 12 } });
-    await storage.close();
+    const checks = await createCaller(services).pr.failedChecks({
+      pr: { repo: "example/repo", number: 12 },
+    });
+    await stopServices(services);
 
     // Then it receives actionable check details
     expect(checks).toEqual([{ name: "ci/tests", url: "https://ci.example/tests" }]);
@@ -171,11 +188,11 @@ describe("failedChecks", () => {
 
 /** Model paginated GraphQL responses at the gh boundary without live CI reads. */
 function checksFixture(pages: unknown[]) {
-  return new GitHub(async (args) => {
+  return async function run(args: string[]): Promise<string> {
     if (args[2] !== "graphql" || !args.includes("--paginate") || !args.includes("--slurp"))
       throw new Error("Expected a paginated check lookup");
     return JSON.stringify(pages);
-  }, new Storage());
+  };
 }
 
 /** Wrap one page of GitHub check-run and legacy status contexts. */

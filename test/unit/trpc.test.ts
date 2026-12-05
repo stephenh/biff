@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
 import { readDiscussion } from "../../server/discussionThreads";
 import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import type { StackPullRequest } from "../../server/prStack";
+import { testServices } from "./testServices";
 
 describe("trpc", () => {
   let storage: Storage;
@@ -13,11 +12,7 @@ describe("trpc", () => {
 
   beforeEach(() => {
     storage = new Storage();
-    api = createApi({
-      workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture, storage),
-      storage,
-    });
+    api = createApi(testServices(storage, githubFixture));
   });
   afterEach(async () => {
     await storage.close();
@@ -63,11 +58,7 @@ describe("trpc", () => {
   test("a domain rejection answers 400 with its message, like the hand-written routes", async () => {
     // Given review storage and an active-time segment that ends before it starts
     const now = Date.now();
-    api = createApi({
-      storage,
-      workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture, storage),
-    });
+    api = createApi(testServices(storage, githubFixture));
     const body = JSON.stringify({
       review: { repo: "example/project", number: 12 },
       segments: [{ id: "a", head: null, startedAt: now, endedAt: now - 1 }],
@@ -103,11 +94,7 @@ describe("trpc", () => {
 
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
-    const api = createApi({
-      workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture, storage),
-      storage,
-    });
+    const api = createApi(testServices(storage, githubFixture));
     const input = encodeURIComponent(
       JSON.stringify({ review: { repo: "example/project", number: 12 } }),
     );

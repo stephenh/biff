@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi, type ServiceOptions } from "../../server/api";
-import { GitHub } from "../../server/github";
+import { createApi } from "../../server/api";
+import { stopServices, type Services } from "../../server/services";
 import { Storage as BiffStorage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
 import { summarizeActiveTime, type ActiveTimeSegment } from "../../shared/activeTime";
 import {
   ActiveTimeTracker,
@@ -13,29 +12,25 @@ import {
 } from "../../src/activeTimeTracker";
 import { MemoryStorage } from "./MemoryStorage";
 import { createCaller } from "../../server/trpc/router";
+import { testServices } from "./testServices";
 
 describe("activeTime", () => {
   const pr = { repo: "example/repo", number: 1 };
   let storage: BiffStorage;
+  let services: Services;
   const ref = { repo: "example/repo", number: 1 };
   let api: ReturnType<typeof createApi>;
   let caller: ReturnType<typeof createCaller>;
 
   beforeEach(() => {
     storage = new BiffStorage();
-    const services: ServiceOptions = {
-      storage,
-      workspaces: new Workspaces(storage),
-      github: new GitHub(async (args) => {
-        throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-      }, storage),
-    };
+    services = testServices(storage);
     api = createApi(services);
     // Procedures validate input exactly as over HTTP; the outbox tests below still go through fetch.
-    caller = createCaller({ services });
+    caller = createCaller(services);
   });
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
   });
 
   it("credits reading time between input and a heartbeat inside the idle window", () => {

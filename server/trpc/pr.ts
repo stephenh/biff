@@ -40,7 +40,7 @@ export const prRouter = router({
    * The PR and its patch, for all changes or one `commit`, and the start of shared reconciliation.
    *
    * Loading also records the PR for review history and schedules discovery of local working copies.
-   * With storage and Viewed sync, thread sync and Viewed preparation run in the background reconciliation,
+   * For all changes, thread sync and Viewed preparation run in the background reconciliation,
    * and the answer says so with `reconciliation: true`.
    */
   review: procedure
@@ -58,26 +58,23 @@ export const prRouter = router({
         review.pr.state === "closed",
         review.pr.head.sha,
       );
-      if (review.pr.state !== "closed") services.localPrLinks?.schedule(alias, review.pr.head.sha);
-      const viewedSync = services.githubViewedSync;
-      if (review.commit === "all" && viewedSync) {
-        const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) =>
-          entry.files.map((file) => file.name),
-        );
-        startReviewReconciliation(
-          services.storage,
-          alias,
-          { head: review.pr.head.sha, base: review.pr.base.sha },
-          files,
-          async (reporter) => {
-            await services.github.threadSync.refresh(repo, number, review);
-            await viewedSync.prepare(repo, number, review, reporter);
-          },
-        );
-        return { ...review, reconciliation: true };
-      }
-      if (review.commit === "all") await services.github.threadSync.refresh(repo, number, review);
-      return review;
+      if (review.pr.state !== "closed") services.localPrLinks.schedule(alias, review.pr.head.sha);
+      if (review.commit !== "all") return review;
+
+      const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) =>
+        entry.files.map((file) => file.name),
+      );
+      startReviewReconciliation(
+        services.storage,
+        alias,
+        { head: review.pr.head.sha, base: review.pr.base.sha },
+        files,
+        async (reporter) => {
+          await services.github.threadSync.refresh(repo, number, review);
+          await services.githubViewedSync.prepare(repo, number, review, reporter);
+        },
+      );
+      return { ...review, reconciliation: true };
     }),
 
   /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */

@@ -11,10 +11,10 @@ import { GitHub } from "../../server/github";
 import type { CommandOptions } from "../../server/commands";
 import type { DiscussionComment, ReviewDraft } from "../../shared/types";
 import { createApi } from "../../server/api";
-import { Workspaces } from "../../server/workspaces";
 import { PrActivity } from "../../server/prActivity";
 import { commentHunks } from "../../shared/commentHunks";
 import { apiClient } from "./apiClient";
+import { testServices } from "./testServices";
 
 const first = "a".repeat(40);
 const second = "b".repeat(40);
@@ -261,7 +261,7 @@ describe("reviewThreads", () => {
   test("review retry recovers remote success even after its hunk changes", async () => {
     // Given a saved draft and a response lost after GitHub accepts the review
     const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const api = createApi(testServices(storage, github));
     const requestId = "22222222-2222-4222-8222-222222222222";
     state.loseWriteResponse = true;
     await submitReview(api, sent, requestId).catch(() => undefined);
@@ -279,7 +279,7 @@ describe("reviewThreads", () => {
   test("inline-comment retry recovers success before requiring its old anchor", async () => {
     // Given a durable line comment and a lost publication response
     const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const api = createApi(testServices(storage, github));
     const requestId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
     state.loseWriteResponse = true;
@@ -583,7 +583,7 @@ describe("reviewThreads", () => {
     // Given a new comment composed before its selected code changed
     state.head = second;
     state.patches.set(second, patch(40).replace("new second", "different second"));
-    const api = createApi({ github, storage, workspaces: new Workspaces(storage) });
+    const api = createApi(testServices(storage, github));
 
     // When publication cannot locate the original code
     await apiClient(api, "http://127.0.0.1")

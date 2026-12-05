@@ -7,18 +7,18 @@ import { runCommand } from "../../server/commands";
 import { parseInput } from "../../src/patches";
 import { localReview } from "../../server/reviewStore";
 import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
-import { AgentSessions } from "../../server/agentSessions";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
-import { offlineGitHub } from "./offlineGitHub";
+import { stopServices, type Services } from "../../server/services";
+import { testServices } from "./testServices";
 
 describe("gitWorkspaces", () => {
   let directory: string;
   let repo: string;
   let storage: Storage;
   let workspaces: Workspaces;
+  let services: Services;
   beforeAll(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-git-workspaces-");
   });
@@ -33,10 +33,11 @@ describe("gitWorkspaces", () => {
     await git("commit", "-m", "Initial commit");
     await git("switch", "-c", "feature/test");
     storage = new Storage();
-    workspaces = new Workspaces(storage);
+    services = testServices(storage);
+    workspaces = services.workspaces;
   });
   afterEach(async () => {
-    await storage.close();
+    await stopServices(services);
   });
   afterAll(async () => {
     await rm(directory, { recursive: true, force: true });
@@ -355,14 +356,7 @@ describe("gitWorkspaces", () => {
   test("agent reviews include uncommitted edits by default", async () => {
     // Given uncommitted work in a Git-only repository
     await writeFile(join(repo, "example.ts"), "agent edit\n");
-    const caller = createCaller({
-      services: {
-        storage,
-        workspaces,
-        agentSessions: new AgentSessions(storage),
-        github: new GitHub(offlineGitHub, storage),
-      },
-    });
+    const caller = createCaller(services);
     // When an agent starts its default review
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // Then the agent's working-tree edit is present
@@ -374,9 +368,7 @@ describe("gitWorkspaces", () => {
     await featureCommit();
     const workspace = await workspaces.add(repo);
     const review = await workspaces.review(workspace.id, "HEAD");
-    const caller = createCaller({
-      services: { storage, workspaces, github: new GitHub(offlineGitHub, storage) },
-    });
+    const caller = createCaller(services);
     // When its progress is read
     const approvals = caller.review.approvals({
       review: { workspace: workspace.id, id: review.progressScope! },
@@ -437,14 +429,7 @@ describe("gitWorkspaces", () => {
   test("agent comments remain attached when a Git capture is refreshed", async () => {
     // Given an agent review with a comment on uncommitted work
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
-    const caller = createCaller({
-      services: {
-        storage,
-        workspaces,
-        agentSessions: new AgentSessions(storage),
-        github: new GitHub(offlineGitHub, storage),
-      },
-    });
+    const caller = createCaller(services);
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     await caller.agentReview.createThread({
       id: review.id,
@@ -557,14 +542,7 @@ describe("gitWorkspaces", () => {
   test("stale working-tree comments are rejected through the agent API", async () => {
     // Given an agent's live review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
-    const caller = createCaller({
-      services: {
-        storage,
-        workspaces,
-        agentSessions: new AgentSessions(storage),
-        github: new GitHub(offlineGitHub, storage),
-      },
-    });
+    const caller = createCaller(services);
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // And that file changes before a comment is submitted
     await writeFile(join(repo, "example.ts"), "different content\n");
@@ -637,7 +615,7 @@ describe("gitWorkspaces", () => {
     await runCommand(["git", "init", "--initial-branch=main"], { cwd: unborn });
     await writeFile(join(unborn, "new.ts"), "new\n");
     const workspace = await workspaces.add(unborn);
-    const api = createApi({ storage, workspaces, github: new GitHub(offlineGitHub, storage) });
+    const api = createApi(services);
     const review = await apiClient(api, "http://localhost").workspaces.review.query({
       id: workspace.id,
     });
@@ -677,14 +655,7 @@ describe("gitWorkspaces", () => {
   test("agent refreshes retain encountered working-tree hunks without committing", async () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
-    const caller = createCaller({
-      services: {
-        storage,
-        workspaces,
-        agentSessions: new AgentSessions(storage),
-        github: new GitHub(offlineGitHub, storage),
-      },
-    });
+    const caller = createCaller(services);
     const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
     const [identity] = await identifyChanges(parseInput(first.snapshot.patch));
     const review = { workspace: first.snapshot.workspace.id, id: first.snapshot.progressScope! };

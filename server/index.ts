@@ -1,15 +1,10 @@
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createApi } from "./api";
-import { GitHub } from "./github";
 import { runCommand } from "./commands";
-import { Workspaces } from "./workspaces";
-import { AgentSessions } from "./agentSessions";
-import { Inbox } from "./inbox";
+import { GitHub } from "./github";
+import { createServices, startServices, stopServices } from "./services";
 import { Storage } from "./storage";
-import { GitHubViewedSync } from "./githubViewedSync";
-import { LocalPrLinks } from "./localPrLinks";
-import { PullRequestReads } from "./pullRequestReads";
 
 const data =
   process.env.BIFF_DATA_DIR ||
@@ -17,28 +12,9 @@ const data =
 const dist = resolve(import.meta.dir, "../dist");
 const storage = new Storage(join(data, "inbox.sqlite"));
 const github = new GitHub(runCommand, storage);
-const viewer = await github.viewerLogin();
-const inbox = new Inbox(storage, viewer, github);
-inbox.start();
-const workspaces = new Workspaces(storage);
-const localPrLinks = new LocalPrLinks(storage, workspaces);
-localPrLinks.start();
-const githubViewedSync = new GitHubViewedSync(storage, github);
-githubViewedSync.start();
-const prReads = new PullRequestReads(storage, github);
-const api = createApi(
-  {
-    workspaces,
-    github,
-    inbox,
-    agentSessions: new AgentSessions(storage),
-    storage,
-    githubViewedSync,
-    localPrLinks,
-    prReads,
-  },
-  process.env.BIFF_PUBLIC_ORIGIN,
-);
+const services = createServices(storage, github, await github.viewerLogin());
+startServices(services);
+const api = createApi(services, process.env.BIFF_PUBLIC_ORIGIN);
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(process.env.BIFF_PORT || 4567),
@@ -61,3 +37,18 @@ const server = Bun.serve({
   },
 });
 console.log(`Biff: ${server.url}`);
+
+// systemd stops the service with SIGTERM; a terminal stops it with Ctrl-C.
+process.once("SIGTERM", () => void shutdown());
+process.once("SIGINT", () => void shutdown());
+
+/**
+ * Stop taking requests, let admitted work finish, and close the database before exiting.
+ *
+ * Open live streams would keep `server.stop()` waiting forever, so shutdown does not wait for it.
+ */
+async function shutdown(): Promise<void> {
+  void server.stop();
+  await stopServices(services);
+  process.exit(0);
+}

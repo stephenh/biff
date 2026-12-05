@@ -7,11 +7,9 @@ import { isAutoReviewedFile, matchesChange } from "../../shared/progress";
 import { identifyChanges, isImportOnly } from "../../shared/changeProgress";
 import { findImportGroups } from "../../shared/importGroups";
 import { parseInput } from "../../src/patches";
-import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import { createCaller } from "../../server/trpc/router";
-import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 describe("progress", () => {
   test("unique exact edits retain completion after unrelated lines shift", async () => {
@@ -101,13 +99,7 @@ describe("progress", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-progress-api-");
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
-      const caller = createCaller({
-        services: {
-          github: new GitHub(offlineGitHub, storage),
-          workspaces: new Workspaces(storage),
-          storage,
-        },
-      });
+      const caller = createCaller(testServices(storage));
       const [identity] = await identifyChanges(parseInput(patch(1)));
       const pr = { repo: "example/project", number: 12 };
       await caller.review.saveApprovals({
@@ -141,20 +133,15 @@ describe("progress", () => {
         storage.db
           .query("INSERT INTO workspaces VALUES (?, ?, ?)")
           .run(id, id, `${directory}/${id}`);
-      const services = {
-        github: new GitHub(offlineGitHub, storage),
-        workspaces: new Workspaces(storage),
-        storage,
-      };
       const [identity] = await identifyChanges(parseInput(patch(1)));
-      await createCaller({ services }).review.saveApprovals({
+      await createCaller(testServices(storage)).review.saveApprovals({
         review: { workspace: "first", id: "k".repeat(32) },
         head: "a".repeat(40),
         changes: [{ identity, reviewed: true }],
       });
 
       // When a new server instance loads progress without using the old commit ID
-      const restarted = createCaller({ services: { ...services, storage } });
+      const restarted = createCaller(testServices(storage));
       const loaded = await restarted.review.approvals({
         review: { workspace: scenario.workspace, id: scenario.change },
       });

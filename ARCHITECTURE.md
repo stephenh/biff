@@ -31,7 +31,7 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
                                              working copy     GitHub
 ```
 
-- `server/index.ts` constructs the services, starts Viewed synchronization, and serves the API and built SPA on `127.0.0.1:4567`.
+- `server/index.ts` builds every service with `createServices` (`server/services.ts`), starts background polling, and serves the API and built SPA on `127.0.0.1:4567`. On SIGTERM or SIGINT it stops polling, waits up to ten seconds for admitted work, and closes SQLite. Tests build the same services through `testServices`, so none can leave a service out.
 - `bin/biff.ts` registers local working copies and starts or reuses a daemon. The deployed instance uses the systemd user service instead; see [deploy/README.md](deploy/README.md).
 - `server/commands.ts` executes argument arrays directly, captures output, and imposes a 60-second timeout. GitHub credentials stay with `gh`.
 - `server/api.ts` checks the request host, configured public origin, and cross-site headers. This is a trusted single-user daemon, not a multi-user application with authenticated domain principals. The public deployment relies on its reverse-proxy/access boundary.
@@ -307,7 +307,7 @@ These are observed code paths or design limitations, not hypothetical reasons to
 | Queue identity follows aliases                              | Alias-scoped pending state can split one linked review/thread across local, PR, and session views                                        | F3            |
 | Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy           | C4            |
 | Append retry guarantees vary                                | GitHub comments have marker recovery; local create/reply and whole-review submission lack the same submission-ID contract                | C5            |
-| Composition and lifecycle are implicit                      | Optional production services, nested `new Progress` in Inbox, and no shutdown wiring in `index.ts`                                       | B5            |
+| Composition and lifecycle are partly implicit               | Services are required and built once, with shutdown wiring; Inbox's `Source` port still has optional methods that tests omit             | B5            |
 | Wire contracts and errors are ad hoc                        | Per-route parsing, `unknown` payloads, generic casts, broad 400 catch                                                                    | B6            |
 | Original schema evolution is still constructor logic        | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts`                                | B7            |
 | Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation                                     | F5            |

@@ -8,9 +8,9 @@ import { symbolLookup } from "../../src/diffSymbols";
 import { findSymbols } from "../../src/SymbolPicker";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
-import { Workspaces } from "../../server/workspaces";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./offlineGitHub";
+import { testServices } from "./testServices";
 
 describe("symbolIndexes", () => {
   let storage: Storage;
@@ -237,12 +237,7 @@ describe("symbolIndexes", () => {
     const held = Promise.withResolvers<ReturnType<typeof contents>>();
     const github = new GitHub(offlineGitHub, storage);
     github.contents = async () => held.promise;
-    const api = createApi({
-      storage,
-      github,
-      workspaces: new Workspaces(storage),
-      symbols: indexes,
-    });
+    const api = createApi(testServices(storage, github));
     try {
       // When the displayed comparison is admitted
       const index = await apiClient(api).review.symbols.mutate({
