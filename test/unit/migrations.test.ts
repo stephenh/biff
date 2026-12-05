@@ -62,6 +62,7 @@ describe("migrations", () => {
       { version: 45 },
       { version: 46 },
       { version: 47 },
+      { version: 48 },
     ]);
   });
 
@@ -149,6 +150,7 @@ describe("migrations", () => {
       { version: 45 },
       { version: 46 },
       { version: 47 },
+      { version: 48 },
       { version: 999 },
     ]);
   });
@@ -653,6 +655,32 @@ describe("migrations", () => {
       expect(db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
         conversation_pr_updated_at: null,
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the message-text upgrade hides a GitHub message still saved without text", () => {
+    // Given a database from before every import saved message text
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 48),
+      );
+      // And a reply saved without its text
+      findOrCreateReviewInTransaction(db, "example/repo/1", "a".repeat(64));
+      db.exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,thread_key)
+          VALUES ('thread','${"a".repeat(64)}','github',0,0,'inline:7');
+        INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence,github_pr,github_id,body_known)
+          VALUES ('message','thread','user','','today',1,'example/repo/1',7,0);`);
+      // When the message-text migration runs
+      migrate(db);
+      // Then the reply is hidden until the next import brings back its text
+      expect(
+        db.query("SELECT remote_deleted_at IS NOT NULL AS deleted FROM review_messages").get(),
+      ).toEqual({ deleted: 1 });
     } finally {
       db.close();
     }
