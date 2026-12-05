@@ -10,7 +10,6 @@ import type {
   WorkingCopy,
 } from "../shared/types";
 import { runCommand, type RunCommand } from "./commands";
-import type { LocalGitRepository } from "./localWorkspaceProvider";
 import type { WorkspaceProvider } from "./workspaceProvider";
 
 const diffOptions = [
@@ -221,28 +220,6 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
       oldFile: { name: change.previous, contents: oldContents },
       newFile: { name: path, contents: newContents },
     };
-  }
-
-  /** Shared Git worktrees use the common object store and the same optional PR-link evidence. */
-  async repository(workspace: WorkingCopy): Promise<LocalGitRepository> {
-    const options = { cwd: workspace.path, env: gitReadEnvironment };
-    const gitDirectory = (
-      await this.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], options)
-    ).trim();
-    const remotes = await this.run(["git", "remote", "-v"], options);
-    const repositories = [
-      ...new Set(
-        remotes.split("\n").flatMap((line) => {
-          const url = line.trim().split(/\s+/)[1] ?? "";
-          const repository =
-            /^(?:(?:https?|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)\/?$/
-              .exec(url.replace(/\.git\/?$/, ""))?.[1]
-              ?.toLowerCase();
-          return repository ? [repository] : [];
-        }),
-      ),
-    ];
-    return { gitDirectory, repositories, workspaces: [workspace.id] };
   }
 
   /** Resolve refs as data, never as command-line switches or arbitrary Git expressions. */

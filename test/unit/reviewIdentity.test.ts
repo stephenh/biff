@@ -633,4 +633,21 @@ describe("reviewIdentity", () => {
       120_000,
     );
   });
+
+  test("a linked PR stays with its local review after the bookmark moves on", async () => {
+    // Given a local review linked to its PR by the pushed commit
+    const snapshot = await local();
+    await client().pr.review.query({ pr: pullRequest });
+    // And a local amendment that hasn't been pushed
+    await writeFile(`${directory}/file.ts`, "newer();\n");
+    await local();
+
+    // When the PR is opened again at its old head
+    await client().pr.review.query({ pr: pullRequest });
+
+    // Then the PR still resolves to the local review
+    expect((await caller().review.identity({ review: pullRequest })).id).toBe(
+      snapshot.identity!.id,
+    );
+  });
 });

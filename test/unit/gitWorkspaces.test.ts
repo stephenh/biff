@@ -321,16 +321,6 @@ describe("gitWorkspaces", () => {
     expect(parseInput(review.patch)[0].additionLines).toEqual(["linked edit\n"]);
   });
 
-  test("local repository lookup returns normalized GitHub remotes", async () => {
-    // Given a GitHub remote
-    await git("remote", "add", "origin", "git@github.com:Example/Project.git");
-    const workspace = await workspaces.add(repo);
-    // When optional PR-link evidence is collected
-    const repositories = await workspaces.localRepositories([workspace.id]);
-    // Then duplicate fetch/push URLs yield one repository identity
-    expect(repositories[0].repositories).toEqual(["example/project"]);
-  });
-
   test("the review survives subsequent uncommitted edits", async () => {
     // Given a branch review containing only local edits
     await writeFile(join(repo, "example.ts"), "first edit\n");

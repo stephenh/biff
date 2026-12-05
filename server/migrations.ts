@@ -31,6 +31,7 @@ export function migrate(
     { version: 37, apply: unforkedThreads },
     { version: 38, apply: unpendingMessages },
     { version: 39, apply: pushOnlyViewed },
+    { version: 40, apply: exactCommitLinks },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -407,4 +408,16 @@ function pushOnlyViewed(db: Database): void {
     ALTER TABLE reviews DROP COLUMN viewed_sync_base;
     ALTER TABLE reviews DROP COLUMN viewed_sync_error;
     ALTER TABLE logical_hunks DROP COLUMN unreviewed_at_ms;`);
+}
+
+/**
+ * Drop the jj change IDs of PR heads and bookmark tips, and the GitHub repositories of local reviews.
+ *
+ * They let a local review link to a PR whose head was an amended or rebased copy of the bookmark tip.
+ * Links now need the exact commit, and reviews that already linked stay merged.
+ */
+function exactCommitLinks(db: Database): void {
+  db.exec(`DROP TABLE review_repositories;
+    DROP INDEX review_commits_change;
+    ALTER TABLE review_commits DROP COLUMN change_id;`);
 }

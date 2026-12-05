@@ -1,7 +1,6 @@
 import { AgentSessions } from "./agentSessions";
 import type { GitHub } from "./github";
 import { Inbox } from "./inbox";
-import { LocalPrLinks } from "./localPrLinks";
 import { PullRequestReads } from "./pullRequestReads";
 import { settleReviewReconciliations } from "./reviewReconciliation";
 import type { Storage } from "./storage";
@@ -17,7 +16,6 @@ export interface Services {
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
-  localPrLinks: LocalPrLinks;
 }
 
 /** How long shutdown waits for admitted work before it closes the database anyway. */
@@ -31,23 +29,20 @@ const drainTimeoutMs = 10_000;
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
  */
 export function createServices(storage: Storage, github: GitHub, viewer: string): Services {
-  const workspaces = new Workspaces(storage);
   return {
     storage,
     github,
-    workspaces,
+    workspaces: new Workspaces(storage),
     agentSessions: new AgentSessions(storage),
     prReads: new PullRequestReads(storage, github),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github),
-    localPrLinks: new LocalPrLinks(storage, workspaces),
   };
 }
 
-/** Start the daemon's background polling: inbox discovery and local PR links. */
+/** Start the daemon's background polling: inbox discovery. */
 export function startServices(services: Services): void {
   services.inbox.start();
-  services.localPrLinks.start();
 }
 
 /**
@@ -60,7 +55,6 @@ export async function stopServices(services: Services): Promise<void> {
   // A failed refresh has already reported itself; it must not stop the database from closing.
   const drained = Promise.allSettled([
     services.inbox.stop(),
-    services.localPrLinks.stop(),
     services.prReads.drain(),
     settleReviewReconciliations(services.storage),
   ]);
