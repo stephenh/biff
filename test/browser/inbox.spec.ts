@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { InboxPR, PersonalState } from "../../shared/inbox";
+import type { InboxPR } from "../../shared/inbox";
 import { inboxPR, inboxList } from "./inbox-fixture";
 import { cachedRead, fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
@@ -26,7 +26,6 @@ test.describe("Personal PR inbox", () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     items = [inboxPR(1, "First PR"), inboxPR(2, "Second PR")];
     refreshError = undefined;
-    const receipts = new Map<string, PersonalState>();
     api = await fakeApi(page, {
       "inbox.list": () => ({ ...inboxList(items), error: refreshError }),
       "inbox.refresh": () => ({ ...inboxList(items), error: refreshError }),
@@ -34,13 +33,8 @@ test.describe("Personal PR inbox", () => {
         const pr = items.find((entry) => entry.number === input.pr.number)!;
         const change = input.change;
         const previous = structuredClone(pr.personal);
-        const token = crypto.randomUUID();
-        if (change.action === "set") {
-          pr.personal = change.personal;
-          receipts.set(token, previous);
-        }
-        if (change.action === "undo") pr.personal = receipts.get(change.token)!;
-        return { item: pr, undo: token, previous };
+        if (change.action === "set") pr.personal = change.personal;
+        return { item: pr, previous };
       },
       // Like the server, the next queue read reflects the acknowledgment.
       "inbox.acknowledgeChanges": (input) => {

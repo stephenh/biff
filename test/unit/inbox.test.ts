@@ -228,26 +228,11 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
     const receipt = inbox.act(id, { action: "archive" });
 
-    // When the archive is undone
-    inbox.act(id, { action: "undo", token: receipt.undo! });
+    // When the archive is undone by setting the state it answered with
+    inbox.act(id, { action: "set", personal: receipt.previous });
 
     // Then the review-requested copy is restored too
     expect(inbox.list("requested").prs[0]!.personal.archived).toEqual(false);
-  });
-
-  test("undo cannot overwrite a newer personal choice", async () => {
-    // Given an archive receipt followed by a newer snooze decision
-    await inbox.refresh("authored");
-    const receipt = inbox.act(id, { action: "archive" });
-    inbox.act(id, { action: "snooze" });
-
-    // When an older tab tries to undo its archive
-    function undo() {
-      inbox.act(id, { action: "undo", token: receipt.undo! });
-    }
-
-    // Then the newer decision is protected
-    expect(undo).toThrow("This PR changed since that action");
   });
 
   test("GitHub failures preserve the last queue", async () => {

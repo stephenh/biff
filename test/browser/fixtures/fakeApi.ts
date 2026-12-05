@@ -261,10 +261,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "inbox.refresh": () => emptyList(),
     "inbox.savePreferences": (input) => ({ repository: input.repository }),
     "inbox.track": () => {},
-    "inbox.triage": () => ({
-      undo: crypto.randomUUID(),
-      previous: { archived: false, restoredUntil: 0, snoozeUntil: 0 },
-    }),
+    "inbox.triage": () => ({ previous: { archived: false, restoredUntil: 0, snoozeUntil: 0 } }),
     "inbox.acknowledgeChanges": () => {},
     // A fresh server has no agent review sessions; collaboration specs answer for theirs.
     "agentReview.list": () => [],

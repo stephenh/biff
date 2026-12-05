@@ -5,7 +5,6 @@ import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { ThreadSync } from "./threadSync";
 import type { GitHub } from "./github";
-import { randomUUID } from "node:crypto";
 import type {
   InboxAction,
   InboxPR,
@@ -58,15 +57,6 @@ interface StoredPersonal {
   archived_at_ms: number | null;
   restored_until_ms: number;
   snooze_until_ms: number;
-}
-interface StoredUndo {
-  before_archived_at_ms: number | null;
-  before_restored_until_ms: number;
-  before_snooze_until_ms: number;
-  after_archived_at_ms: number | null;
-  after_restored_until_ms: number;
-  after_snooze_until_ms: number;
-  expires_at_ms: number;
 }
 /** Personal choices as stored: `archivedAt` is when the reader archived the PR, or null. */
 interface Personal {
@@ -265,37 +255,18 @@ export class Inbox {
   /**
    * Apply personal choices independently of GitHub snapshots.
    *
-   * Undo compares the saved personal state so an old tab cannot overwrite a newer decision.
-   * `archivedAt` dates a new archive; `saveAction` passes GitHub's time for removing the request.
+   * Answers with the PR and its personal state before the change, which the browser's Undo sends
+   * back as a `set`. `archivedAt` dates a new archive; `saveAction` passes GitHub's time for
+   * removing the request.
    */
   act(
     id: string,
     action: InboxAction,
     archivedAt = this.now(),
-  ): { item?: InboxPR; undo?: string; previous?: PersonalState } {
+  ): { item?: InboxPR; previous: PersonalState } {
     return this.db.transaction(() => {
       const before = this.storedPersonal(id);
       const next = { ...before };
-      let undo: string | undefined;
-      if (action.action === "undo") {
-        const saved = this.db
-          .query<StoredUndo, [string, string]>("SELECT * FROM undo WHERE token=? AND id=?")
-          .get(action.token, id);
-        if (!saved || saved.expires_at_ms < this.now()) throw new Error("Undo has expired");
-        if (
-          before.archivedAt !== saved.after_archived_at_ms ||
-          before.restoredUntil !== saved.after_restored_until_ms ||
-          before.snoozeUntil !== saved.after_snooze_until_ms
-        )
-          throw new Error("This PR changed since that action; use its current actions instead");
-        this.savePersonal(id, {
-          archivedAt: saved.before_archived_at_ms,
-          restoredUntil: saved.before_restored_until_ms,
-          snoozeUntil: saved.before_snooze_until_ms,
-        });
-        this.db.query("DELETE FROM undo WHERE token=?").run(action.token);
-        return { item: this.item(id) };
-      }
       // Archiving an archived PR keeps its original time; un-archiving clears it.
       if (action.action === "set") {
         next.archivedAt = action.personal.archived ? (before.archivedAt ?? archivedAt) : null;
@@ -309,23 +280,7 @@ export class Inbox {
         next.snoozeUntil = this.now() + 86_400_000;
       } else if (action.action === "unsnooze") next.snoozeUntil = 0;
       this.savePersonal(id, next);
-      undo = randomUUID();
-      this.db.query("DELETE FROM undo WHERE expires_at_ms < ?").run(this.now());
-      this.db
-        .query(`INSERT INTO undo (token, id, before_archived_at_ms, before_restored_until_ms, before_snooze_until_ms,
-        after_archived_at_ms, after_restored_until_ms, after_snooze_until_ms, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(
-          undo,
-          id,
-          before.archivedAt,
-          before.restoredUntil,
-          before.snoozeUntil,
-          next.archivedAt,
-          next.restoredUntil,
-          next.snoozeUntil,
-          this.now() + 60_000,
-        );
-      return { item: this.item(id), undo, previous: personalState(before) };
+      return { item: this.item(id), previous: personalState(before) };
     })();
   }
 

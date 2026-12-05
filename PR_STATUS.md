@@ -260,8 +260,8 @@ archives; obsolete PR-level read markers no longer control any view.
 - Actions apply immediately and save in the background, serialized per PR.
   Other rows, navigation, and rapid reversals remain available.
 - Failed writes restore the last acknowledged value and remain visible with Retry.
-- Acknowledged actions provide a one-minute Undo receipt. Undo rejects stale
-  receipts if another personal action changed the saved state.
+- Acknowledged actions show Undo for five seconds. Undo sets the PR's personal
+  state back to what it was before that action, even if another tab changed it since.
 - PRs sort by most recently updated. PR identity breaks ties.
 - Background refreshes preserve row order while the reader is navigating the
   unchanged list or has its discussion modal open.

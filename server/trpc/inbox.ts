@@ -4,8 +4,8 @@ import { PullRequestRef } from "./refs";
 import type { InboxPR, InboxList, PersonalState } from "../../shared/inbox";
 import { reviewAlias } from "../../shared/reviewAlias";
 
-/** The PR after a triage command; every command except undo returns its own undo token and prior state. */
-type TriageReceipt = { item?: InboxPR; undo?: string; previous?: PersonalState };
+/** The PR after a triage command, and its personal state before, which Undo restores. */
+type TriageReceipt = { item?: InboxPR; previous: PersonalState };
 
 /** One tab's saved preferences. */
 type InboxPreferences = NonNullable<InboxList["preferences"]>;
@@ -20,12 +20,10 @@ const PersonalTime = type("number.integer >= 0").narrow(
 );
 
 /** One personal triage command; clients never write arbitrary inbox fields. */
-const InboxAction = type({ action: "'archive' | 'restore' | 'unsnooze' | 'snooze'" })
-  .or({
-    action: "'set'",
-    personal: { archived: "boolean", snoozeUntil: PersonalTime, restoredUntil: PersonalTime },
-  })
-  .or({ action: "'undo'", token: "0 < string <= 200" });
+const InboxAction = type({ action: "'archive' | 'restore' | 'unsnooze' | 'snooze'" }).or({
+  action: "'set'",
+  personal: { archived: "boolean", snoozeUntil: PersonalTime, restoredUntil: PersonalTime },
+});
 
 /** The reader's PR inbox: its tabs' lists, triage, and acknowledging new changes. */
 export const inboxRouter = router({
@@ -57,7 +55,7 @@ export const inboxRouter = router({
     await options.ctx.services.inbox.track(options.input.pr.repo, String(options.input.pr.number));
   }),
 
-  /** Archive, restore, snooze, or set a PR's personal state; `undo` reverts one earlier command by its token. */
+  /** Archive, restore, snooze, or set a PR's personal state; Undo sets the state a command answered with. */
   triage: procedure
     .input(type({ pr: PullRequestRef, change: InboxAction }))
     .mutation((options): Promise<TriageReceipt> => {
