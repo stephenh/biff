@@ -1,6 +1,8 @@
 import type { Discussion, ReviewThread } from "../shared/discussion";
 import type { Storage } from "./storage";
 import {
+  newMessage,
+  nextSequence,
   readDiscussion,
   updateDiscussion,
   publishDiscussion,
@@ -49,8 +51,7 @@ export async function createThread(
     throw new Error("Invalid comment text or anchor");
   const baseCommitId = input.baseCommitId;
   await requireReviewSnapshot(storage, source.alias, commitId);
-  const endLine = input.endLine ?? line;
-  if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
+  const endLine = commentEndLine(line, input.endLine);
 
   // Read the exact file versions the reader commented on, from the working copy or from GitHub.
   let contents: FileDiffLoadedFiles;
@@ -80,11 +81,6 @@ export async function createThread(
     );
   }
 
-  // Keep a short excerpt so the thread stays readable after the file changes.
-  const sourceText = (side === "LEFT" ? contents.oldFile : contents.newFile).contents;
-  const lines = sourceText.split("\n");
-  if (sourceText.endsWith("\n") || !sourceText) lines.pop();
-  if (endLine > lines.length) throw new Error("Line outside reviewed file");
   const thread: ReviewThread = {
     id: crypto.randomUUID(),
     resolved: false,
@@ -98,17 +94,9 @@ export async function createThread(
       baseCommitId,
       oldPath: contents.oldFile.name,
       fileHash: fileHash(contents),
-      excerpt: lines.slice(Math.max(0, line - 3), endLine + 2).join("\n"),
+      excerpt: commentExcerpt(contents, side, line, endLine),
     },
-    messages: [
-      {
-        id: crypto.randomUUID(),
-        author: "user",
-        body: input.body,
-        createdAt: new Date().toISOString(),
-        sequence: 1,
-      },
-    ],
+    messages: [newMessage("user", input.body, 1)],
     ...(hunk ? { hunk } : {}),
   };
   return updateDiscussion(storage, source.alias, (discussion) => {
@@ -141,16 +129,9 @@ export function replyToThread(
   body: string,
 ): Promise<Discussion> {
   return updateThread(storage, alias, threadId, (thread) => {
-    const sequence =
-      Math.max(thread.humanSequence, ...thread.messages.map((message) => message.sequence)) + 1;
-    thread.messages.push({
-      id: crypto.randomUUID(),
-      author: "user",
-      body,
-      createdAt: new Date().toISOString(),
-      sequence,
-    });
-    thread.humanSequence = sequence;
+    const message = newMessage("user", body, nextSequence(thread));
+    thread.messages.push(message);
+    thread.humanSequence = message.sequence;
     thread.resolved = false;
   });
 }
@@ -270,6 +251,32 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
 function rejectPublication(thread: ReviewThread, reason: string): never {
   for (const message of thread.messages) if (!message.published) delete message.publicationPending;
   throw new Error(reason);
+}
+
+/** The last line of a new comment's range, which may span at most 500 lines. */
+export function commentEndLine(line: number, endLine = line): number {
+  if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
+  return endLine;
+}
+
+/**
+ * The commented lines with two lines of context, so a thread stays readable after its file changes.
+ *
+ * A file's final newline does not start another line. I.e. `"a\nb\n"` has two lines, so a comment on
+ * line 3 is outside the file.
+ */
+export function commentExcerpt(
+  contents: FileDiffLoadedFiles,
+  side: "LEFT" | "RIGHT",
+  line: number,
+  endLine: number,
+): string {
+  // An added file has no old side, which reads as empty.
+  const text = (side === "LEFT" ? contents.oldFile : contents.newFile)?.contents ?? "";
+  const lines = text.split("\n");
+  if (text.endsWith("\n") || !text) lines.pop();
+  if (endLine > lines.length) throw new Error("Line outside reviewed file");
+  return lines.slice(Math.max(0, line - 3), endLine + 2).join("\n");
 }
 
 /** Compare complete file versions, independent of abbreviated Git blob IDs or context width. */

@@ -10,7 +10,7 @@ import type {
 } from "../../shared/types";
 import { changeMessage } from "../changeDiscussionMessage";
 import { receiptSnapshot } from "../commentReadsApi";
-import { updateDiscussion } from "../discussionThreads";
+import { markRead, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
 import { procedure } from "./init";
@@ -110,8 +110,7 @@ export const prCommentProcedures = {
           for (const thread of discussion.threads)
             if (thread.messages.some((message) => message.published?.id === root.id))
               thread.resolved = resolution.resolved;
-          if (input.complete || resolution.resolved)
-            discussion.commentReads = [...new Set([...(discussion.commentReads ?? []), ...keys])];
+          if (input.complete || resolution.resolved) markRead(discussion, keys);
         });
         for (const comment of comments) comment.reviewThread = resolution;
         return {

@@ -1,6 +1,7 @@
 import type { ReviewThread } from "../shared/discussion";
 import type { GitHub } from "./github";
 import { parsePrAlias } from "../shared/reviewAlias";
+import { nextSequence } from "./discussionThreads";
 
 /** Apply ownership and publication rules before changing a local or published message. */
 export async function changeDiscussionMessage(
@@ -42,8 +43,7 @@ export function changeMessage(
     if (!thread.messages.length) threads.splice(threads.indexOf(thread), 1);
   } else {
     message.body = body;
-    message.sequence =
-      Math.max(thread.humanSequence, ...thread.messages.map((entry) => entry.sequence)) + 1;
+    message.sequence = nextSequence(thread);
     if (message.author === "user") thread.humanSequence = message.sequence;
   }
 }

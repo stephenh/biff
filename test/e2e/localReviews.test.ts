@@ -120,7 +120,7 @@ describe("localReviews", () => {
         side: "RIGHT",
         line: 1,
         commitId: review.snapshot.selected.commit_id,
-        excerpt: "export const value = 2;\n",
+        excerpt: "export const value = 2;",
       },
       messages: [{ author: "user", body: "Please explain this value" }],
     });

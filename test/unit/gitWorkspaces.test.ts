@@ -446,7 +446,7 @@ describe("gitWorkspaces", () => {
     const current = await caller.agentReview.refresh({ id: review.id });
     // Then the comment survives with its immutable source excerpt
     expect(current.threads[0]).toMatchObject({
-      anchor: { excerpt: "reviewed edit\n" },
+      anchor: { excerpt: "reviewed edit" },
       messages: [{ body: "Explain this edit" }],
     });
   });
@@ -695,4 +695,23 @@ describe("gitWorkspaces", () => {
     await git("add", ".");
     await git("commit", "-m", "Feature change");
   }
+
+  test("an agent comment past a file's final newline is outside the file", async () => {
+    // Given an agent review of a one-line file that ends with a newline
+    await writeFile(join(repo, "example.ts"), "reviewed edit\n");
+    const caller = createCaller(services);
+    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    // When the agent comments on line 2, after the final newline
+    const created = caller.agentReview.createThread({
+      id: review.id,
+      path: "example.ts",
+      side: "RIGHT",
+      line: 2,
+      commitId: review.snapshot.selected.commit_id,
+      baseCommitId: review.snapshot.base?.commit_id,
+      body: "No such line",
+    });
+    // Then it is rejected, as a standalone comment would be
+    await expect(created).rejects.toThrow("Line outside reviewed file");
+  });
 });

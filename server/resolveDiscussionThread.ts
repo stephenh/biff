@@ -2,6 +2,7 @@ import type { ReviewThread, Discussion } from "../shared/discussion";
 import type { GitHub } from "./github";
 import { receiptSnapshot } from "./commentReadsApi";
 import { parsePrAlias } from "../shared/reviewAlias";
+import { markRead } from "./discussionThreads";
 
 interface Resolution {
   resolved: boolean;
@@ -39,6 +40,5 @@ export async function resolveDiscussionThread(
   }
 
   thread.resolved = action.resolved;
-  if (action.author === "user" && action.resolved)
-    discussion.commentReads = [...new Set([...(discussion.commentReads ?? []), ...keys])];
+  if (action.author === "user" && action.resolved) markRead(discussion, keys);
 }

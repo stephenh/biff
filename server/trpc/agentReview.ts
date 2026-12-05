@@ -1,9 +1,8 @@
 import { type } from "arktype";
 import { changeDiscussionMessage } from "../changeDiscussionMessage";
-import { fileHash } from "../discussionActions";
-import { updateReviewDiscussion } from "../discussionThreads";
+import { commentEndLine, commentExcerpt, fileHash } from "../discussionActions";
+import { newMessage, updateReviewDiscussion } from "../discussionThreads";
 import { prepareLocalReview } from "../prepareLocalReview";
-import { appendMessage } from "../agentSessions";
 import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../resolveDiscussionThread";
 import { CommentText, ReadKeys } from "./schemas";
@@ -170,8 +169,7 @@ export const agentReviewRouter = router({
         input.commitId !== current.snapshot.selected.commit_id
       )
         throw new Error("The diff changed. Refresh before posting this comment.");
-      const endLine = input.endLine ?? input.line;
-      if (endLine < input.line || endLine - input.line > 500) throw new Error("Invalid line range");
+      const endLine = commentEndLine(input.line, input.endLine);
 
       // Keep a few lines around the comment so the agent can read it without the file.
       const contents = await options.ctx.services.workspaces.contents(
@@ -180,11 +178,7 @@ export const agentReviewRouter = router({
         input.path,
         baseCommitId,
       );
-      const lines = (input.side === "LEFT" ? contents.oldFile : contents.newFile).contents.split(
-        "\n",
-      );
-      if (endLine > lines.length) throw new Error("Line outside reviewed file");
-      const excerpt = lines.slice(Math.max(0, input.line - 3), endLine + 2).join("\n");
+      const excerpt = commentExcerpt(contents, input.side, input.line, endLine);
 
       return sessions.update(input.id, true, (review) => {
         requireOpen(review);
@@ -213,7 +207,7 @@ export const agentReviewRouter = router({
           humanSequence: review.sequence,
           messages: [],
         };
-        appendMessage(review, thread, "user", input.body);
+        thread.messages.push(newMessage("user", input.body, review.sequence));
         review.threads.push(thread);
       });
     }),
@@ -227,7 +221,7 @@ export const agentReviewRouter = router({
       return options.ctx.services.agentSessions.update(input.id, author === "user", (review) => {
         const thread = openThread(review, input.threadId);
         if (author === "user") thread.humanSequence = review.sequence;
-        appendMessage(review, thread, author, input.body);
+        thread.messages.push(newMessage(author, input.body, review.sequence));
         thread.resolved = false;
       });
     }),

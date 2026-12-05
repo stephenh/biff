@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import { AgentSessions, appendMessage } from "../../server/agentSessions";
+import { AgentSessions } from "../../server/agentSessions";
+import { newMessage } from "../../server/discussionThreads";
 import { updateReviewDiscussion } from "../../server/discussionThreads";
 import { reviewIdentity } from "../../server/reviewStore";
 import { readSnapshot } from "../../server/reviewSnapshots";
@@ -74,7 +75,7 @@ describe("agentSessions", () => {
     // When a comment and a newer capture finish before that provider response
     await sessions.update(session.id, true, (current) => {
       const posted = thread();
-      appendMessage(current, posted, "user", "Keep this feedback");
+      posted.messages.push(newMessage("user", "Keep this feedback", current.sequence));
       current.threads.push(posted);
     });
     await sessions.refresh(session.id, async () => ({
