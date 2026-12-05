@@ -1,0 +1,265 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Storage } from "../../../src/server/database/storage";
+import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
+import {
+  editVersion,
+  humanChange,
+  newMessage,
+  readDiscussion,
+  updateDiscussion,
+} from "../../../src/server/discussions/discussionThreads";
+import {
+  editOrDeleteInDiscussion,
+  replyToThread,
+} from "../../../src/server/discussions/discussionActions";
+import { commitReview } from "../../../src/server/reviews/reviewStore";
+import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { reviewAlias } from "../../../src/shared/reviewAlias";
+import type { LocalReview } from "../../../src/shared/types";
+import type { ReviewThread } from "../../../src/shared/discussions/discussion";
+import type { ReviewSession } from "../../../src/shared/reviewSession";
+
+describe("agentSessions", () => {
+  let storage: Storage;
+  let sessions: AgentSessions;
+  beforeEach(() => {
+    storage = new Storage(":memory:");
+    sessions = new AgentSessions(storage);
+  });
+  afterEach(async () => {
+    await storage.close();
+  });
+
+  test("identical paths on different workspace identities do not resume the same session", async () => {
+    // Given a conversation on a desktop workspace
+    await sessions.start(snapshot("desktop"), "conversation");
+
+    // When the same conversation identifier starts on a laptop at the same path
+    const laptop = await sessions.start(snapshot("laptop"), "conversation");
+
+    // Then lookup is scoped by central workspace identity
+    expect((await sessions.list("laptop")).map((session) => session.id)).toEqual([laptop.id]);
+  });
+
+  test("moving a workspace path does not create a new agent conversation", async () => {
+    // Given a session on a stable workspace identity
+    const original = await sessions.start(snapshot("workspace"), "conversation");
+    // And a new provider location for the same workspace
+    const moved = snapshot("workspace");
+    moved.workspace.path = "/moved/project";
+
+    // When the conversation resumes
+    const resumed = await sessions.start(moved, "conversation");
+
+    // Then the path is not its identity
+    expect(resumed.id).toBe(original.id);
+  });
+
+  test("acknowledging feedback does not rewrite the accepted snapshot", async () => {
+    // Given a captured review and a database rejecting snapshot writes
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+    storage.db
+      .exec(`CREATE TRIGGER immutable_snapshot BEFORE UPDATE ON review_snapshots BEGIN SELECT RAISE(ABORT,'immutable'); END;
+      CREATE TRIGGER no_extra_snapshot BEFORE INSERT ON review_snapshots BEGIN SELECT RAISE(ABORT,'unexpected capture'); END;`);
+
+    // When the agent acknowledges its current delivery cursor
+    await sessions.acknowledge(session.id, session.humanSequence);
+
+    // Then it still refers to the original capture
+    expect((await sessions.get(session.id)).snapshot.snapshotId).toBe(session.snapshot.snapshotId);
+  });
+
+  test("a failed capture leaves the accepted snapshot intact", async () => {
+    // Given an accepted snapshot
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+
+    // When the provider disconnects during refresh
+    await sessions
+      .refresh(session.id, async () => {
+        throw new Error("Provider offline");
+      })
+      .catch(() => {});
+
+    // Then the previous immutable capture remains selected
+    expect((await sessions.get(session.id)).snapshot).toEqual(session.snapshot);
+  });
+
+  test("refresh retains the previous immutable capture", async () => {
+    // Given a session referencing a captured patch
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+
+    // When a new snapshot is accepted
+    await sessions.refresh(session.id, async () => ({
+      ...snapshot("workspace"),
+      patch: "new patch",
+    }));
+
+    // Then the original snapshot is independently readable
+    expect(readSnapshot(storage.db, session.snapshot.snapshotId!)).toEqual(session.snapshot);
+  });
+
+  test("agents share canonical messages but acknowledge feedback independently", async () => {
+    // Given two agents attached to the same bookmark review
+    const captured = snapshot("workspace");
+    captured.identity = await bookmarkReview();
+    const first = await sessions.start(captured, "first");
+    const second = await sessions.start(captured, "second");
+    // And a comment from the reader in that review
+    await comment(first, "Feedback");
+
+    // When only the first agent acknowledges it
+    await sessions.acknowledge(first.id, (await sessions.get(first.id)).humanSequence);
+
+    // Then the other agent still has that one canonical message as pending feedback
+    expect(await sessions.get(second.id)).toMatchObject({
+      acknowledged: 0,
+      humanSequence: 1,
+      threads: [{ messages: [{ id: "message", body: "Feedback" }] }],
+    });
+  });
+
+  test("a session on a single commit shares a review the browser can name by its alias", async () => {
+    // Given a session on a snapshot without a bookmark review
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+
+    // When the browser reads the discussion of the alias it builds from the session
+    const discussion = await readDiscussion(
+      storage,
+      reviewAlias({ workspace: "workspace", id: session.reviewId }),
+    );
+
+    // Then it is the session's own review
+    expect(discussion.identity?.id).toBe(session.reviewId);
+  });
+
+  test("an agent reply does not wake the agent", async () => {
+    // Given an agent that acknowledged the reader's comment
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+    await comment(session, "Feedback");
+    const delivered = await sessions.get(session.id);
+    await sessions.acknowledge(session.id, delivered.humanSequence);
+
+    // When the agent replies
+    await replyToThread(
+      storage,
+      sessions.openAlias(session.id),
+      "thread",
+      "Done",
+      undefined,
+      "agent",
+    );
+
+    // Then it has no new feedback
+    expect((await sessions.get(session.id)).humanSequence).toBe(delivered.humanSequence);
+  });
+
+  test("deleting the reader's last message wakes the agent although the thread is gone", async () => {
+    // Given an agent that acknowledged the reader's comment
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+    await comment(session, "Feedback");
+    const delivered = await sessions.get(session.id);
+    await sessions.acknowledge(session.id, delivered.humanSequence);
+
+    // When the reader deletes the comment, and with it the thread
+    await updateDiscussion(storage, sessions.openAlias(session.id), (discussion) => {
+      editOrDeleteInDiscussion(discussion, discussion.threads[0], "message");
+    });
+
+    // Then the deletion is new feedback
+    expect((await sessions.get(session.id)).humanSequence).toBeGreaterThan(delivered.humanSequence);
+  });
+
+  test("finished sessions retain their historical discussion", async () => {
+    // Given a finished conversation with feedback
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+    await comment(session, "Original");
+    const finished = await sessions.finish(session.id);
+
+    // When the review's discussion changes later
+    await updateDiscussion(
+      storage,
+      reviewAlias({ workspace: "workspace", id: session.reviewId }),
+      (discussion) => {
+        discussion.threads[0].messages[0].body = "Later edit";
+        humanChange(discussion, discussion.threads[0]);
+      },
+    );
+
+    // Then reopening the ended conversation retains its frozen view
+    expect(await sessions.get(session.id)).toMatchObject({
+      humanSequence: finished.humanSequence,
+      threads: finished.threads,
+    });
+  });
+
+  test("a refresh onto another review starts its acknowledgement again", async () => {
+    // Given an agent that acknowledged feedback in its first review
+    const session = await sessions.start(snapshot("workspace"), "conversation");
+    await comment(session, "Feedback");
+    await sessions.acknowledge(session.id, (await sessions.get(session.id)).humanSequence);
+
+    // When a refresh captures a snapshot of a different review
+    const captured = snapshot("workspace");
+    captured.identity = await bookmarkReview();
+    const refreshed = await sessions.refresh(session.id, async () => captured);
+
+    // Then the agent has acknowledged none of the new review's feedback
+    expect(refreshed.acknowledged).toBe(0);
+  });
+
+  /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workspace/<review>`. */
+  async function bookmarkReview() {
+    return { id: await commitReview(storage, "workspace", "b".repeat(40)), closed: false };
+  }
+
+  /** Save the reader's comment in the session's review, as the browser would. */
+  async function comment(session: ReviewSession, body: string): Promise<void> {
+    await updateDiscussion(
+      storage,
+      reviewAlias({ workspace: session.snapshot.workspace.id, id: session.reviewId }),
+      (discussion) => {
+        const posted = thread();
+        posted.messages.push({
+          ...newMessage("user", body, editVersion(discussion)),
+          id: "message",
+        });
+        humanChange(discussion, posted);
+        discussion.threads.push(posted);
+      },
+    );
+  }
+});
+
+/** Two providers may use the same filesystem path; the central ID distinguishes them. */
+function snapshot(workspace: string): LocalReview {
+  const selected = {
+    commit_id: "a".repeat(40),
+    change_id: "change",
+    description: "Review",
+    author: { name: "Author", email: "author@example.com", timestamp: "2026-10-26T00:00:00Z" },
+  };
+  return {
+    workspace: { id: workspace, name: "Project", path: "/home/stephen/project" },
+    selected,
+    revisions: [selected],
+    patch: "captured patch",
+  };
+}
+
+/** A local thread with stable IDs, before its first message. */
+function thread(): ReviewThread {
+  return {
+    id: "thread",
+    humanSequence: 0,
+    resolved: false,
+    anchor: {
+      path: "file.ts",
+      line: 1,
+      endLine: 1,
+      side: "RIGHT",
+      commitId: "a".repeat(40),
+      excerpt: "code",
+    },
+    messages: [],
+  };
+}
