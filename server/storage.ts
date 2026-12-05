@@ -48,3 +48,22 @@ export class Storage {
     this.db.close();
   }
 }
+
+/**
+ * In-process state shared by everything that uses one database, created on first use.
+ *
+ * Queues, listeners, and generation counters must be shared by every service over the same
+ * `Storage`, and must not leak between two databases, such as two tests.
+ * I.e. `const generations = perStorage(() => new Map<string, number>())`, then `generations(storage)`.
+ */
+export function perStorage<T extends object>(create: () => T): (storage: Storage) => T {
+  const values = new WeakMap<Storage, T>();
+  return (storage) => {
+    let value = values.get(storage);
+    if (!value) {
+      value = create();
+      values.set(storage, value);
+    }
+    return value;
+  };
+}

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ReviewMessage, ReviewThread, Discussion } from "../shared/discussion";
 import type { CommentHunkAnchor } from "../shared/types";
 import { logicalHunk } from "./logicalHunks";
-import type { Storage } from "./storage";
+import { perStorage, type Storage } from "./storage";
 import { isDeepStrictEqual } from "node:util";
 import {
   addCommentReads,
@@ -19,8 +19,8 @@ import { readDraftState, draftIntent } from "./reviewDrafts";
 /** A discussion as the server reads it, whose identity carries the review's ReviewId. */
 export type StoredDiscussion = Discussion & { identity: StoredReview };
 
-const listeners = new WeakMap<Storage, Set<() => void>>();
-const publications = new WeakMap<Storage, Map<string, Promise<void>>>();
+const listeners = perStorage(() => new Set<() => void>());
+const publications = perStorage(() => new Map<string, Promise<void>>());
 
 interface ThreadRow {
   id: string;
@@ -367,16 +367,12 @@ export function saveThreadChanges(
 
 /** Wake attached agents and browser streams only after durable discussion writes. */
 export function notifyDiscussion(storage: Storage): void {
-  for (const listener of listeners.get(storage) ?? []) listener();
+  for (const listener of listeners(storage)) listener();
 }
 
 /** All callers sharing a database receive the same committed discussion notifications. */
 export function subscribeDiscussion(storage: Storage, listener: () => void): () => void {
-  let subscribers = listeners.get(storage);
-  if (!subscribers) {
-    subscribers = new Set();
-    listeners.set(storage, subscribers);
-  }
+  const subscribers = listeners(storage);
   subscribers.add(listener);
   return () => {
     subscribers.delete(listener);
@@ -395,11 +391,7 @@ export function publishDiscussion(
   threadId: string,
   publish: (thread: ReviewThread, pr: string) => Promise<void>,
 ): Promise<Discussion> {
-  let pending = publications.get(storage);
-  if (!pending) {
-    pending = new Map();
-    publications.set(storage, pending);
-  }
+  const pending = publications(storage);
   const previous = pending.get(threadId) ?? Promise.resolve();
   const result = previous.then(async () => {
     const snapshot = await updateDiscussion(storage, alias, (discussion) => {

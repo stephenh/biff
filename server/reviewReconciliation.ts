@@ -1,4 +1,4 @@
-import type { Storage } from "./storage";
+import { perStorage, type Storage } from "./storage";
 import type { ReconciliationStatus } from "../shared/reconciliation";
 
 interface Job {
@@ -12,7 +12,7 @@ export interface ReconciliationReporter {
   running(path: string): void;
   ready(path: string): void;
 }
-const jobs = new WeakMap<Storage, Map<string, Job>>();
+const jobs = perStorage(() => new Map<string, Job>());
 
 /** Admit one job per comparison; serialize replacements so old work cannot finish over a new snapshot. */
 export function startReviewReconciliation(
@@ -22,11 +22,7 @@ export function startReviewReconciliation(
   paths: string[],
   work: Job["work"],
 ): ReconciliationStatus {
-  let entries = jobs.get(storage);
-  if (!entries) {
-    entries = new Map();
-    jobs.set(storage, entries);
-  }
+  const entries = jobs(storage);
   const previous = entries.get(alias);
   if (
     previous &&
@@ -54,17 +50,17 @@ export function reviewReconciliation(
   storage: Storage,
   alias: string,
 ): ReconciliationStatus | undefined {
-  return jobs.get(storage)?.get(alias)?.status;
+  return jobs(storage).get(alias)?.status;
 }
 
 /** State endpoints wait only for shared approvals and attachments, never for other files' source. */
 export async function waitForReviewState(storage: Storage, alias: string): Promise<void> {
-  await jobs.get(storage)?.get(alias)?.shared.promise;
+  await jobs(storage).get(alias)?.shared.promise;
 }
 
 /** Focus can precede PR-wide finalization; retain its identity after the inventory commits. */
 export async function waitForReviewComparison(storage: Storage, alias: string): Promise<void> {
-  const job = jobs.get(storage)?.get(alias);
+  const job = jobs(storage).get(alias);
   await job?.done;
   if (job?.status.state === "failed")
     throw new Error(job.status.error ?? "Could not prepare the review comparison");
@@ -72,7 +68,7 @@ export async function waitForReviewComparison(storage: Storage, alias: string): 
 
 /** Drain admitted work before closing its database, including failed jobs. */
 export async function settleReviewReconciliations(storage: Storage): Promise<void> {
-  await Promise.all([...(jobs.get(storage)?.values() ?? [])].map((job) => job.done));
+  await Promise.all([...jobs(storage).values()].map((job) => job.done));
 }
 
 /** A failed job retains its comparison and work so Retry works after navigating away. */
@@ -80,7 +76,7 @@ export function retryReviewReconciliation(
   storage: Storage,
   alias: string,
 ): ReconciliationStatus | undefined {
-  const job = jobs.get(storage)?.get(alias);
+  const job = jobs(storage).get(alias);
   if (job?.status.state === "failed") {
     job.shared = Promise.withResolvers<void>();
     job.status = {

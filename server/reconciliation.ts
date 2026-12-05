@@ -1,4 +1,4 @@
-import type { Storage } from "./storage";
+import { perStorage, type Storage } from "./storage";
 import type { ReviewId } from "./reviewStore";
 
 export interface HunkReconciliation {
@@ -6,7 +6,8 @@ export interface HunkReconciliation {
   source: "local" | "pr";
   version: number;
 }
-const generations = new WeakMap<Storage, Map<string, number>>();
+/** All domain operations on a database share the same fetch generations. */
+const versionsFor = perStorage(() => new Map<string, number>());
 
 /** Capture a generation before asynchronous comparison or remote-flag reads. */
 export function beginReconciliation(
@@ -43,14 +44,4 @@ export function invalidateReconciliations(storage: Storage, review: ReviewId): v
     const key = `${review}:${source}`;
     versions.set(key, (versions.get(key) ?? 0) + 1);
   }
-}
-
-/** All domain operations on a database share the same fetch generations. */
-function versionsFor(storage: Storage): Map<string, number> {
-  let versions = generations.get(storage);
-  if (!versions) {
-    versions = new Map();
-    generations.set(storage, versions);
-  }
-  return versions;
 }
