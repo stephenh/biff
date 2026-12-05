@@ -28,6 +28,11 @@ export function importSourceMayHelp(file: FileDiffMetadata): boolean {
   // Pierre marks parsed patches partial even for added/deleted files, whose
   // entire source is already present. Fetching it again only delays the review.
   if (file.type === "new" || file.type === "deleted") return false;
+  // Match any line that could belong to a static import, so the check stays loose:
+  // - `import` followed by a space, quote, `{` or `*`. This skips `import(` and `import.meta`.
+  // - `} from "…"`, the last line of a multiline import.
+  // - A lone specifier inside a multiline import, such as `type Foo as Bar,  // note`.
+  // The last pattern also matches lines like `return`. A false match only fetches source.
   const candidate =
     /^\s*(?:import(?=\s|['"{*])|}\s*from\s*['"]|(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?\s*,?\s*(?:\/\/.*)?$)/;
   return file.hunks.some((hunk) =>
@@ -54,6 +59,9 @@ export function importSourceMayHelp(file: FileDiffMetadata): boolean {
  * Parse old and new sources independently so multiline imports remain recognizable
  * when only their specifiers change. A missing patch gap is a boundary unless full
  * source proves it contains only imports. Changed business code is always a boundary.
+ *
+ * The walk emits one row per unified row, in order, so groups come out sorted by
+ * row and never overlap. `start` and `end` are inclusive 0-based unified rows.
  */
 export function findImportGroups(
   file: FileDiffMetadata,
@@ -63,15 +71,25 @@ export function findImportGroups(
   const oldSource = sourceLines(file, "old", contents?.oldFile?.contents);
   const newSource = sourceLines(file, "new", contents?.newFile?.contents);
   const groups: ImportGroup[] = [];
+  // Rows of the stanza being built; `flush` turns them into a group and clears them.
   let rows: ImportRow[] = [];
+  // The last old and new line of the previous hunk, or 0 before the first hunk.
   let previousOldEnd = 0;
   let previousNewEnd = 0;
 
   for (const hunk of file.hunks) {
     // Full-source context participates in the same metadata group even if the
     // native renderer currently represents it as an unchanged-lines separator.
+    // `gap` counts the unchanged lines between the previous hunk and this one.
+    // I.e. a previous hunk ending at old line 12 and this one starting at 20 leaves 7.
     const gap = hunk.deletionStart - previousOldEnd - 1;
+    // Unchanged lines line up one-to-one, so the gap is normally equal on both sides.
+    // It differs when a hunk has no lines on one side, because its header then names
+    // the line before (`@@ -5,0 +6,2 @@`). That case falls through to the else branch.
     if (gap > 0 && gap === hunk.additionStart - previousNewEnd - 1) {
+      // Pierre reserves the gap's rows just above the hunk: rows
+      // unifiedLineStart - gap through unifiedLineStart - 1. Offset 1 is the first.
+      // Without full source these lines classify as code, which flushes the stanza.
       for (let offset = 1; offset <= gap; offset++)
         appendContext(
           previousOldEnd + offset,
@@ -79,10 +97,14 @@ export function findImportGroups(
           hunk.unifiedLineStart - gap + offset - 1,
         );
     } else if (
+      // No gap rows to add: the hunks touch, the first hunk starts at line 1, or the
+      // gaps differ. Both ranges are empty in the first two cases, so nothing flushes.
+      // Otherwise end the stanza unless known source shows only imports and blanks.
       !onlyImports(oldSource, previousOldEnd + 1, hunk.deletionStart - 1) ||
       !onlyImports(newSource, previousNewEnd + 1, hunk.additionStart - 1)
     )
       flush();
+    // Walk the hunk's rows with their old and new line numbers.
     let oldLine = hunk.deletionStart;
     let newLine = hunk.additionStart;
     let index = hunk.unifiedLineStart;
@@ -91,6 +113,8 @@ export function findImportGroups(
         for (let offset = 0; offset < content.lines; offset++) {
           const oldKind = oldSource.get(oldLine);
           const newKind = newSource.get(newLine);
+          // Context is an import or blank only when both sides agree. An unknown
+          // line (undefined on both sides) or a disagreement counts as code.
           append({
             index: index++,
             keys: [`LEFT:${oldLine++}`, `RIGHT:${newLine++}`],
@@ -99,6 +123,7 @@ export function findImportGroups(
           });
         }
       } else {
+        // Deletions render first, then additions, each classified on its own side.
         for (let offset = 0; offset < content.deletions; offset++)
           append({
             index: index++,
@@ -115,13 +140,22 @@ export function findImportGroups(
           });
       }
     }
+    // The cursors now point one past the hunk's last line on each side.
     previousOldEnd = oldLine - 1;
     previousNewEnd = newLine - 1;
   }
+
+  // Add the unchanged lines after the last hunk. With full source, `size` is the
+  // file's line count, so the tail is the lines past the last hunk. I.e. a 40-line
+  // file whose last hunk ends at line 12 has a tail of 28. Splitting contents that
+  // end in a newline adds one empty line, which is a blank row and never extends a
+  // group. Without full source the map holds only hunk lines, so `size` is at most
+  // the last hunk line and the tail is 0 or less.
   const lastHunk = file.hunks.at(-1);
   const oldTail = oldSource.size - previousOldEnd;
   const newTail = newSource.size - previousNewEnd;
   if (lastHunk && oldTail > 0 && oldTail === newTail) {
+    // The tail's rows start right after the last hunk's rows; offset 1 is the first.
     for (let offset = 1; offset <= oldTail; offset++)
       appendContext(
         previousOldEnd + offset,
@@ -150,15 +184,27 @@ export function findImportGroups(
     else rows.push(row);
   }
 
-  /** Include changed trailing separators, but exclude other surrounding blanks and unchanged stanzas. */
+  /**
+   * Include changed trailing separators, but exclude other surrounding blanks and unchanged stanzas.
+   *
+   * `rows` holds only import and blank rows, because `append` flushes on code.
+   * `first` and `last` are positions in `rows`, not unified rows. I.e. rows
+   * [blank, changed import, import, changed blank, blank] give first 1, last 2,
+   * then last 3 after taking the changed blank. The group covers positions 1–3
+   * and has 1 change.
+   */
   function flush() {
+    // `first` is the first import, or -1 when the stanza has only blanks.
     const first = rows.findIndex((row) => row.kind === "import");
+    // `last` is the last import, or -1 when there is none.
     let last = rows.length - 1;
     while (last >= 0 && rows[last].kind !== "import") last--;
     // Semantic import blocks own their trailing changed blanks; fold those too
     // so navigation and completion do not treat the separator as a code change.
+    // Every row after `last` is a blank, so this takes changed blanks until an unchanged one.
     while (last >= 0 && last + 1 < rows.length && rows[last + 1].changed) last++;
     const stanza = first < 0 ? [] : rows.slice(first, last + 1);
+    // Only changed imports make a group; changed blanks alone do not.
     const changes = stanza.filter((row) => row.changed && row.kind === "import").length;
     if (changes) {
       const start = stanza[0].index;
@@ -168,6 +214,12 @@ export function findImportGroups(
         end: stanza.at(-1)!.index,
         changes,
         keys: stanza.flatMap((row) => row.keys),
+        // The group is at the top of the file: it starts at or above the first
+        // hunk's first row, and every line above that hunk is an import or blank.
+        // Callers pass this as `includeLeadingContext`, so the fold also covers
+        // the collapsed lines above the first hunk. Unknown lines
+        // in a partial patch are not imports, so only a hunk at line 1 or full
+        // source can qualify.
         leading:
           start <= hunk.unifiedLineStart &&
           onlyImports(oldSource, 1, hunk.deletionStart - 1) &&
@@ -227,9 +279,15 @@ function importLines(lines: string[], name: string): Set<number> {
     return result;
   }
   for (let start = 0; start < lines.length; start++) {
+    // A declaration starts with `import` and a space, quote, `{` or `*`, which skips `import(`.
     if (!/^\s*import(?=\s|['"{*])/.test(lines[start])) continue;
+    // Grow the slice one line at a time until it parses as a single import.
     for (let end = start; end < lines.length; end++) {
+      // Another import began before this one parsed, so this one is incomplete.
+      // The outer loop moves on and tries the next import on its own.
       if (end > start && /^\s*import\b/.test(lines[end])) break;
+      // Parse only at lines that could end a declaration: a closing quote, `;`,
+      // `}` or `)` (as in `import x = require("x")`), then an optional `//` comment.
       if (!/['";})]\s*(?:\/\/.*)?$/.test(lines[end].trim())) continue;
       const candidate = parseSource(lines.slice(start, end + 1), name)?.body[0];
       if (
@@ -238,6 +296,8 @@ function importLines(lines: string[], name: string): Set<number> {
         !candidate.loc
       )
         continue;
+      // `loc` lines are 1-based within the slice. I.e. a three-line import at
+      // index 5 ends on slice line 3, so `last` is 7. Resume scanning after it.
       const last = start + candidate.loc.end.line - 1;
       for (let line = start; line <= last; line++) result.add(line);
       start = last;

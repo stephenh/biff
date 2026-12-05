@@ -35,6 +35,13 @@ export function captureHunkTexts(
                 .slice(content.additionLineIndex, content.additionLineIndex + content.additions)
                 .map((line) => patchLine("+", line)),
             ].join(""),
+            // A unified-diff header names the line *before* a side that has no lines.
+            // I.e. inserting after old line 10 is `@@ -10,0 +11,2 @@`, not `-11,0`.
+            // `block.oldLine` is the next old line (11 here), so a block without
+            // deletions steps back one. Keep it when the block has deletions, or
+            // when the whole hunk has none: Pierre then copied the header's start,
+            // which already follows this rule (0 for a new file). The max keeps
+            // an insertion above line 1 at 0. `newLine` follows the same rule.
             oldLine:
               content.deletions || hunk.deletionCount === 0
                 ? block.oldLine
