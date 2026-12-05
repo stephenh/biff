@@ -366,6 +366,9 @@ test.describe("Personal PR inbox", () => {
     await page.setViewportSize({ width: 1200, height: 600 });
     await page.goto("/prs");
     await page.locator(".pr-list .card-title").first().focus();
+    // And the Geist web font has loaded. Under load it can arrive after the j presses, and its
+    // metrics move the rows by a pixel, leaving the last row 99.5% visible.
+    await page.evaluate(() => document.fonts.ready);
 
     // When moving to the last PR with j
     for (let index = 1; index < items.length; index++) await page.keyboard.press("j");

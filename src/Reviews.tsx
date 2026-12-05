@@ -15,6 +15,7 @@ import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { LinkedLocalReview, LocalReviewOptions } from "./LocalReviewOptions";
+import { useDocumentTitle } from "./useDocumentTitle";
 import {
   LocalDiscussionButton,
   LocalDiscussionPanel,
@@ -118,7 +119,7 @@ export function WorkspaceReviewView(props: {
     navigate(`/workspaces/${props.id}?${query}`);
   }
 
-  useReviewTitle(
+  useDocumentTitle(
     data ? data.bookmark || `${revision} · ${data.selected.change_id.slice(0, 8)}` : "Working copy",
   );
 
@@ -312,7 +313,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const [reviewProgressTarget, setReviewProgressTarget] = useState<HTMLDivElement | null>(null);
   const data = resource.data;
 
-  useReviewTitle(
+  useDocumentTitle(
     `${data?.pr.title || `PR #${props.number}`}${commit === "all" ? "" : ` · ${commit.slice(0, 8)}`}`,
   );
 
@@ -1017,17 +1018,6 @@ function LoadState(props: { loading: boolean; error?: string }) {
       Loading review…
     </p>
   ) : null;
-}
-
-/** Keep each review tab identifiable and restore the app title on leaving it. */
-function useReviewTitle(title: string) {
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${title} — Biff`;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
 }
 
 /**
