@@ -210,7 +210,7 @@ PR synchronization notices changed head/base comparisons and matches the same se
 
 The same attachment rule applies to imported GitHub discussions. Biff retains the original GitHub comment/thread IDs, links, permissions, and reply/resolve targets while showing its own current location. Moving an attachment inside Biff does not pretend to move the comment on GitHub.
 
-Draft edits are optimistic and version-checked on the server. A stale tab cannot replace newer saved text. Browser-only legacy comments migrate additively with deterministic IDs and import receipts, so retries cannot resurrect submitted notes. Background review submission uses a stable retry marker; only acknowledged submitted text leaves the active draft. Unmatched comments remain unsent and visible, and an approval cannot silently omit them.
+Draft edits are optimistic. Each save carries the browser's edit time as its version, and the server ignores a save older than the one it holds, so a stale tab cannot replace newer saved text. Nothing else changes the version. Background review submission uses a stable retry marker; only acknowledged submitted text leaves the active draft. Unmatched comments remain unsent and visible, and an approval cannot silently omit them.
 
 ### Example: complete a thread
 
