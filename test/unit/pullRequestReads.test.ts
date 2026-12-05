@@ -352,23 +352,6 @@ describe("pullRequestReads", () => {
     expect(reviewWaitingStatus(storage.db, scope, "me").waitingOnAuthor).toEqual(true);
   });
 
-  it("closure observed by the PR page permanently ends Waiting", async () => {
-    // Given a handoff already observed by the PR page
-    const discussion = conversation();
-    discussion.reviews[0].state = "COMMENTED";
-    source.fetchConversation = async () => discussion;
-    await reads.refresh("example/repo", "1");
-    const pr = await source.pullRequest();
-    // And GitHub closes the PR
-    source.pullRequest = async () => ({ ...pr, state: "closed" });
-    await reads.refresh("example/repo", "1");
-    // When the PR is reopened without another review
-    source.pullRequest = async () => pr;
-    await reads.refresh("example/repo", "1");
-    // Then the old review cannot resurrect its completed handoff
-    expect(reviewWaitingStatus(storage.db, scope, "me").waitingOnAuthor ?? false).toEqual(false);
-  });
-
   it("a refresh links a published comment to the local message whose publish response was lost", async () => {
     // Given a local thread whose message Biff published
     await updateDiscussion(storage, scope, (discussion) => {

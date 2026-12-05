@@ -572,33 +572,6 @@ describe("reviewChanges", () => {
     expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(true);
   });
 
-  test("removing a re-review request cannot resurrect the old handoff", async () => {
-    // Given a waiting cycle already ended by a re-review request
-    await publish("COMMENTED");
-    // And the fresh request has been observed
-    reviewRequested = true;
-    await inbox.refresh("requested");
-    // When the request is removed without another review
-    reviewRequested = false;
-    await inbox.refresh("requested");
-    // Then the same cached Comment review cannot re-enter Waiting
-    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
-  });
-
-  test("acknowledging new changes and replaying a review cannot resurrect Waiting", async () => {
-    // Given a waiting cycle ended by new reviewable code
-    await publish("CHANGES_REQUESTED");
-    // And the author's update has been observed
-    current = comparison(nextHead, "changed");
-    await inbox.refresh("requested");
-    // When I mark changes reviewed, retry the old review receipt, and refresh
-    await inbox.acknowledgeChanges(id, inbox.reviewChangesReceipt(id, nextHead));
-    inbox.recordReview(id, reviews[0]);
-    await inbox.refresh("requested");
-    // Then an old review cannot start a new handoff
-    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
-  });
-
   test("a fresh review of the updated version starts another waiting cycle", async () => {
     // Given a handoff ended by the author's changes
     await publish("COMMENTED");
@@ -691,19 +664,6 @@ describe("reviewChanges", () => {
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
-  test("closing and reopening a PR cannot resurrect its old waiting cycle", async () => {
-    // Given a PR waiting on the author
-    await publish("CHANGES_REQUESTED");
-    // And GitHub confirms the PR closed
-    current = { ...current, pr: { ...current.pr, state: "closed" } };
-    await inbox.refresh("requested");
-    // When it is reopened without a new review
-    current = { ...current, pr: { ...current.pr, state: "open" } };
-    await inbox.refresh("requested");
-    // Then closure ended the previous handoff rather than just hiding it
-    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
-  });
-
   test("a held review of an older base version cannot re-enter Waiting at the same head", async () => {
     // Given my initial handoff and a later author update
     await publish("COMMENTED");
@@ -727,12 +687,10 @@ describe("reviewChanges", () => {
     await publish("APPROVED");
     // And I then hand the PR back to the author
     await publish("CHANGES_REQUESTED");
-    // When GitHub removes that latest review and later returns the old receipt
-    const deleted = reviews.pop()!;
+    // When GitHub removes that latest review
+    reviews.pop();
     await inbox.refresh("requested");
-    reviews.push(deleted);
-    await inbox.refresh("requested");
-    // Then rediscovering the same review cannot restart the ended handoff
+    // Then the older review cannot continue the handoff
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
@@ -787,6 +745,18 @@ describe("reviewChanges", () => {
     expect(storage.db.query("SELECT new_changes FROM pr_user_state WHERE id=?").get(id)).toEqual({
       new_changes: 0,
     });
+  });
+
+  test("marking the author's changes reviewed hands the PR back to them", async () => {
+    // Given my Request changes review
+    await publish("CHANGES_REQUESTED");
+    // And the author's update has been observed
+    current = comparison(nextHead, "changed");
+    await inbox.refresh("requested");
+    // When I mark the new changes reviewed without another review
+    await inbox.acknowledgeChanges(id, inbox.reviewChangesReceipt(id, nextHead));
+    // Then the PR waits on the author again
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 });
 

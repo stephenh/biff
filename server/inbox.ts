@@ -649,8 +649,6 @@ export class Inbox {
       ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed_at_ms=excluded.closed_at_ms,
       checked_at_ms=excluded.checked_at_ms, auto_archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.auto_archived_at_ms END`)
       .run(id, result.tab, result.state, closedAt, this.now());
-    if (result.state !== "OPEN")
-      this.db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(id);
   }
 
   /**

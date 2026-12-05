@@ -61,6 +61,7 @@ describe("migrations", () => {
       { version: 44 },
       { version: 45 },
       { version: 46 },
+      { version: 47 },
     ]);
   });
 
@@ -147,6 +148,7 @@ describe("migrations", () => {
       { version: 44 },
       { version: 45 },
       { version: 46 },
+      { version: 47 },
       { version: 999 },
     ]);
   });
@@ -206,16 +208,15 @@ describe("migrations", () => {
       db.exec(
         "INSERT INTO pr_user_state (id,archived,snooze_until) VALUES ('example/repo/1',1,123)",
       );
-      // When all outstanding migrations run
-      migrate(db);
+      // When the migrations through Waiting run
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version <= 28),
+      );
       // Then Waiting defaults to false without changing the user's choices
       expect(
-        db
-          .query(
-            "SELECT archived_at_ms IS NOT NULL AS archived,snooze_until_ms,waiting_on_author FROM pr_user_state",
-          )
-          .get(),
-      ).toEqual({ archived: 1, snooze_until_ms: 123, waiting_on_author: 0 });
+        db.query("SELECT archived,snooze_until,waiting_on_author FROM pr_user_state").get(),
+      ).toEqual({ archived: 1, snooze_until: 123, waiting_on_author: 0 });
     } finally {
       db.close();
     }
