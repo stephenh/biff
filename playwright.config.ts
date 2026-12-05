@@ -12,6 +12,8 @@ const serverSpecs = [
   "**/inbox/*.spec.ts",
   "**/resources/activity.spec.ts",
   "**/discussions/*.spec.ts",
+  "**/navigation/*.spec.ts",
+  "**/search/*.spec.ts",
 ];
 
 export default defineConfig({

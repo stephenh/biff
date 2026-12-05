@@ -1,65 +1,15 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { createTwoFilesPatch } from "diff";
-import { localReviewFixture, fakeApi, serveContents } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Review position", () => {
-  let browser: Browser;
-  let page: Page;
-  let oldLines: string[];
-  let newLines: string[];
-  let head: string;
-  const url = "/workspaces/fixture/f/costs.ts?bookmark=&changes=all";
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-    });
-    oldLines = Array.from({ length: 600 }, (_, index) => `const value${index + 1} = ${index + 1};`);
-    newLines = [...oldLines];
-    newLines[10] = "const changed11 = 11;";
-    newLines[469] = "const changed470 = 470;";
-    head = "a".repeat(40);
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    // Read the lines and head when asked, since tests change them before reloading.
-    const api = await fakeApi(page, {
-      "workspaces.review": () =>
-        localReviewFixture({
-          selected: { commit_id: head, change_id: "qwerty", description: "Position fixture" },
-          patch:
-            createTwoFilesPatch(
-              "src/costs.ts",
-              "src/costs.ts",
-              `${oldLines.join("\n")}\n`,
-              `${newLines.join("\n")}\n`,
-            ) + createTwoFilesPatch("other.ts", "other.ts", "old\n", "new\n"),
-        }),
-    });
-    serveContents(api, () => ({
-      oldFile: { name: "src/costs.ts", contents: `${oldLines.join("\n")}\n` },
-      newFile: { name: "src/costs.ts", contents: `${newLines.join("\n")}\n` },
-    }));
-    await page.goto(url);
-    await page
-      .locator("[data-biff-focused]")
-      .filter({ hasText: "const changed11 = 11;" })
-      .waitFor();
-  });
-
-  test("reload restores a selected line after its hunk and commit change", async () => {
+  test("reload restores a selected line after its hunk and commit change", async ({
+    page,
+    biff,
+  }) => {
     // Given an individual context line selected below the second hunk
+    const lines = await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -71,9 +21,9 @@ test.describe("Review position", () => {
       .filter({ hasText: "const value471 = 471;" })
       .waitFor();
     // And new edits change both the preceding diff indexes and the selected line's hunk identity
-    newLines[100] = "const earlierChange = 101;";
-    newLines[471 - 1] = "const replacement471 = 471;";
-    head = "b".repeat(40);
+    lines.after[100] = "const earlierChange = 101;";
+    lines.after[471 - 1] = "const replacement471 = 471;";
+    await amend(biff, lines);
 
     // When the updated review is reloaded
     await page.reload();
@@ -82,16 +32,17 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const replacement471 = 471;");
   });
 
-  test("reload reveals a selected line that is no longer in any hunk", async () => {
+  test("reload reveals a selected line that is no longer in any hunk", async ({ page, biff }) => {
     // Given the second changed line was selected
+    const lines = await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed470 = 470;" })
       .waitFor();
     // And that hunk disappears from the patch
-    newLines[469] = oldLines[469];
-    head = "b".repeat(40);
+    lines.after[469] = lines.before[469]!;
+    await amend(biff, lines);
 
     // When the review is reloaded
     await page.reload();
@@ -100,8 +51,9 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const value470 = 470;");
   });
 
-  test("reload centers the restored source line", async () => {
+  test("reload centers the restored source line", async ({ page, biff }) => {
     // Given a selected hunk far below the first hunk
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -119,8 +71,12 @@ test.describe("Review position", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("reload saves hydrated context using source numbers rather than renderer indexes", async () => {
+  test("reload saves hydrated context using source numbers rather than renderer indexes", async ({
+    page,
+    biff,
+  }) => {
     // Given expanded context around the second hunk
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -141,8 +97,9 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const value465 = 465;");
   });
 
-  test("reload preserves the old side of a selected deletion", async () => {
+  test("reload preserves the old side of a selected deletion", async ({ page, biff }) => {
     // Given a deleted row selected with the mouse
+    const lines = await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -157,8 +114,8 @@ test.describe("Review position", () => {
       .filter({ hasText: "const value470 = 470;" })
       .waitFor();
     // And the old text changes while retaining its line number
-    oldLines[469] = "const previous470 = 470;";
-    head = "b".repeat(40);
+    lines.before[469] = "const previous470 = 470;";
+    await amend(biff, lines);
 
     // When the review is reloaded
     await page.reload();
@@ -167,8 +124,12 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const previous470 = 470;");
   });
 
-  test("ordinary file navigation still starts at the first pending hunk", async () => {
+  test("ordinary file navigation still starts at the first pending hunk", async ({
+    page,
+    biff,
+  }) => {
     // Given a later line selected in the current file
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -184,23 +145,28 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const changed11 = 11;");
   });
 
-  test("a different comparison does not inherit the saved line", async () => {
+  test("a different comparison does not inherit the saved line", async ({ page, biff }) => {
     // Given a later line selected in the all-changes comparison
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed470 = 470;" })
       .waitFor();
 
-    // When another comparison opens the same file
-    await page.goto("/workspaces/fixture/f/costs.ts?rev=other");
+    // When another comparison, the single revision rather than all changes, opens the same file
+    await page.goto("/workspaces/fixture/f/costs.ts?rev=@");
 
     // Then that comparison starts normally instead of restoring unrelated coordinates
     await expect(page.locator("[data-biff-focused]")).toHaveText("const changed11 = 11;");
   });
 
-  test("same-file Back retains its coordinate when expanded context collapses", async () => {
+  test("same-file Back retains its coordinate when expanded context collapses", async ({
+    page,
+    biff,
+  }) => {
     // Given a reading coordinate near the second changed hunk
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -232,6 +198,52 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const value471 = 471;");
   });
 });
+
+/** The old and new text of `src/costs.ts`, one entry per line. A test may change them before amending. */
+interface CostLines {
+  before: string[];
+  after: string[];
+}
+
+/**
+ * Open the `fixture` working copy's unbookmarked review of `src/costs.ts` and wait for its first hunk.
+ *
+ * The 600-line file changes lines 11 and 470, and `other.ts` follows it.
+ */
+async function openReview(page: Page, biff: Biff): Promise<CostLines> {
+  const before = Array.from(
+    { length: 600 },
+    (_, index) => `const value${index + 1} = ${index + 1};`,
+  );
+  const after = [...before];
+  after[10] = "const changed11 = 11;";
+  after[469] = "const changed470 = 470;";
+  const lines = { before, after };
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Position fixture",
+    files: files(lines),
+  });
+  await page.goto("/workspaces/fixture/f/costs.ts?bookmark=&changes=all");
+  await page.locator("[data-biff-focused]").filter({ hasText: "const changed11 = 11;" }).waitFor();
+  return lines;
+}
+
+/** Amend the working copy's change to `lines`. Like an amend in jj, this gives the change a new commit. */
+async function amend(biff: Biff, lines: CostLines): Promise<void> {
+  await biff.fakes.workingCopies.update.mutate({ id: "fixture", files: files(lines) });
+}
+
+/** The change's files: `src/costs.ts` from `lines`, and a one-line change in `other.ts`. */
+function files(lines: CostLines) {
+  return {
+    "src/costs.ts": {
+      before: `${lines.before.join("\n")}\n`,
+      after: `${lines.after.join("\n")}\n`,
+    },
+    "other.ts": { before: "old\n", after: "new\n" },
+  };
+}
 
 /** Measure the selected row against the viewport, independent of virtual row indexes. */
 async function focusedCenterOffset(page: Page): Promise<number> {

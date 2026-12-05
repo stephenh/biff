@@ -1,63 +1,12 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { localReviewFixture, fakeApi, serveContents } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Review search", () => {
-  let browser: Browser;
-  let page: Page;
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-    });
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = {
-      commit_id: "a".repeat(40),
-      change_id: "qwerty",
-      description: "Search fixture",
-    };
-    const patch =
-      'diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-const before = 1;\n+const useFeature = 2;\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-import { oldFeature } from "flags";\n+import { useFeature } from "flags";\n';
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    serveContents(
-      await fakeApi(page, {
-        "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-      }),
-      (path) =>
-        path === "first.ts"
-          ? {
-              oldFile: { name: path, contents: "const before = 1;\n" },
-              newFile: { name: path, contents: "const useFeature = 2;\n" },
-            }
-          : {
-              oldFile: {
-                name: path,
-                contents: 'import { oldFeature } from "flags";\nconst hiddenSymbol = 3;\n',
-              },
-              newFile: {
-                name: path,
-                contents: 'import { useFeature } from "flags";\nconst hiddenSymbol = 3;\n',
-              },
-            },
-    );
-    await page.goto("/workspaces/fixture");
-    // The SPA installs review shortcuts after loading the review, not when the document first loads.
-    await page.locator("[data-biff-focused]").waitFor();
-  });
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
-  test("finds symbols across files", async () => {
+  test("finds symbols across files", async ({ page, biff }) => {
     // Given a review with a symbol in two files
+    await openReview(page, biff);
     // When the find shortcut searches for that symbol
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
@@ -65,8 +14,9 @@ test.describe("Review search", () => {
     await expect(page.locator(".search-result")).toHaveCount(2);
   });
 
-  test("reveals a folded import in another file", async () => {
+  test("reveals a folded import in another file", async ({ page, biff }) => {
     // Given a symbol in a folded import
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     // When its result is selected
@@ -77,8 +27,9 @@ test.describe("Review search", () => {
     ).toHaveText('import { useFeature } from "flags";');
   });
 
-  test("reveals omitted source context", async () => {
+  test("reveals omitted source context", async ({ page, biff }) => {
     // Given a symbol outside the patch context
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("hiddenSymbol");
     // When the second file's hidden result is selected
@@ -89,8 +40,9 @@ test.describe("Review search", () => {
     ).toHaveText("const hiddenSymbol = 3;");
   });
 
-  test("finds files and closes with Escape", async () => {
+  test("finds files and closes with Escape", async ({ page, biff }) => {
     // Given a filename search
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("second.ts");
     // When the file is opened and search dismissed
@@ -100,8 +52,12 @@ test.describe("Review search", () => {
     await expect(page.getByRole("dialog", { name: "Find in review" })).toHaveCount(0);
   });
 
-  test("reopening search retains matches for navigation to another file", async () => {
+  test("reopening search retains matches for navigation to another file", async ({
+    page,
+    biff,
+  }) => {
     // Given a search that has already navigated to one match
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.locator(".search-result").first().click();
@@ -117,8 +73,9 @@ test.describe("Review search", () => {
     ).toHaveText('import { useFeature } from "flags";');
   });
 
-  test("j previews the next match without closing search", async () => {
+  test("j previews the next match without closing search", async ({ page, biff }) => {
     // Given keyboard focus on the first result
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
@@ -132,8 +89,9 @@ test.describe("Review search", () => {
     ).toHaveText('import { useFeature } from "flags";');
   });
 
-  test("Enter closes search and reopening restores the selected option", async () => {
+  test("Enter closes search and reopening restores the selected option", async ({ page, biff }) => {
     // Given the second result selected with the keyboard
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
@@ -148,8 +106,9 @@ test.describe("Review search", () => {
     await expect(page.locator(".search-result").filter({ hasText: "import" })).toBeFocused();
   });
 
-  test("k previews the preceding match after reopening", async () => {
+  test("k previews the preceding match after reopening", async ({ page, biff }) => {
     // Given a search closed by clicking its second match
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.locator(".search-result").filter({ hasText: "import" }).click();
@@ -166,8 +125,9 @@ test.describe("Review search", () => {
     ).toHaveText("const useFeature = 2;");
   });
 
-  test("search navigation retains its selection after clicking help", async () => {
+  test("search navigation retains its selection after clicking help", async ({ page, biff }) => {
     // Given the second result was selected before focus moved to search help
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
@@ -184,8 +144,9 @@ test.describe("Review search", () => {
     await expect(page.locator(".search-result").first()).toBeFocused();
   });
 
-  test("k stops at the first search result", async () => {
+  test("k stops at the first search result", async ({ page, biff }) => {
     // Given keyboard focus on the first matching line
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.locator(".search-result").first().focus();
@@ -197,8 +158,9 @@ test.describe("Review search", () => {
     await expect(page.locator(".search-result").first()).toBeFocused();
   });
 
-  test("j stops at the last search result", async () => {
+  test("j stops at the last search result", async ({ page, biff }) => {
     // Given keyboard focus on the last matching line
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.locator(".search-result").last().focus();
@@ -210,8 +172,9 @@ test.describe("Review search", () => {
     await expect(page.locator(".search-result").last()).toBeFocused();
   });
 
-  test("previews do not rewrite the origin URL", async () => {
+  test("previews do not rewrite the origin URL", async ({ page, biff }) => {
     // Given the current file's URL before searching
+    await openReview(page, biff);
     const origin = page.url();
     // When a result in another file is previewed but not accepted
     await page.keyboard.press("Control+f");
@@ -227,8 +190,12 @@ test.describe("Review search", () => {
     await expect(page).toHaveURL(origin);
   });
 
-  test("accepting a preview checkpoints the position from before search", async () => {
+  test("accepting a preview checkpoints the position from before search", async ({
+    page,
+    biff,
+  }) => {
     // Given the second file is previewed after search opened on the first file
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.keyboard.press("ArrowDown");
@@ -243,8 +210,9 @@ test.describe("Review search", () => {
     ).toHaveText("const useFeature = 2;");
   });
 
-  test("search previews do not add browser entries", async () => {
+  test("search previews do not add browser entries", async ({ page, biff }) => {
     // Given the browser's history length before searching
+    await openReview(page, biff);
     const length = await page.evaluate(() => history.length);
     // When the reader previews results in both directions
     await page.keyboard.press("Control+f");
@@ -256,8 +224,12 @@ test.describe("Review search", () => {
     expect(await page.evaluate(() => history.length)).toEqual(length);
   });
 
-  test("reopened search captures its origin before automatically previewing", async () => {
+  test("reopened search captures its origin before automatically previewing", async ({
+    page,
+    biff,
+  }) => {
     // Given search remembers a result in another file
+    await openReview(page, biff);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("useFeature");
     await page.locator(".search-result").last().click();
@@ -281,3 +253,27 @@ test.describe("Review search", () => {
     ).toHaveText("const useFeature = 2;");
   });
 });
+
+/**
+ * Open the `fixture` working copy, where `useFeature` appears in both files.
+ *
+ * The diff has no context lines, so `second.ts` line 2, `const hiddenSymbol = 3;`, is outside it.
+ */
+async function openReview(page: Page, biff: Biff): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Search fixture",
+    files: {
+      "first.ts": { before: "const before = 1;\n", after: "const useFeature = 2;\n" },
+      "second.ts": {
+        before: 'import { oldFeature } from "flags";\nconst hiddenSymbol = 3;\n',
+        after: 'import { useFeature } from "flags";\nconst hiddenSymbol = 3;\n',
+      },
+    },
+    patch:
+      'diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-const before = 1;\n+const useFeature = 2;\ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-import { oldFeature } from "flags";\n+import { useFeature } from "flags";\n',
+  });
+  await page.goto("/workspaces/fixture");
+  // The SPA installs review shortcuts after loading the review, not when the document first loads.
+  await page.locator("[data-biff-focused]").waitFor();
+}

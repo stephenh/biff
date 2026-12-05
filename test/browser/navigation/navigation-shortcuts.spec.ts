@@ -1,31 +1,9 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxPR, inboxList } from "../fixtures/inbox-fixture";
-import type { InboxPR, InboxTab } from "../../../src/shared/inbox/inbox";
-import { fakeApi, type ApiHandlers } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import type { PullRequestInput } from "../../support/testRouter";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Navigation shortcuts", () => {
-  let browser: Browser;
-  let page: Page;
-  let api: ApiHandlers;
-
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    api = await fakeApi(page);
-  });
-
-  test("g m opens My PRs", async () => {
+  test("g m opens My PRs", async ({ page }) => {
     // Given the working copies dashboard
     await page.goto("/workspaces");
     await page.getByRole("heading", { name: "Working Copies" }).waitFor();
@@ -38,7 +16,7 @@ test.describe("Navigation shortcuts", () => {
     await expect(page).toHaveURL("/prs");
   });
 
-  test("g w opens working copies", async () => {
+  test("g w opens working copies", async ({ page }) => {
     // Given the PR dashboard
     await page.goto("/prs");
     await page.getByRole("heading", { name: "My PRs" }).waitFor();
@@ -51,7 +29,7 @@ test.describe("Navigation shortcuts", () => {
     await expect(page).toHaveURL("/workspaces");
   });
 
-  test("typing a sequence does not navigate", async () => {
+  test("typing a sequence does not navigate", async ({ page }) => {
     // Given focus in the working copy path field
     await page.goto("/workspaces");
     await page.getByRole("textbox", { name: "Working copy path" }).focus();
@@ -62,9 +40,9 @@ test.describe("Navigation shortcuts", () => {
     // Then the dashboard stays open
     await expect(page).toHaveURL("/workspaces");
   });
-  test("the PR queue initially focuses the first PR", async () => {
+  test("the PR queue initially focuses the first PR", async ({ page, biff }) => {
     // Given a queue with two PRs
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
 
     // When the queue opens
     await page.goto("/prs");
@@ -73,9 +51,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
   });
 
-  test("j and k select a PR that Enter opens", async () => {
+  test("j and k select a PR that Enter opens", async ({ page, biff }) => {
     // Given a queue focused on its first PR
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -88,10 +66,11 @@ test.describe("Navigation shortcuts", () => {
     // Then the second PR opens
     await expect(page).toHaveURL("/pr/example/repo/2");
   });
-  test("g n switches to Needs Review with a PR focused", async () => {
+  test("g n switches to Needs Review with a PR focused", async ({ page, biff }) => {
     // Given the authored PR queue
-    await mockPullRequests(page, api);
-    serveList(api, [inboxPR(3, "Requested PR")], "requested");
+    await createMyPullRequests(biff);
+    await createPullRequest(biff, 3, "Requested PR", { author: "author", reviewRequested: true });
+    await syncInbox(biff);
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -103,9 +82,10 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.getByRole("link", { name: "Requested PR", exact: true })).toBeFocused();
   });
 
-  test("g m switches back to My PRs with a PR focused", async () => {
+  test("g m switches back to My PRs with a PR focused", async ({ page, biff }) => {
     // Given the requested PR queue
-    await mockPullRequests(page, api);
+    await createPullRequest(biff, 1, "First PR", { author: "author", reviewRequested: true });
+    await syncInbox(biff);
     await page.goto("/needs-review");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -116,9 +96,9 @@ test.describe("Navigation shortcuts", () => {
     // Then the authored queue opens
     await expect(page).toHaveURL("/prs");
   });
-  test("g g opens the focused PR on GitHub", async () => {
+  test("g g opens the focused PR on GitHub", async ({ page, biff }) => {
     // Given the second PR is focused
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page
       .context()
       .route("https://github.com/**", (route) => route.fulfill({ body: "GitHub PR" }));
@@ -136,14 +116,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(github).toHaveURL("https://github.com/example/repo/pull/2");
     await github.close();
   });
-  test("Shift+Enter opens the focused PR in a new Biff tab", async () => {
+  test("Shift+Enter opens the focused PR in a new Biff tab", async ({ page, biff }) => {
     // Given the second PR is focused
-    await mockPullRequests(page, api);
-    await page
-      .context()
-      .route("**/api/github/pr/**", (route) =>
-        route.fulfill({ status: 503, json: { error: "Review unavailable in queue fixture" } }),
-      );
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.keyboard.press("j");
@@ -154,7 +129,7 @@ test.describe("Navigation shortcuts", () => {
     const review = await opened;
 
     // Then the new tab opens the second PR in Biff
-    await expect(review).toHaveURL("http://127.0.0.1:5173/pr/example/repo/2");
+    await expect(review).toHaveURL("/pr/example/repo/2");
     const originalSession = await page.context().newCDPSession(page);
     const reviewSession = await page.context().newCDPSession(review);
     const originalWindow = await originalSession.send("Browser.getWindowForTarget");
@@ -162,9 +137,9 @@ test.describe("Navigation shortcuts", () => {
     expect(reviewWindow.windowId).toEqual(originalWindow.windowId);
     await review.close();
   });
-  test("author tabs show counts and creation ages, including bots", async () => {
+  test("author tabs show counts and creation ages, including bots", async ({ page, biff }) => {
     // Given human requests with different creation dates and a separate bot discovery queue
-    await mockAuthors(page, api);
+    await requestReviews(page, biff);
 
     // When Needs Review opens
     await page.goto("/needs-review");
@@ -175,9 +150,9 @@ test.describe("Navigation shortcuts", () => {
     ).toHaveText(["All", "apatterson (2 2m - 9d)", "dependabot (1 1h - 1h)"]);
   });
 
-  test("h and l filter review authors while preserving All status", async () => {
+  test("h and l filter review authors while preserving All status", async ({ page, biff }) => {
     // Given unread human and bot reviews
-    await mockAuthors(page, api);
+    await requestReviews(page, biff);
     await page.goto("/needs-review?filter=all");
     await page.getByRole("link", { name: "Old human PR", exact: true }).waitFor();
 
@@ -190,9 +165,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.locator(".pr-list .card-title")).toHaveText(["Old human PR", "New human PR"]);
   });
 
-  test("the bot author tab filters the merged review queue", async () => {
+  test("the bot author tab filters the merged review queue", async ({ page, biff }) => {
     // Given human and bot review requests
-    await mockAuthors(page, api);
+    await requestReviews(page, biff);
     await page.goto("/needs-review");
 
     // When the bot author tab is selected
@@ -201,7 +176,7 @@ test.describe("Navigation shortcuts", () => {
     // Then only the bot review is listed
     await expect(page.locator(".pr-list .card-title")).toHaveText(["Bot PR"]);
   });
-  test("go-to hints group destinations under one letter", async () => {
+  test("go-to hints group destinations under one letter", async ({ page }) => {
     // Given the working copies dashboard
     await page.goto("/workspaces");
 
@@ -215,9 +190,9 @@ test.describe("Navigation shortcuts", () => {
     );
   });
 
-  test("page shortcut registrations are removed after navigation", async () => {
+  test("page shortcut registrations are removed after navigation", async ({ page, biff }) => {
     // Given a PR inbox with row shortcuts
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     // The rows register their shortcuts once the queue renders; help lists only what is registered.
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
@@ -232,9 +207,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.locator(".page-shortcuts .shortcut-key")).toHaveText(["←", "→", "g"]);
   });
 
-  test("j advances the selected PR after clicking shortcut help", async () => {
+  test("j advances the selected PR after clicking shortcut help", async ({ page, biff }) => {
     // Given the first PR is selected before focus moves to the help button
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
@@ -246,9 +221,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.getByRole("link", { name: "Second PR", exact: true })).toBeFocused();
   });
 
-  test("shortcut hint buttons do not reset the selected PR", async () => {
+  test("shortcut hint buttons do not reset the selected PR", async ({ page, biff }) => {
     // Given the last PR is selected before a shortcut hint receives focus
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     await page.keyboard.press("j");
@@ -262,9 +237,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.getByRole("link", { name: "Second PR", exact: true })).toBeFocused();
   });
 
-  test("j and k remain text in the PR filter", async () => {
+  test("j and k remain text in the PR filter", async ({ page, biff }) => {
     // Given the PR filter has keyboard focus
-    await mockPullRequests(page, api);
+    await createMyPullRequests(biff);
     await page.goto("/prs");
     const filter = page.getByRole("textbox", { name: "Filter PRs", exact: true });
     await filter.focus();
@@ -276,9 +251,9 @@ test.describe("Navigation shortcuts", () => {
     await expect(filter).toHaveValue("jk");
   });
 
-  test("All authors excludes Dependabot from the Todo count", async () => {
+  test("All authors excludes Dependabot from the Todo count", async ({ page, biff }) => {
     // Given two human reviews and one Dependabot review
-    await mockAuthors(page, api);
+    await requestReviews(page, biff);
     // When the human-only All authors view opens
     await page.goto("/needs-review?filter=todo&author=all");
     // Then the Todo count excludes the separately listed bot review
@@ -289,9 +264,9 @@ test.describe("Navigation shortcuts", () => {
     ).toBeVisible();
   });
 
-  test("the Dependabot author tab counts only its own Todo reviews", async () => {
+  test("the Dependabot author tab counts only its own Todo reviews", async ({ page, biff }) => {
     // Given two human reviews and one Dependabot review
-    await mockAuthors(page, api);
+    await requestReviews(page, biff);
     // When the separate Dependabot view opens
     await page.goto("/needs-review?filter=todo&author=dependabot");
     // Then its Todo count remains useful without including human reviews
@@ -303,42 +278,58 @@ test.describe("Navigation shortcuts", () => {
   });
 });
 
-/** Use fixed ages to verify creation dates rather than recent activity dates. */
-async function mockAuthors(page: Page, api: ApiHandlers) {
+/**
+ * Three PRs that request my review: two by apatterson and one by Dependabot.
+ *
+ * The browser's clock is fixed, so the author tabs show stable ages. The PRs were opened 9 days,
+ * 2 minutes and 1 hour before the fixed time.
+ */
+async function requestReviews(page: Page, biff: Biff): Promise<void> {
   const now = new Date("2026-10-23T12:00:00Z");
   await page.clock.setFixedTime(now);
-  const old = {
-    ...inboxPR(1, "Old human PR"),
-    author: { login: "apatterson" },
-    createdAt: new Date(now.getTime() - 9 * 86_400_000).toISOString(),
-    unread: true,
-  };
-  const recent = {
-    ...inboxPR(2, "New human PR"),
-    author: { login: "apatterson" },
-    createdAt: new Date(now.getTime() - 120_000).toISOString(),
-  };
-  const bot = {
-    ...inboxPR(3, "Bot PR"),
-    author: { login: "dependabot" },
-    createdAt: new Date(now.getTime() - 3_600_000).toISOString(),
-    unread: true,
-  };
-  serveList(api, [old, recent, bot], "requested");
+  for (const [number, title, author, age] of [
+    [1, "Old human PR", "apatterson", 9 * 86_400_000],
+    [2, "New human PR", "apatterson", 120_000],
+    [3, "Bot PR", "dependabot", 3_600_000],
+  ] as const)
+    await createPullRequest(biff, number, title, {
+      author,
+      reviewRequested: true,
+      createdAt: new Date(now.getTime() - age).toISOString(),
+    });
+  await syncInbox(biff);
 }
 
-/** Supply a stable queue without requiring GitHub credentials. */
-async function mockPullRequests(page: Page, api: ApiHandlers) {
-  await page.route("**/api/github/pr/**", (route) =>
-    route.fulfill({ status: 503, json: { error: "Review unavailable in queue fixture" } }),
-  );
-  serveList(api, [inboxPR(1, "First PR"), inboxPR(2, "Second PR")]);
+/** My two PRs, "First PR" and "Second PR", in the synced inbox. */
+async function createMyPullRequests(biff: Biff): Promise<void> {
+  await createPullRequest(biff, 1, "First PR");
+  await createPullRequest(biff, 2, "Second PR");
+  await syncInbox(biff);
 }
 
-/** Answer one inbox tab, or every tab, with these PRs. A later call wins, as a later route would. */
-function serveList(api: ApiHandlers, prs: InboxPR[], tab?: InboxTab) {
-  const read = api["inbox.list"];
-  const refresh = api["inbox.refresh"];
-  api["inbox.list"] = (input) => (!tab || input.tab === tab ? inboxList(prs) : read(input));
-  api["inbox.refresh"] = (input) => (!tab || input.tab === tab ? inboxList(prs) : refresh(input));
+/** Open PR `number` on GitHub. By default the reader wrote it, which puts it in My PRs. */
+async function createPullRequest(
+  biff: Biff,
+  number: number,
+  title: string,
+  fields: Partial<PullRequestInput> = {},
+): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: `example/repo/${number}`,
+    title,
+    author: "reviewer",
+    head: number.toString(16).padStart(40, "0"),
+    files: {},
+    ...fields,
+  });
+}
+
+/** Have Biff read both inbox tabs from GitHub, as its background poll does, and wait for both. */
+async function syncInbox(biff: Biff): Promise<void> {
+  for (const tab of ["authored", "requested"] as const) {
+    await biff.api.inbox.refresh.mutate({ tab });
+    await expect
+      .poll(async () => (await biff.api.inbox.list.query({ tab })).refreshing)
+      .toBe(false);
+  }
 }
