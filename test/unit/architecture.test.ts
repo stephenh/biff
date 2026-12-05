@@ -51,19 +51,10 @@ const owners: Record<string, string> = {
  * `write` lists tables the file inserts, updates or deletes; `read` lists tables a non-owner only reads.
  */
 const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
-  "src/server/discussions/discussionThreads.ts": {
-    write: ["review_messages", "review_threads", "thread_anchors", "thread_attachments"],
-  },
   "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
-  "src/server/discussions/reviewDrafts.ts": { read: ["review_threads", "thread_attachment_heads"] },
-  "src/server/discussions/threadSync.ts": { write: ["thread_attachment_heads"] },
   "src/server/github/github.ts": { write: ["prs"] },
   "src/server/inbox/inbox.ts": { write: ["prs"] },
   "src/server/inbox/reviewChanges.ts": { write: ["pr_reviews"] },
-  "src/server/progress/followUps.ts": {
-    write: ["review_threads", "thread_anchors"],
-    read: ["review_messages", "thread_attachments"],
-  },
   "src/server/progress/sinceReview.ts": { write: ["pr_reviews"] },
   "src/server/pullRequests/prActivity.ts": {
     write: [

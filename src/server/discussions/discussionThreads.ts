@@ -13,6 +13,26 @@ import {
 } from "../reviews/reviewStore";
 import type { ReviewId } from "../../shared/types";
 import { insertCommentReads, queryCommentReads, deleteCommentRead } from "./commentReadStore";
+import {
+  queryAnchoredThreadRows,
+  deleteMessage,
+  storeDeletedThread,
+  queryLiveMessageRows,
+  queryMessageRows,
+  upsertMessage,
+  upsertThreadRow,
+  queryThreadResolved,
+  updateMessageDeleted,
+  type MessageRow,
+  type ThreadRow,
+} from "./threadStore";
+import {
+  insertAnchor,
+  updateAnchorHunk,
+  queryAttachment,
+  queryLatestAnchor,
+  storeAttachment,
+} from "./anchorStore";
 import { newReviewId } from "../reviews/reviews";
 
 /**
@@ -24,55 +44,6 @@ export type StoredDiscussion = Discussion & { identity: StoredReview; humanSeque
 
 const listeners = perStorage(() => new Set<() => void>());
 
-interface ThreadRow {
-  id: string;
-  kind: ReviewThread["kind"] | null;
-  discarded: number;
-  resolved: number;
-  human_sequence: number;
-}
-interface AnchorRow {
-  id: number;
-  hunk_id: string | null;
-  path: string;
-  side: "LEFT" | "RIGHT";
-  line: number;
-  end_line: number;
-  commit_id: string;
-  base_commit_id: string | null;
-  excerpt: string;
-  file_hash: string | null;
-  old_path: string | null;
-  line_offset: number | null;
-  selected_text: string | null;
-  selected_line_count: number | null;
-  hunk_old_line: number | null;
-  hunk_new_line: number | null;
-  hunk_duplicate: number | null;
-}
-interface MessageRow {
-  id: string;
-  author: ReviewMessage["author"];
-  login: string | null;
-  body: string;
-  created_at: string;
-  sequence: number;
-  github_pr: string | null;
-  github_id: number | null;
-  github_url: string | null;
-  published_at: string | null;
-  remote_deleted_at: string | null;
-}
-interface AttachmentRow {
-  path: string;
-  side: "LEFT" | "RIGHT";
-  line: number;
-  end_line: number;
-  commit_id: string;
-  base_commit_id: string;
-  matched: number;
-}
-
 /** Relational discussion storage keeps thread identity independent of snapshots and publication. */
 export class DiscussionThreads {
   constructor(private db: Database) {}
@@ -82,14 +53,7 @@ export class DiscussionThreads {
     // This API serves anchored diff discussions. General conversations and metadata-only imports
     // live in the same tables but must not be interpreted as line comments or editable drafts.
     // A follow-up can also retain anchor evidence while its message awaits hydration.
-    return this.db
-      .query<
-        ThreadRow,
-        [string]
-      >(`SELECT * FROM review_threads WHERE review_id=? AND EXISTS (SELECT 1 FROM thread_anchors WHERE thread_id=review_threads.id)
-      AND EXISTS (SELECT 1 FROM review_messages WHERE thread_id=review_threads.id AND remote_deleted_at IS NULL) ORDER BY rowid`)
-      .all(review)
-      .map((row) => readThread(this.db, row));
+    return queryAnchoredThreadRows(this.db, review).map((row) => readThread(this.db, row));
   }
 
   /**
@@ -100,28 +64,10 @@ export class DiscussionThreads {
   save(review: ReviewId, thread: ReviewThread) {
     // Stamp what an import from GitHub could overwrite: resolution, text, publication and deletion.
     const now = Date.now();
-    const stored = this.db
-      .query<{ resolved: number }, [string]>("SELECT resolved FROM review_threads WHERE id=?")
-      .get(thread.id);
-    const resolutionChanged = stored !== null && stored.resolved !== Number(thread.resolved);
-    this.db
-      .query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_sequence,biff_changed_at_ms) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_sequence=excluded.human_sequence,
-      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_threads.biff_changed_at_ms)`)
-      .run(
-        thread.id,
-        review,
-        thread.kind ?? null,
-        Number(Boolean(thread.discarded)),
-        Number(thread.resolved),
-        thread.humanSequence,
-        resolutionChanged ? now : null,
-      );
-    const latest = this.db
-      .query<AnchorRow, [string]>(
-        "SELECT * FROM thread_anchors WHERE thread_id=? ORDER BY id DESC LIMIT 1",
-      )
-      .get(thread.id);
+    const resolved = queryThreadResolved(this.db, thread.id);
+    const resolutionChanged = resolved !== undefined && resolved !== thread.resolved;
+    upsertThreadRow(this.db, review, thread, resolutionChanged ? now : null);
+    const latest = queryLatestAnchor(this.db, thread.id);
     const anchor = thread.anchor;
     if (
       !latest ||
@@ -132,100 +78,27 @@ export class DiscussionThreads {
       latest.commit_id !== anchor.commitId ||
       latest.base_commit_id !== (anchor.baseCommitId ?? null)
     ) {
-      this.db
-        .query(`INSERT INTO thread_anchors (thread_id,hunk_id,path,side,line,end_line,commit_id,base_commit_id,excerpt,file_hash,old_path,line_offset,selected_text,selected_line_count,hunk_old_line,hunk_new_line,hunk_duplicate)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(
-          thread.id,
-          this.hunk(review, thread.hunk),
-          anchor.path,
-          anchor.side,
-          anchor.line,
-          anchor.endLine,
-          anchor.commitId,
-          anchor.baseCommitId ?? null,
-          anchor.excerpt,
-          anchor.fileHash ?? null,
-          anchor.oldPath ?? null,
-          thread.hunk?.offset ?? null,
-          thread.hunk?.text ?? null,
-          thread.hunk?.lineCount ?? null,
-          thread.hunk?.hunk.oldLine ?? null,
-          thread.hunk?.hunk.newLine ?? null,
-          thread.hunk ? Number(thread.hunk.hunk.duplicate) : null,
-        );
+      insertAnchor(this.db, thread.id, this.hunk(review, thread.hunk), anchor, thread.hunk);
     } else if (!latest.hunk_id && thread.hunk) {
-      this.db
-        .query(
-          "UPDATE thread_anchors SET hunk_id=?,line_offset=?,selected_text=?,selected_line_count=?,hunk_old_line=?,hunk_new_line=?,hunk_duplicate=? WHERE id=?",
-        )
-        .run(
-          this.hunk(review, thread.hunk),
-          thread.hunk.offset,
-          thread.hunk.text,
-          thread.hunk.lineCount ?? null,
-          thread.hunk.hunk.oldLine,
-          thread.hunk.hunk.newLine,
-          Number(thread.hunk.hunk.duplicate),
-          latest.id,
-        );
+      updateAnchorHunk(this.db, latest.id, this.hunk(review, thread.hunk)!, thread.hunk);
     }
-    if (thread.attachment) {
-      const value = thread.attachment;
-      this.db
-        .query(`INSERT INTO thread_attachments (thread_id,path,side,line,end_line,commit_id,base_commit_id,matched) VALUES (?,?,?,?,?,?,?,?)
-        ON CONFLICT(thread_id) DO UPDATE SET path=excluded.path,side=excluded.side,line=excluded.line,end_line=excluded.end_line,commit_id=excluded.commit_id,base_commit_id=excluded.base_commit_id,matched=excluded.matched`)
-        .run(
-          thread.id,
-          value.path,
-          value.side,
-          value.line,
-          value.endLine,
-          value.commitId,
-          value.baseCommitId,
-          Number(value.matched),
-        );
-    } else this.db.query("DELETE FROM thread_attachments WHERE thread_id=?").run(thread.id);
+    storeAttachment(this.db, thread.id, thread.attachment);
     const messages = new Set(thread.messages.map((message) => message.id));
-    const rows = new Map(
-      this.db
-        .query<MessageRow, [string]>("SELECT * FROM review_messages WHERE thread_id=?")
-        .all(thread.id)
-        .map((row) => [row.id, row]),
-    );
+    const rows = new Map(queryMessageRows(this.db, thread.id).map((row) => [row.id, row]));
     for (const row of rows.values()) {
       // Tombstones are already deleted, and kept messages are saved below.
       if (row.remote_deleted_at !== null || messages.has(row.id)) continue;
       // Only a local message is deleted outright. A published one stays as a stamped tombstone,
       // so an import that started before GitHub deleted it cannot bring it back.
-      if (row.github_id === null)
-        this.db.query("DELETE FROM review_messages WHERE id=?").run(row.id);
-      else tombstone(this.db, "id=?", row.id, now);
+      if (row.github_id === null) deleteMessage(this.db, row.id);
+      else updateMessageDeleted(this.db, row.id, now);
     }
     for (const message of thread.messages) {
       const row = rows.get(message.id);
       // A new message, an edit, or a publication receipt is newer than what an earlier import read.
       const changed =
         !row || row.body !== message.body || row.github_id !== (message.published?.id ?? null);
-      this.db
-        .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_id,github_url,published_at,biff_changed_at_ms)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
-      github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,
-      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`)
-        .run(
-          message.id,
-          thread.id,
-          message.author,
-          message.login ?? null,
-          message.body,
-          message.createdAt,
-          message.sequence,
-          message.published?.pr ?? null,
-          message.published?.id ?? null,
-          message.published?.url ?? null,
-          message.published?.publishedAt ?? null,
-          changed ? now : null,
-        );
+      upsertMessage(this.db, thread.id, message, changed ? now : null);
     }
   }
 
@@ -324,28 +197,11 @@ export function saveThreadChanges(
     if (retained.has(thread.id)) continue;
     // A thread with published messages stays, holding them as tombstones; see `DiscussionThreads.save`.
     // It has no live message left, so readers no longer list it.
-    db.query("DELETE FROM review_messages WHERE thread_id=? AND github_id IS NULL").run(thread.id);
-    tombstone(db, "thread_id=?", thread.id, Date.now());
-    db.query("UPDATE review_threads SET follow_up=0 WHERE id=?").run(thread.id);
-    db.query(`DELETE FROM review_threads WHERE id=? AND review_id=?
-      AND NOT EXISTS (SELECT 1 FROM review_messages WHERE thread_id=review_threads.id)`).run(
-      thread.id,
-      review,
-    );
+    storeDeletedThread(db, review, thread.id, Date.now());
   }
   const store = new DiscussionThreads(db);
   for (const thread of after)
     if (!isDeepStrictEqual(previous.get(thread.id), thread)) store.save(review, thread);
-}
-
-/** Point anchors at the hunk that replaces another when two reviews merge. */
-export function moveAnchorsToHunk(db: Database, from: string, to: string): void {
-  db.query("UPDATE thread_anchors SET hunk_id=? WHERE hunk_id=?").run(to, from);
-}
-
-/** Move `from`'s threads to `to` when two reviews merge, including general conversations and unanchored imports. */
-export function moveThreads(db: Database, from: ReviewId, to: ReviewId): void {
-  db.query("UPDATE review_threads SET review_id=? WHERE review_id=?").run(to, from);
 }
 
 /** Wake attached agents and browser streams only after durable discussion writes. */
@@ -427,53 +283,14 @@ export function markRead(discussion: Pick<Discussion, "commentReads">, keys: str
 }
 
 /**
- * The local thread holding a GitHub inline thread in this review, found by its root comment's ID.
- *
- * An imported thread is found by its root message. A thread created before its messages arrived, such as
- * one a follow-up flag created, has only its `inline:<root ID>` key.
- */
-export function findGitHubThread(
-  db: Database,
-  review: ReviewId,
-  rootId: number,
-): string | undefined {
-  return db
-    .query<{ id: string }, [string, number, string]>(
-      `SELECT t.id FROM review_threads t WHERE t.review_id=? AND
-      (EXISTS (SELECT 1 FROM review_messages m WHERE m.thread_id=t.id AND m.github_kind='inline_comment' AND m.github_id=?) OR t.thread_key=?) LIMIT 1`,
-    )
-    .get(review, rootId, `inline:${rootId}`)?.id;
-}
-
-/** Create an empty local thread for a GitHub discussion; `key` is `inline:<root ID>`, `general`, or null. */
-export function createGitHubThread(
-  db: Database,
-  review: ReviewId,
-  kind: "inline" | "general",
-  key: string | null,
-): string {
-  const id = crypto.randomUUID();
-  db.query(
-    "INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind,thread_key) VALUES (?,?,'github',0,0,?,?)",
-  ).run(id, review, kind, key);
-  return id;
-}
-
-/**
  * Project stable thread/message identity together with the latest chosen anchor and current attachment.
  *
  * Anchor evidence keeps its own duplicate coordinates even when another thread shares the logical hunk.
  */
 function readThread(db: Database, row: ThreadRow): ReviewThread {
-  const anchor = db
-    .query<AnchorRow, [string]>(
-      "SELECT * FROM thread_anchors WHERE thread_id=? ORDER BY id DESC LIMIT 1",
-    )
-    .get(row.id)!;
+  const anchor = queryLatestAnchor(db, row.id)!;
   const hunk = anchor.hunk_id ? queryHunkById(db, anchor.hunk_id) : undefined;
-  const attachment = db
-    .query<AttachmentRow, [string]>("SELECT * FROM thread_attachments WHERE thread_id=?")
-    .get(row.id);
+  const current = queryAttachment(db, row.id);
 
   return {
     id: row.id,
@@ -510,40 +327,21 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
           },
         }
       : {}),
-    ...(attachment
+    ...(current
       ? {
           attachment: {
-            path: attachment.path,
-            side: attachment.side,
-            line: attachment.line,
-            endLine: attachment.end_line,
-            commitId: attachment.commit_id,
-            baseCommitId: attachment.base_commit_id,
-            matched: Boolean(attachment.matched),
+            path: current.path,
+            side: current.side,
+            line: current.line,
+            endLine: current.end_line,
+            commitId: current.commit_id,
+            baseCommitId: current.base_commit_id,
+            matched: Boolean(current.matched),
           },
         }
       : {}),
-    messages: db
-      .query<MessageRow, [string]>(
-        "SELECT * FROM review_messages WHERE thread_id=? AND remote_deleted_at IS NULL ORDER BY sequence",
-      )
-      .all(row.id)
-      .map(messageFromRow),
+    messages: queryLiveMessageRows(db, row.id).map(messageFromRow),
   };
-}
-
-/**
- * Mark the published, live messages that `where` selects as deleted, stamped at `now`.
- *
- * I.e. `tombstone(db, "id=?", messageId, now)` deletes one message, keeping its GitHub identity.
- */
-function tombstone(db: Database, where: string, value: string, now: number): void {
-  db.query(`UPDATE review_messages SET remote_deleted_at=?,biff_changed_at_ms=?
-    WHERE ${where} AND github_id IS NOT NULL AND remote_deleted_at IS NULL`).run(
-    new Date(now).toISOString(),
-    now,
-    value,
-  );
 }
 
 /** Publication receipts belong to the message, never to its current attachment. */

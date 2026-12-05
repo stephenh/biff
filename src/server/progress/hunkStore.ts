@@ -10,7 +10,7 @@ import { toHunkIdentity, matchesHunk, type HunkIdentity } from "../../shared/dif
 import type { HunkText } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/types";
 import { queryReconciledCursors } from "../reviews/reviewStore";
-import { moveAnchorsToHunk } from "../discussions/discussionThreads";
+import { updateAnchorsToHunk } from "../discussions/anchorStore";
 
 export interface LogicalHunkRow {
   id: string;
@@ -217,7 +217,7 @@ export function storeMergedHunks(db: Database, from: ReviewId, to: ReviewId): vo
       target.id,
     );
     // Anchors reference the hunk without cascading, so they must move before the delete below.
-    moveAnchorsToHunk(db, row.id, target.id);
+    updateAnchorsToHunk(db, row.id, target.id);
     db.query("UPDATE logical_hunks SET since_review=COALESCE(since_review,?) WHERE id=?").run(
       row.since_review,
       target.id,

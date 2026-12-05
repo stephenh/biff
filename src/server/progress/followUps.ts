@@ -15,7 +15,15 @@ import {
   invalidateReconciliations,
   type HunkReconciliation,
 } from "../reviews/reconciliation";
-import { createGitHubThread, findGitHubThread } from "../discussions/discussionThreads";
+import {
+  insertGitHubThread,
+  queryGitHubThread,
+  queryFlaggedThreads,
+  queryInlineMessageChangedAt,
+  queryLocalThreadId,
+  updateThreadFollowUp,
+} from "../discussions/threadStore";
+import { insertPlaceholderAnchor, queryHasAnchor } from "../discussions/anchorStore";
 
 /**
  * Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`.
@@ -35,26 +43,7 @@ export function followUps(
     source,
     head: row[head]!,
   }));
-  const threads = db
-    .query<
-      {
-        id: string;
-        kind: string | null;
-        thread_key: string | null;
-        github_id: number | null;
-        label: string | null;
-        path: string;
-        side: "LEFT" | "RIGHT";
-        line: number;
-      },
-      [string]
-    >(`SELECT t.id,t.kind,t.thread_key,
-    (SELECT github_id FROM review_messages WHERE thread_id=t.id AND github_kind='inline_comment' ORDER BY sequence,rowid LIMIT 1) AS github_id,
-    COALESCE((SELECT body FROM review_messages WHERE thread_id=t.id AND remote_deleted_at IS NULL ORDER BY sequence,rowid LIMIT 1),a.excerpt) AS label,
-    COALESCE(p.path,a.path) AS path,COALESCE(p.side,a.side) AS side,COALESCE(p.line,a.line) AS line
-    FROM review_threads t JOIN thread_anchors a ON a.id=(SELECT max(id) FROM thread_anchors WHERE thread_id=t.id)
-    LEFT JOIN thread_attachments p ON p.thread_id=t.id WHERE t.review_id=? AND t.follow_up=1 ORDER BY t.rowid`)
-    .all(reviewId);
+  const threads = queryFlaggedThreads(db, reviewId);
   return [
     ...hunks,
     ...threads.map((row): ThreadFollowUp => {
@@ -164,16 +153,13 @@ export async function reconcileFollowUpThreads(
   const ids = new Set(existingIds.map((id) => `github:${id}`));
   await storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      const stamp = storage.db.query<{ biff_changed_at_ms: number | null }, [string, number]>(
-        `SELECT m.biff_changed_at_ms FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
-        WHERE t.review_id=? AND m.github_kind='inline_comment' AND m.github_id=?`,
-      );
       for (const flag of followUps(storage, reviewId, "pr"))
         if (
           flag.type === "thread" &&
           flag.id.startsWith("github:") &&
           !ids.has(flag.id) &&
-          (stamp.get(reviewId, Number(flag.id.slice(7)))?.biff_changed_at_ms ?? -1) < startedAt
+          (queryInlineMessageChangedAt(storage.db, reviewId, Number(flag.id.slice(7))) ?? -1) <
+            startedAt
         ) {
           flagThread(storage.db, reviewId, flag, false);
         }
@@ -190,26 +176,11 @@ function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enable
   const local = flag.id.startsWith("local:");
   const remoteId = local ? null : Number(flag.id.slice(7));
   let thread = local
-    ? db
-        .query<{ id: string }, [string, string]>(
-          "SELECT id FROM review_threads WHERE review_id=? AND id=?",
-        )
-        .get(review, flag.id.slice(6))?.id
-    : findGitHubThread(db, review, remoteId!);
+    ? queryLocalThreadId(db, review, flag.id.slice(6))
+    : queryGitHubThread(db, review, remoteId!);
   if (!thread && !enabled) return;
   if (!thread && local) throw new Error("Thread not found");
-  thread ??= createGitHubThread(db, review, "inline", `inline:${remoteId}`);
-  if (!db.query("SELECT id FROM thread_anchors WHERE thread_id=?").get(thread)) {
-    db.query(
-      "INSERT INTO thread_anchors (thread_id,path,side,line,end_line,commit_id,excerpt) VALUES (?,?,?,?,?,'',?)",
-    ).run(
-      thread,
-      flag.location.path,
-      flag.location.side,
-      flag.location.line,
-      flag.location.line,
-      flag.label,
-    );
-  }
-  db.query("UPDATE review_threads SET follow_up=? WHERE id=?").run(Number(enabled), thread);
+  thread ??= insertGitHubThread(db, review, "inline", `inline:${remoteId}`);
+  if (!queryHasAnchor(db, thread)) insertPlaceholderAnchor(db, thread, flag.location, flag.label);
+  updateThreadFollowUp(db, thread, enabled);
 }
