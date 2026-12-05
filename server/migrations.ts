@@ -36,6 +36,7 @@ export function migrate(
     { version: 42, apply: hunkAnchors },
     { version: 43, apply: biffChangeStamps },
     { version: 44, apply: reviewRequestTimes },
+    { version: 45, apply: derivedApprovers },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -508,4 +509,18 @@ function reviewRequestTimes(db: Database): void {
     ALTER TABLE undo DROP COLUMN before_archived;
     ALTER TABLE undo DROP COLUMN after_archived;
     ALTER TABLE inbox_tracked_prs RENAME COLUMN archived_at_ms TO auto_archived_at_ms;`);
+}
+
+/**
+ * Drop `pr_approvers`; approvers are now each reviewer's latest decision in `pr_reviews`.
+ *
+ * An approver whose approval isn't among the PR's saved reviews would vanish, so those PRs forget the
+ * `updatedAt` their conversation was imported at, and the next inbox refresh reads every page again.
+ */
+function derivedApprovers(db: Database): void {
+  db.exec(`UPDATE prs SET activity_updated=NULL WHERE id IN (
+      SELECT a.pr_id FROM pr_approvers a WHERE NOT EXISTS (
+        SELECT 1 FROM pr_reviews r WHERE r.pr_id=a.pr_id AND r.login=a.login COLLATE NOCASE
+          AND r.state='APPROVED' AND r.remote_deleted_at IS NULL));
+    DROP TABLE pr_approvers;`);
 }

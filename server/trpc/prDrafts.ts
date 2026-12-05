@@ -149,6 +149,8 @@ export const prDraftProcedures = {
         review.id,
       );
       services.inbox.recordReview(alias, review, changesReceipt);
+      // GitHub's review decision may have changed; read it rather than guess.
+      void services.prReads.refresh(repo, number);
       if (captured)
         await storage.serialize("review", async () =>
           storage.db.transaction(() => {

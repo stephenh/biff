@@ -35,7 +35,6 @@ interface StatusPR {
   reviewRequests?: { nodes: { requestedReviewer: { login?: string } | null }[] };
   /** Present only where the query asks for `requestTimelineFields`. */
   timelineItems?: RequestTimeline;
-  latestOpinionatedReviews: { nodes: { author: { login: string } | null; state: string }[] };
   commits: {
     nodes: {
       commit: {
@@ -77,7 +76,6 @@ interface CheckPage {
 
 const statusFields = `reviewDecision
   reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
-  latestOpinionatedReviews(first: 100) { nodes { author { login } state } }
   commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }`;
 /**
  * GitHub's latest review requests on a PR, which date the viewer's outstanding request.
@@ -1348,25 +1346,15 @@ function isConnectionError(cause: unknown): boolean {
   );
 }
 
-/** Normalize the same GitHub status fields for both the queue and an independently opened PR. */
+/**
+ * Normalize the same GitHub status fields for both the queue and an independently opened PR.
+ *
+ * Approvers and requested changes come from the saved reviews instead; see `PrActivity.status`.
+ */
 function reviewStatus(pr: StatusPR, viewer: string) {
   const check = pr.commits.nodes.at(-1)?.commit.statusCheckRollup?.state;
-  // GitHub keeps each reviewer's current decision here, so a later
-  // comment-only review does not hide an existing approval.
-  const approvers = pr.latestOpinionatedReviews.nodes
-    .flatMap((review) =>
-      review.state === "APPROVED" && review.author ? [review.author.login] : [],
-    )
-    .sort((a, b) => a.localeCompare(b));
-  const changeRequesters = pr.latestOpinionatedReviews.nodes
-    .flatMap((review) =>
-      review.state === "CHANGES_REQUESTED" && review.author ? [review.author.login] : [],
-    )
-    .sort((a, b) => a.localeCompare(b));
   return {
     reviewDecision: pr.reviewDecision || "REVIEW_REQUIRED",
-    approvers,
-    changeRequesters,
     reviewRequested: requestsViewer(pr, viewer),
     checks:
       check === "SUCCESS"

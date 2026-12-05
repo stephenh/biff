@@ -757,50 +757,6 @@ describe("github", () => {
     await expect(result).rejects.toThrow("submissionId must be a lowercase UUID");
   });
 
-  test("dashboard approval names include only reviewers whose current decision is approved", async () => {
-    // Given current approvals, changed decisions, dismissed reviews, and a deleted reviewer
-    const service = new GitHub(dashboardFixture, new Storage(":memory:"));
-    await service.dashboard("requested");
-
-    // When the inbox loads approval metadata
-    const activity = await service.dashboardActivity("example/project", "12");
-
-    // Then only named, current approvers are listed in a stable order
-    expect(activity.approvers).toEqual(["me", "reviewer"]);
-  });
-
-  test("retained PRs keep approver names after their review request disappears", async () => {
-    // Given a known PR refreshed by identity instead of review-request discovery
-    const service = new GitHub(trackedFixture, new Storage(":memory:"));
-    await service.trackedPullRequests(["example/project/12"]);
-
-    // When its inbox activity loads
-    const activity = await service.dashboardActivity("example/project", "12");
-
-    // Then its approval list is available just like a newly discovered PR
-    expect(activity.approvers).toEqual(["me", "reviewer"]);
-  });
-
-  test("fresh approval decisions replace cached approvers even when discussion is unchanged", async () => {
-    // Given an unchanged conversation with a stale approval list
-    const service = new GitHub(dashboardFixture, new Storage(":memory:"));
-    await service.dashboard("requested");
-    const previous = {
-      head,
-      headAuthor: "author",
-      reviewDecision: "APPROVED",
-      checks: "Failing",
-      events: [],
-      approvers: ["dismissed"],
-    };
-
-    // When the inbox reuses discussion events after refreshing current GitHub metadata
-    const activity = await service.dashboardActivity("example/project", "12", previous);
-
-    // Then the cached approver is replaced rather than carried forward
-    expect(activity.approvers).toEqual(["me", "reviewer"]);
-  });
-
   test("the inbox discussion metadata lookup returns the current PR head", async () => {
     // Given GitHub's PR metadata
     // When discussion opens without asking for a diff snapshot
@@ -1186,43 +1142,9 @@ describe("github", () => {
     expect(login).toEqual("current-account");
   });
 
-  test("PR header status includes personal approval before all required reviews are complete", async () => {
-    // Given my current approval, another pending review, and failing checks
-    const service = new GitHub(statusFixture("APPROVED", "FAILURE"), new Storage(":memory:"));
-
-    // When a PR is opened directly without first loading the queue
-    const status = await service.status("example/project", "12");
-
-    // Then the header receives my approval and the same normalized CI status as the list
-    expect(status).toEqual({
-      reviewDecision: "REVIEW_REQUIRED",
-      approvers: ["Me", "other"],
-      changeRequesters: [],
-      checks: "Failing",
-      reviewRequested: false,
-      viewerHasApproved: true,
-      viewerRequestedChanges: false,
-      viewerReReviewRequested: false,
-    });
-  });
-
-  test("another reviewer's approval does not count as my approval", async () => {
-    // Given my earlier approval was replaced with requested changes
-    const service = new GitHub(
-      statusFixture("CHANGES_REQUESTED", "SUCCESS"),
-      new Storage(":memory:"),
-    );
-
-    // When the current status is read
-    const status = await service.status("example/project", "12");
-
-    // Then another reviewer's approval does not produce my check mark
-    expect(status.viewerHasApproved).toEqual(false);
-  });
-
   test("the PR status lookup returns normalized indicators without loading the diff", async () => {
     // Given a standalone status lookup and no inbox or diff fixture
-    const service = new GitHub(statusFixture("APPROVED", "ERROR"), new Storage(":memory:"));
+    const service = new GitHub(statusFixture("ERROR"), new Storage(":memory:"));
 
     // When the header's status is read from GitHub
     const status = await service.status("example/project", "12");
@@ -1230,11 +1152,9 @@ describe("github", () => {
     // Then it exposes the normalized summary
     expect(status).toEqual({
       reviewDecision: "REVIEW_REQUIRED",
-      approvers: ["Me", "other"],
-      changeRequesters: [],
       checks: "Failing",
       reviewRequested: false,
-      viewerHasApproved: true,
+      viewerHasApproved: false,
       viewerRequestedChanges: false,
       viewerReReviewRequested: false,
     });
@@ -1336,57 +1256,6 @@ describe("github", () => {
 
     // Then the caller can keep the failed save visible for retry
     await expect(result).rejects.toThrow("Resource not accessible (HTTP 403)");
-  });
-
-  test("direct PR status distinguishes a re-review request from my earlier approval", async () => {
-    // Given my approval and a newly outstanding request with different login casing
-    const service = new GitHub(statusFixture("APPROVED", "SUCCESS", true), new Storage(":memory:"));
-
-    // When the PR is opened without first visiting the inbox
-    const status = await service.status("example/project", "12");
-
-    // Then the header receives the pending re-review without losing the approval history
-    expect(status).toMatchObject({
-      reviewRequested: true,
-      viewerHasApproved: true,
-      viewerReReviewRequested: true,
-    });
-  });
-
-  test("an initial review request is not labeled as a re-review", async () => {
-    // Given my first outstanding request and only another reviewer's approval
-    const service = new GitHub(
-      statusFixture("COMMENTED", "SUCCESS", true),
-      new Storage(":memory:"),
-    );
-
-    // When reading PR status
-    const status = await service.status("example/project", "12");
-
-    // Then another person's approval does not turn my request into a re-review
-    expect(status).toMatchObject({
-      reviewRequested: true,
-      viewerHasApproved: false,
-      viewerReReviewRequested: false,
-    });
-  });
-
-  test("direct PR status identifies my requested changes beside someone else's approval", async () => {
-    // Given my change request and another reviewer's current approval
-    const service = new GitHub(
-      statusFixture("CHANGES_REQUESTED", "SUCCESS"),
-      new Storage(":memory:"),
-    );
-
-    // When the PR header loads its status directly
-    const status = await service.status("example/project", "12");
-
-    // Then the overall decision is attributed to me only because my review requested changes
-    expect(status).toMatchObject({
-      approvers: ["other"],
-      changeRequesters: ["Me"],
-      viewerRequestedChanges: true,
-    });
   });
 
   test("discovery uses smaller pages without expanding its hundred-PR window", async () => {
@@ -1609,16 +1478,6 @@ async function dashboardFixture(args: string[]): Promise<string> {
               updatedAt: "2026-10-18",
               headRefOid: head,
               reviewDecision: "APPROVED",
-              latestOpinionatedReviews: {
-                nodes: [
-                  { author: { login: "reviewer" }, state: "APPROVED" },
-                  { author: { login: "me" }, state: "APPROVED" },
-                  { author: { login: "changes" }, state: "CHANGES_REQUESTED" },
-                  { author: { login: "dismissed" }, state: "DISMISSED" },
-                  { author: { login: "commenter" }, state: "COMMENTED" },
-                  { author: null, state: "APPROVED" },
-                ],
-              },
               commits: {
                 nodes: [
                   {
@@ -1653,8 +1512,8 @@ async function dashboardFixture(args: string[]): Promise<string> {
   throw new Error(`Unexpected dashboard request: ${args.join(" ")}`);
 }
 
-/** Model GitHub's current review decisions and head check rollup for a direct PR lookup. */
-function statusFixture(viewerState: string, checks: string, reviewRequested = false) {
+/** Model GitHub's review decision and head check rollup for a direct PR lookup. */
+function statusFixture(checks: string) {
   return async function run(args: string[]): Promise<string> {
     if (args[2] === "user") return JSON.stringify({ login: "me" });
     if (args[2] !== "graphql") throw new Error(`Unexpected status request: ${args.join(" ")}`);
@@ -1662,17 +1521,8 @@ function statusFixture(viewerState: string, checks: string, reviewRequested = fa
       data: {
         repository: {
           pullRequest: {
-            reviewDecision:
-              viewerState === "CHANGES_REQUESTED" ? "CHANGES_REQUESTED" : "REVIEW_REQUIRED",
-            reviewRequests: {
-              nodes: reviewRequested ? [{ requestedReviewer: { login: "ME" } }] : [],
-            },
-            latestOpinionatedReviews: {
-              nodes: [
-                { author: { login: "Me" }, state: viewerState },
-                { author: { login: "other" }, state: "APPROVED" },
-              ],
-            },
+            reviewDecision: "REVIEW_REQUIRED",
+            reviewRequests: { nodes: [] },
             commits: {
               nodes: [
                 {

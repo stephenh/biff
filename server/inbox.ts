@@ -98,7 +98,6 @@ export class Inbox {
   private includingArchives = new Set<InboxTab>();
   private details = new Map<string, Promise<void>>();
   private retryAt = new Map<InboxTab, number>();
-  private activityVersions = new Map<string, number>();
   private writes = new Map<string, Promise<ReturnType<Inbox["act"]>>>();
   private timer?: ReturnType<typeof setInterval>;
 
@@ -329,42 +328,21 @@ export class Inbox {
     })();
   }
 
-  /** Apply GitHub's publication receipt without fetching the PR again. */
+  /**
+   * Save GitHub's receipt for a review Biff submitted.
+   *
+   * Approvers and the answered request follow from the stamped review row. GitHub's review decision
+   * is not guessed; the caller refreshes the PR for it. The receipt omits inline comment IDs, so
+   * the next inbox refresh reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
+   */
   recordReview(id: string, review: DiscussionComment, receipt?: ReviewChangesReceipt): void {
-    const activity = this.activities.get(id, this.viewer);
-    if (!activity) {
-      if (this.stored(id)) {
-        this.db.transaction(() => {
-          this.activities.review(id, review);
-          registerReviewChanges(this.db, id, this.viewer);
-          observeReviewChanges(this.db, id, this.viewer, receipt, review.id);
-        })();
-        this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
-      }
-      return;
-    }
-    const actor = review.user.login;
-    const ownReview = actor.toLowerCase() === this.viewer.toLowerCase();
-    if (ownReview) activity.reviewRequested = false;
-    if (review.state === "APPROVED" || review.state === "CHANGES_REQUESTED") {
-      activity.approvers = (activity.approvers ?? []).filter(
-        (login) => login.toLowerCase() !== actor.toLowerCase(),
-      );
-      if (review.state === "APPROVED") activity.approvers.push(actor);
-      // Approval cannot prove that another reviewer's requested changes were satisfied.
-      if (review.state === "CHANGES_REQUESTED" || activity.reviewDecision !== "CHANGES_REQUESTED")
-        activity.reviewDecision = review.state;
-    }
-    // The receipt omits inline comment IDs. Keep the next normal refresh responsible
-    // for loading them even when GitHub's updatedAt has not advanced yet.
+    if (!this.stored(id)) return;
     this.db.transaction(() => {
-      this.activities.save(id, { ...activity, reuseDiscussion: true });
       this.activities.review(id, review);
       registerReviewChanges(this.db, id, this.viewer);
       observeReviewChanges(this.db, id, this.viewer, receipt, review.id);
       this.db.query("UPDATE prs SET activity_updated=NULL WHERE id=?").run(id);
     })();
-    this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
   }
 
   /** Pin review acknowledgment before publication starts, using the already authenticated inbox reader. */
@@ -408,7 +386,6 @@ export class Inbox {
    * Refresh discussions before deciding whether a closed review has unread activity.
    */
   private async fetch(tab: InboxTab, includeArchived: boolean, force: boolean) {
-    const activityVersions = new Map(this.activityVersions);
     const discovered = await this.source.dashboard(tab);
     const discoveredIds = new Set(discovered.map(prId));
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
@@ -484,21 +461,18 @@ export class Inbox {
     await Promise.all(
       Array.from({ length: Math.min(3, rows.length) }, async () => {
         for (let row = remaining.shift(); row; row = remaining.shift())
-          await this.refreshActivity(row, activityVersions.get(prId(row)) ?? 0);
+          await this.refreshActivity(row);
       }),
     );
     this.archiveEligible(tab, rows.map(prId));
   }
 
   /** Refresh changed discussions; check status is also fetched on each tab refresh. */
-  private refreshActivity(
-    row: PullRequestSummary,
-    activityVersion = this.activityVersions.get(prId(row)) ?? 0,
-  ): Promise<void> {
+  private refreshActivity(row: PullRequestSummary): Promise<void> {
     const id = prId(row);
     const existing = this.details.get(id);
     if (existing) return existing;
-    const task = this.fetchActivity(row, activityVersion)
+    const task = this.fetchActivity(row)
       .catch((error) => {
         this.db
           .query("UPDATE prs SET activity_error=? WHERE id=?")
@@ -510,7 +484,7 @@ export class Inbox {
   }
 
   /** Refresh discussion snapshots and persist automatic bot receipts before publishing unread counts. */
-  private async fetchActivity(row: PullRequestSummary, activityVersion: number) {
+  private async fetchActivity(row: PullRequestSummary) {
     const id = prId(row);
     const stored = this.stored(id)!;
     registerReviewChanges(this.db, id, this.viewer);
@@ -554,31 +528,29 @@ export class Inbox {
           .map((event) => Number(event.key.slice(7))),
         activity.startedAt ?? Date.now(),
       );
-    if ((this.activityVersions.get(id) ?? 0) === activityVersion) {
-      this.db.transaction(() => {
-        const fresh = this.activities.save(id, activity);
-        // Replies and pushes do not wake manual archives. Only a review request GitHub made after
-        // the archive does, and it also ends any snooze. An outstanding request is newer than any
-        // archive; see `viewerRequestedAt`. I.e. archived at 10:00, a request at 10:05 wakes it.
-        if (
-          viewerRequestedAt(this.db, id, this.viewer) !== undefined &&
-          this.tracked(id)?.state === "OPEN"
-        )
-          this.db
-            .query(`UPDATE pr_user_state SET archived_at_ms=NULL, snooze_until_ms=0, restored_until_ms=0
-            WHERE id=? AND archived_at_ms IS NOT NULL`)
-            .run(id);
+    this.db.transaction(() => {
+      const fresh = this.activities.save(id, activity);
+      // Replies and pushes do not wake manual archives. Only a review request GitHub made after
+      // the archive does, and it also ends any snooze. An outstanding request is newer than any
+      // archive; see `viewerRequestedAt`. I.e. archived at 10:00, a request at 10:05 wakes it.
+      if (
+        viewerRequestedAt(this.db, id, this.viewer) !== undefined &&
+        this.tracked(id)?.state === "OPEN"
+      )
         this.db
-          .query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?")
-          .run(this.now(), this.viewer, id);
-        observeReviewChanges(this.db, id, this.viewer);
-        this.db
-          .query("UPDATE prs SET activity_updated=?, activity_error=NULL WHERE id=?")
-          .run(fresh ? row.updatedAt : null, id);
-      })();
-      // Importing the conversation may have published local messages that open discussions show.
-      if (activity.conversation) notifyDiscussion(this.storage);
-    }
+          .query(`UPDATE pr_user_state SET archived_at_ms=NULL, snooze_until_ms=0, restored_until_ms=0
+          WHERE id=? AND archived_at_ms IS NOT NULL`)
+          .run(id);
+      this.db
+        .query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?")
+        .run(this.now(), this.viewer, id);
+      observeReviewChanges(this.db, id, this.viewer);
+      this.db
+        .query("UPDATE prs SET activity_updated=?, activity_error=NULL WHERE id=?")
+        .run(fresh ? row.updatedAt : null, id);
+    })();
+    // Importing the conversation may have published local messages that open discussions show.
+    if (activity.conversation) notifyDiscussion(this.storage);
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
     if (needsReviewChangesBaseline(this.db, id) && this.tracked(id)?.state === "OPEN") {
       await this.source.threadSync.refresh(row.repository.nameWithOwner, String(row.number));

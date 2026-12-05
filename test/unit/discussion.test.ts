@@ -120,7 +120,6 @@ describe("discussion", () => {
                 baseRefOid: remoteBase,
                 reviewDecision: "REVIEW_REQUIRED",
                 reviewRequests: { nodes: [] },
-                latestOpinionatedReviews: { nodes: [] },
                 commits: { nodes: [] },
               },
             },

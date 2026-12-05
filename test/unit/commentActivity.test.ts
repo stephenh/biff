@@ -74,7 +74,6 @@ describe("commentActivity", () => {
               pullRequest: {
                 reviewDecision: "",
                 reviewRequests: { nodes: [] },
-                latestOpinionatedReviews: { nodes: [] },
                 commits: { nodes: [] },
               },
             },

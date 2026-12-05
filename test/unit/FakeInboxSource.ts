@@ -2,13 +2,14 @@ import type { InboxSource } from "../../server/inbox";
 import type { ActivitySnapshot } from "../../server/prActivity";
 import type { PullTimeline, InboxTab, TrackedPullRequest } from "../../shared/inbox";
 import { prAlias } from "../../shared/reviewAlias";
-import type { PullRequestSummary } from "../../shared/types";
+import type { Conversation, PullRequestSummary } from "../../shared/types";
 
 /** One PR as the fake GitHub knows it. */
 export interface FakePullRequest {
   /** Held by reference, so a test can edit the PR between refreshes, as someone would on GitHub. */
   summary: PullRequestSummary;
-  activity: PullTimeline;
+  /** A test may give the whole `conversation`; otherwise `events` and `approvers` describe it. */
+  activity: PullTimeline & { conversation?: Conversation };
   state: TrackedPullRequest["state"];
   closedAt?: string | null;
   /** Whether GitHub's queue searches find this PR while it is open. A PR opened only by URL is not. */
@@ -33,6 +34,8 @@ export class FakeInboxSource implements InboxSource {
   threadSync: InboxSource["threadSync"] = { refresh: async () => {} };
   /** GitHub's clock, which dates review requests and their removal; tests share theirs with the inbox. */
   now: () => number = Date.now;
+  /** Each approver's review ID, by lowercase login, so an approval keeps one ID across refreshes. */
+  private approvals = new Map<string, number>();
 
   /**
    * Add a PR. By default it is open, discoverable, and reported as a requested review.
@@ -41,7 +44,7 @@ export class FakeInboxSource implements InboxSource {
    */
   add(
     summary: PullRequestSummary,
-    activity: PullTimeline,
+    activity: FakePullRequest["activity"],
     options: Partial<Omit<FakePullRequest, "summary" | "activity">> = {},
   ): FakePullRequest {
     const pr: FakePullRequest = {
@@ -82,8 +85,60 @@ export class FakeInboxSource implements InboxSource {
     return {
       ...structuredClone(pr.activity),
       ...(pr.requestedAt === undefined ? {} : { reviewRequestedAt: pr.requestedAt }),
+      conversation: pr.activity.conversation ?? this.conversation(pr),
       startedAt: Date.now(),
     };
+  }
+
+  /**
+   * The PR's conversation as GitHub's comment and review pages return it.
+   *
+   * Tests describe it as `activity.events` and `activity.approvers`: each reply becomes a comment,
+   * each review event a COMMENTED review, and each approver an APPROVED review. I.e. a reply
+   * `inline:2` in thread `inline:1` is inline comment 2 replying to 1.
+   */
+  private conversation(pr: FakePullRequest): Conversation {
+    const conversation: Conversation = { comments: [], inline: [], reviews: [] };
+    for (const event of pr.activity.events) {
+      const id = Number(event.key.slice(event.key.indexOf(":") + 1));
+      const user = { login: event.actor };
+      if (event.kind === "review")
+        conversation.reviews.push({
+          id,
+          user,
+          body: event.hasBody === false ? "" : "Review",
+          html_url: "",
+          state: "COMMENTED",
+          submitted_at: event.at,
+        });
+      else if (event.key.startsWith("general:"))
+        conversation.comments.push({ id, user, body: "Reply", html_url: "", created_at: event.at });
+      else {
+        const root = Number(event.thread?.slice(7) ?? id);
+        conversation.inline.push({
+          id,
+          user,
+          body: "Reply",
+          html_url: "",
+          created_at: event.at,
+          ...(root === id ? {} : { in_reply_to_id: root }),
+        });
+      }
+    }
+    // Approvals sort before every dated review, so a later decision from the same reviewer wins.
+    for (const login of pr.activity.approvers ?? []) {
+      const key = login.toLowerCase();
+      if (!this.approvals.has(key)) this.approvals.set(key, 900_000 + this.approvals.size);
+      conversation.reviews.push({
+        id: this.approvals.get(key)!,
+        user: { login },
+        body: "",
+        html_url: "",
+        state: "APPROVED",
+        submitted_at: "2000-01-01T00:00:00Z",
+      });
+    }
+    return conversation;
   }
 
   /** Known PRs by alias; like GitHub, a missing PR fails the whole batch. */
