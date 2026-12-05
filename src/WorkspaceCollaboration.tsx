@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReviewSession } from "../shared/reviewSession";
 import type { WorkspaceReviewRef } from "../server/trpc/refs";
-import { WorkspaceReviewView } from "./Reviews";
+import { WorkspaceReviewView } from "./WorkspaceReview";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { useCommentReads } from "./useCommentReads";
 import { FollowUpButton } from "./FollowUpButton";

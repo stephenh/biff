@@ -132,7 +132,7 @@ Review/session mutations can update the durable discussion and then save the ses
 
 ### Composition
 
-`src/main.tsx` provides Wouter routes, reading settings, global Activity feedback for loads and writes, and an error boundary. `Reviews.tsx` loads workspace/PR data and wires feature adapters into `Viewer.tsx`. `WorkspaceCollaboration.tsx` attaches agent sessions to the same viewer.
+`src/main.tsx` provides Wouter routes, reading settings, global Activity feedback for loads and writes, and an error boundary. `WorkspaceReview.tsx` and `PullRequestReview.tsx` load workspace and PR data and wire feature adapters into `Viewer.tsx`; both lay out their page with `ReviewPage`. `WorkspaceCollaboration.tsx` attaches agent sessions to the same viewer.
 
 `Viewer.tsx` is the major integration point: patch parsing, progress, follow-ups, file and line navigation, URL state, source hydration, comment jumps, search, import/deletion expansion, animation, and rendering. Pierre Diffs supplies the diff rendering/highlighting substrate. Modules such as `DiffSurface`, `diffViewport`, `importGroups`, and `navigation` encapsulate parts of the renderer, but the viewer still coordinates many independent lifecycles.
 
