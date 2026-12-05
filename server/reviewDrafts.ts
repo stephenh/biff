@@ -12,7 +12,7 @@ interface DraftState {
 }
 
 /** Read only the summary and edit version belonging to this review. */
-export function readDraftState(db: Database, review: ReviewId): DraftState | undefined {
+function readDraftState(db: Database, review: ReviewId): DraftState | undefined {
   const row = db
     .query<{ version: number; body: string; commit_id: string }, [string]>(
       "SELECT version,body,commit_id FROM review_draft_state WHERE review_id=?",
@@ -142,7 +142,7 @@ export async function acknowledgeReview(
         if (!inserted.changes) return;
       }
       db.query(
-        "UPDATE review_draft_state SET body=CASE WHEN body=? THEN '' ELSE body END,version=version+1 WHERE review_id=?",
+        "UPDATE review_draft_state SET body=CASE WHEN body=? THEN '' ELSE body END WHERE review_id=?",
       ).run(sent.body, reviewId);
       const before = new DiscussionThreads(db).get(reviewId);
       const threads = structuredClone(before);
@@ -160,12 +160,6 @@ export async function acknowledgeReview(
     })(),
   );
   if (changed) notifyDiscussion(storage);
-}
-
-/** Attachment movement is not a text edit; publication and imported replies can change membership. */
-export function draftIntent(threads: ReviewThread[], state: DraftState): string {
-  const draft = draftOf(threads, state);
-  return JSON.stringify([draft.body, draft.comments.map((comment) => [comment.id, comment.body])]);
 }
 
 /** Missing attachments remain actionable draft notes rather than disappearing. */

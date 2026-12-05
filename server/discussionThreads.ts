@@ -13,7 +13,6 @@ import {
   type ReviewId,
   type StoredReview,
 } from "./reviewStore";
-import { readDraftState, draftIntent } from "./reviewDrafts";
 
 /**
  * A discussion as the server reads it, whose identity carries the review's ReviewId.
@@ -252,7 +251,6 @@ export async function updateDiscussion(
       .get(identity.id);
     const before = new DiscussionThreads(db).get(identity.id);
     const reads = new ReviewStore(db).reads(identity.id);
-    const draft = readDraftState(db, identity.id);
     // A review this edit allocates has no row yet, so it starts at version 0.
     const humanSequence = row?.human_sequence ?? 0;
     const discussion: StoredDiscussion = {
@@ -286,11 +284,6 @@ export async function updateDiscussion(
         identity.id,
         [...nextReads].filter((key) => !reads.includes(key)),
       );
-      if (draft && draftIntent(before, draft) !== draftIntent(discussion.threads, draft)) {
-        db.query("UPDATE review_draft_state SET version=version+1 WHERE review_id=?").run(
-          identity.id,
-        );
-      }
       if (changed) {
         db.query(
           "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",

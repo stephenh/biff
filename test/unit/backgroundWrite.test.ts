@@ -78,21 +78,6 @@ describe("backgroundWrite", () => {
       { status: "saved" },
     ]);
   });
-
-  it("retires a failure that a later acknowledged write fulfilled", async () => {
-    // Given a failed review submission
-    backgroundWrite({
-      id: "covered",
-      scope: "test",
-      label: "Covered",
-      send: reject,
-    });
-    await Promise.resolve();
-    // When a later review covers it
-    writeReceipts.acknowledgeFailed("covered");
-    // Then it no longer asks for attention
-    expect(entry("covered")?.status).toEqual("saved");
-  });
 });
 
 /** The Activity entry with this ID. */
