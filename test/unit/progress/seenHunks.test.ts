@@ -1,10 +1,11 @@
+import { newReviewId } from "../../../src/server/reviews/reviews";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { Storage } from "../../../src/server/database/storage";
-import { findOrCreateReviewInTransaction } from "../../../src/server/reviews/reviewStore";
+import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
 import {
   beginHunkReconciliation,
   hunkApprovals,
@@ -27,7 +28,7 @@ describe("seenHunks", () => {
   const next = { ...comparison, head: "c".repeat(40) };
   beforeEach(() => {
     storage = new Storage(":memory:");
-    findOrCreateReviewInTransaction(storage.db, scope);
+    insertReviewIfMissing(storage.db, scope, newReviewId());
   });
   afterEach(async () => {
     await settleReviewReconciliations(storage);
@@ -153,12 +154,16 @@ describe("seenHunks", () => {
 
   test("linking reviews preserves seen evidence", async () => {
     // Given a seen local identity and an unseen matching PR identity
-    const local = findOrCreateReviewInTransaction(storage.db, "local");
+    const local = insertReviewIfMissing(storage.db, "local", newReviewId());
     const [unit] = await reconcile("first", comparison, "local", "local");
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review
-    mergeLogicalHunks(storage.db, local.id, findOrCreateReviewInTransaction(storage.db, scope).id);
+    mergeLogicalHunks(
+      storage.db,
+      local.id,
+      insertReviewIfMissing(storage.db, scope, newReviewId()).id,
+    );
     // Then the canonical hunk keeps its encounter evidence
     expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
       { hash: unit.hash, present: true },

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { PullRequestStatus } from "../../shared/types";
 import type { InboxPR } from "../../shared/inbox/inbox";
-import { findReview } from "../reviews/reviewStore";
+import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
 
 interface Attention {
@@ -24,7 +24,7 @@ export function registerReviewChanges(db: Database, pr: string, viewer: string):
     .get(pr);
   if (previous?.changes_viewer && previous.changes_viewer.toLowerCase() !== viewer.toLowerCase()) {
     db.query("UPDATE logical_hunks SET since_review=NULL WHERE review_id=?").run(
-      findReview(db, pr)?.id ?? "",
+      queryReviewByAlias(db, pr)?.id ?? "",
     );
     // Membership is personal, so switching accounts also invalidates old capture evidence.
     db.query("UPDATE pr_reviews SET comparison_base_sha=NULL WHERE pr_id=?").run(pr);
@@ -84,11 +84,12 @@ export function reviewWaitingStatus(
 
 /** Imported completed reviews need one quiet inventory before future changes can be detected. */
 export function needsReviewChangesBaseline(db: Database, pr: string): boolean {
+  const review = queryReviewByAlias(db, pr);
+  const cursors = review && queryReconciledCursors(db, review.id);
   return Boolean(
-    db
-      .query(`SELECT s.id FROM pr_user_state s JOIN reviews r ON r.id=?
-    WHERE s.id=? AND s.last_review_id IS NOT NULL AND r.pr_reconciled_base IS NULL`)
-      .get(findReview(db, pr)?.id ?? "", pr),
+    cursors &&
+    cursors.prBase === null &&
+    db.query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL").get(pr),
   );
 }
 
@@ -104,7 +105,7 @@ export function observeReviewChanges(
   receipt?: ReviewChangesReceipt,
   submittedReview?: number,
 ): void {
-  const review = findReview(db, pr);
+  const review = queryReviewByAlias(db, pr);
   if (review) invalidateSinceReview(db, review.id, viewer);
   const attention = db
     .query<Attention, [string, string]>(
@@ -133,15 +134,11 @@ export function observeReviewChanges(
           .get(attention.last_review_id);
   if (previous && previous.github_id >= latest.github_id) return;
 
-  const comparison = db
-    .query<{ pr_reconciled_head: string | null }, [string]>(
-      "SELECT pr_reconciled_head FROM reviews WHERE id=?",
-    )
-    .get(findReview(db, pr)?.id ?? "");
+  const comparison = review && queryReconciledCursors(db, review.id);
   const head = receipt?.head ?? latest.commit_sha;
   const covered = Boolean(
     head &&
-    head === comparison?.pr_reconciled_head &&
+    head === comparison?.prHead &&
     (!receipt || receipt.version === attention.changes_version),
   );
 
@@ -168,15 +165,9 @@ export function acknowledgeReviewChanges(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const status = reviewChangesStatus(storage.db, pr, viewer);
-      const comparison = storage.db
-        .query<{ pr_reconciled_head: string | null }, [string]>(
-          "SELECT pr_reconciled_head FROM reviews WHERE id=?",
-        )
-        .get(findReview(storage.db, pr)?.id ?? "");
-      if (
-        status.newChangesVersion !== receipt.version ||
-        comparison?.pr_reconciled_head !== receipt.head
-      ) {
+      const review = queryReviewByAlias(storage.db, pr);
+      const comparison = review && queryReconciledCursors(storage.db, review.id);
+      if (status.newChangesVersion !== receipt.version || comparison?.prHead !== receipt.head) {
         throw new Error("The PR changed. Refresh it before marking its changes reviewed.");
       }
       storage.db.query("UPDATE pr_user_state SET new_changes=0 WHERE id=?").run(pr);

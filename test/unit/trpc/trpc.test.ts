@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
 import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
-import { findOrCreateReview } from "../../../src/server/reviews/reviewStore";
+import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
 import type { StackPullRequest } from "../../../src/server/pullRequests/prStack";
 import { testServices } from "../../support/testServices";

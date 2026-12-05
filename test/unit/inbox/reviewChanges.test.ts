@@ -8,7 +8,8 @@ import {
   updateHunkApprovals,
 } from "../../../src/server/progress/logicalHunks";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
-import { recordPullRequest, findReview } from "../../../src/server/reviews/reviewStore";
+import { recordPullRequest } from "../../../src/server/reviews/reviews";
+import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
 import {
   acknowledgeReviewChanges,
   reviewChangesStatus,
@@ -334,7 +335,7 @@ describe("reviewChanges", () => {
     await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
-    const review = findReview(storage.db, id)!;
+    const review = queryReviewByAlias(storage.db, id)!;
     const hunks = storage.db
       .query<{ path: string; hash: string; old_line: number; new_line: number }, [string, string]>(
         "SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?",

@@ -1,5 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { findOrCreateReview } from "../../../src/server/reviews/reviewStore";
+import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import {
   updateDiscussion,
   readDiscussion,

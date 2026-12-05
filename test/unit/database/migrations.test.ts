@@ -1,3 +1,4 @@
+import { newReviewId } from "../../../src/server/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
@@ -9,7 +10,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { hunkApprovals, findOrCreateLogicalHunk } from "../../../src/server/progress/logicalHunks";
-import { findOrCreateReviewInTransaction } from "../../../src/server/reviews/reviewStore";
+import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
 
 describe("migrations", () => {
   let directory: string;
@@ -247,7 +248,7 @@ describe("migrations", () => {
   test("the indentation upgrade preserves captured hunk IDs and review state", async () => {
     // Given an approved, seen, flagged edit with its original exact-text fingerprint
     const scope = "example/repo/1";
-    const review = findOrCreateReviewInTransaction(storage.db, scope);
+    const review = insertReviewIfMissing(storage.db, scope, newReviewId());
     const oldHash = legacyHash(["  before();\n"], ["  after();\n"]);
     storage.db
       .query(`INSERT INTO logical_hunks
@@ -293,7 +294,7 @@ describe("migrations", () => {
   test("the indentation upgrade does not spread approvals across newly identical edits", async () => {
     // Given two differently indented occurrences, only one approved
     const scope = "example/repo/1";
-    const review = findOrCreateReviewInTransaction(storage.db, scope);
+    const review = insertReviewIfMissing(storage.db, scope, newReviewId());
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -328,7 +329,7 @@ describe("migrations", () => {
 
   test("the indentation upgrade merges same-position variants without dropping anchors or observations", async () => {
     // Given two historical indentation variants at the same coordinates
-    const review = findOrCreateReviewInTransaction(storage.db, "example/repo/1");
+    const review = insertReviewIfMissing(storage.db, "example/repo/1", newReviewId());
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -471,7 +472,7 @@ describe("migrations", () => {
         ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
         DELETE FROM schema_migrations WHERE version=35;`);
       // And a saved lookup for the main bookmark
-      findOrCreateReviewInTransaction(db, `jj/ws1/${id}`, id);
+      insertReviewIfMissing(db, `jj/ws1/${id}`, id);
       db.query("INSERT INTO local_reviews (scope,review_id) VALUES (?,?)").run(
         '["ws1","main"]',
         id,
@@ -536,7 +537,7 @@ describe("migrations", () => {
       db.exec(`ALTER TABLE thread_attachment_heads RENAME TO thread_comparisons;
         DELETE FROM schema_migrations WHERE version=41;`);
       // And a review whose threads were last attached at head and base
-      findOrCreateReviewInTransaction(db, "owner/repo/1", id);
+      insertReviewIfMissing(db, "owner/repo/1", id);
       db.query("INSERT INTO thread_comparisons VALUES (?,'head','base')").run(id);
       // When the upgrade runs
       migrate(db);
@@ -643,7 +644,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 46),
       );
       // And a PR imported at 'today' whose reply was saved without its text
-      findOrCreateReviewInTransaction(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
       db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
         INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
           VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
@@ -672,7 +673,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 48),
       );
       // And a reply saved without its text
-      findOrCreateReviewInTransaction(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
       db.exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,thread_key)
           VALUES ('thread','${"a".repeat(64)}','github',0,0,'inline:7');
         INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence,github_pr,github_id,body_known)
@@ -705,7 +706,7 @@ function version35Database(): Database {
     ALTER TABLE agent_sessions ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
     DELETE FROM schema_migrations WHERE version=36;`);
   const id = "a".repeat(64);
-  findOrCreateReviewInTransaction(db, "collaboration/session", id);
+  insertReviewIfMissing(db, "collaboration/session", id);
   db.query("UPDATE reviews SET discussion_version=3 WHERE id=?").run(id);
   db.query(
     "INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,5)",

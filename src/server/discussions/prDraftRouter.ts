@@ -8,7 +8,7 @@ import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
 import { CommitSha, DraftCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";
-import { findReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
 /** Up to 100 line comments, each with its own draft ID, as GitHub's review API accepts them. */
@@ -155,7 +155,7 @@ export const prDraftRouter = {
         await storage.serialize("review", async () =>
           storage.db.transaction(() => {
             const db = storage.db;
-            const current = findReview(db, alias);
+            const current = queryReviewByAlias(db, alias);
             if (!current || !db.query("SELECT id FROM prs WHERE id=?").get(alias)) return;
             new PrActivity(db).review(alias, review);
             registerReviewChanges(db, alias, review.user.login);

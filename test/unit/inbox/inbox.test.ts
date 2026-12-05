@@ -1,5 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { markCommentsRead, commentReadsByAlias } from "../../../src/server/reviews/reviewStore";
+import {
+  markCommentsRead,
+  commentReadsByAlias,
+} from "../../../src/server/discussions/commentReads";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";

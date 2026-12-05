@@ -5,14 +5,15 @@ import { findOrCreateLogicalHunk } from "../progress/logicalHunks";
 import { perStorage, type Storage } from "../database/storage";
 import { isDeepStrictEqual } from "node:util";
 import {
-  addCommentReads,
-  findOrCreateReviewInTransaction,
-  findReview,
-  newReviewId,
-  ReviewStore,
-  type ReviewId,
+  updateDiscussionVersion,
+  queryDiscussionVersion,
+  insertReviewIfMissing,
+  queryReviewByAlias,
   type StoredReview,
 } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
+import { insertCommentReads, queryCommentReads, deleteCommentRead } from "./commentReadStore";
+import { newReviewId } from "../reviews/reviews";
 
 /**
  * A discussion as the server reads it, whose identity carries the review's ReviewId.
@@ -254,7 +255,7 @@ export function readDiscussion(
   alias: string,
 ): Promise<Omit<StoredDiscussion, "identity"> & { identity?: StoredReview }> {
   return storage.serialize("review", async () => {
-    const review = findReview(storage.db, alias);
+    const review = queryReviewByAlias(storage.db, alias);
     return review
       ? discussionOf(storage.db, review)
       : { version: 0, humanSequence: 0, threads: [], commentReads: [] };
@@ -275,19 +276,15 @@ export async function updateDiscussion(
   let changed = false;
   const result = await storage.serialize("review", async () => {
     const db = storage.db;
-    const identity = findReview(db, alias) ?? { id: newReviewId(), closed: false };
-    const row = db
-      .query<{ discussion_version: number; human_sequence: number }, [string]>(
-        "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
-      )
-      .get(identity.id);
+    const identity = queryReviewByAlias(db, alias) ?? { id: newReviewId(), closed: false };
+    const row = queryDiscussionVersion(db, identity.id);
     const before = new DiscussionThreads(db).get(identity.id);
-    const reads = new ReviewStore(db).reads(identity.id);
+    const reads = queryCommentReads(db, identity.id);
     // A review this edit allocates has no row yet, so it starts at version 0.
-    const humanSequence = row?.human_sequence ?? 0;
+    const humanSequence = row?.humanSequence ?? 0;
     const discussion: StoredDiscussion = {
       identity,
-      version: row?.discussion_version ?? 0,
+      version: row?.version ?? 0,
       humanSequence,
       threads: structuredClone(before),
       commentReads: [...reads],
@@ -301,25 +298,18 @@ export async function updateDiscussion(
       discussion.humanSequence !== humanSequence;
     db.transaction(() => {
       // Linking a PR can move the alias to another review while the callback waits on GitHub.
-      if (findOrCreateReviewInTransaction(db, alias, identity.id).id !== identity.id)
+      if (insertReviewIfMissing(db, alias, identity.id).id !== identity.id)
         throw new Error("This review changed while saving. Retry your changes.");
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
-      for (const key of reads)
-        if (!nextReads.has(key))
-          db.query("DELETE FROM review_comment_reads WHERE review_id=? AND receipt_key=?").run(
-            identity.id,
-            key,
-          );
-      addCommentReads(
+      for (const key of reads) if (!nextReads.has(key)) deleteCommentRead(db, identity.id, key);
+      insertCommentReads(
         db,
         identity.id,
         [...nextReads].filter((key) => !reads.includes(key)),
       );
       if (changed) {
-        db.query(
-          "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",
-        ).run(discussion.humanSequence, identity.id);
+        updateDiscussionVersion(db, identity.id, discussion.humanSequence);
         discussion.version++;
       }
     })();
@@ -354,6 +344,11 @@ export function saveThreadChanges(
   const store = new DiscussionThreads(db);
   for (const thread of after)
     if (!isDeepStrictEqual(previous.get(thread.id), thread)) store.save(review, thread);
+}
+
+/** Move `from`'s threads to `to` when two reviews merge, including general conversations and unanchored imports. */
+export function moveThreads(db: Database, from: ReviewId, to: ReviewId): void {
+  db.query("UPDATE review_threads SET review_id=? WHERE review_id=?").run(to, from);
 }
 
 /** Wake attached agents and browser streams only after durable discussion writes. */
@@ -580,16 +575,12 @@ function messageFromRow(row: MessageRow): ReviewMessage {
 
 /** One review's threads, read receipts, and version. */
 function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
-  const row = db
-    .query<{ discussion_version: number; human_sequence: number }, [string]>(
-      "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
-    )
-    .get(identity.id)!;
+  const row = queryDiscussionVersion(db, identity.id)!;
   return {
     identity,
-    version: row.discussion_version,
-    humanSequence: row.human_sequence,
+    version: row.version,
+    humanSequence: row.humanSequence,
     threads: new DiscussionThreads(db).get(identity.id),
-    commentReads: new ReviewStore(db).reads(identity.id),
+    commentReads: queryCommentReads(db, identity.id),
   };
 }

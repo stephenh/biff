@@ -1,4 +1,4 @@
-import { commentReadsByAlias } from "../../../src/server/reviews/reviewStore";
+import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
 import { GitHub } from "../../../src/server/github/github";

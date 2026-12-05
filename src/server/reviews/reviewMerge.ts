@@ -1,0 +1,51 @@
+import type { Storage } from "../database/storage";
+import type { ReviewId } from "../../shared/types";
+import { deleteReview, queryLinkCandidates, storeMergedReview } from "./reviewStore";
+import { storeMergedCommentReads } from "../discussions/commentReadStore";
+import { storeMergedDraft } from "../discussions/draftStore";
+import { moveThreads } from "../discussions/discussionThreads";
+import { moveActiveTime } from "../progress/activeTime";
+import { mergeLogicalHunks } from "../progress/logicalHunks";
+import { moveAgentSessions } from "../agentSessions/agentSessions";
+import { invalidateReconciliations } from "./reconciliation";
+
+/**
+ * Link each local review to the PR whose head is its bookmark tip, merging the PR's review into it.
+ *
+ * It runs inside the caller's transaction. `findOrCreateLocalReview` and `recordPullRequest` call
+ * it after they record new commits, so the merge commits or rolls back with those commits.
+ */
+export function linkReviews(storage: Storage): void {
+  const pairs = queryLinkCandidates(storage.db);
+  // Merge only one-to-one matches. If a local review matches two PRs, or a PR
+  // matches two local reviews, the evidence is ambiguous and nothing merges.
+  for (const pair of pairs) {
+    if (
+      pairs.filter((other) => other.local === pair.local).length !== 1 ||
+      pairs.filter((other) => other.remote === pair.remote).length !== 1
+    )
+      continue;
+    mergeReviews(storage, pair.remote, pair.local);
+  }
+}
+
+/**
+ * Move every row of the PR's review `from` onto the local review `to`, then delete `from`.
+ *
+ * Moved rows keep their IDs. When both reviews hold the same row, such as one commit or one read
+ * receipt, `to` keeps a single copy. A PR's review has no JJ changes, so there are none to move.
+ */
+function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
+  const db = storage.db;
+  storeMergedReview(db, from, to);
+  storeMergedCommentReads(db, from, to);
+  storeMergedDraft(db, from, to);
+  // General conversations and threads imported without an anchor move too.
+  moveThreads(db, from, to);
+  moveActiveTime(db, from, to);
+  mergeLogicalHunks(db, from, to);
+  moveAgentSessions(db, from, to);
+  deleteReview(db, from);
+  invalidateReconciliations(storage, from);
+  invalidateReconciliations(storage, to);
+}

@@ -1,7 +1,8 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
-import { findReview, recordPullRequest, findOrCreateReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {
   anchorComment,
   commentHunks,
@@ -352,7 +353,7 @@ export class ThreadSync {
     await this.storage.serialize("review", async () => {
       // Local linking can retire the captured identity while GitHub reads are pending.
       // Resolve the alias inside the write queue so the cursor follows the surviving review.
-      const identity = findReview(this.storage.db, alias)!;
+      const identity = queryReviewByAlias(this.storage.db, alias)!;
       this.storage.db
         .query(
           "INSERT INTO thread_attachment_heads VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base",

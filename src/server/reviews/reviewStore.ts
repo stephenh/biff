@@ -1,13 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
-import { createHash } from "node:crypto";
-import type { LocalReview } from "../../shared/types";
-import type { Storage } from "../database/storage";
-import { mergeLogicalHunks } from "../progress/logicalHunks";
-import { invalidateReconciliations } from "./reconciliation";
+import type { LocalReview, ReviewId } from "../../shared/types";
 import { reviewAlias } from "../../shared/reviewAlias";
-import type { PullEvent } from "../../shared/inbox/inbox";
-import { commentReadKey, isAutoReadAuthor } from "../../shared/discussions/commentActivity";
+import { queryCommentReads } from "../discussions/commentReadStore";
 
 export interface ReviewMetadata extends ReviewIdentity {
   id: ReviewId;
@@ -32,55 +27,52 @@ interface CommitRow {
   bookmark_tip_position: number | null;
   pr_head_position: number | null;
 }
-/**
- * A `reviews.id`: one logical review, which procedures look up once from the alias a request names.
- *
- * Branded so a caller cannot pass an alias such as `owner/name/12` where an ID belongs.
- */
-export type ReviewId = string & { readonly reviewId: unique symbol };
 
 /** A logical review whose `id` is a ReviewId. */
 export type StoredReview = ReviewIdentity & { id: ReviewId };
 
-/** Read a review's identity, linking evidence, and read receipts inside the caller's transaction. */
-export class ReviewStore {
-  constructor(private db: Database) {}
+/** The head and base that the last PR reconciliation recorded. */
+export interface ReconciledCursors {
+  prHead: string | null;
+  prBase: string | null;
+}
 
-  /** Reconstruct history in its original order, including tips outside the selected commit range. */
-  get(id: ReviewId): ReviewMetadata {
-    const row = this.db.query<ReviewRow, [string]>("SELECT * FROM reviews WHERE id=?").get(id)!;
-    const commits = this.db
-      .query<CommitRow, [string]>("SELECT * FROM review_commits WHERE review_id=?")
-      .all(id);
-    return {
-      ...storedReview(row),
-      discussionVersion: row.discussion_version,
-      commits: commitHistory(commits, "commit_position"),
-      bookmarkTips: commitHistory(commits, "bookmark_tip_position"),
-      prHeads: commitHistory(commits, "pr_head_position"),
-      changes: this.db
-        .query<{ change_id: string }, [string]>(
-          "SELECT change_id FROM review_changes WHERE review_id=? ORDER BY position",
-        )
-        .all(id)
-        .map((entry) => entry.change_id),
-      commentReads: this.reads(id),
-    };
-  }
+/** A review's discussion version, which clients compare to skip stale snapshots, and its latest human stamp. */
+export interface DiscussionVersion {
+  version: number;
+  humanSequence: number;
+}
 
-  /** Receipts remain valid even when their remote message has not been fetched or was deleted. */
-  reads(id: ReviewId): string[] {
-    return this.db
-      .query<{ receipt_key: string }, [string]>(
-        "SELECT receipt_key FROM review_comment_reads WHERE review_id=? ORDER BY position",
+/** A local review and a PR review that share an exact commit, so they may be one review. */
+export interface LinkCandidate {
+  local: ReviewId;
+  remote: ReviewId;
+}
+
+/** Reconstruct history in its original order, including tips outside the selected commit range. */
+export function queryReviewMetadata(db: Database, id: ReviewId): ReviewMetadata {
+  const row = db.query<ReviewRow, [string]>("SELECT * FROM reviews WHERE id=?").get(id)!;
+  const commits = db
+    .query<CommitRow, [string]>("SELECT * FROM review_commits WHERE review_id=?")
+    .all(id);
+  return {
+    ...storedReview(row),
+    discussionVersion: row.discussion_version,
+    commits: commitHistory(commits, "commit_position"),
+    bookmarkTips: commitHistory(commits, "bookmark_tip_position"),
+    prHeads: commitHistory(commits, "pr_head_position"),
+    changes: db
+      .query<{ change_id: string }, [string]>(
+        "SELECT change_id FROM review_changes WHERE review_id=? ORDER BY position",
       )
       .all(id)
-      .map((row) => row.receipt_key);
-  }
+      .map((entry) => entry.change_id),
+    commentReads: queryCommentReads(db, id),
+  };
 }
 
 /** The review an alias names, such as `owner/name/12`. Reads of absent aliases do not allocate rows. */
-export function findReview(db: Database, alias: string): StoredReview | undefined {
+export function queryReviewByAlias(db: Database, alias: string): StoredReview | undefined {
   const row = db
     .query<ReviewRow, [string]>(
       "SELECT reviews.* FROM review_aliases JOIN reviews ON reviews.id=review_aliases.review_id WHERE alias=?",
@@ -90,288 +82,249 @@ export function findReview(db: Database, alias: string): StoredReview | undefine
 }
 
 /** A review by its ID, if it still exists; linking a PR deletes the PR's review. */
-export function reviewById(db: Database, id: ReviewId): StoredReview | undefined {
+export function queryReviewById(db: Database, id: ReviewId): StoredReview | undefined {
   const row = db.query<ReviewRow, [string]>("SELECT * FROM reviews WHERE id=?").get(id);
   return row ? storedReview(row) : undefined;
 }
 
 /**
- * The review an alias names, creating it if there isn't one, inside the caller's transaction.
+ * The review an alias names, inserting the review and its alias if there isn't one.
  *
- * Creating writes two rows, the review and its alias. The caller's transaction makes a failure between
- * the two inserts roll back the review too, rather than leaving a review that no alias names. Callers
- * outside a transaction use `findOrCreateReview`, which also waits behind other review writes.
+ * Call it only inside a transaction. Inserting writes two rows, the review and its alias. If the
+ * second insert fails, the caller's transaction rolls back the first, so no review lacks an alias.
+ * `id` is the new review's ID, from `newReviewId`; an existing review keeps its own. Code outside a
+ * transaction calls `findOrCreateReview` in `reviews.ts`, which also waits behind other review
+ * writes and commits.
  */
-export function findOrCreateReviewInTransaction(
-  db: Database,
-  alias: string,
-  id?: string,
-): StoredReview {
-  const existing = findReview(db, alias);
+export function insertReviewIfMissing(db: Database, alias: string, id: string): StoredReview {
+  const existing = queryReviewByAlias(db, alias);
   if (existing) return existing;
-  id ??= newReviewId();
   db.query("INSERT INTO reviews (id) VALUES (?)").run(id);
   db.query("INSERT INTO review_aliases (alias,review_id) VALUES (?,?)").run(alias, id);
   return { id: id as ReviewId, closed: false };
 }
 
 /** The PR a review belongs to, such as `owner/name/12`, or undefined for a local-only review. */
-export function reviewPr(db: Database, reviewId: ReviewId): string | undefined {
+export function queryReviewPr(db: Database, reviewId: ReviewId): string | undefined {
   return (
     db.query<{ pr: string | null }, [string]>("SELECT pr FROM reviews WHERE id=?").get(reviewId)
       ?.pr ?? undefined
   );
 }
 
-/** Allocate a review ID independently of mutable bookmark names and remote URLs. */
-export function newReviewId(): ReviewId {
-  return createHash("sha256").update(crypto.randomUUID()).digest("hex") as ReviewId;
-}
-
-/** The review an alias names, creating it if there isn't one, after earlier admitted review writes have committed. */
-export function findOrCreateReview(storage: Storage, alias: string): Promise<StoredReview> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => findOrCreateReviewInTransaction(storage.db, alias))(),
-  );
-}
-
 /**
- * The review a bookmark snapshot belongs to, creating it if needed, and record the snapshot's commits and changes.
+ * Find or create the review a bookmark snapshot belongs to, and record its commits and changes.
  *
- * It follows JJ change/commit identities or Git branches while retaining old snapshot aliases.
+ * A JJ review follows its changes and commits, and a Git review follows its branch. Old snapshot
+ * aliases keep working. In JJ, reusing a bookmark name doesn't keep the review. The bookmark gets a
+ * new review, with ID `newId`, when its changes and commits share nothing with the old ones, or
+ * when the old review has ended. Linking to a PR happens afterwards, in `findOrCreateLocalReview`.
  *
- * In JJ, a reused bookmark alone is not continuity: disjoint change/commit histories or an ended
- * review create a new review. Only an observed bookmark tip can link to a PR, when its exact commit
- * is a PR head Biff has seen.
+ * It clears the old review's bookmark when the bookmark moves to a new review, inserts the new
+ * review and its alias, and upserts the bookmark's `local_reviews` row. Then it upserts the
+ * snapshot's commits, inserts its changes, and updates the review's bookmark.
  */
-export function findOrCreateLocalReview(
-  storage: Storage,
+export function storeLocalSnapshot(
+  db: Database,
   snapshot: LocalReview,
-  fresh = false,
-): Promise<StoredReview> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const db = storage.db;
-      const workspaceBookmark = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
-      const previous = db
-        .query<{ review_id: ReviewId }, [string]>(
-          "SELECT review_id FROM local_reviews WHERE workspace_bookmark=?",
-        )
-        .get(workspaceBookmark);
-      let review = previous ? new ReviewStore(db).get(previous.review_id) : undefined;
-      const commits = snapshot.revisions.map((revision) => revision.commit_id);
-      const changes = snapshot.revisions.map((revision) => revision.change_id);
-      // A Git branch has no JJ change identity. Its review lasts until explicitly reset or closed.
-      const unrelated =
-        snapshot.workspace.vcs !== "git" &&
-        review &&
-        changes.length > 0 &&
-        review.changes.length > 0 &&
-        !changes.some((id) => review!.changes.includes(id)) &&
-        !commits.some((id) => review!.commits.includes(id));
-      if (!review || fresh || review.closed || unrelated) {
-        if (review)
-          db.query("UPDATE reviews SET local_workspace=NULL,local_bookmark=NULL WHERE id=?").run(
-            review.id,
-          );
-        const id = newReviewId();
-        // Keep the historical local alias prefix for both backends so existing aliases stay valid.
-        review = {
-          ...findOrCreateReviewInTransaction(
-            db,
-            reviewAlias({ workspace: snapshot.workspace.id, id }),
-            id,
-          ),
-          commits: [],
-          changes: [],
-        };
-        db.query(
-          "INSERT INTO local_reviews (workspace_bookmark,review_id) VALUES (?,?) ON CONFLICT(workspace_bookmark) DO UPDATE SET review_id=excluded.review_id",
-        ).run(workspaceBookmark, id);
-      }
-      addCommits(db, review.id, "commit_position", commits);
-      // Range commits are not evidence of a bookmark tip, including unbookmarked agent extensions.
-      addCommits(db, review.id, "bookmark_tip_position", [
-        (snapshot.bookmarkTip ?? snapshot.tip ?? snapshot.selected).commit_id,
-      ]);
-      for (const change of changes)
-        db.query(`INSERT INTO review_changes (review_id,change_id,position)
+  fresh: boolean,
+  newId: ReviewId,
+): ReviewId {
+  const workspaceBookmark = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
+  const previous = db
+    .query<{ review_id: ReviewId }, [string]>(
+      "SELECT review_id FROM local_reviews WHERE workspace_bookmark=?",
+    )
+    .get(workspaceBookmark);
+  let review = previous ? queryReviewMetadata(db, previous.review_id) : undefined;
+  const commits = snapshot.revisions.map((revision) => revision.commit_id);
+  const changes = snapshot.revisions.map((revision) => revision.change_id);
+  // A Git branch has no JJ change identity. Its review lasts until explicitly reset or closed.
+  const unrelated =
+    snapshot.workspace.vcs !== "git" &&
+    review &&
+    changes.length > 0 &&
+    review.changes.length > 0 &&
+    !changes.some((id) => review!.changes.includes(id)) &&
+    !commits.some((id) => review!.commits.includes(id));
+  if (!review || fresh || review.closed || unrelated) {
+    if (review)
+      db.query("UPDATE reviews SET local_workspace=NULL,local_bookmark=NULL WHERE id=?").run(
+        review.id,
+      );
+    // Keep the historical local alias prefix for both backends so existing aliases stay valid.
+    review = {
+      ...insertReviewIfMissing(
+        db,
+        reviewAlias({ workspace: snapshot.workspace.id, id: newId }),
+        newId,
+      ),
+      commits: [],
+      changes: [],
+    };
+    db.query(
+      "INSERT INTO local_reviews (workspace_bookmark,review_id) VALUES (?,?) ON CONFLICT(workspace_bookmark) DO UPDATE SET review_id=excluded.review_id",
+    ).run(workspaceBookmark, newId);
+  }
+  addCommits(db, review.id, "commit_position", commits);
+  // Only the bookmark's tip counts as a bookmark tip. Other commits in the range don't, including
+  // commits an agent added above the bookmark without moving it.
+  addCommits(db, review.id, "bookmark_tip_position", [
+    (snapshot.bookmarkTip ?? snapshot.tip ?? snapshot.selected).commit_id,
+  ]);
+  for (const change of changes)
+    db.query(`INSERT INTO review_changes (review_id,change_id,position)
       SELECT ?,?,COALESCE(max(position)+1,0) FROM review_changes WHERE review_id=? ON CONFLICT(review_id,change_id) DO NOTHING`).run(
-          review.id,
-          change,
-          review.id,
-        );
-      db.query("UPDATE reviews SET local_workspace=?,local_bookmark=? WHERE id=?").run(
-        snapshot.workspace.id,
-        snapshot.bookmark || "",
-        review.id,
-      );
-      discoverLinks(storage);
-      return reviewById(db, review.id)!;
-    })(),
+      review.id,
+      change,
+      review.id,
+    );
+  db.query("UPDATE reviews SET local_workspace=?,local_bookmark=? WHERE id=?").run(
+    snapshot.workspace.id,
+    snapshot.bookmark || "",
+    review.id,
   );
-}
-
-/** Record PR history and redirect aliases atomically when an exact, unambiguous local match exists. */
-export function recordPullRequest(
-  storage: Storage,
-  pr: string,
-  commits: string[],
-  closed = false,
-  head?: string,
-): Promise<StoredReview> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const db = storage.db;
-      const review = findOrCreateReviewInTransaction(db, pr);
-      db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(
-        pr,
-        Number(closed),
-        review.id,
-      );
-      addCommits(db, review.id, "commit_position", commits);
-      if (head) addCommits(db, review.id, "pr_head_position", [head]);
-      discoverLinks(storage);
-      return findReview(db, pr)!;
-    })(),
-  );
+  return review.id;
 }
 
 /**
- * The review of a single commit, which an agent session on that commit keeps as its own.
+ * Record a PR's commits, and its head when known, on the PR's review.
  *
- * A bookmark's review comes from `findOrCreateLocalReview`; a single commit has none. Naming it like any local
- * review lets the browser show its discussion, and recording the commit lets comments on it pass
- * `requireReviewSnapshot`. A refreshed session passes its existing `id` to keep the same review.
+ * It inserts the review and its alias when they're missing, with ID `newId`, updates the review's
+ * PR and closed flag, and upserts the commits.
  */
-export function commitReview(
-  storage: Storage,
+export function storePullRequest(
+  db: Database,
+  pr: string,
+  newId: ReviewId,
+  commits: string[],
+  closed: boolean,
+  head?: string,
+): void {
+  const review = insertReviewIfMissing(db, pr, newId);
+  db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(
+    pr,
+    Number(closed),
+    review.id,
+  );
+  addCommits(db, review.id, "commit_position", commits);
+  if (head) addCommits(db, review.id, "pr_head_position", [head]);
+}
+
+/**
+ * Name a single commit's review like any local review, and record the commit.
+ *
+ * It inserts the review and its alias when they're missing, then upserts the commit.
+ */
+export function storeCommitReview(
+  db: Database,
   workspace: string,
   commitId: string,
-  id: ReviewId = newReviewId(),
-): Promise<ReviewId> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      findOrCreateReviewInTransaction(storage.db, reviewAlias({ workspace, id }), id);
-      addCommits(storage.db, id, "commit_position", [commitId]);
-      return id;
-    })(),
-  );
+  id: ReviewId,
+): void {
+  insertReviewIfMissing(db, reviewAlias({ workspace, id }), id);
+  addCommits(db, id, "commit_position", [commitId]);
+}
+
+/** Give a review its PR, unless it already has one. */
+export function updateReviewPr(db: Database, reviewId: ReviewId, pr: string): void {
+  db.query("UPDATE reviews SET pr=COALESCE(pr,?) WHERE id=?").run(pr, reviewId);
 }
 
 /** Closing a PR ends its review without changing old bookmark snapshot aliases. */
-export function closeReview(storage: Storage, reviewId: ReviewId): Promise<void> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      storage.db.query("UPDATE reviews SET closed=1 WHERE id=?").run(reviewId);
-    })(),
+export function updateReviewClosed(db: Database, reviewId: ReviewId): void {
+  db.query("UPDATE reviews SET closed=1 WHERE id=?").run(reviewId);
+}
+
+/** Whether the review an alias names has seen this commit in a snapshot. */
+export function queryHasSnapshotCommit(db: Database, alias: string, commitId: string): boolean {
+  return Boolean(
+    db
+      .query(
+        "SELECT id FROM review_commits WHERE review_id=? AND commit_sha=? AND commit_position IS NOT NULL",
+      )
+      .get(queryReviewByAlias(db, alias)?.id ?? "", commitId),
   );
 }
 
-/** Reject comment anchors from snapshots never observed for this review. */
-export function requireReviewSnapshot(
-  storage: Storage,
-  alias: string,
-  commitId: string,
-): Promise<void> {
-  return storage.serialize("review", async () => {
-    if (
-      !storage.db
-        .query(
-          "SELECT id FROM review_commits WHERE review_id=? AND commit_sha=? AND commit_position IS NOT NULL",
-        )
-        .get(findReview(storage.db, alias)?.id ?? "", commitId)
-    ) {
-      throw new Error("This snapshot does not belong to the review. Refresh before commenting.");
-    }
-  });
-}
-
-/** Add read receipts without rewriting unrelated review metadata or existing receipt identities. */
-export function addCommentReads(db: Database, review: ReviewId, keys: string[]): void {
-  for (const key of keys)
-    db.query(`INSERT INTO review_comment_reads (review_id,receipt_key,position)
-    SELECT ?,?,COALESCE(max(position)+1,0) FROM review_comment_reads WHERE review_id=? ON CONFLICT(review_id,receipt_key) DO NOTHING`).run(
-      review,
-      key,
-      review,
-    );
-}
-
-/**
- * Mark messages read, and return the review's receipts after the write.
- *
- * Receipts name individual messages, so new replies never inherit a thread's read state.
- */
-export function markCommentsRead(
-  storage: Storage,
-  reviewId: ReviewId,
-  keys: string[],
-): Promise<string[]> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      addCommentReads(storage.db, reviewId, keys);
-      return new ReviewStore(storage.db).reads(reviewId);
-    })(),
-  );
-}
-
-/** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate reviews for unseen PRs. */
-export function commentReadsByAlias(storage: Storage, alias: string): string[] {
-  const review = findReview(storage.db, alias);
-  return review ? new ReviewStore(storage.db).reads(review.id) : [];
-}
-
-/** Persist automatic acknowledgements through the same receipt store as explicit reads. */
-export async function autoReadComments(
-  storage: Storage,
-  pr: string,
-  events: PullEvent[],
-): Promise<void> {
-  const saved = new Set(commentReadsByAlias(storage, pr));
-  const keys = events
-    .filter((event) => isAutoReadAuthor(event.actor))
-    .map(commentReadKey)
-    .filter((key) => !saved.has(key));
-  if (keys.length)
-    await markCommentsRead(storage, (await findOrCreateReview(storage, pr)).id, keys);
-}
-
-/** Append observations without rewriting other commit roles or their synthetic IDs. */
-function addCommits(
+/** The review's discussion version and human stamp, or undefined before the review exists. */
+export function queryDiscussionVersion(
   db: Database,
-  review: ReviewId,
-  role: "commit_position" | "bookmark_tip_position" | "pr_head_position",
-  commits: string[],
+  reviewId: ReviewId,
+): DiscussionVersion | undefined {
+  const row = db
+    .query<{ discussion_version: number; human_sequence: number }, [string]>(
+      "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
+    )
+    .get(reviewId);
+  return row ? { version: row.discussion_version, humanSequence: row.human_sequence } : undefined;
+}
+
+/** Move the discussion version past every snapshot clients hold, and save the human stamp when given. */
+export function updateDiscussionVersion(
+  db: Database,
+  reviewId: ReviewId,
+  humanSequence?: number,
 ): void {
-  // A new commit gets the next position in this role: one past the review's highest,
-  // or 0 for the first. A commit the review already has keeps any position it holds
-  // in this role. I.e. recording head C after heads A and B (positions 0 and 1)
-  // gives C position 2.
-  for (const sha of commits)
-    db.query(`INSERT INTO review_commits (review_id,commit_sha,${role})
-    SELECT ?,?,COALESCE(max(${role})+1,0) FROM review_commits WHERE review_id=?
-    ON CONFLICT(review_id,commit_sha) DO UPDATE SET ${role}=COALESCE(review_commits.${role},excluded.${role})`).run(
-      review,
-      sha,
-      review,
+  if (humanSequence === undefined)
+    db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(reviewId);
+  else
+    db.query(
+      "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",
+    ).run(humanSequence, reviewId);
+}
+
+/** The PR head and base the last reconciliation recorded, or undefined when the review doesn't exist. */
+export function queryReconciledCursors(
+  db: Database,
+  reviewId: ReviewId,
+): ReconciledCursors | undefined {
+  const row = db
+    .query<{ pr_reconciled_head: string | null; pr_reconciled_base: string | null }, [string]>(
+      "SELECT pr_reconciled_head,pr_reconciled_base FROM reviews WHERE id=?",
+    )
+    .get(reviewId);
+  return row ? { prHead: row.pr_reconciled_head, prBase: row.pr_reconciled_base } : undefined;
+}
+
+/** Record the head a reconciliation ran at. A PR run also records its base, or clears it when it has none. */
+export function updateReconciledHead(
+  db: Database,
+  reviewId: ReviewId,
+  source: "local" | "pr",
+  head: string,
+  base?: string,
+): void {
+  if (source === "local")
+    db.query("UPDATE reviews SET local_reconciled_head=? WHERE id=?").run(head, reviewId);
+  else
+    db.query("UPDATE reviews SET pr_reconciled_head=?,pr_reconciled_base=? WHERE id=?").run(
+      head,
+      base ?? null,
+      reviewId,
     );
 }
 
+/** Forget both reconciled heads, so the next reconciliation of each source runs again. */
+export function updateReconciledHeadsCleared(db: Database, reviewId: ReviewId): void {
+  db.query("UPDATE reviews SET local_reconciled_head=NULL,pr_reconciled_head=NULL WHERE id=?").run(
+    reviewId,
+  );
+}
+
 /**
- * Match only mutually unique PR heads and bookmark tips before merging any identities.
+ * Find local and PR reviews that share an exact commit and may be one review.
  *
  * A PR with JJ change history was previously linked. Detaching its bookmark must not rediscover it
  * as an unrelated remote review. Query only linking evidence, never all review discussions.
  */
-function discoverLinks(storage: Storage): void {
-  const db = storage.db;
+export function queryLinkCandidates(db: Database): LinkCandidate[] {
   // Each pair joins a remote review `r` to a local review `l`:
   // - `r` has a PR, no workspace, is open, and has no JJ changes.
   // - `rh` is one of `r`'s PR heads; `lh` is a bookmark tip of `l` with the same SHA.
   // - `l` has a workspace, no PR yet, and is open.
-  const pairs = db
-    .query<{ local: ReviewId; remote: ReviewId }, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
+  return db
+    .query<LinkCandidate, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
     FROM reviews r JOIN review_commits rh ON rh.review_id=r.id AND rh.pr_head_position IS NOT NULL
     JOIN review_commits lh ON lh.bookmark_tip_position IS NOT NULL AND lh.commit_sha=rh.commit_sha
     JOIN reviews l ON l.id=lh.review_id
@@ -379,26 +332,17 @@ function discoverLinks(storage: Storage): void {
       AND NOT EXISTS (SELECT 1 FROM review_changes WHERE review_id=r.id)
       AND l.local_workspace IS NOT NULL AND l.pr IS NULL AND l.closed=0`)
     .all();
-  // Merge only one-to-one matches. If a local review matches two PRs, or a PR
-  // matches two local reviews, the evidence is ambiguous and nothing merges.
-  for (const pair of pairs) {
-    if (
-      pairs.filter((other) => other.local === pair.local).length !== 1 ||
-      pairs.filter((other) => other.remote === pair.remote).length !== 1
-    )
-      continue;
-    mergeReviews(storage, pair.remote, pair.local);
-  }
 }
 
 /**
- * Move dependent entities before deleting the PR's review; surviving rows retain their IDs.
+ * Move `from`'s PR, discussion version, commits, aliases and local bookmarks onto `to`.
  *
- * Only duplicate domain keys collapse. A remote candidate has no JJ changes, so its commit roles,
- * read receipts, draft state, and threads are the children that need transferring.
+ * It updates `to`'s PR and versions from `from`, and updates `from`'s commits to belong to `to`.
+ * When both reviews have the same commit, it updates `to`'s row and deletes `from`'s instead. Then
+ * it updates `from`'s aliases and local bookmarks to point at `to`. Moved rows keep their IDs.
+ * `reviewMerge.ts` moves the other stores' rows, then deletes `from` with `deleteReview`.
  */
-function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
-  const db = storage.db;
+export function storeMergedReview(db: Database, from: ReviewId, to: ReviewId): void {
   // `to` takes over `from`'s PR. Its discussion version moves past both reviews'
   // versions, so clients reload the merged discussion. I.e. versions 3 and 7 become 8.
   // `human_sequence` keeps the later of the two reviews' stamps.
@@ -446,35 +390,34 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
         "UPDATE review_commits SET review_id=?,commit_position=?,bookmark_tip_position=?,pr_head_position=? WHERE id=?",
       ).run(to, ...positions, row.id);
   }
-  // Read receipts: drop `from`'s receipts that `to` already has, then move the rest
-  // after `to`'s highest position, the same way as commit positions.
-  db.query(
-    `DELETE FROM review_comment_reads WHERE review_id=? AND receipt_key IN (SELECT receipt_key FROM review_comment_reads WHERE review_id=?)`,
-  ).run(from, to);
-  db.query(
-    `UPDATE review_comment_reads SET review_id=?,position=position+(SELECT COALESCE(max(position)+1,0) FROM review_comment_reads WHERE review_id=?) WHERE review_id=?`,
-  ).run(to, to, from);
-  // When both reviews have a draft, `from`'s replaces `to`'s. When only `to` has
-  // one, nothing is inserted and it stays. Draft receipts are a union.
-  db.query(`INSERT INTO review_draft_state (review_id,version,body,commit_id) SELECT ?,version,body,commit_id FROM review_draft_state WHERE review_id=?
-    ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(
-    to,
-    from,
-  );
-  db.query(
-    `INSERT INTO review_draft_receipts (review_id,kind,token) SELECT ?,kind,token FROM review_draft_receipts WHERE review_id=? ON CONFLICT DO NOTHING`,
-  ).run(to, from);
-  // General conversations and unanchored imports also belong to the surviving review.
-  db.query("UPDATE review_threads SET review_id=? WHERE review_id=?").run(to, from);
-  // Segment IDs are globally unique, so time moves without deduplication.
-  db.query("UPDATE review_active_time SET review_id=? WHERE review_id=?").run(to, from);
-  mergeLogicalHunks(db, from, to);
   db.query("UPDATE review_aliases SET review_id=? WHERE review_id=?").run(to, from);
   db.query("UPDATE local_reviews SET review_id=? WHERE review_id=?").run(to, from);
-  db.query("UPDATE agent_sessions SET review_id=? WHERE review_id=?").run(to, from);
-  db.query("DELETE FROM reviews WHERE id=?").run(from);
-  invalidateReconciliations(storage, from);
-  invalidateReconciliations(storage, to);
+}
+
+/** Delete a review whose rows have all moved to another review. */
+export function deleteReview(db: Database, reviewId: ReviewId): void {
+  db.query("DELETE FROM reviews WHERE id=?").run(reviewId);
+}
+
+/** Record commits in one role, such as PR heads. Each commit's row keeps its ID and other roles. */
+function addCommits(
+  db: Database,
+  review: ReviewId,
+  role: "commit_position" | "bookmark_tip_position" | "pr_head_position",
+  commits: string[],
+): void {
+  // A new commit gets the next position in this role: one past the review's highest,
+  // or 0 for the first. A commit the review already has keeps any position it holds
+  // in this role. I.e. recording head C after heads A and B (positions 0 and 1)
+  // gives C position 2.
+  for (const sha of commits)
+    db.query(`INSERT INTO review_commits (review_id,commit_sha,${role})
+    SELECT ?,?,COALESCE(max(${role})+1,0) FROM review_commits WHERE review_id=?
+    ON CONFLICT(review_id,commit_sha) DO UPDATE SET ${role}=COALESCE(review_commits.${role},excluded.${role})`).run(
+      review,
+      sha,
+      review,
+    );
 }
 
 /** A bookmark tip can be outside a selected range, so membership cannot be inferred from another role. */

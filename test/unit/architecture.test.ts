@@ -52,21 +52,11 @@ const owners: Record<string, string> = {
  */
 const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
   "src/server/discussions/discussionThreads.ts": {
-    write: [
-      "review_comment_reads",
-      "review_messages",
-      "review_threads",
-      "reviews",
-      "thread_anchors",
-      "thread_attachments",
-    ],
+    write: ["review_messages", "review_threads", "thread_anchors", "thread_attachments"],
     read: ["logical_hunks"],
   },
   "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
-  "src/server/discussions/reviewDrafts.ts": {
-    write: ["review_draft_receipts", "review_draft_state", "reviews"],
-    read: ["review_threads", "thread_attachment_heads"],
-  },
+  "src/server/discussions/reviewDrafts.ts": { read: ["review_threads", "thread_attachment_heads"] },
   "src/server/discussions/threadSync.ts": {
     write: ["thread_attachment_heads"],
     read: ["logical_hunks", "pr_user_state"],
@@ -82,23 +72,17 @@ const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
       "prs",
     ],
   },
-  "src/server/inbox/reviewChanges.ts": {
-    write: ["logical_hunks", "pr_reviews", "pr_user_state"],
-    read: ["reviews"],
-  },
+  "src/server/inbox/reviewChanges.ts": { write: ["logical_hunks", "pr_reviews", "pr_user_state"] },
   "src/server/progress/followUps.ts": {
     write: ["logical_hunks", "review_threads", "thread_anchors"],
     read: ["review_messages", "thread_attachments"],
   },
   "src/server/progress/hunkHistory.ts": { write: ["logical_hunk_observations", "logical_hunks"] },
   "src/server/progress/logicalHunks.ts": {
-    write: ["logical_hunk_observations", "logical_hunks", "reviews", "thread_anchors"],
+    write: ["logical_hunk_observations", "logical_hunks", "thread_anchors"],
     read: ["pr_user_state"],
   },
-  "src/server/progress/sinceReview.ts": {
-    write: ["logical_hunks", "pr_reviews"],
-    read: ["reviews"],
-  },
+  "src/server/progress/sinceReview.ts": { write: ["logical_hunks", "pr_reviews"] },
   "src/server/pullRequests/prActivity.ts": {
     write: [
       "pr_reviews",
@@ -106,31 +90,17 @@ const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
       "repositories",
       "review_messages",
       "review_threads",
-      "reviews",
       "thread_anchors",
     ],
     read: ["pr_user_state", "thread_attachments"],
   },
   "src/server/pullRequests/pullRequestReads.ts": { write: ["prs"] },
   "src/server/pullRequests/repositoryUsers.ts": { write: ["repositories", "repository_users"] },
-  "src/server/reviews/reviewStore.ts": {
-    write: [
-      "agent_sessions",
-      "review_active_time",
-      "review_comment_reads",
-      "review_draft_receipts",
-      "review_draft_state",
-      "review_threads",
-    ],
-  },
-  "src/server/trpc/init.ts": { read: ["reviews"] },
   "src/server/workspaces/workspaces.ts": { write: ["workspaces"] },
 };
 
 /** Today's imports across the client, server and shared boundaries. Delete entries as they go. */
-const allowedImports: ImportSite[] = [
-  { file: "src/shared/reviewSession.ts", imports: "src/server/reviews/reviewStore" },
-];
+const allowedImports: ImportSite[] = [];
 
 const root = normalize(join(import.meta.dir, "../.."));
 
@@ -166,6 +136,23 @@ describe("architecture", () => {
     const found = sqlSites().map(describeSql);
     // Then every allowlist entry is still real, so the list can only shrink
     expect(allowed.filter((site) => !found.includes(site)).map(stale)).toEqual([]);
+  });
+
+  test("every function a store exports starts with the kind of SQL it runs", () => {
+    // Given every function that a `*Store.ts` module exports
+    const exported = sourceFiles("src/server")
+      .filter((file) => file.endsWith("Store.ts"))
+      .flatMap((file) =>
+        [...readFileSync(join(root, file), "utf8").matchAll(/^export function (\w+)/gm)].map(
+          (match) => `${file} exports ${match[1]}`,
+        ),
+      );
+    // When we check each name's prefix
+    const misnamed = exported.filter(
+      (site) => !/ exports (query|insert|update|upsert|delete|store)[A-Z]/.test(site),
+    );
+    // Then every name says whether it reads, inserts, updates, upserts, deletes or does several
+    expect(misnamed).toEqual([]);
   });
 
   test("the client imports only types from the server, and shared imports neither", () => {

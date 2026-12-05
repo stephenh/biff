@@ -11,7 +11,7 @@ import type { GitHub } from "../github/github";
 import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
 import { captureHunkTexts } from "../../shared/diffs/hunkText";
 import { needsHunkHistory } from "./hunkHistory";
-import { findReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
 /**
@@ -31,7 +31,7 @@ export async function recordPrHunks(
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
   if (review.commit !== "all") return false;
-  const reviewId = findReview(storage.db, pr)?.id;
+  const reviewId = queryReviewByAlias(storage.db, pr)?.id;
   if (!reviewId) return false;
   if (
     !needsPrComparison(storage, reviewId, head, base) &&

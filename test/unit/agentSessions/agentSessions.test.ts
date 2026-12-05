@@ -12,7 +12,7 @@ import {
   editOrDeleteInDiscussion,
   replyToThread,
 } from "../../../src/server/discussions/discussionActions";
-import { commitReview } from "../../../src/server/reviews/reviewStore";
+import { commitReview } from "../../../src/server/reviews/reviews";
 import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviewAlias";
 import type { LocalReview } from "../../../src/shared/types";

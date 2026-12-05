@@ -1,6 +1,8 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import { findReview, findOrCreateReview, type ReviewId } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { findOrCreateReview } from "../reviews/reviews";
+import type { ReviewId } from "../../shared/types";
 import { reviewAlias } from "../../shared/reviewAlias";
 import type { ApiContext, ProcedureContext } from "./init";
 
@@ -88,7 +90,7 @@ export async function findAliasReviewId(
 ): Promise<ReviewId | undefined> {
   // Serialize behind admitted writes, so a review created by an earlier request is visible.
   const review = await ctx.services.storage.serialize("review", async () =>
-    findReview(ctx.services.storage.db, alias),
+    queryReviewByAlias(ctx.services.storage.db, alias),
   );
   if (review) ctx.resolvedReviews.add(review.id);
   return review?.id;

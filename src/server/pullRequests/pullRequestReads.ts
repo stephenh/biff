@@ -15,11 +15,11 @@ import {
   observeReviewChanges,
   reviewChangesStatus,
 } from "../inbox/reviewChanges";
-import { autoReadComments } from "../reviews/reviewStore";
+import { autoReadComments } from "../discussions/commentReads";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { reconcileFollowUpThreads } from "../progress/followUps";
 import { invalidateSinceReview } from "../progress/sinceReview";
-import { findReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 
@@ -173,7 +173,7 @@ export class PullRequestReads {
         );
         registerReviewChanges(db, alias, viewer);
         observeReviewChanges(db, alias, viewer);
-        const review = findReview(db, alias);
+        const review = queryReviewByAlias(db, alias);
         if (review) invalidateSinceReview(db, review.id, viewer);
       })();
       return true;
@@ -186,7 +186,7 @@ export class PullRequestReads {
         await this.github.threadSync.refresh(repo, number);
       }
       await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
-      const review = findReview(db, alias);
+      const review = queryReviewByAlias(db, alias);
       if (review)
         await reconcileFollowUpThreads(
           this.storage,

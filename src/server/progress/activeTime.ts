@@ -1,5 +1,6 @@
+import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { ReviewId } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
 import {
   summarizeActiveTime,
   type ActiveTimeSegment,
@@ -28,6 +29,11 @@ export function recordActiveTime(
       return activeTimeSummary(storage, reviewId);
     })(),
   );
+}
+
+/** Move `from`'s reading time to `to` when two reviews merge. Segment IDs are globally unique, so time moves without deduplication. */
+export function moveActiveTime(db: Database, from: ReviewId, to: ReviewId): void {
+  db.query("UPDATE review_active_time SET review_id=? WHERE review_id=?").run(to, from);
 }
 
 /** Total reading time for one review, summarized from every stored segment. */

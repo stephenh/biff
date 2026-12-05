@@ -5,7 +5,7 @@ import type { ReviewMetadata } from "../../src/server/reviews/reviewStore";
  * Write a review's rows directly, so a test can start from saved history without running the linking it covers.
  *
  * Production code never writes a whole review at once. It records commits, heads, and receipts as it
- * observes them. This replaces each collection's membership, as `ReviewStore.get` reads it back.
+ * observes them. This replaces each collection's membership, as `queryReviewMetadata` reads it back.
  */
 export function seedReview(db: Database, review: ReviewMetadata): void {
   db.query(`INSERT INTO reviews (id,pr,local_workspace,local_bookmark,closed,discussion_version) VALUES (?,?,?,?,?,?)

@@ -1,6 +1,13 @@
 import type { ReviewIdentity } from "./progress/hunkProgress";
 import type { HunkIdentity } from "./diffs/hunkIdentity";
 
+/**
+ * A `reviews.id`: one logical review, which procedures look up once from the alias a request names.
+ *
+ * Branded so a caller cannot pass an alias such as `owner/name/12` where an ID belongs.
+ */
+export type ReviewId = string & { readonly reviewId: unique symbol };
+
 export interface WorkingCopy {
   id: string;
   name: string;

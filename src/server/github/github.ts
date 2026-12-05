@@ -1,4 +1,5 @@
-import { findReview, findOrCreateReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { findOrCreateReview } from "../reviews/reviews";
 import type {
   Commit,
   Conversation,
@@ -406,7 +407,7 @@ export class GitHub {
       const source = pulls.find((entry) => entry.number === pr.number)!;
       if (!source.head.sha || !source.base.sha) continue;
       // A stacked PR nobody has opened in Biff has no review, and so no progress.
-      const review = findReview(this.storage.db, prAlias(repo, pr.number));
+      const review = queryReviewByAlias(this.storage.db, prAlias(repo, pr.number));
       const progress =
         review && prHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
       if (progress) pr.progress = progress;

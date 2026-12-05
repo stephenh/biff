@@ -2,7 +2,7 @@ import type { Storage } from "../database/storage";
 import type { GitHub } from "../github/github";
 import type { Workspaces } from "../workspaces/workspaces";
 import type { LocalReview } from "../../shared/types";
-import { findOrCreateLocalReview, closeReview } from "./reviewStore";
+import { findOrCreateLocalReview, closeReview } from "./reviews";
 import {
   beginHunkReconciliation,
   parsePatchHunks,

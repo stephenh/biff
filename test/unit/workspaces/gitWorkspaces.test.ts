@@ -5,7 +5,7 @@ import { Workspaces } from "../../../src/server/workspaces/workspaces";
 import { Storage } from "../../../src/server/database/storage";
 import { runCommand } from "../../../src/server/daemon/commands";
 import { parseInput } from "../../../src/client/viewer/patches";
-import { findOrCreateLocalReview } from "../../../src/server/reviews/reviewStore";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/reviews";
 import { createApi } from "../../../src/server/daemon/api";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { createCaller } from "../../../src/server/trpc/router";

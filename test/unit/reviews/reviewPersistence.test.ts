@@ -1,11 +1,8 @@
 import type { ReviewIdentity } from "../../../src/shared/progress/hunkProgress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import {
-  recordPullRequest,
-  findOrCreateReview,
-  type ReviewId,
-} from "../../../src/server/reviews/reviewStore";
+import { recordPullRequest, findOrCreateReview } from "../../../src/server/reviews/reviews";
+import type { ReviewId } from "../../../src/shared/types";
 import {
   readDiscussion,
   updateDiscussion,

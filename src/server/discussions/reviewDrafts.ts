@@ -1,25 +1,15 @@
-import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { ReviewDraft } from "../../shared/types";
+import type { ReviewDraft, ReviewId } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { ReviewId } from "../reviews/reviewStore";
+import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
-
-interface DraftState {
-  version: number;
-  body: string;
-  commitId: string;
-}
-
-/** Read only the summary and edit version belonging to this review. */
-function readDraftState(db: Database, review: ReviewId): DraftState | undefined {
-  const row = db
-    .query<{ version: number; body: string; commit_id: string }, [string]>(
-      "SELECT version,body,commit_id FROM review_draft_state WHERE review_id=?",
-    )
-    .get(review);
-  return row ? { version: row.version, body: row.body, commitId: row.commit_id } : undefined;
-}
+import {
+  insertPublicationReceipt,
+  updateSentSummaryCleared,
+  queryDraftState,
+  upsertDraftState,
+  type DraftState,
+} from "./draftStore";
 
 /** Review comments remain canonical threads; summary state belongs to the review, not its head. */
 export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<ReviewDraft> {
@@ -33,7 +23,7 @@ export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<R
       return {
         ...draftOf(
           new DiscussionThreads(storage.db).get(reviewId),
-          readDraftState(storage.db, reviewId),
+          queryDraftState(storage.db, reviewId),
         ),
         ...(comparison ? { currentHead: comparison.head, currentBase: comparison.base } : {}),
       };
@@ -60,7 +50,7 @@ export async function saveReviewDraft(
   const result = await storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const current = readDraftState(db, reviewId) ?? {
+      const current = queryDraftState(db, reviewId) ?? {
         version: 0,
         body: "",
         commitId: draft.commitId,
@@ -98,16 +88,8 @@ export async function saveReviewDraft(
         ? current
         : { version: draft.version ?? 0, body: draft.body, commitId: draft.commitId };
       saveThreadChanges(db, reviewId, before, threads);
-      db.query(`INSERT INTO review_draft_state (review_id,version,body,commit_id) VALUES (?,?,?,?)
-      ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(
-        reviewId,
-        next.version,
-        next.body,
-        next.commitId,
-      );
-      db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(
-        reviewId,
-      );
+      upsertDraftState(db, reviewId, next);
+      updateDiscussionVersion(db, reviewId);
       changed = true;
       return draftOf(threads, next);
     })(),
@@ -133,17 +115,9 @@ export async function acknowledgeReview(
   await storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      if (publicationId !== undefined) {
-        const inserted = db
-          .query(
-            "INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'publication',?) ON CONFLICT DO NOTHING",
-          )
-          .run(reviewId, String(publicationId));
-        if (!inserted.changes) return;
-      }
-      db.query(
-        "UPDATE review_draft_state SET body=CASE WHEN body=? THEN '' ELSE body END WHERE review_id=?",
-      ).run(sent.body, reviewId);
+      if (publicationId !== undefined && !insertPublicationReceipt(db, reviewId, publicationId))
+        return;
+      updateSentSummaryCleared(db, reviewId, sent.body);
       const before = new DiscussionThreads(db).get(reviewId);
       const threads = structuredClone(before);
       for (const comment of sent.comments) {
@@ -153,9 +127,7 @@ export async function acknowledgeReview(
         thread.discarded = true;
       }
       saveThreadChanges(db, reviewId, before, threads);
-      db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(
-        reviewId,
-      );
+      updateDiscussionVersion(db, reviewId);
       changed = true;
     })(),
   );

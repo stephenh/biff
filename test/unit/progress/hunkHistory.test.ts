@@ -7,7 +7,8 @@ import {
   mergeLogicalHunks,
 } from "../../../src/server/progress/logicalHunks";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
-import { findReview, recordPullRequest } from "../../../src/server/reviews/reviewStore";
+import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
+import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import {
   backfillHunkHistory,
   readHunkHistory,
@@ -225,8 +226,8 @@ describe("hunkHistory", () => {
     // When the reviews merge
     mergeLogicalHunks(
       storage.db,
-      findReview(storage.db, other)!.id,
-      findReview(storage.db, scope)!.id,
+      queryReviewByAlias(storage.db, other)!.id,
+      queryReviewByAlias(storage.db, scope)!.id,
     );
     // Then neither observation is lost with the retired hunk row
     expect(

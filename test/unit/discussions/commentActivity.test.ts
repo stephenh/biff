@@ -1,5 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { markCommentsRead, commentReadsByAlias } from "../../../src/server/reviews/reviewStore";
+import {
+  markCommentsRead,
+  commentReadsByAlias,
+} from "../../../src/server/discussions/commentReads";
 import { describe, expect, it } from "bun:test";
 import {
   conversationActivity,
@@ -7,7 +10,7 @@ import {
   commentReadKey,
   isAutoReadAuthor,
 } from "../../../src/shared/discussions/commentActivity";
-import { autoReadComments } from "../../../src/server/reviews/reviewStore";
+import { autoReadComments } from "../../../src/server/discussions/commentReads";
 import { Storage } from "../../../src/server/database/storage";
 import type { Conversation } from "../../../src/shared/types";
 import { GitHub } from "../../../src/server/github/github";

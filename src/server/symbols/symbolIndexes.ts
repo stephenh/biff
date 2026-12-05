@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewSymbol, SymbolFile, SymbolIndex } from "../../shared/symbols";
 import { runCommand } from "../daemon/commands";
-import { findReview, findOrCreateReview } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { findOrCreateReview } from "../reviews/reviews";
 import type { Storage } from "../database/storage";
 
 export interface SymbolSource {
@@ -121,7 +122,7 @@ export class SymbolIndexes {
     await findOrCreateReview(this.storage, source.alias);
     for (const file of source.files) {
       try {
-        let review = findReview(this.storage.db, source.alias)!;
+        let review = queryReviewByAlias(this.storage.db, source.alias)!;
         const cached = this.storage.db
           .query<
             CachedIndex,
@@ -134,7 +135,7 @@ export class SymbolIndexes {
         else {
           const contents = await source.load(file);
           symbols = await outlineSymbols(file, contents);
-          review = findReview(this.storage.db, source.alias)!;
+          review = queryReviewByAlias(this.storage.db, source.alias)!;
           this.storage.db
             .query(`INSERT INTO symbol_indexes (review_id,revision,path,old_path,indexer_version,symbols_json)
             VALUES (?,?,?,?,?,?) ON CONFLICT(review_id,revision,path,old_path,indexer_version)

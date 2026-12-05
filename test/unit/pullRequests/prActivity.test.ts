@@ -1,5 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { markCommentsRead } from "../../../src/server/reviews/reviewStore";
+import { markCommentsRead } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { PrActivity } from "../../../src/server/pullRequests/prActivity";

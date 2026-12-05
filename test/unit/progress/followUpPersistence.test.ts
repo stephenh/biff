@@ -1,7 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { updateDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { followUpHunk, followUpThread, followUps } from "../../../src/server/progress/followUps";
-import { markCommentsRead, type ReviewId } from "../../../src/server/reviews/reviewStore";
+import { markCommentsRead } from "../../../src/server/discussions/commentReads";
+import type { ReviewId } from "../../../src/shared/types";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";

@@ -2,8 +2,8 @@ import { reviewIdFor } from "../../support/reviewIds";
 import {
   commentReadsByAlias,
   markCommentsRead,
-  findOrCreateReview,
-} from "../../../src/server/reviews/reviewStore";
+} from "../../../src/server/discussions/commentReads";
+import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import {
   editVersion,
   humanChange,
