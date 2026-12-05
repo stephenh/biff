@@ -10,10 +10,10 @@ export interface SearchLine extends ReviewLine {
 export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFiles): SearchLine[] {
   const rows: SearchLine[] = [];
   const visible = new Set<number>();
-  for (const hunk of file.hunks) {
-    let oldLine = hunk.deletionStart;
-    let newLine = hunk.additionStart;
-    for (const content of hunk.hunkContent) {
+  for (const section of file.hunks) {
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         for (let offset = 0; offset < content.lines; offset++) {
           visible.add(newLine);

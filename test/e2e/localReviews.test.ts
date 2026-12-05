@@ -441,7 +441,7 @@ describe("localReviews", () => {
     }
   });
 
-  test("reviewing a local file persists all of its blocks across reload", async () => {
+  test("reviewing a local file persists all of its hunks across reload", async () => {
     // Given a local review with an unreviewed file
     await startReview(review.snapshot.workspace.id);
     const page = await browser.newPage();
@@ -457,7 +457,7 @@ describe("localReviews", () => {
       );
       await page.reload();
 
-      // Then every block remains reviewed
+      // Then every hunk remains reviewed
       await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
         "aria-valuetext",
         "1 of 1 changes reviewed",
@@ -467,8 +467,8 @@ describe("localReviews", () => {
     }
   });
 
-  test("unmarking a reviewed file clears its block approvals", async () => {
-    // Given a file completed through its individual block
+  test("unmarking a reviewed file clears its hunk approvals", async () => {
+    // Given a file completed through its individual hunk
     await startReview(review.snapshot.workspace.id);
     const page = await browser.newPage();
     try {
@@ -484,7 +484,7 @@ describe("localReviews", () => {
       // When the file is marked unreviewed
       await page.getByRole("button", { name: "File reviewed" }).click();
 
-      // Then its blocks need review again
+      // Then its hunks need review again
       await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
         "aria-valuetext",
         "0 of 1 changes reviewed",

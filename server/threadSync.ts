@@ -250,7 +250,7 @@ export class ThreadSync {
     const previous = review
       ? this.storage.db
           .query<{ head: string; base: string }, [string]>(
-            "SELECT head,base FROM thread_comparisons WHERE review_id=?",
+            "SELECT head,base FROM thread_attachment_heads WHERE review_id=?",
           )
           .get(review.id)
       : undefined;
@@ -355,7 +355,7 @@ export class ThreadSync {
       const identity = findReview(this.storage.db, alias)!;
       this.storage.db
         .query(
-          "INSERT INTO thread_comparisons VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base",
+          "INSERT INTO thread_attachment_heads VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base",
         )
         .run(identity.id, pr.head.sha, pr.base.sha);
     });

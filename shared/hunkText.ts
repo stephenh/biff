@@ -1,6 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ChangeBlock } from "./changeProgress";
-import type { ChangeIdentity } from "./progress";
+import type { RenderedHunk, HunkIdentity } from "./hunkIdentity";
 
 export interface HunkText {
   diffText: string;
@@ -8,25 +7,25 @@ export interface HunkText {
   newLine: number;
 }
 
-/** Extract stable change bodies once; positional headers belong to individual observations. */
+/** Extract stable hunk bodies once; positional headers belong to individual observations. */
 export function captureHunkTexts(
   files: FileDiffMetadata[],
-  blocks: ChangeBlock[],
-  metadata: ChangeIdentity[] = [],
-): Map<ChangeIdentity, HunkText> {
-  const result = new Map<ChangeIdentity, HunkText>();
-  const byRow = new Map(blocks.map((block) => [`${block.fileIndex}:${block.start}`, block]));
+  hunks: RenderedHunk[],
+  metadata: HunkIdentity[] = [],
+): Map<HunkIdentity, HunkText> {
+  const result = new Map<HunkIdentity, HunkText>();
+  const byRow = new Map(hunks.map((hunk) => [`${hunk.fileIndex}:${hunk.start}`, hunk]));
   for (const [index, file] of files.entries()) {
-    for (const hunk of file.hunks) {
-      let row = hunk.unifiedLineStart;
-      for (const content of hunk.hunkContent) {
+    for (const section of file.hunks) {
+      let row = section.unifiedLineStart;
+      for (const content of section.hunkContent) {
         if (content.type === "context") {
           row += content.lines;
           continue;
         }
-        const block = byRow.get(`${index}:${row}`);
-        if (block)
-          result.set(block, {
+        const hunk = byRow.get(`${index}:${row}`);
+        if (hunk)
+          result.set(hunk, {
             diffText: [
               ...file.deletionLines
                 .slice(content.deletionLineIndex, content.deletionLineIndex + content.deletions)
@@ -37,19 +36,19 @@ export function captureHunkTexts(
             ].join(""),
             // A unified-diff header names the line *before* a side that has no lines.
             // I.e. inserting after old line 10 is `@@ -10,0 +11,2 @@`, not `-11,0`.
-            // `block.oldLine` is the next old line (11 here), so a block without
-            // deletions steps back one. Keep it when the block has deletions, or
-            // when the whole hunk has none: Pierre then copied the header's start,
+            // `hunk.oldLine` is the next old line (11 here), so a hunk without
+            // deletions steps back one. Keep it when the hunk has deletions, or
+            // when the whole @@ section has none: Pierre then copied the header's start,
             // which already follows this rule (0 for a new file). The max keeps
             // an insertion above line 1 at 0. `newLine` follows the same rule.
             oldLine:
-              content.deletions || hunk.deletionCount === 0
-                ? block.oldLine
-                : Math.max(0, block.oldLine - 1),
+              content.deletions || section.deletionCount === 0
+                ? hunk.oldLine
+                : Math.max(0, hunk.oldLine - 1),
             newLine:
-              content.additions || hunk.additionCount === 0
-                ? block.newLine
-                : Math.max(0, block.newLine - 1),
+              content.additions || section.additionCount === 0
+                ? hunk.newLine
+                : Math.max(0, hunk.newLine - 1),
           });
         row += content.deletions + content.additions;
       }

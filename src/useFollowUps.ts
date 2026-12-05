@@ -1,6 +1,5 @@
 import type { FollowUp } from "../shared/followUps";
-import type { ChangeIdentity } from "../shared/progress";
-import { matchesChange } from "../shared/progress";
+import { matchesHunk, type HunkIdentity } from "../shared/hunkIdentity";
 import { useResource, resourceLabel } from "./api";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
@@ -42,18 +41,18 @@ export function useFollowUps(review?: ReviewRef) {
     );
   }
 
-  function hasHunk(block: ChangeIdentity) {
-    return (saved ?? []).some((item) => item.type === "hunk" && matchesChange(item, block));
+  function hasHunk(hunk: HunkIdentity) {
+    return (saved ?? []).some((item) => item.type === "hunk" && matchesHunk(item, hunk));
   }
   function hasThread(id: string) {
     return (saved ?? []).some(
       (item) => item.type === "thread" && (item.id === id || `github:${item.githubId}` === id),
     );
   }
-  function hunk(block: ChangeIdentity, head: string, enabled: boolean) {
+  function hunk(identity: HunkIdentity, head: string, enabled: boolean) {
     save(
-      { enabled, target: { type: "hunk", identity: block, head } },
-      `${enabled ? "Follow up" : "Clear follow-up"} · ${block.path}`,
+      { enabled, target: { type: "hunk", identity, head } },
+      `${enabled ? "Follow up" : "Clear follow-up"} · ${identity.path}`,
     );
   }
   function thread(id: string, enabled: boolean) {
@@ -93,7 +92,7 @@ function flagged(items: FollowUp[], write: FollowUpWrite, review: ReviewRef): Fo
     return write.enabled ? items : others;
   }
   const others = items.filter(
-    (item) => item.type !== "hunk" || !matchesChange(item, target.identity),
+    (item) => item.type !== "hunk" || !matchesHunk(item, target.identity),
   );
   if (!write.enabled) return others;
   const { path, hash, oldLine, newLine, duplicate } = target.identity;

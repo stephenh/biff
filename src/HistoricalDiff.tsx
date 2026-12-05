@@ -6,7 +6,7 @@ import { useResource, resourceLabel } from "./api";
 import { ActivityStatus } from "./ActivityStatus";
 import { ModalHeader } from "./ModalHeader";
 import { parseInput } from "./patches";
-import { closestChangeLine, lineLocation } from "./navigation";
+import { closestHunkLine, lineLocation } from "./navigation";
 import { groupHunkHistory, type HunkHistory, type HunkHistoryGroup } from "../shared/hunkHistory";
 import { renderHunkTexts } from "../shared/hunkText";
 import { diffHighlightOptions } from "./config";
@@ -140,7 +140,7 @@ function HistoricalGroup(props: {
   const file = parsed.file;
   const location =
     file &&
-    closestChangeLine(
+    closestHunkLine(
       file,
       props.location ?? { path: props.path, line: props.group.start, side: "RIGHT" },
     );

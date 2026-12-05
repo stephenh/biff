@@ -1,7 +1,7 @@
-import type { ChangeIdentity } from "./progress";
+import type { HunkIdentity } from "./hunkIdentity";
 import type { ReviewLine } from "./types";
 
-export interface HunkFollowUp extends ChangeIdentity {
+export interface HunkFollowUp extends HunkIdentity {
   type: "hunk";
   head: string;
   source: "pr" | "local";

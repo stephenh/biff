@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { changeHashInput } from "../shared/changeProgress";
+import { hunkHashInput } from "../shared/hunkIdentity";
 
 interface Migration {
   version: number;
@@ -32,6 +32,7 @@ export function migrate(
     { version: 38, apply: unpendingMessages },
     { version: 39, apply: pushOnlyViewed },
     { version: 40, apply: exactCommitLinks },
+    { version: 41, apply: threadAttachmentHeads },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -154,7 +155,7 @@ function indentationInsensitiveHunks(db: Database): void {
     .all();
   const update = db.query("UPDATE logical_hunks SET hash=? WHERE id=?");
   for (const row of rows) {
-    const hash = createHash("sha256").update(storedChangeHashInput(row.diff_text)).digest("hex");
+    const hash = createHash("sha256").update(storedHunkHashInput(row.diff_text)).digest("hex");
     update.run(hash, row.id);
   }
 
@@ -189,7 +190,7 @@ function indentationInsensitiveHunks(db: Database): void {
 }
 
 /** Recover source lines, including absent final newlines, from captureHunkTexts' standalone body. */
-function storedChangeHashInput(text: string): string {
+function storedHunkHashInput(text: string): string {
   const deleted: string[] = [];
   const added: string[] = [];
   let previous: string[] | undefined;
@@ -201,7 +202,7 @@ function storedChangeHashInput(text: string): string {
       previous[previous.length - 1] = previous[previous.length - 1].replace(/\n$/, "");
     }
   }
-  return changeHashInput(deleted, added);
+  return hunkHashInput(deleted, added);
 }
 
 /** Combine same-position indentation variants while preserving all dependent evidence. */
@@ -420,4 +421,14 @@ function exactCommitLinks(db: Database): void {
   db.exec(`DROP TABLE review_repositories;
     DROP INDEX review_commits_change;
     ALTER TABLE review_commits DROP COLUMN change_id;`);
+}
+
+/**
+ * Rename `thread_comparisons` to `thread_attachment_heads`.
+ *
+ * It holds the PR head and base whose thread attachments were last computed. "Comparison" alone
+ * suggested a diff, and the rename keeps "hunk" as the only name for Biff's review unit.
+ */
+function threadAttachmentHeads(db: Database): void {
+  db.exec("ALTER TABLE thread_comparisons RENAME TO thread_attachment_heads;");
 }

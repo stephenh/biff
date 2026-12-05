@@ -1,10 +1,11 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { matchesChange, type ReviewedChange } from "../../shared/progress";
+import type { ReviewedHunk } from "../../shared/hunkProgress";
+import { matchesHunk } from "../../shared/hunkIdentity";
 import { localReviewFixture, fakeApi } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
 test.describe("Progress saves", () => {
-  let records: ReviewedChange[];
+  let records: ReviewedHunk[];
   let hold: Promise<void> | undefined;
   let fail: boolean;
   let patch: string;
@@ -44,7 +45,7 @@ test.describe("Progress saves", () => {
         if (input.changes.some((change) => change.identity.path === "first.ts")) await hold;
         if (fail) throw new Error("Progress unavailable");
         for (const change of input.changes) {
-          records = records.filter((record) => !matchesChange(record, change.identity));
+          records = records.filter((record) => !matchesHunk(record, change.identity));
           if (change.reviewed) records.push({ ...change.identity, head, reviewedAt: "now" });
         }
         return records;

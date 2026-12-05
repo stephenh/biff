@@ -1,8 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks, matchesHunk } from "../../shared/hunkIdentity";
 import { captureHunkTexts } from "../../shared/hunkText";
-import { matchesChange } from "../../shared/progress";
 import type { HunkObservation, SeenHunk } from "../../shared/hunkHistory";
 import { localReviewFixture, fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
@@ -76,21 +75,21 @@ test.describe("Seen hunks", () => {
       },
       "review.seeHunk": async (input) => {
         const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-        const blocks = await identifyChanges(files);
-        const texts = captureHunkTexts(files, blocks);
-        const block = blocks.find((block) => matchesChange(block, input.identity))!;
-        const text = texts.get(block)!;
+        const hunks = await identifyHunks(files);
+        const texts = captureHunkTexts(files, hunks);
+        const hunk = hunks.find((hunk) => matchesHunk(hunk, input.identity))!;
+        const text = texts.get(hunk)!;
         if (input.identity.path === "first.ts") await held;
         if (reject) throw new Error("History save unavailable");
         const seenAt = "2026-11-07T12:00:00Z";
-        if (!seen.some((unit) => matchesChange(unit, input.identity))) {
+        if (!seen.some((unit) => matchesHunk(unit, input.identity))) {
           seen.push({ ...input.identity, seenAt, present: true });
           observations.push({
             ...text,
-            path: block.path,
+            path: hunk.path,
             kind: "",
             id: observations.length + 1,
-            hunkId: block.hash,
+            hunkId: hunk.hash,
             head: input.head,
             base: input.base,
             observedAt: seenAt,
@@ -115,10 +114,10 @@ test.describe("Seen hunks", () => {
 
     /** Mark each seen hunk present only while the current patch still contains it. */
     async function presentSeenHunks() {
-      const units = await identifyChanges(parsePatchFiles(patch).flatMap((entry) => entry.files));
+      const units = await identifyHunks(parsePatchFiles(patch).flatMap((entry) => entry.files));
       return seen.map((unit) => ({
         ...unit,
-        present: units.some((current) => matchesChange(unit, current)),
+        present: units.some((current) => matchesHunk(unit, current)),
       }));
     }
   });

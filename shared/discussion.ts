@@ -1,4 +1,4 @@
-import type { ReviewIdentity } from "./progress";
+import type { ReviewIdentity } from "./hunkProgress";
 import type { CommentHunkAnchor, ReviewLine } from "./types";
 
 export interface Discussion {

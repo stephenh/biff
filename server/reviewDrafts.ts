@@ -27,7 +27,7 @@ export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<R
     storage.db.transaction(() => {
       const comparison = storage.db
         .query<{ head: string; base: string }, [string]>(
-          "SELECT head,base FROM thread_comparisons WHERE review_id=?",
+          "SELECT head,base FROM thread_attachment_heads WHERE review_id=?",
         )
         .get(reviewId);
       return {

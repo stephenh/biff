@@ -1,9 +1,8 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks, matchesHunk } from "../../shared/hunkIdentity";
 import type { SinceReview } from "../../shared/sinceReview";
 import { captureHunkTexts } from "../../shared/hunkText";
-import { matchesChange } from "../../shared/progress";
 import type { HunkObservation } from "../../shared/hunkHistory";
 import { fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 
@@ -41,10 +40,8 @@ test.describe("Historical diff", () => {
     currentPatch = patch;
     previousPatch = oldPatch;
     earlierVersions = [];
-    const units = await identifyChanges(parsePatchFiles(patch).flatMap((entry) => entry.files));
-    const oldUnits = await identifyChanges(
-      parsePatchFiles(oldPatch).flatMap((entry) => entry.files),
-    );
+    const units = await identifyHunks(parsePatchFiles(patch).flatMap((entry) => entry.files));
+    const oldUnits = await identifyHunks(parsePatchFiles(oldPatch).flatMap((entry) => entry.files));
     history = {
       review: { id: 1, head: "a".repeat(40), base, submittedAt: "2026-11-04" },
       head,
@@ -415,7 +412,7 @@ test.describe("Historical diff", () => {
       filePatch("example.ts", "current") + "@@ -1000 +1000 @@\n-beforeFar\n+currentFar\n";
     previousPatch =
       filePatch("example.ts", "previous") + "@@ -980 +980 @@\n-beforeFar\n+previousFar\n";
-    const units = await identifyChanges(
+    const units = await identifyHunks(
       parsePatchFiles(previousPatch).flatMap((entry) => entry.files),
     );
     history.hunks = units.map((unit) => ({ ...unit, sinceReview: "existing", present: false }));
@@ -432,19 +429,19 @@ function filePatch(path: string, contents: string): string {
 /** Model the endpoint's retained per-file observations using real hunk identities. */
 async function retainedHunks(patch: string, history: SinceReview): Promise<HunkObservation[]> {
   const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-  const blocks = await identifyChanges(files);
-  const texts = captureHunkTexts(files, blocks);
-  return blocks
-    .filter((block) =>
+  const hunks = await identifyHunks(files);
+  const texts = captureHunkTexts(files, hunks);
+  return hunks
+    .filter((hunk) =>
       history.hunks.some(
-        (unit) => unit.sinceReview === "existing" && !unit.present && matchesChange(unit, block),
+        (unit) => unit.sinceReview === "existing" && !unit.present && matchesHunk(unit, hunk),
       ),
     )
-    .map((block, index) => ({
-      ...texts.get(block)!,
+    .map((hunk, index) => ({
+      ...texts.get(hunk)!,
       id: index + 1,
-      hunkId: block.hash,
-      path: block.path,
+      hunkId: hunk.hash,
+      path: hunk.path,
       kind: "",
       head: history.review?.head ?? "a".repeat(40),
       base: history.review?.base ?? history.base!,

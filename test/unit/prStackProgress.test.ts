@@ -5,7 +5,7 @@ import { beginHunkReconciliation, recordLatestHunks } from "../../server/logical
 import { updateHunkApproval } from "./updateHunkApproval";
 import { findOrCreateReview } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
-import type { ChangeIdentity } from "../../shared/progress";
+import type { HunkIdentity } from "../../shared/hunkIdentity";
 
 describe("prStackProgress", () => {
   let storage: Storage;
@@ -13,7 +13,7 @@ describe("prStackProgress", () => {
   const scope = "example/project/10";
   const head = "a".repeat(40);
   const base = "b".repeat(40);
-  const block: ChangeIdentity = {
+  const hunk: HunkIdentity = {
     path: "file.ts",
     hash: "edit",
     oldLine: 1,
@@ -53,7 +53,7 @@ describe("prStackProgress", () => {
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
-      [block, { ...block, hash: "untouched" }, { ...block, hash: "generated", reviewable: false }],
+      [hunk, { ...hunk, hash: "untouched" }, { ...hunk, hash: "generated", reviewable: false }],
       head,
       "pr",
       beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
@@ -63,11 +63,11 @@ describe("prStackProgress", () => {
     await updateHunkApproval(
       storage,
       reviewIdFor(storage, scope),
-      { ...block, hash: "removed" },
+      { ...hunk, hash: "removed" },
       true,
       "old-head",
     );
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, head);
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
 
     // When the stack is loaded with a differently cased repository name
     const result = await github.stack("Example/Project", "10");
@@ -94,7 +94,7 @@ describe("prStackProgress", () => {
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
-      [block],
+      [hunk],
       "old-head",
       "pr",
       beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
@@ -114,7 +114,7 @@ describe("prStackProgress", () => {
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
-      [block],
+      [hunk],
       head,
       "pr",
       beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),

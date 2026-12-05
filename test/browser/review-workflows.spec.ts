@@ -21,9 +21,13 @@ import type { InboxList, PullTimeline } from "../../shared/inbox";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../src/diffMetrics";
-import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
+import {
+  identifyHunks,
+  identifyMetadata,
+  matchesHunk,
+  type HunkIdentity,
+} from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
-import { matchesChange, type ChangeIdentity } from "../../shared/progress";
 import { anchorComment, commentHunks, followComment } from "../../shared/commentHunks";
 import {
   cachedRead,
@@ -123,7 +127,7 @@ test.describe("integration", () => {
           const path = input.changes[0].identity.path;
           const units = await patchUnits(state.patch, path);
           const reviewed = units.every((unit) =>
-            approvals.some((approval) => matchesChange(approval, unit)),
+            approvals.some((approval) => matchesHunk(approval, unit)),
           );
           if (input.changes.some((change) => change.reviewed === reviewed)) {
             if (state.rejectViewed) throw new Error("GitHub rejected this Viewed update");
@@ -1043,7 +1047,7 @@ test.describe("integration", () => {
         .getByText("Local", { exact: true }),
     ).toBeVisible();
   });
-  test("completing the last block checks the single Reviewed flag", async () => {
+  test("completing the last hunk checks the single Reviewed flag", async () => {
     // Given a file with one reviewable change
     state.patch =
       "diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -1 +1 @@\n-old value\n+new value\n";
@@ -1052,7 +1056,7 @@ test.describe("integration", () => {
     // Space acts on the focused change, which can appear after the file controls are ready.
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the reader completes its only block
+    // When the reader completes its only hunk
     await page.keyboard.press("Space");
 
     // Then the file is reviewed without a separate file-level action
@@ -2487,7 +2491,7 @@ test.describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     // And the first function has been marked reviewed
     await page.keyboard.press("Space");
-    await page.locator('.change-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
+    await page.locator('.hunk-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
 
     // When opening the file picker
     await page.keyboard.press("Control+p");
@@ -2504,7 +2508,7 @@ test.describe("integration", () => {
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Space");
-    await page.locator('.change-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
+    await page.locator('.hunk-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
     await page.keyboard.press("Control+p");
 
     // When filtering to only the second file
@@ -2514,7 +2518,7 @@ test.describe("integration", () => {
     await expect.poll(() => pickerProgress(page)).toEqual(["0 of 3 hunks reviewed"]);
   });
 
-  test("file-picker hunk totals exclude folded import-only blocks", async () => {
+  test("file-picker hunk totals exclude folded import-only hunks", async () => {
     // Given imports followed by two added functions in one Git hunk
     const source =
       'import A from "a";\nimport B from "b";\n\nfunction first() {}\n\nfunction second() {}\n';
@@ -2804,7 +2808,7 @@ test.describe("integration", () => {
   });
 
   test("new comment phrases have continuous highlights across their spaces", async () => {
-    // Given a replacement comment in a block that also reformats a call
+    // Given a replacement comment in a hunk that also reformats a call
     state.patch = createTwoFilesPatch(
       "file.ts",
       "file.ts",
@@ -3087,7 +3091,7 @@ test.describe("integration", () => {
     await page.goto(`${url}/workspaces/project`);
 
     // Then the file shows its automatic status rather than a misleading completed-hunk count
-    await expect(page.locator(".change-progress")).toHaveText("Auto-reviewed");
+    await expect(page.locator(".hunk-progress")).toHaveText("Auto-reviewed");
   });
 
   test("a review containing only auto-reviewed files has zero reviewable hunks", async () => {
@@ -3848,9 +3852,9 @@ function viewedFile(page: Page, path: string) {
 }
 
 /** Every review unit of one file in the patch, as the server records them for the PR head. */
-async function patchUnits(patch: string, path: string): Promise<ChangeIdentity[]> {
+async function patchUnits(patch: string, path: string): Promise<HunkIdentity[]> {
   const files = parseInput(patch);
-  const units = [...(await identifyChanges(files)), ...(await identifyMetadata(files, head))];
+  const units = [...(await identifyHunks(files)), ...(await identifyMetadata(files, head))];
   return units.filter((unit) => unit.path === path);
 }
 
@@ -4121,12 +4125,12 @@ function patchSources(patch: string, path: string) {
  */
 function patchSide(file: FileDiffMetadata, side: "deletion" | "addition"): string {
   const lines: string[] = [];
-  for (const hunk of file.hunks) {
-    while (lines.length < hunk[`${side}Start`] - 1) lines.push("\n");
+  for (const section of file.hunks) {
+    while (lines.length < section[`${side}Start`] - 1) lines.push("\n");
     lines.push(
       ...file[`${side}Lines`].slice(
-        hunk[`${side}LineIndex`],
-        hunk[`${side}LineIndex`] + hunk[`${side}Count`],
+        section[`${side}LineIndex`],
+        section[`${side}LineIndex`] + section[`${side}Count`],
       ),
     );
   }

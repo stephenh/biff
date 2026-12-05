@@ -13,7 +13,8 @@ import type {
   WorkingCopy,
 } from "../../../shared/types";
 import type { FollowUp } from "../../../shared/followUps";
-import { matchesChange, type ReviewedChange } from "../../../shared/progress";
+import type { ReviewedHunk } from "../../../shared/hunkProgress";
+import { matchesHunk } from "../../../shared/hunkIdentity";
 
 /** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
 type Procedures = {
@@ -38,7 +39,7 @@ type Answer<Output> = Output extends AsyncIterable<infer Event> ? Event[] : Outp
 
 /** What the fake server remembers between calls, like the rows a real server would save. */
 export interface FakeState {
-  approvals: ReviewedChange[];
+  approvals: ReviewedHunk[];
   followUps: FollowUp[];
   /** Message read receipts, such as `local:<message id>`. */
   reads: string[];
@@ -322,9 +323,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "review.approvals": () => state.approvals,
     "review.saveApprovals": (input) => {
       for (const change of input.changes) {
-        state.approvals = state.approvals.filter(
-          (record) => !matchesChange(record, change.identity),
-        );
+        state.approvals = state.approvals.filter((record) => !matchesHunk(record, change.identity));
         if (change.reviewed)
           state.approvals.push({
             ...change.identity,
@@ -340,7 +339,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       const target = input.target;
       state.followUps = state.followUps.filter((item) =>
         target.type === "hunk"
-          ? item.type !== "hunk" || !matchesChange(item, target.identity)
+          ? item.type !== "hunk" || !matchesHunk(item, target.identity)
           : item.type !== "thread" || item.id !== target.id,
       );
       if (input.enabled && target.type === "hunk") {
@@ -351,7 +350,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
           source: "repo" in input.review ? "pr" : "local",
         });
         state.approvals = [
-          ...state.approvals.filter((item) => !matchesChange(item, target.identity)),
+          ...state.approvals.filter((item) => !matchesHunk(item, target.identity)),
           { ...target.identity, head: target.head, reviewedAt: new Date().toISOString() },
         ];
       }

@@ -512,7 +512,7 @@ input[type="range"] {
 .file-rail .unread-thread-trigger {
   flex-shrink: 0;
 }
-.file-name-box > .change-progress {
+.file-name-box > .hunk-progress {
   flex-shrink: 0;
   margin-left: 4px;
 }
@@ -1158,7 +1158,7 @@ input[type="range"] {
 .import-preparing {
   display: none;
 }
-.change-progress {
+.hunk-progress {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1167,7 +1167,7 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.change-progress circle,
+.hunk-progress circle,
 .file-progress circle,
 .file-review-toggle circle {
   fill: none;

@@ -5,7 +5,7 @@ import { settleReviewReconciliations } from "../../server/reviewReconciliation";
 import { stopServices, type Services } from "../../server/services";
 import { Storage } from "../../server/storage";
 import { createCaller } from "../../server/trpc/router";
-import { identifyChanges, type ChangeBlock } from "../../shared/changeProgress";
+import { identifyHunks, type RenderedHunk } from "../../shared/hunkIdentity";
 import type { GitHubReview } from "../../shared/types";
 import { parseInput } from "../../src/patches";
 import { reviewIdFor } from "./reviewIds";
@@ -21,7 +21,7 @@ describe("githubViewed", () => {
   let services: Services;
   let pushed: { path: string; viewed: boolean }[];
   let failing: boolean;
-  let blocks: ChangeBlock[];
+  let hunks: RenderedHunk[];
 
   beforeEach(async () => {
     storage = new Storage(":memory:");
@@ -36,7 +36,7 @@ describe("githubViewed", () => {
       pushed.push({ path, viewed });
     };
     services = testServices(storage, github);
-    blocks = await identifyChanges(parseInput(patch));
+    hunks = await identifyHunks(parseInput(patch));
     // Opening the PR records its hunks, which says what the file's completion is.
     await createCaller(services).pr.review({ pr });
     await settleReviewReconciliations(storage);
@@ -47,9 +47,9 @@ describe("githubViewed", () => {
 
   test("approving a file's last unreviewed hunk marks it viewed", async () => {
     // Given one of the file's two hunks is approved
-    await save([blocks[0]], true);
+    await save([hunks[0]], true);
     // When the reader approves the other one
-    await save([blocks[1]], true);
+    await save([hunks[1]], true);
     // Then GitHub marks the file viewed once
     expect(pushed).toEqual([{ path: "file.ts", viewed: true }]);
   });
@@ -57,16 +57,16 @@ describe("githubViewed", () => {
   test("approving a hunk of an incomplete file pushes nothing", async () => {
     // Given a file with two unreviewed hunks
     // When the reader approves one
-    await save([blocks[0]], true);
+    await save([hunks[0]], true);
     // Then GitHub's Viewed checkbox is left alone
     expect(pushed).toEqual([]);
   });
 
   test("unreviewing a hunk of a reviewed file unmarks it", async () => {
     // Given a reviewed file
-    await save(blocks, true);
+    await save(hunks, true);
     // When the reader unreviews one hunk
-    await save([blocks[0]], false);
+    await save([hunks[0]], false);
     // Then GitHub unmarks the file after marking it
     expect(pushed).toEqual([
       { path: "file.ts", viewed: true },
@@ -78,23 +78,23 @@ describe("githubViewed", () => {
     // Given GitHub is failing
     failing = true;
     // When the reader marks the file reviewed
-    const saved = save(blocks, true);
+    const saved = save(hunks, true);
     await saved.catch(() => {});
     // Then both approvals are saved
     expect(await hunkApprovals(storage, reviewIdFor(storage, "example/project/12"))).toMatchObject([
-      { hash: blocks[0].hash },
-      { hash: blocks[1].hash },
+      { hash: hunks[0].hash },
+      { hash: hunks[1].hash },
     ]);
   });
 
   test("resending a batch after a failed push marks the file viewed", async () => {
     // Given a file-reviewed batch whose push failed
     failing = true;
-    await save(blocks, true).catch(() => {});
+    await save(hunks, true).catch(() => {});
     // And GitHub recovers
     failing = false;
     // When Activity's Retry sends the same batch again
-    await save(blocks, true);
+    await save(hunks, true);
     // Then GitHub marks the file viewed
     expect(pushed).toEqual([{ path: "file.ts", viewed: true }]);
   });
@@ -109,14 +109,14 @@ describe("githubViewed", () => {
     await createCaller(services).review.saveApprovals({
       review: local,
       head,
-      changes: blocks.map((identity) => ({ identity: unitIdentity(identity), reviewed: true })),
+      changes: hunks.map((identity) => ({ identity: unitIdentity(identity), reviewed: true })),
     });
     // Then GitHub is not called
     expect(pushed).toEqual([]);
   });
 
   /** Save one file's batch through the API, as the browser does. */
-  function save(changed: ChangeBlock[], reviewed: boolean) {
+  function save(changed: RenderedHunk[], reviewed: boolean) {
     return createCaller(services).review.saveApprovals({
       review: pr,
       head,
@@ -146,13 +146,13 @@ describe("githubViewed", () => {
   }
 });
 
-/** Only the fields the API accepts, not a rendered block's navigation coordinates. */
-function unitIdentity(block: ChangeBlock) {
+/** Only the fields the API accepts, not a rendered hunk's navigation coordinates. */
+function unitIdentity(hunk: RenderedHunk) {
   return {
-    path: block.path,
-    hash: block.hash,
-    oldLine: block.oldLine,
-    newLine: block.newLine,
-    duplicate: block.duplicate,
+    path: hunk.path,
+    hash: hunk.hash,
+    oldLine: hunk.oldLine,
+    newLine: hunk.newLine,
+    duplicate: hunk.duplicate,
   };
 }

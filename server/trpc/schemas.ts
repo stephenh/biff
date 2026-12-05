@@ -1,15 +1,15 @@
 import { type } from "arktype";
-import type { ChangeIdentity as ChangeIdentityValue } from "../../shared/progress";
-import type { HunkComparison as HunkComparisonValue } from "../../shared/hunkHistory";
+import type { HunkIdentity as HunkIdentityValue } from "../../shared/hunkIdentity";
+import type { Comparison as ComparisonValue } from "../../shared/hunkHistory";
 import type { ActiveTimeSegment as ActiveTimeSegmentValue } from "../../shared/activeTime";
 
 /**
  * A review unit's content identity, never browser-only navigation fields.
  *
- * Declared against the shared type, so the schema and `ChangeIdentity` cannot drift apart.
+ * Declared against the shared type, so the schema and `HunkIdentity` cannot drift apart.
  */
-export const ChangeIdentity = type.declare<ChangeIdentityValue>().type({
-  // Browsers send rendered blocks; drop their navigation fields rather than storing them.
+export const HunkIdentity = type.declare<HunkIdentityValue>().type({
+  // Browsers send rendered hunks; drop their navigation fields rather than storing them.
   "+": "delete",
   path: "0 < string <= 65000",
   hash: /^[a-f0-9]{64}$/,
@@ -19,14 +19,14 @@ export const ChangeIdentity = type.declare<ChangeIdentityValue>().type({
   "kind?": "'metadata'",
 });
 
-/** A follow-up flag targets one hunk; metadata units are never flagged. */
-export const HunkIdentity = ChangeIdentity.narrow(
+/** A follow-up flag targets one text hunk; metadata units are never flagged. */
+export const TextHunkIdentity = HunkIdentity.narrow(
   (identity, ctx) =>
     !identity.kind || ctx.reject({ message: "Follow-ups apply to hunks, not metadata units" }),
 );
 
 /** One compared head and base. Git working-tree captures use content hashes; an empty base is a root comparison. */
-export const HunkComparison = type.declare<HunkComparisonValue>().type({
+export const Comparison = type.declare<ComparisonValue>().type({
   head: /^(?:[a-f0-9]{40,64}|worktree:[a-f0-9]{64})$/,
   base: /^(?:[a-f0-9]{40,64})?$/,
 });

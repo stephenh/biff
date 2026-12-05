@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { matchesChange, type ChangeIdentity, type ReviewedChange } from "../shared/progress";
+import type { ReviewedHunk } from "../shared/hunkProgress";
 import type { Storage } from "./storage";
 import { reviewPr, type ReviewId } from "./reviewStore";
 import {
@@ -8,14 +8,19 @@ import {
   type HunkReconciliation,
 } from "./reconciliation";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges, identifyMetadata } from "../shared/changeProgress";
+import {
+  identifyHunks,
+  identifyMetadata,
+  matchesHunk,
+  type HunkIdentity,
+} from "../shared/hunkIdentity";
 import { splitSemanticChanges } from "../shared/semanticChanges";
 import { recordReviewableChanges } from "./reviewChanges";
 import { invalidateSinceReview, latestSubmittedReview } from "./sinceReview";
 import { captureHunkTexts, type HunkText } from "../shared/hunkText";
 import { observeHunk } from "./hunkHistory";
 
-export interface LogicalHunk {
+export interface LogicalHunkRow {
   id: string;
   path: string;
   hash: string;
@@ -37,7 +42,7 @@ export interface LogicalHunk {
 /**
  * Share identity between approvals, comment anchors, and flags, including non-text review units.
  *
- * Returns the ID of the row that matches `change`, creating one if none does. When `change` is
+ * Returns the ID of the row that matches `hunk`, creating one if none does. When `hunk` is
  * a duplicate and the matching row isn't, it also marks the row as a duplicate.
  * I.e. a unique edit that moved from new line 10 to 40 reuses its line-10 row, while
  * a duplicate edit at line 40 only reuses a row recorded at line 40.
@@ -45,24 +50,24 @@ export interface LogicalHunk {
 export function findOrCreateLogicalHunk(
   db: Database,
   review: ReviewId,
-  change: ChangeIdentity,
+  hunk: HunkIdentity,
 ): string {
-  // Rows with the same path and hash that `matchesChange` accepts. When either side
+  // Rows with the same path and hash that `matchesHunk` accepts. When either side
   // is a duplicate, that means the same old and new line too.
   const candidates = db
-    .query<LogicalHunk, [string, string, string]>(
+    .query<LogicalHunkRow, [string, string, string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
     )
-    .all(review, change.path, change.hash)
-    .filter((row) => matchesChange(hunkIdentity(row), change));
+    .all(review, hunk.path, hunk.hash)
+    .filter((row) => matchesHunk(toHunkIdentity(row), hunk));
   // Prefer a row at the same coordinates. Otherwise take the first match, which
   // only happens for unique content that moved; any such row is the same edit.
   const existing =
-    candidates.find((row) => row.old_line === change.oldLine && row.new_line === change.newLine) ??
+    candidates.find((row) => row.old_line === hunk.oldLine && row.new_line === hunk.newLine) ??
     candidates[0];
   if (existing) {
     // Once content is duplicated, its old unique receipt must not approve another occurrence.
-    if (change.duplicate && !existing.duplicate)
+    if (hunk.duplicate && !existing.duplicate)
       db.query("UPDATE logical_hunks SET duplicate=1 WHERE id=?").run(existing.id);
     return existing.id;
   }
@@ -72,20 +77,20 @@ export function findOrCreateLogicalHunk(
   ).run(
     id,
     review,
-    change.path,
-    change.hash,
-    change.oldLine,
-    change.newLine,
-    Number(change.duplicate),
-    change.kind ?? "",
+    hunk.path,
+    hunk.hash,
+    hunk.oldLine,
+    hunk.newLine,
+    Number(hunk.duplicate),
+    hunk.kind ?? "",
   );
   return id;
 }
 
 /** Keep duplicate-disambiguation coordinates separate from the stable synthetic ID. */
-export function hunkIdentity(
-  row: Pick<LogicalHunk, "path" | "hash" | "old_line" | "new_line" | "duplicate" | "kind">,
-): ChangeIdentity {
+export function toHunkIdentity(
+  row: Pick<LogicalHunkRow, "path" | "hash" | "old_line" | "new_line" | "duplicate" | "kind">,
+): HunkIdentity {
   return {
     path: row.path,
     hash: row.hash,
@@ -97,14 +102,14 @@ export function hunkIdentity(
 }
 
 /** Keep the existing approval API while storing its evidence on the canonical unit. */
-function reviewedHunks(db: Database, review: ReviewId): ReviewedChange[] {
+function reviewedHunks(db: Database, review: ReviewId): ReviewedHunk[] {
   return db
-    .query<LogicalHunk, [string]>(
+    .query<LogicalHunkRow, [string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND reviewed_at IS NOT NULL ORDER BY rowid",
     )
     .all(review)
     .map((row) => ({
-      ...hunkIdentity(row),
+      ...toHunkIdentity(row),
       head: row.reviewed_head!,
       reviewedAt: row.reviewed_at!,
     }));
@@ -137,30 +142,30 @@ export function prHunkProgress(
 export function reviewHunk(
   db: Database,
   review: ReviewId,
-  change: ChangeIdentity,
+  hunk: HunkIdentity,
   head: string,
   reviewedAt: string | null,
 ): void {
-  // First clear the approval on every row that matches this change. The WHERE is
-  // `matchesChange` in SQL: when the row and the change are both unique, any
+  // First clear the approval on every row that matches this hunk. The WHERE is
+  // `matchesHunk` in SQL: when the row and the hunk are both unique, any
   // coordinates match; otherwise the old and new lines must be equal.
   db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL
     WHERE review_id=? AND path=? AND hash=? AND kind=? AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`).run(
     review,
-    change.path,
-    change.hash,
-    change.kind ?? "",
-    Number(change.duplicate),
-    change.oldLine,
-    change.newLine,
+    hunk.path,
+    hunk.hash,
+    hunk.kind ?? "",
+    Number(hunk.duplicate),
+    hunk.oldLine,
+    hunk.newLine,
   );
-  // Then find or create the one row this change maps to. An approval records the head and time on it.
-  const id = findOrCreateLogicalHunk(db, review, change);
+  // Then find or create the one row this hunk maps to. An approval records the head and time on it.
+  const id = findOrCreateLogicalHunk(db, review, hunk);
   // Unreviewing is the clear above; the row exists so comments and follow-ups can refer to it.
   if (reviewedAt === null) return;
   db.query(
     "UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?,old_line=?,new_line=?,duplicate=? WHERE id=?",
-  ).run(head, reviewedAt, change.oldLine, change.newLine, Number(change.duplicate), id);
+  ).run(head, reviewedAt, hunk.oldLine, hunk.newLine, Number(hunk.duplicate), id);
 }
 
 /**
@@ -170,12 +175,12 @@ export function reviewHunk(
  */
 export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): void {
   for (const row of db
-    .query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
+    .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
     .all(from)) {
     const target = db
-      .query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
+      .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
       .all(to)
-      .find((candidate) => matchesChange(hunkIdentity(candidate), hunkIdentity(row)));
+      .find((candidate) => matchesHunk(toHunkIdentity(candidate), toHunkIdentity(row)));
     if (!target) {
       db.query("UPDATE logical_hunks SET review_id=? WHERE id=?").run(to, row.id);
       continue;
@@ -221,7 +226,7 @@ export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): v
 }
 
 /** Read approvals through local/PR aliases after previously admitted writes. */
-export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedChange[]> {
+export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedHunk[]> {
   return storage.serialize("review", async () => reviewedHunks(storage.db, reviewId));
 }
 
@@ -233,9 +238,9 @@ export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<Rev
 export function updateHunkApprovals(
   storage: Storage,
   reviewId: ReviewId,
-  changes: { identity: ChangeIdentity; reviewed: boolean }[],
+  changes: { identity: HunkIdentity; reviewed: boolean }[],
   head: string,
-): Promise<ReviewedChange[]> {
+): Promise<ReviewedHunk[]> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       for (const change of changes) {
@@ -262,7 +267,7 @@ export function beginHunkReconciliation(
 }
 
 /** One hunk in the latest diff, with its text and, for classified PR diffs, whether it counts toward progress. */
-export type LatestHunk = ChangeIdentity & { reviewable?: boolean; text?: HunkText };
+export type LatestHunk = HunkIdentity & { reviewable?: boolean; text?: HunkText };
 
 /**
  * Parse a patch into hunks without classifying import-only hunks.
@@ -275,10 +280,10 @@ export async function parsePatchHunks(patch: string, head: string): Promise<Late
     : [];
   if (patch.trim() && !files.length) throw new Error("Could not identify hunks from this diff");
   const semantic = splitSemanticChanges(files);
-  const blocks = await identifyChanges(semantic);
+  const hunks = await identifyHunks(semantic);
   const metadata = await identifyMetadata(semantic, head);
-  const texts = captureHunkTexts(semantic, blocks, metadata);
-  return [...blocks, ...metadata].map((unit) => ({ ...unit, text: texts.get(unit) }));
+  const texts = captureHunkTexts(semantic, hunks, metadata);
+  return [...hunks, ...metadata].map((unit) => ({ ...unit, text: texts.get(unit) }));
 }
 
 /**
@@ -291,7 +296,7 @@ export async function parsePatchHunks(patch: string, head: string): Promise<Late
 export function recordLatestHunks(
   storage: Storage,
   reviewId: ReviewId,
-  blocks: LatestHunk[],
+  hunks: LatestHunk[],
   head: string,
   source: "local" | "pr",
   token: HunkReconciliation,
@@ -336,15 +341,15 @@ export function recordLatestHunks(
       const present = new Set<string>();
       let newReviewableChanges = false;
       const observedAt = new Date().toISOString();
-      for (const block of blocks) {
-        const id = findOrCreateLogicalHunk(db, reviewId, block);
+      for (const hunk of hunks) {
+        const id = findOrCreateLogicalHunk(db, reviewId, hunk);
         // With a base, record a full observation of this comparison. Without one,
         // only keep the first text seen for the hunk.
-        if (block.text) {
-          if (base !== undefined) observeHunk(db, id, head, base, block.text, observedAt);
+        if (hunk.text) {
+          if (base !== undefined) observeHunk(db, id, head, base, hunk.text, observedAt);
           else
             db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(
-              block.text.diffText,
+              hunk.text.diffText,
               id,
             );
         }
@@ -353,16 +358,16 @@ export function recordLatestHunks(
           db.query(
             "UPDATE logical_hunks SET since_review='new' WHERE id=? AND since_review IS NULL",
           ).run(id);
-        if (block.reviewable && !previousUnits.has(id)) newReviewableChanges = true;
+        if (hunk.reviewable && !previousUnits.has(id)) newReviewableChanges = true;
         // Only a classified PR diff sets `reviewable`; otherwise leave the stored flag.
-        if (source === "pr" && block.reviewable !== undefined)
+        if (source === "pr" && hunk.reviewable !== undefined)
           db.query("UPDATE logical_hunks SET pr_reviewable=? WHERE id=?").run(
-            Number(block.reviewable),
+            Number(hunk.reviewable),
             id,
           );
       }
       for (const row of db
-        .query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
+        .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
         .all(reviewId)) {
         // Present hunks point at this head; every other hunk is gone from this source.
         db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(

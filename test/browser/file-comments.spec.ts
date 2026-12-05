@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 import {
   cachedRead,
@@ -1112,11 +1112,11 @@ test.describe("File comments", () => {
           `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old first\n+new first\n@@ -20 +20 @@\n-old target\n+new target\n`,
       )
       .join("");
-    const blocks = await identifyChanges(parseInput(patch, false));
+    const hunks = await identifyHunks(parseInput(patch, false));
     api["review.approvals"] = () =>
-      blocks
-        .filter((block) => block.path === "src/other.ts" && block.newLine === 20)
-        .map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
+      hunks
+        .filter((hunk) => hunk.path === "src/other.ts" && hunk.newLine === 20)
+        .map((hunk) => ({ ...hunk, head: "a".repeat(40), reviewedAt: "now" }));
     api["pr.review"] = () =>
       prReviewFixture({
         pr: {
@@ -1202,11 +1202,11 @@ test.describe("File comments", () => {
     const patch =
       createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents) +
       createTwoFilesPatch("src/other.ts", "src/other.ts", "old value\n", "new value\n");
-    const blocks = await identifyChanges(parseInput(patch, false));
+    const hunks = await identifyHunks(parseInput(patch, false));
     api["review.approvals"] = () =>
-      blocks
-        .filter((block) => block.newLine === 90)
-        .map((block) => ({ ...block, head: "a".repeat(40), reviewedAt: "now" }));
+      hunks
+        .filter((hunk) => hunk.newLine === 90)
+        .map((hunk) => ({ ...hunk, head: "a".repeat(40), reviewedAt: "now" }));
     api["pr.review"] = () =>
       prReviewFixture({
         pr: {

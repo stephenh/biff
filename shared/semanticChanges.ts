@@ -2,7 +2,7 @@ import type { ChangeContent, ContextContent, FileDiffMetadata } from "@pierre/di
 
 // A replacement splits only when it reads as "a small edit, then a large new tail":
 // at most 4 deleted rows and at least 20 added rows. These are tuning values, not
-// derived limits. Every other replacement stays one block.
+// derived limits. Every other replacement stays one hunk.
 const maxReplacementDeletions = 4;
 const minReplacementAdditions = 20;
 
@@ -16,8 +16,8 @@ const minReplacementAdditions = 20;
 export function splitSemanticChanges(files: FileDiffMetadata[]): FileDiffMetadata[] {
   for (const file of files) {
     // Binary diffs have no text hunks; all other files can use blank-line boundaries.
-    for (const hunk of file.hunks) {
-      hunk.hunkContent = hunk.hunkContent.flatMap((content) => splitContent(file, content));
+    for (const section of file.hunks) {
+      section.hunkContent = section.hunkContent.flatMap((content) => splitContent(file, content));
     }
   }
   return files;
@@ -55,7 +55,7 @@ function splitContent(
   // Split view pairs deletion n with addition n, so a replacement drops cuts below
   // `deletions`. `ends` holds each chunk's exclusive end offset, with `count` last.
   const ends = [...cuts.filter((line) => !mixed || line >= content.deletions), count];
-  // No cuts survived, so the block stays whole.
+  // No cuts survived, so the hunk stays whole.
   if (ends.length === 1) return [content];
 
   return ends.map((end, index) => {

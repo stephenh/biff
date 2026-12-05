@@ -6,7 +6,7 @@ import { PathOrRevision } from "./schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "./init";
 import type { LocalReview, WorkingCopy } from "../../shared/types";
-import type { ReviewIdentity } from "../../shared/progress";
+import type { ReviewIdentity } from "../../shared/hunkProgress";
 
 /** A filesystem path the reader typed, such as `~/homebound/graphql-service`. */
 const Path = type("string.nonblank").and("string <= 4096");

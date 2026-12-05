@@ -35,8 +35,8 @@ export function importSourceMayHelp(file: FileDiffMetadata): boolean {
   // The last pattern also matches lines like `return`. A false match only fetches source.
   const candidate =
     /^\s*(?:import(?=\s|['"{*])|}\s*from\s*['"]|(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?\s*,?\s*(?:\/\/.*)?$)/;
-  return file.hunks.some((hunk) =>
-    hunk.hunkContent.some(
+  return file.hunks.some((section) =>
+    section.hunkContent.some(
       (content) =>
         content.type === "change" &&
         [
@@ -73,42 +73,42 @@ export function findImportGroups(
   const groups: ImportGroup[] = [];
   // Rows of the stanza being built; `flush` turns them into a group and clears them.
   let rows: ImportRow[] = [];
-  // The last old and new line of the previous hunk, or 0 before the first hunk.
+  // The last old and new line of the previous @@ section, or 0 before the first one.
   let previousOldEnd = 0;
   let previousNewEnd = 0;
 
-  for (const hunk of file.hunks) {
+  for (const section of file.hunks) {
     // Full-source context participates in the same metadata group even if the
     // native renderer currently represents it as an unchanged-lines separator.
-    // `gap` counts the unchanged lines between the previous hunk and this one.
-    // I.e. a previous hunk ending at old line 12 and this one starting at 20 leaves 7.
-    const gap = hunk.deletionStart - previousOldEnd - 1;
+    // `gap` counts the unchanged lines between the previous section and this one.
+    // I.e. a previous section ending at old line 12 and this one starting at 20 leaves 7.
+    const gap = section.deletionStart - previousOldEnd - 1;
     // Unchanged lines line up one-to-one, so the gap is normally equal on both sides.
-    // It differs when a hunk has no lines on one side, because its header then names
+    // It differs when a section has no lines on one side, because its header then names
     // the line before (`@@ -5,0 +6,2 @@`). That case falls through to the else branch.
-    if (gap > 0 && gap === hunk.additionStart - previousNewEnd - 1) {
-      // Pierre reserves the gap's rows just above the hunk: rows
+    if (gap > 0 && gap === section.additionStart - previousNewEnd - 1) {
+      // Pierre reserves the gap's rows just above the section: rows
       // unifiedLineStart - gap through unifiedLineStart - 1. Offset 1 is the first.
       // Without full source these lines classify as code, which flushes the stanza.
       for (let offset = 1; offset <= gap; offset++)
         appendContext(
           previousOldEnd + offset,
           previousNewEnd + offset,
-          hunk.unifiedLineStart - gap + offset - 1,
+          section.unifiedLineStart - gap + offset - 1,
         );
     } else if (
-      // No gap rows to add: the hunks touch, the first hunk starts at line 1, or the
+      // No gap rows to add: the sections touch, the first section starts at line 1, or the
       // gaps differ. Both ranges are empty in the first two cases, so nothing flushes.
       // Otherwise end the stanza unless known source shows only imports and blanks.
-      !onlyImports(oldSource, previousOldEnd + 1, hunk.deletionStart - 1) ||
-      !onlyImports(newSource, previousNewEnd + 1, hunk.additionStart - 1)
+      !onlyImports(oldSource, previousOldEnd + 1, section.deletionStart - 1) ||
+      !onlyImports(newSource, previousNewEnd + 1, section.additionStart - 1)
     )
       flush();
-    // Walk the hunk's rows with their old and new line numbers.
-    let oldLine = hunk.deletionStart;
-    let newLine = hunk.additionStart;
-    let index = hunk.unifiedLineStart;
-    for (const content of hunk.hunkContent) {
+    // Walk the section's rows with their old and new line numbers.
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
+    let index = section.unifiedLineStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         for (let offset = 0; offset < content.lines; offset++) {
           const oldKind = oldSource.get(oldLine);
@@ -140,27 +140,27 @@ export function findImportGroups(
           });
       }
     }
-    // The cursors now point one past the hunk's last line on each side.
+    // The cursors now point one past the section's last line on each side.
     previousOldEnd = oldLine - 1;
     previousNewEnd = newLine - 1;
   }
 
-  // Add the unchanged lines after the last hunk. With full source, `size` is the
-  // file's line count, so the tail is the lines past the last hunk. I.e. a 40-line
-  // file whose last hunk ends at line 12 has a tail of 28. Splitting contents that
+  // Add the unchanged lines after the last section. With full source, `size` is the
+  // file's line count, so the tail is the lines past the last section. I.e. a 40-line
+  // file whose last section ends at line 12 has a tail of 28. Splitting contents that
   // end in a newline adds one empty line, which is a blank row and never extends a
-  // group. Without full source the map holds only hunk lines, so `size` is at most
-  // the last hunk line and the tail is 0 or less.
-  const lastHunk = file.hunks.at(-1);
+  // group. Without full source the map holds only section lines, so `size` is at most
+  // the last section line and the tail is 0 or less.
+  const lastSection = file.hunks.at(-1);
   const oldTail = oldSource.size - previousOldEnd;
   const newTail = newSource.size - previousNewEnd;
-  if (lastHunk && oldTail > 0 && oldTail === newTail) {
-    // The tail's rows start right after the last hunk's rows; offset 1 is the first.
+  if (lastSection && oldTail > 0 && oldTail === newTail) {
+    // The tail's rows start right after the last section's rows; offset 1 is the first.
     for (let offset = 1; offset <= oldTail; offset++)
       appendContext(
         previousOldEnd + offset,
         previousNewEnd + offset,
-        lastHunk.unifiedLineStart + lastHunk.unifiedLineCount + offset - 1,
+        lastSection.unifiedLineStart + lastSection.unifiedLineCount + offset - 1,
       );
   }
   flush();
@@ -178,7 +178,7 @@ export function findImportGroups(
     });
   }
 
-  /** A stanza may span multiple change blocks, but never crosses business code. */
+  /** A stanza may span multiple hunks, but never crosses business code. */
   function append(row: ImportRow) {
     if (row.kind === "code") flush();
     else rows.push(row);
@@ -199,7 +199,7 @@ export function findImportGroups(
     // `last` is the last import, or -1 when there is none.
     let last = rows.length - 1;
     while (last >= 0 && rows[last].kind !== "import") last--;
-    // Semantic import blocks own their trailing changed blanks; fold those too
+    // Import hunks own their trailing changed blanks; fold those too
     // so navigation and completion do not treat the separator as a code change.
     // Every row after `last` is a blank, so this takes changed blanks until an unchanged one.
     while (last >= 0 && last + 1 < rows.length && rows[last + 1].changed) last++;
@@ -208,22 +208,22 @@ export function findImportGroups(
     const changes = stanza.filter((row) => row.changed && row.kind === "import").length;
     if (changes) {
       const start = stanza[0].index;
-      const hunk = file.hunks[0];
+      const section = file.hunks[0];
       groups.push({
         start,
         end: stanza.at(-1)!.index,
         changes,
         keys: stanza.flatMap((row) => row.keys),
         // The group is at the top of the file: it starts at or above the first
-        // hunk's first row, and every line above that hunk is an import or blank.
+        // section's first row, and every line above that section is an import or blank.
         // Callers pass this as `includeLeadingContext`, so the fold also covers
-        // the collapsed lines above the first hunk. Unknown lines
-        // in a partial patch are not imports, so only a hunk at line 1 or full
+        // the collapsed lines above the first section. Unknown lines
+        // in a partial patch are not imports, so only a section at line 1 or full
         // source can qualify.
         leading:
-          start <= hunk.unifiedLineStart &&
-          onlyImports(oldSource, 1, hunk.deletionStart - 1) &&
-          onlyImports(newSource, 1, hunk.additionStart - 1),
+          start <= section.unifiedLineStart &&
+          onlyImports(oldSource, 1, section.deletionStart - 1) &&
+          onlyImports(newSource, 1, section.additionStart - 1),
       });
     }
     rows = [];
@@ -237,13 +237,13 @@ function sourceLines(file: FileDiffMetadata, side: "old" | "new", contents?: str
   if (contents !== undefined || !file.isPartial) {
     classifyLines(result, contents === undefined ? lines : contents.split(/\r?\n/), 1, file.name);
   } else {
-    for (const hunk of file.hunks) {
-      const start = side === "old" ? hunk.deletionLineIndex : hunk.additionLineIndex;
-      const count = side === "old" ? hunk.deletionCount : hunk.additionCount;
+    for (const section of file.hunks) {
+      const start = side === "old" ? section.deletionLineIndex : section.additionLineIndex;
+      const count = side === "old" ? section.deletionCount : section.additionCount;
       classifyLines(
         result,
         lines.slice(start, start + count),
-        side === "old" ? hunk.deletionStart : hunk.additionStart,
+        side === "old" ? section.deletionStart : section.additionStart,
         file.name,
       );
     }
@@ -261,7 +261,7 @@ function classifyLines(result: SourceLines, lines: string[], start: number, name
 /**
  * Recognize complete imports in a full source or an incomplete patch fragment.
  *
- * Partial hunks can start in the middle of unrelated syntax. If whole-fragment
+ * A partial patch's @@ sections can start in the middle of unrelated syntax. If whole-fragment
  * parsing fails, isolate only syntactically complete static import declarations.
  */
 function importLines(lines: string[], name: string): Set<number> {

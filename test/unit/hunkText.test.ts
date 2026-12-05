@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
+import { identifyHunks, identifyMetadata } from "../../shared/hunkIdentity";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { splitSemanticChanges } from "../../shared/semanticChanges";
 
@@ -48,7 +48,7 @@ describe("hunkText", () => {
       textPatch("@@ -1 +1 @@\n-d\n+D\n", "second.ts");
     // When capturing all changes
     const texts = await capture(patch);
-    // Then each block receives its own source text and position
+    // Then each hunk receives its own source text and position
     expect(texts).toEqual([
       { diffText: "-a\n+A\n", oldLine: 1, newLine: 1 },
       { diffText: "-b\n+B\n", oldLine: 3, newLine: 3 },
@@ -171,10 +171,10 @@ async function capture(patch: string) {
   const files = splitSemanticChanges(
     parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files),
   );
-  const blocks = await identifyChanges(files);
+  const hunks = await identifyHunks(files);
   const metadata = await identifyMetadata(files, "head");
-  const texts = captureHunkTexts(files, blocks, metadata);
-  return [...blocks, ...metadata].map((unit) => texts.get(unit));
+  const texts = captureHunkTexts(files, hunks, metadata);
+  return [...hunks, ...metadata].map((unit) => texts.get(unit));
 }
 
 /** Wrap real unified hunk text in a regular file patch. */

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewIdentity } from "../shared/progress";
+import type { ReviewIdentity } from "../shared/hunkProgress";
 import { createHash } from "node:crypto";
 import type { LocalReview } from "../shared/types";
 import type { Storage } from "./storage";

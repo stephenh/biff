@@ -2,10 +2,10 @@ import type { HunkReconciliation } from "./reconciliation";
 import type { Storage } from "./storage";
 import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logicalHunks";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges, identifyMetadata, isImportOnly } from "../shared/changeProgress";
+import { identifyHunks, identifyMetadata, isImportOnly } from "../shared/hunkIdentity";
 import { importSourceMayHelp, findImportGroups } from "../shared/importGroups";
 import { splitSemanticChanges } from "../shared/semanticChanges";
-import { isAutoReviewedFile } from "../shared/progress";
+import { isAutoReviewedFile } from "../shared/hunkProgress";
 import type { GitHubReview } from "../shared/types";
 import type { GitHub } from "./github";
 import type { ReconciliationReporter } from "./reviewReconciliation";
@@ -68,9 +68,9 @@ async function classifyPrHunks(
     parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files),
   );
   if (review.pr.changed_files === undefined || files.length !== review.pr.changed_files) return;
-  const blocks = await identifyChanges(files);
+  const hunks = await identifyHunks(files);
   const metadata = await identifyMetadata(files, head);
-  const texts = captureHunkTexts(files, blocks, metadata);
+  const texts = captureHunkTexts(files, hunks, metadata);
   const { repo } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
   let cursor = 0;
@@ -82,20 +82,20 @@ async function classifyPrHunks(
   );
   const failure = results.find((result) => result.status === "rejected");
   if (failure?.status === "rejected") throw failure.reason;
-  const hunks: LatestHunk[] = [];
+  const latest: LatestHunk[] = [];
   for (const [index, file] of files.entries()) {
     const groups = groupsByFile[index];
     const auto = isAutoReviewedFile(file.name);
-    for (const block of blocks.filter((block) => block.fileIndex === index))
-      hunks.push({
-        ...block,
-        text: texts.get(block),
-        reviewable: !auto && !isImportOnly(block, groups),
+    for (const hunk of hunks.filter((hunk) => hunk.fileIndex === index))
+      latest.push({
+        ...hunk,
+        text: texts.get(hunk),
+        reviewable: !auto && !isImportOnly(hunk, groups),
       });
     for (const unit of metadata.filter((unit) => unit.path === file.name))
-      hunks.push({ ...unit, text: texts.get(unit), reviewable: !auto });
+      latest.push({ ...unit, text: texts.get(unit), reviewable: !auto });
   }
-  return hunks;
+  return latest;
 
   /** Share a cursor so each worker starts another file as soon as it is free. */
   async function classifyFiles() {

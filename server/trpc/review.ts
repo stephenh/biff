@@ -29,25 +29,19 @@ import {
   requestAlias,
   ReviewRef,
 } from "./refs";
-import {
-  ActiveTimeSegment,
-  ChangeIdentity,
-  HunkComparison,
-  HunkIdentity,
-  ReadKeys,
-} from "./schemas";
+import { ActiveTimeSegment, HunkIdentity, Comparison, TextHunkIdentity, ReadKeys } from "./schemas";
 import type { ApiContext } from "./init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
-import type { ReviewIdentity, ReviewedChange } from "../../shared/progress";
+import type { ReviewIdentity, ReviewedHunk } from "../../shared/hunkProgress";
 import { reviewAlias } from "../../shared/reviewAlias";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
-const ApprovalChange = type({ identity: ChangeIdentity, reviewed: "boolean" });
+const ApprovalChange = type({ identity: HunkIdentity, reviewed: "boolean" });
 
 /** A follow-up flag on one hunk at a head, or on one local or GitHub thread. */
 const FollowUpTarget = type({
   type: "'hunk'",
-  identity: HunkIdentity,
+  identity: TextHunkIdentity,
   head: /^[a-f0-9]{40,64}$/,
 }).or({ type: "'thread'", id: /^(?:local:[a-f0-9-]{36}|github:\d+)$/ });
 export type FollowUpTarget = typeof FollowUpTarget.infer;
@@ -107,7 +101,7 @@ export const reviewRouter = router({
   /** Approved hunks and metadata units. Nothing in reconciliation writes approvals, so this never waits for it. */
   approvals: procedure
     .input(type({ review: ReviewRef }))
-    .query(async (options): Promise<ReviewedChange[]> => {
+    .query(async (options): Promise<ReviewedHunk[]> => {
       const reviewId = await findReviewId(options.ctx, options.input.review);
       return reviewId ? hunkApprovals(options.ctx.services.storage, reviewId) : [];
     }),
@@ -126,7 +120,7 @@ export const reviewRouter = router({
         changes: ApprovalChange.array().atMostLength(10000),
       }),
     )
-    .mutation(async (options): Promise<ReviewedChange[]> => {
+    .mutation(async (options): Promise<ReviewedHunk[]> => {
       const changes = options.input.changes;
       if (changes.some((change) => change.identity.path !== changes[0].identity.path))
         throw new TRPCError({
@@ -201,7 +195,7 @@ export const reviewRouter = router({
 
   /** Hunks the reader has encountered in this comparison, after shared reconciliation has settled. */
   seenHunks: procedure
-    .input(type({ review: ReviewRef }).and(HunkComparison))
+    .input(type({ review: ReviewRef }).and(Comparison))
     .query(async (options): Promise<SeenHunks> => {
       const storage = options.ctx.services.storage;
       const comparison = { head: options.input.head, base: options.input.base };
@@ -215,7 +209,7 @@ export const reviewRouter = router({
 
   /** Record that the reader encountered a hunk, once its comparison is classified. */
   seeHunk: procedure
-    .input(type({ review: ReviewRef }).and(HunkComparison).and({ identity: ChangeIdentity }))
+    .input(type({ review: ReviewRef }).and(Comparison).and({ identity: HunkIdentity }))
     .mutation(async (options): Promise<{ seenAt: string }> => {
       const storage = options.ctx.services.storage;
       const alias = await requestAlias(options.ctx, options.input.review);
@@ -239,7 +233,7 @@ export const reviewRouter = router({
    * the last submitted review's patch; a failed recovery is reported without hiding retained versions.
    */
   historicalHunks: procedure
-    .input(type({ review: ReviewRef, path: "0 < string <= 65000", "comparison?": HunkComparison }))
+    .input(type({ review: ReviewRef, path: "0 < string <= 65000", "comparison?": Comparison }))
     .query(async (options): Promise<HunkHistory> => {
       const storage = options.ctx.services.storage;
       const alias = await requestAlias(options.ctx, options.input.review);
@@ -265,7 +259,7 @@ async function readHistoricalHunks(
   storage: Storage,
   reviewId: ReviewId,
   path: string,
-  comparison: typeof HunkComparison.infer | undefined,
+  comparison: typeof Comparison.infer | undefined,
   pr: { repo: string; number: string; github: GitHub } | undefined,
 ): Promise<HunkHistory> {
   let retained = readHunkHistory(storage.db, reviewId, path, comparison);

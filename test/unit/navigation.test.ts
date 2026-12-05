@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { hydratePartialDiff, type FileDiffMetadata } from "@pierre/diffs";
 import {
-  changeStarts,
+  hunkStarts,
   closestDiffLine,
   lineLocation,
   lineText,
@@ -9,7 +9,7 @@ import {
   unreviewedCandidates,
 } from "../../src/navigation";
 import { parseInput } from "../../src/patches";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 
 describe("navigation", () => {
   let files: FileDiffMetadata[];
@@ -32,7 +32,7 @@ describe("navigation", () => {
 
   test("stops at the end of a review", () => {
     // Given the last hunk of the last file
-    const position = { fileIndex: 1, hunkIndex: changeStarts(files[1]).length - 1 };
+    const position = { fileIndex: 1, hunkIndex: hunkStarts(files[1]).length - 1 };
 
     // When navigating forward
     const next = nextHunk(files, position, 1);
@@ -49,11 +49,7 @@ describe("navigation", () => {
     const review = [files[0], ...modeOnly, files[1]];
 
     // When advancing from the first file's last hunk
-    const next = nextHunk(
-      review,
-      { fileIndex: 0, hunkIndex: changeStarts(files[0]).length - 1 },
-      1,
-    );
+    const next = nextHunk(review, { fileIndex: 0, hunkIndex: hunkStarts(files[0]).length - 1 }, 1);
 
     // Then the next file with a text hunk is selected
     expect(next).toEqual({ fileIndex: 2, hunkIndex: 0 });
@@ -66,7 +62,7 @@ describe("navigation", () => {
     );
 
     // When navigation stops are calculated
-    const starts = changeStarts(demo[0]);
+    const starts = hunkStarts(demo[0]);
 
     // Then each stop points to the first added row after its deletions
     expect(starts).toEqual([3, 10, 17]);
@@ -79,7 +75,7 @@ describe("navigation", () => {
     );
 
     // When navigation stops are calculated
-    const starts = changeStarts(removed[0]);
+    const starts = hunkStarts(removed[0]);
 
     // Then the deletion itself is the navigation stop
     expect(starts).toEqual([1]);
@@ -200,7 +196,7 @@ describe("navigation", () => {
     )[0];
 
     // When navigation stops are calculated
-    const starts = changeStarts(file);
+    const starts = hunkStarts(file);
 
     // Then the first non-blank addition is selected rather than a blank or deletion
     expect(starts).toEqual([3]);
@@ -213,9 +209,9 @@ describe("navigation", () => {
     )[0];
 
     // When navigation stops are calculated
-    const starts = changeStarts(file);
+    const starts = hunkStarts(file);
 
-    // Then navigation selects the code within the same block
+    // Then navigation selects the code within the same hunk
     expect(starts).toEqual([1]);
   });
 
@@ -226,13 +222,13 @@ describe("navigation", () => {
     )[0];
 
     // When navigation stops are calculated
-    const starts = changeStarts(file);
+    const starts = hunkStarts(file);
 
     // Then the first non-blank deletion is selected
     expect(starts).toEqual([2]);
   });
 
-  test("blank-only blocks remain navigation stops", () => {
+  test("blank-only hunks remain navigation stops", () => {
     // Given a blank-only addition retained by the caller's whitespace policy
     const file = parseInput(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n keep();\n+\n+ \t\n",
@@ -240,22 +236,22 @@ describe("navigation", () => {
     )[0];
 
     // When navigation stops are calculated
-    const starts = changeStarts(file);
+    const starts = hunkStarts(file);
 
-    // Then the first blank is a fallback instead of escaping the block
+    // Then the first blank is a fallback instead of escaping the hunk
     expect(starts).toEqual([1]);
   });
 
-  test("block boundaries retain leading blanks for line selection", () => {
+  test("hunk boundaries retain leading blanks for line selection", () => {
     // Given an addition whose code follows a blank row
     const file = parseInput(
       "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n",
     )[0];
 
-    // When locating exact block boundaries rather than navigation targets
-    const starts = changeStarts(file, false);
+    // When locating exact hunk boundaries rather than navigation targets
+    const starts = hunkStarts(file, false);
 
-    // Then the leading blank still belongs to its block
+    // Then the leading blank still belongs to its hunk
     expect(starts).toEqual([0]);
   });
 
@@ -265,11 +261,11 @@ describe("navigation", () => {
       "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,3 @@\n+\n+ \t\n+newCode();\n",
     );
 
-    // When review progress identifies the block's selected line
-    const [block] = await identifyChanges(files);
+    // When review progress identifies the hunk's selected line
+    const [hunk] = await identifyHunks(files);
 
     // Then resuming and follow-ups use the same non-blank target as navigation
-    expect(block.selected).toBe(2);
+    expect(hunk.selected).toBe(2);
   });
 
   test("source text uses compact patch offsets in later hunks", () => {
@@ -354,53 +350,53 @@ describe("navigation", () => {
     ]);
   });
 
-  test("next unreviewed from a file without blocks goes to a later file", () => {
-    // Given unreviewed blocks in files 2 and 10
-    const blocks = [reviewBlock(2, 0), reviewBlock(10, 0)];
-    // When moving forward from file 8, which has no change blocks
-    const candidates = unreviewedCandidates(blocks, { fileIndex: 8, hunkIndex: 0 }, 1);
+  test("next unreviewed from a file without hunks goes to a later file", () => {
+    // Given unreviewed hunks in files 2 and 10
+    const hunks = [renderedHunk(2, 0), renderedHunk(10, 0)];
+    // When moving forward from file 8, which has no hunks
+    const candidates = unreviewedCandidates(hunks, { fileIndex: 8, hunkIndex: 0 }, 1);
     // Then file 10 is tried first, not the start of the review
-    expect(candidates).toEqual([reviewBlock(10, 0), reviewBlock(2, 0)]);
+    expect(candidates).toEqual([renderedHunk(10, 0), renderedHunk(2, 0)]);
   });
 
-  test("previous unreviewed from a file without blocks goes to an earlier file", () => {
-    // Given unreviewed blocks in files 2 and 10
-    const blocks = [reviewBlock(2, 0), reviewBlock(10, 0)];
-    // When moving backward from file 8, which has no change blocks
-    const candidates = unreviewedCandidates(blocks, { fileIndex: 8, hunkIndex: 0 }, -1);
+  test("previous unreviewed from a file without hunks goes to an earlier file", () => {
+    // Given unreviewed hunks in files 2 and 10
+    const hunks = [renderedHunk(2, 0), renderedHunk(10, 0)];
+    // When moving backward from file 8, which has no hunks
+    const candidates = unreviewedCandidates(hunks, { fileIndex: 8, hunkIndex: 0 }, -1);
     // Then file 2 is tried first
-    expect(candidates).toEqual([reviewBlock(2, 0), reviewBlock(10, 0)]);
+    expect(candidates).toEqual([renderedHunk(2, 0), renderedHunk(10, 0)]);
   });
 
-  test("completing a block tries the rest of its file before later files", () => {
-    // Given three blocks in file 0 and one in file 1
-    const blocks = [reviewBlock(0, 0), reviewBlock(0, 1), reviewBlock(0, 2), reviewBlock(1, 0)];
-    // When the middle block of file 0 is completed
-    const candidates = unreviewedCandidates(blocks, { fileIndex: 0, hunkIndex: 1 }, 1, true);
-    // Then the later block, the earlier block, and then file 1 are tried
-    expect(candidates).toEqual([reviewBlock(0, 2), reviewBlock(0, 0), reviewBlock(1, 0)]);
+  test("completing a hunk tries the rest of its file before later files", () => {
+    // Given three hunks in file 0 and one in file 1
+    const hunks = [renderedHunk(0, 0), renderedHunk(0, 1), renderedHunk(0, 2), renderedHunk(1, 0)];
+    // When the middle hunk of file 0 is completed
+    const candidates = unreviewedCandidates(hunks, { fileIndex: 0, hunkIndex: 1 }, 1, true);
+    // Then the later hunk, the earlier hunk, and then file 1 are tried
+    expect(candidates).toEqual([renderedHunk(0, 2), renderedHunk(0, 0), renderedHunk(1, 0)]);
   });
 
-  test("next unreviewed on the last block wraps to the start of the review", () => {
-    // Given unreviewed blocks in files 0 and 1, and the cursor on file 2's only block
-    const blocks = [reviewBlock(0, 0), reviewBlock(1, 0), reviewBlock(2, 0)];
+  test("next unreviewed on the last hunk wraps to the start of the review", () => {
+    // Given unreviewed hunks in files 0 and 1, and the cursor on file 2's only hunk
+    const hunks = [renderedHunk(0, 0), renderedHunk(1, 0), renderedHunk(2, 0)];
     // When moving forward
-    const candidates = unreviewedCandidates(blocks, { fileIndex: 2, hunkIndex: 0 }, 1);
+    const candidates = unreviewedCandidates(hunks, { fileIndex: 2, hunkIndex: 0 }, 1);
     // Then the search continues from file 0
-    expect(candidates).toEqual([reviewBlock(0, 0), reviewBlock(1, 0)]);
+    expect(candidates).toEqual([renderedHunk(0, 0), renderedHunk(1, 0)]);
   });
 
-  test("previous unreviewed on the first block wraps to the end of the review", () => {
-    // Given unreviewed blocks in files 1 and 2, and the cursor on file 0's only block
-    const blocks = [reviewBlock(0, 0), reviewBlock(1, 0), reviewBlock(2, 0)];
+  test("previous unreviewed on the first hunk wraps to the end of the review", () => {
+    // Given unreviewed hunks in files 1 and 2, and the cursor on file 0's only hunk
+    const hunks = [renderedHunk(0, 0), renderedHunk(1, 0), renderedHunk(2, 0)];
     // When moving backward
-    const candidates = unreviewedCandidates(blocks, { fileIndex: 0, hunkIndex: 0 }, -1);
+    const candidates = unreviewedCandidates(hunks, { fileIndex: 0, hunkIndex: 0 }, -1);
     // Then the search continues from the last file
-    expect(candidates).toEqual([reviewBlock(2, 0), reviewBlock(1, 0)]);
+    expect(candidates).toEqual([renderedHunk(2, 0), renderedHunk(1, 0)]);
   });
 });
 
-/** A change block's position in review order; navigation order reads nothing else. */
-function reviewBlock(fileIndex: number, hunkIndex: number) {
+/** A hunk's position in review order; navigation order reads nothing else. */
+function renderedHunk(fileIndex: number, hunkIndex: number) {
   return { fileIndex, hunkIndex };
 }

@@ -19,7 +19,7 @@ import { testServices } from "./testServices";
 import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
 import type { ActivitySnapshot } from "../../server/prActivity";
 import { followUpHunk } from "../../server/followUps";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 
 describe("reviewChanges", () => {
@@ -755,8 +755,8 @@ describe("reviewChanges", () => {
 
   test("a follow-up refresh before classification keeps the push's new changes", async () => {
     // Given a follow-up flag on the first head's hunk
-    const [block] = await identifyChanges(parseInput(current.patch));
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, firstHead, true);
+    const [hunk] = await identifyHunks(parseInput(current.patch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
     // And my completed review of the first head
     publish();
     // And a push that changes reviewable code
@@ -781,8 +781,8 @@ describe("reviewChanges", () => {
     // Given my completed review of the current head's classified comparison
     publish();
     // And a follow-up flag on that head's hunk
-    const [block] = await identifyChanges(parseInput(current.patch));
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, firstHead, true);
+    const [hunk] = await identifyHunks(parseInput(current.patch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
 
     // When the same head is classified again
     await reconcile();

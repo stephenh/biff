@@ -15,11 +15,11 @@ interface MatchingLines {
  */
 export function matchingChangedLines(file: FileDiffMetadata): Set<number> {
   const matches = new Map<string, MatchingLines>();
-  for (const hunk of file.hunks) {
-    let oldIndex = hunk.deletionLineIndex;
-    let newIndex = hunk.additionLineIndex;
-    let unifiedIndex = hunk.unifiedLineStart;
-    for (const content of hunk.hunkContent) {
+  for (const section of file.hunks) {
+    let oldIndex = section.deletionLineIndex;
+    let newIndex = section.additionLineIndex;
+    let unifiedIndex = section.unifiedLineStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         oldIndex += content.lines;
         newIndex += content.lines;

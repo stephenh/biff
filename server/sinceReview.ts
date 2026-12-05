@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
-import type { ChangeIdentity } from "../shared/progress";
+import type { HunkIdentity } from "../shared/hunkIdentity";
 import type { SinceReview } from "../shared/sinceReview";
 import { reviewPr, type ReviewId } from "./reviewStore";
-import { hunkIdentity, findOrCreateLogicalHunk, type LogicalHunk } from "./logicalHunks";
+import { toHunkIdentity, findOrCreateLogicalHunk, type LogicalHunkRow } from "./logicalHunks";
 
 interface SubmittedReview {
   id: number;
@@ -18,7 +18,7 @@ export function captureSinceReview(
   reviewId: ReviewId,
   head: string,
   base: string,
-): { base: string; units: ChangeIdentity[] } | undefined {
+): { base: string; units: HunkIdentity[] } | undefined {
   const comparison = db
     .query<{ pr_reconciled_base: string | null }, [string, string]>(
       "SELECT pr_reconciled_base FROM reviews WHERE id=? AND pr_reconciled_head=?",
@@ -28,11 +28,11 @@ export function captureSinceReview(
   return {
     base: comparison.pr_reconciled_base,
     units: db
-      .query<LogicalHunk, [string, string]>(
+      .query<LogicalHunkRow, [string, string]>(
         "SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?",
       )
       .all(reviewId, head)
-      .map(hunkIdentity),
+      .map(toHunkIdentity),
   };
 }
 
@@ -86,12 +86,12 @@ export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string
     base: current?.pr_reconciled_base ?? null,
     hunks: review
       ? db
-          .query<LogicalHunk, [string]>(
+          .query<LogicalHunkRow, [string]>(
             "SELECT * FROM logical_hunks WHERE review_id=? AND since_review IS NOT NULL ORDER BY rowid",
           )
           .all(reviewId)
           .map((row) => ({
-            ...hunkIdentity(row),
+            ...toHunkIdentity(row),
             sinceReview: row.since_review!,
             present: row.pr_head !== null && row.pr_head === current?.pr_reconciled_head,
           }))
@@ -112,7 +112,7 @@ export function recordSinceReview(
   githubId: number,
   head: string,
   base: string,
-  units: ChangeIdentity[],
+  units: HunkIdentity[],
 ): void {
   const pr = reviewPr(db, reviewId) ?? "";
   const row = db
