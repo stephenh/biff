@@ -94,7 +94,7 @@ describe("commentActivity", () => {
           base: { sha: "base", ref: "main" },
         });
       return JSON.stringify([args[2].includes("/issues/") ? discussion().comments : []]);
-    });
+    }, storage);
     const prReads = new PullRequestReads(storage, github);
     const caller = createCaller({
       services: { github, workspaces: new Workspaces(storage), storage, prReads },

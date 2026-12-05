@@ -11,6 +11,7 @@ import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import { createCaller } from "../../server/trpc/router";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("progress", () => {
   test("unique exact edits retain completion after unrelated lines shift", async () => {
@@ -102,7 +103,7 @@ describe("progress", () => {
     try {
       const caller = createCaller({
         services: {
-          github: new GitHub(undefined, storage),
+          github: new GitHub(offlineGitHub, storage),
           workspaces: new Workspaces(storage),
           storage,
         },
@@ -141,7 +142,7 @@ describe("progress", () => {
           .query("INSERT INTO workspaces VALUES (?, ?, ?)")
           .run(id, id, `${directory}/${id}`);
       const services = {
-        github: new GitHub(undefined, storage),
+        github: new GitHub(offlineGitHub, storage),
         workspaces: new Workspaces(storage),
         storage,
       };

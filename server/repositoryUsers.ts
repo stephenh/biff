@@ -1,4 +1,4 @@
-import { Storage } from "./storage";
+import type { Storage } from "./storage";
 import type { MentionUser } from "../shared/types";
 import type { RunCommand } from "./commands";
 
@@ -15,7 +15,7 @@ export class RepositoryUsers {
 
   constructor(
     private run: RunCommand,
-    private storage: Storage = new Storage(),
+    private storage: Storage,
     private now: () => number = Date.now,
   ) {}
 

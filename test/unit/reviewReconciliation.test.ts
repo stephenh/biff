@@ -19,6 +19,7 @@ import { splitSemanticChanges } from "../../shared/semanticChanges";
 import { matchesChange } from "../../shared/progress";
 import type { GitHubReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("reviewReconciliation", () => {
   let storage: Storage;
@@ -38,10 +39,10 @@ describe("reviewReconciliation", () => {
     // Given a PR with two source-dependent import edits and a slow second file
     const review = fixture(head, base);
     const release = Promise.withResolvers<void>();
-    const github = new GitHub(undefined, storage);
+    const github = new GitHub(offlineGitHub, storage);
     github.review = async () => review;
     github.pullRequest = async () => review.pr;
-    github.syncThreads = async () => {};
+    github.threadSync.refresh = async () => {};
     github.viewedFiles = async () => ({ files: { "first.ts": "VIEWED", "second.ts": "VIEWED" } });
     github.setFileViewed = async (_repo, _number, _path, viewed) => ({
       state: viewed ? "VIEWED" : "UNVIEWED",
@@ -112,7 +113,11 @@ describe("reviewReconciliation", () => {
       reporter.ready("file.ts");
     });
     await settleReviewReconciliations(storage);
-    const api = createApi({ storage, github: new GitHub(), workspaces: new Workspaces(storage) });
+    const api = createApi({
+      storage,
+      github: new GitHub(offlineGitHub, storage),
+      workspaces: new Workspaces(storage),
+    });
 
     // When the user retries after GitHub recovers
     fail = false;
@@ -179,7 +184,7 @@ describe("reviewReconciliation", () => {
       },
     );
     await settleReviewReconciliations(storage);
-    const api = createApi({ storage, github: new GitHub(), workspaces });
+    const api = createApi({ storage, github: new GitHub(offlineGitHub, storage), workspaces });
 
     // When the shared viewer polls through the workspace route
     const status = await apiClient(api, "http://localhost").review.reconciliation.query({

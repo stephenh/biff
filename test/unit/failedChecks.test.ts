@@ -175,7 +175,7 @@ function checksFixture(pages: unknown[]) {
     if (args[2] !== "graphql" || !args.includes("--paginate") || !args.includes("--slurp"))
       throw new Error("Expected a paginated check lookup");
     return JSON.stringify(pages);
-  });
+  }, new Storage());
 }
 
 /** Wrap one page of GitHub check-run and legacy status contexts. */

@@ -9,6 +9,7 @@ import { startReviewReconciliation } from "../../server/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../../shared/types";
 import { reviewWaitingStatus } from "../../server/reviewChanges";
 import { createCaller } from "../../server/trpc/router";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("pullRequestReads", () => {
   let storage: Storage;
@@ -44,7 +45,7 @@ describe("pullRequestReads", () => {
     const caller = createCaller({
       services: {
         storage,
-        github: new GitHub(undefined, storage),
+        github: new GitHub(offlineGitHub, storage),
         workspaces: new Workspaces(storage),
         prReads: reads,
       },
@@ -396,7 +397,8 @@ function fixture() {
       reviewRequested: false,
     }),
     fetchConversation: async (): Promise<Conversation> => conversation(),
-    threadSync: undefined,
+    // These tests cover cached reads; importing threads from the conversation has its own tests.
+    threadSync: { observe: async () => {} },
   };
 }
 

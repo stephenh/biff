@@ -15,7 +15,7 @@ describe("trpc", () => {
     storage = new Storage();
     api = createApi({
       workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture),
+      github: new GitHub(githubFixture, storage),
       storage,
     });
   });
@@ -66,7 +66,7 @@ describe("trpc", () => {
     api = createApi({
       storage,
       workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture),
+      github: new GitHub(githubFixture, storage),
     });
     const body = JSON.stringify({
       review: { repo: "example/project", number: 12 },
@@ -105,7 +105,7 @@ describe("trpc", () => {
     // Given a PR with review storage
     const api = createApi({
       workspaces: new Workspaces(storage),
-      github: new GitHub(githubFixture),
+      github: new GitHub(githubFixture, storage),
       storage,
     });
     const input = encodeURIComponent(

@@ -82,7 +82,7 @@ describe("reviewThreads", () => {
     state.head = second;
 
     // When PR synchronization follows the hunk
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
     const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the current attachment moved without changing the thread identity
@@ -100,7 +100,7 @@ describe("reviewThreads", () => {
     state.inline[0] = { ...state.inline[0], line: null };
 
     // When Biff refreshes its attachment
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
     const attached = await github.threadSync!.attach("example/project", "12", state.inline);
 
     // Then the original GitHub link and ID point at the new Biff location
@@ -122,7 +122,7 @@ describe("reviewThreads", () => {
     state.patches.set(second, patch(40).replace("new second", "different second"));
 
     // When synchronizing the new comparison
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
     const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then no text is dropped or attached to the changed edit
@@ -233,7 +233,7 @@ describe("reviewThreads", () => {
     state.patchStarted = started.resolve;
 
     // When the head changes back before the fetched second-head diff is committed
-    const pending = github.syncThreads("example/project", "12");
+    const pending = github.threadSync.refresh("example/project", "12");
     await started.promise;
     state.head = first;
     held.resolve();
@@ -252,7 +252,7 @@ describe("reviewThreads", () => {
     state.head = second;
 
     // When synchronization moves its current attachment
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
 
     // Then its original anchor evidence is byte-for-byte unchanged
     expect(storage.db.query("SELECT * FROM thread_anchors").all()).toEqual(original);
@@ -435,7 +435,7 @@ describe("reviewThreads", () => {
     state.head = second;
 
     // When synchronizing and reading both published roots again
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
     await github.threadSync!.observe("example/project", "12", [original, later]);
     const attached = await github.threadSync!.attach("example/project", "12", [original, later]);
 
@@ -492,7 +492,7 @@ describe("reviewThreads", () => {
     state.changedFiles = 1;
 
     // When the full current PR comparison is refreshed
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
 
     // Then the PR list can expose the same flagged edit
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([
@@ -509,7 +509,7 @@ describe("reviewThreads", () => {
     state.patches.set(second, patch(40).replaceAll("new", "different"));
 
     // When attachment sync receives that truncated comparison
-    await github.syncThreads("example/project", "12");
+    await github.threadSync.refresh("example/project", "12");
 
     // Then the flag and observation remain pending a complete comparison
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ head: first }]);
@@ -553,7 +553,7 @@ describe("reviewThreads", () => {
 
     // When the full review is loaded and processed
     const review = await github.review("example/project", "12", "all");
-    await github.syncThreads("example/project", "12", review);
+    await github.threadSync.refresh("example/project", "12", review);
 
     // Then both kinds of review unit are present and unapproved
     expect(
@@ -627,7 +627,7 @@ describe("reviewThreads", () => {
     const started = Promise.withResolvers<void>();
     state.holdPatch = held.promise;
     state.patchStarted = started.resolve;
-    const syncing = github.syncThreads("example/project", "12");
+    const syncing = github.threadSync.refresh("example/project", "12");
     await started.promise;
 
     // When the same commit links a local review before GitHub responds

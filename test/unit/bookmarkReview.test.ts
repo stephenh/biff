@@ -205,7 +205,7 @@ describe("bookmarkReview", () => {
     const caller = createCaller({
       services: {
         workspaces,
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
         agentSessions: new AgentSessions(storage),
         storage,
       },
@@ -401,7 +401,7 @@ describe("bookmarkReview", () => {
   async function inferredSession() {
     const snapshot = await workspaces.bookmarkReview(id);
     return new AgentSessions(storage).start(
-      await prepareLocalReview(storage, snapshot, new GitHub(), workspaces),
+      await prepareLocalReview(storage, snapshot, new GitHub(offlineGitHub, storage), workspaces),
       "legacy-inferred-agent",
     );
   }
@@ -411,7 +411,7 @@ describe("bookmarkReview", () => {
     return createCaller({
       services: {
         workspaces,
-        github: new GitHub(),
+        github: new GitHub(offlineGitHub, storage),
         agentSessions: new AgentSessions(storage),
         storage,
       },
@@ -419,3 +419,4 @@ describe("bookmarkReview", () => {
   }
 });
 import { prepareLocalReview } from "../../server/prepareLocalReview";
+import { offlineGitHub } from "./offlineGitHub";

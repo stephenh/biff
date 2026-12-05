@@ -127,7 +127,7 @@ export async function publishLocalThread(
   const identity = await reviewIdentity(storage, alias);
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
-    await github.syncThreads(repo, number);
+    await github.threadSync.refresh(repo, number);
   }
   return publishDiscussion(storage, alias, threadId, (thread, pr) =>
     publishThread(thread, pr, github),

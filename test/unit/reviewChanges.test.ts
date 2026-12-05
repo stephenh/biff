@@ -54,7 +54,7 @@ describe("reviewChanges", () => {
           conversation: { comments: [], inline: [], reviews },
         };
       },
-      syncThreads: reconcile,
+      threadSync: { refresh: reconcile },
       removeReviewRequest: async () => {},
     });
     await inbox.refresh("requested");

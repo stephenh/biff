@@ -10,6 +10,7 @@ import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import { apiClient } from "./apiClient";
+import { offlineGitHub } from "./offlineGitHub";
 
 describe("symbolIndexes", () => {
   let storage: Storage;
@@ -234,7 +235,7 @@ describe("symbolIndexes", () => {
   it("returns an admission response before its remote source completes", async () => {
     // Given an API whose GitHub source is held
     const held = Promise.withResolvers<ReturnType<typeof contents>>();
-    const github = new GitHub(undefined, storage);
+    const github = new GitHub(offlineGitHub, storage);
     github.contents = async () => held.promise;
     const api = createApi({
       storage,

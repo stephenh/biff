@@ -27,6 +27,31 @@ describe("threadActions", () => {
       if (args[2] === "user") return JSON.stringify({ login: "reader" });
       if (args[2] === "graphql") {
         const query = args.find((arg) => arg.startsWith("query="))!;
+        // Saving a conversation records the PR's summary first.
+        if (query.includes("p0: repository"))
+          return JSON.stringify({
+            data: {
+              p0: {
+                pullRequest: {
+                  number: 1,
+                  title: "Test PR",
+                  url: "https://github.com/example/repo/pull/1",
+                  repository: { nameWithOwner: "example/repo" },
+                  author: { login: "author" },
+                  isDraft: false,
+                  updatedAt: "2026-10-26T00:00:00Z",
+                  state: "OPEN",
+                  closedAt: null,
+                  mergedAt: null,
+                  headRefOid: "a".repeat(40),
+                  reviewDecision: "REVIEW_REQUIRED",
+                  reviewRequests: { nodes: [] },
+                  latestOpinionatedReviews: { nodes: [] },
+                  commits: { nodes: [] },
+                },
+              },
+            },
+          });
         if (query.includes("mutation")) {
           if (fail) throw new Error("GitHub unavailable");
           resolved = !query.includes("unresolveReviewThread");
@@ -65,6 +90,9 @@ describe("threadActions", () => {
           },
         ]);
       }
+      // Attaching saved threads compares them with the PR's current head and base.
+      if (args[2] === "repos/example/repo/pulls/1")
+        return JSON.stringify({ head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } });
       const comments: DiscussionComment[] = [
         { id: 1, body: "Root", user: { login: owner }, html_url: "", path: "file.ts", line: 1 },
         { id: 2, body: "Reply", user: { login: "reader" }, html_url: "", in_reply_to_id: 1 },
@@ -75,7 +103,7 @@ describe("threadActions", () => {
           ? comments.filter((comment) => !deleted.includes(comment.id))
           : [],
       ]);
-    });
+    }, storage);
     api = createApi({ github, storage, workspaces: new Workspaces(storage) });
   });
   afterEach(async () => {

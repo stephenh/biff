@@ -13,6 +13,7 @@ import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { Workspaces } from "../../server/workspaces";
 import { apiClient } from "./apiClient";
+import { offlineGitHub } from "./offlineGitHub";
 
 const day = 86_400_000;
 const flaggedBlock = {
@@ -279,7 +280,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
     const api = createApi({
       inbox,
-      github: new GitHub(undefined, storage),
+      github: new GitHub(offlineGitHub, storage),
       workspaces: new Workspaces(storage),
       storage,
     });
@@ -529,7 +530,7 @@ describe("Inbox", () => {
     );
     const api = createApi({
       inbox,
-      github: new GitHub(),
+      github: new GitHub(offlineGitHub, storage),
       workspaces: new Workspaces(storage),
       storage,
     });
@@ -859,7 +860,7 @@ describe("Inbox", () => {
     const api = createApi({
       inbox,
       storage,
-      github: new GitHub(undefined, storage),
+      github: new GitHub(offlineGitHub, storage),
       workspaces: new Workspaces(storage),
     });
 
@@ -1092,7 +1093,7 @@ describe("Inbox", () => {
           return held.promise;
         }
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-      });
+      }, storage);
       const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
       const response = apiClient(api, "http://localhost").pr.submitReview.mutate({
         pr: { repo: "example/repo", number: 1 },
@@ -1149,7 +1150,7 @@ describe("Inbox", () => {
       if (args[2] === "repos/example/repo/pulls/1")
         return JSON.stringify({ head: { sha: activity.head } });
       throw new Error("Review rejected");
-    });
+    }, storage);
     const api = createApi({ github, inbox, workspaces: new Workspaces(storage), storage });
 
     // When the user submits an approval
@@ -1377,7 +1378,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
     const api = createApi({
       inbox,
-      github: new GitHub(),
+      github: new GitHub(offlineGitHub, storage),
       workspaces: new Workspaces(storage),
       storage,
     });
