@@ -1,11 +1,11 @@
 import { type } from "arktype";
 import { changeDiscussionMessage } from "../changeDiscussionMessage";
 import { commentEndLine, commentExcerpt, fileHash } from "../discussionActions";
-import { newMessage, updateReviewDiscussion } from "../discussionThreads";
+import { hasSubmittedMessage, newMessage, updateReviewDiscussion } from "../discussionThreads";
 import { prepareLocalReview } from "../prepareLocalReview";
 import { commentReads } from "../reviewStore";
 import { resolveDiscussionThread } from "../resolveDiscussionThread";
-import { CommentText, ReadKeys } from "./schemas";
+import { CommentText, ReadKeys, SubmissionId } from "./schemas";
 import { procedure, router } from "./init";
 import type { ReviewThread } from "../../shared/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
@@ -145,6 +145,7 @@ export const agentReviewRouter = router({
    * Start a thread on lines of the comparison the user saw.
    *
    * The comparison must still be the session's current one; otherwise the line numbers may point elsewhere.
+   * A retried `submissionId` returns the session as its first attempt left it, even if the diff has since changed.
    */
   createThread: procedure
     .input(
@@ -156,12 +157,14 @@ export const agentReviewRouter = router({
         commitId: Text,
         "baseCommitId?": Text,
         body: CommentText,
+        ...SubmissionId,
       }),
     )
     .mutation(async (options): Promise<ReviewSession> => {
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
       const current = await sessions.get(input.id);
+      if (hasSubmittedMessage(current.threads, input.submissionId)) return current;
       const baseCommitId =
         current.snapshot.changes === "all" ? current.snapshot.base?.commit_id : undefined;
       if (
@@ -181,6 +184,8 @@ export const agentReviewRouter = router({
       const excerpt = commentExcerpt(contents, input.side, input.line, endLine);
 
       return sessions.update(input.id, true, (review) => {
+        // A concurrent copy of this submission may have saved it since the check above.
+        if (hasSubmittedMessage(review.threads, input.submissionId)) return false;
         requireOpen(review);
         if (review.snapshot.selected.commit_id !== input.commitId)
           throw new Error("The diff changed. Refresh before posting this comment.");
@@ -207,21 +212,22 @@ export const agentReviewRouter = router({
           humanSequence: review.sequence,
           messages: [],
         };
-        thread.messages.push(newMessage("user", input.body, review.sequence));
+        thread.messages.push(newMessage("user", input.body, review.sequence, input.submissionId));
         review.threads.push(thread);
       });
     }),
 
-  /** Reply to a thread, which reopens it. `author` defaults to the user. */
+  /** Reply to a thread, which reopens it. `author` defaults to the user. A retried `submissionId` adds nothing. */
   reply: procedure
-    .input(ThreadRef.and({ body: CommentText, "author?": Author }))
+    .input(ThreadRef.and({ body: CommentText, "author?": Author, ...SubmissionId }))
     .mutation((options): Promise<ReviewSession> => {
       const input = options.input;
       const author = input.author ?? "user";
       return options.ctx.services.agentSessions.update(input.id, author === "user", (review) => {
+        if (hasSubmittedMessage(review.threads, input.submissionId, input.threadId)) return false;
         const thread = openThread(review, input.threadId);
         if (author === "user") thread.humanSequence = review.sequence;
-        thread.messages.push(newMessage(author, input.body, review.sequence));
+        thread.messages.push(newMessage(author, input.body, review.sequence, input.submissionId));
         thread.resolved = false;
       });
     }),

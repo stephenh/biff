@@ -74,7 +74,8 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### C5 — Consistent idempotency for append/publication operations
 
 - [ ] Add stable submission identities and recovery semantics to local comment creation/replies, session message operations, and whole GitHub review submission.
-- **Evidence:** Local/session routes generate new message IDs on each request; `GitHub.submitReview` directly writes a review. GitHub comment writes and local-message publication already have marker recovery patterns.
+- **Completed server slice:** `review.createThread`, `review.replyToThread`, `agentReview.createThread`, and `agentReview.reply` accept an optional `submissionId`. It becomes the new message's ID, so a retry finds the saved message (`hasSubmittedMessage`) and returns it instead of appending, like GitHub's publication markers.
+- **Remaining evidence:** The browser composers do not send `submissionId` yet, so their retries still append twice; the `biff review reply` CLI generates no ID either. `GitHub.submitReview` recovers by marker but still needs explicit uncertain-outcome handling.
 - **Change:** Persist deduplication receipts for local commands. For GitHub review submission, investigate available recovery evidence and explicitly represent an uncertain outcome rather than automatically resending an unsafe append. Keep each submitted payload stable while allowing a later draft to evolve independently.
 - **Done when:** A server commit followed by a lost response/restart produces one logical submission on retry. A failed earlier submission does not erase a newer draft. Existing per-message publication markers continue to recover partial success.
 - **Dependency:** Required before moving these append paths into background submissions in F2.

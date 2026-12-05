@@ -10,7 +10,7 @@ import {
 } from "../discussionActions";
 import { readDiscussion } from "../discussionThreads";
 import { waitForReviewState } from "../reviewReconciliation";
-import { CommentText, ReadKeys } from "./schemas";
+import { CommentText, ReadKeys, SubmissionId } from "./schemas";
 import { procedure, type ApiContext } from "./init";
 import { DurableReviewRef, requestAlias } from "./refs";
 import type { Discussion } from "../../shared/discussion";
@@ -41,7 +41,11 @@ export const reviewDiscussionProcedures = {
       yield* discussionUpdates(options.ctx.services.storage, source.alias, options.signal);
     }),
 
-  /** Start a local thread on lines of the comparison the reader saw. `endLine` defaults to `line`. */
+  /**
+   * Start a local thread on lines of the comparison the reader saw. `endLine` defaults to `line`.
+   *
+   * A retried `submissionId` returns the thread its first attempt saved, even if the comparison has since changed.
+   */
   createThread: procedure
     .input(
       type({
@@ -53,6 +57,7 @@ export const reviewDiscussionProcedures = {
         commitId: CommentText,
         "baseCommitId?": CommentText,
         body: CommentText,
+        ...SubmissionId,
       }),
     )
     .mutation(async (options): Promise<Discussion> => {
@@ -66,6 +71,7 @@ export const reviewDiscussionProcedures = {
         commitId: input.commitId,
         baseCommitId: input.baseCommitId,
         body: input.body,
+        submissionId: input.submissionId,
       };
       return createThread(
         options.ctx.services.storage,
@@ -87,9 +93,9 @@ export const reviewDiscussionProcedures = {
     );
   }),
 
-  /** Reply to a local thread, which reopens it. */
+  /** Reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
   replyToThread: procedure
-    .input(ThreadRef.and({ body: CommentText }))
+    .input(ThreadRef.and({ body: CommentText, ...SubmissionId }))
     .mutation(async (options): Promise<Discussion> => {
       const source = await discussionSource(options.ctx, options.input.review);
       return replyToThread(
@@ -97,6 +103,7 @@ export const reviewDiscussionProcedures = {
         source.alias,
         options.input.threadId,
         options.input.body,
+        options.input.submissionId,
       );
     }),
 
