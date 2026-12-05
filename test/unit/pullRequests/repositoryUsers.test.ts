@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { GhCommand } from "../../../src/server/github/ghCommand";
 import { RepositoryUsers } from "../../../src/server/pullRequests/repositoryUsers";
 import { Storage } from "../../../src/server/database/storage";
 
@@ -18,7 +19,7 @@ describe("RepositoryUsers", () => {
   test("searches all pages locally across queries and server restarts", async () => {
     // Given a persisted repository list spanning two pages
     const cache = new RepositoryUsers(
-      async () =>
+      new GhCommand(async () =>
         JSON.stringify([
           {
             data: {
@@ -31,6 +32,7 @@ describe("RepositoryUsers", () => {
             },
           },
         ]),
+      ),
       storage,
     );
     await cache.search("example/repo", "alice");
@@ -38,9 +40,12 @@ describe("RepositoryUsers", () => {
     // When a new server searches by a name without access to GitHub
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const restarted = new RepositoryUsers(async () => {
-      throw new Error("offline");
-    }, storage);
+    const restarted = new RepositoryUsers(
+      new GhCommand(async () => {
+        throw new Error("offline");
+      }),
+      storage,
+    );
     const users = await restarted.search("Example/Repo", "ROB");
 
     // Then users from later pages remain searchable
@@ -51,7 +56,7 @@ describe("RepositoryUsers", () => {
     // Given a cached list older than one week
     let now = 0;
     const cache = new RepositoryUsers(
-      async () => response("alice"),
+      new GhCommand(async () => response("alice")),
       storage,
       () => now,
     );
@@ -60,11 +65,7 @@ describe("RepositoryUsers", () => {
 
     // And a refresh that cannot complete yet
     const refresh = Promise.withResolvers<string>();
-    const restarted = new RepositoryUsers(
-      () => refresh.promise,
-      storage,
-      () => now,
-    );
+    const restarted = new RepositoryUsers(new GhCommand(() => refresh.promise), storage, () => now);
 
     // When the reader searches during the refresh
     const users = await restarted.search("example/repo", "");
@@ -76,10 +77,13 @@ describe("RepositoryUsers", () => {
   test("shares a cold fetch across simultaneous searches", async () => {
     // Given a repository that has not been cached
     let calls = 0;
-    const cache = new RepositoryUsers(async () => {
-      if (++calls > 1) throw new Error("Duplicate fetch");
-      return response("alice");
-    }, storage);
+    const cache = new RepositoryUsers(
+      new GhCommand(async () => {
+        if (++calls > 1) throw new Error("Duplicate fetch");
+        return response("alice");
+      }),
+      storage,
+    );
 
     // When two searches arrive together
     const users = await Promise.all([
@@ -97,8 +101,9 @@ describe("RepositoryUsers", () => {
       name: null,
     }));
     const cache = new RepositoryUsers(
-      async () =>
+      new GhCommand(async () =>
         JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]),
+      ),
       storage,
     );
 
@@ -112,7 +117,9 @@ describe("RepositoryUsers", () => {
   test("a fetched empty list survives a restart without another GitHub call", async () => {
     // Given a successfully fetched empty user list
     const cache = new RepositoryUsers(
-      async () => JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [] } } } }]),
+      new GhCommand(async () =>
+        JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: [] } } } }]),
+      ),
       storage,
     );
     await cache.search("example/repo", "");
@@ -120,9 +127,12 @@ describe("RepositoryUsers", () => {
     // When a restarted service searches while GitHub is unavailable
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const restarted = new RepositoryUsers(async () => {
-      throw new Error("Unexpected fetch");
-    }, storage);
+    const restarted = new RepositoryUsers(
+      new GhCommand(async () => {
+        throw new Error("Unexpected fetch");
+      }),
+      storage,
+    );
 
     // Then the empty result is a valid cached snapshot
     expect(await restarted.search("example/repo", "")).toEqual([]);
@@ -131,7 +141,7 @@ describe("RepositoryUsers", () => {
   test("a repository discovered through PRs still fetches its first user list", async () => {
     // Given a repository with no user-fetch timestamp
     storage.db.query("INSERT INTO repositories (id) VALUES (?)").run("example/repo");
-    const cache = new RepositoryUsers(async () => response("alice"), storage);
+    const cache = new RepositoryUsers(new GhCommand(async () => response("alice")), storage);
 
     // When mention suggestions are requested for the first time
     const users = await cache.search("example/repo", "");
@@ -146,7 +156,7 @@ describe("RepositoryUsers", () => {
       "CREATE TRIGGER reject_user BEFORE INSERT ON repository_users WHEN NEW.login='bob' BEGIN SELECT RAISE(ABORT, 'write rejected'); END",
     );
     const cache = new RepositoryUsers(
-      async () =>
+      new GhCommand(async () =>
         JSON.stringify([
           {
             data: {
@@ -161,12 +171,13 @@ describe("RepositoryUsers", () => {
             },
           },
         ]),
+      ),
       storage,
     );
 
     // When persistence fails and the service is recreated for a retry
     await cache.search("example/repo", "").catch(() => {});
-    const restarted = new RepositoryUsers(async () => response("charlie"), storage);
+    const restarted = new RepositoryUsers(new GhCommand(async () => response("charlie")), storage);
 
     // Then the failed snapshot is fetched again rather than served as a partial success
     expect(await restarted.search("example/repo", "")).toEqual([{ login: "charlie", name: null }]);
@@ -189,9 +200,9 @@ describe("RepositoryUsers", () => {
     ]);
     // And cached users are searchable alphabetically without fetching
     const cache = new RepositoryUsers(
-      async () => {
+      new GhCommand(async () => {
         throw new Error("Unexpected fetch");
-      },
+      }),
       storage,
       () => 500,
     );
@@ -208,8 +219,9 @@ describe("RepositoryUsers", () => {
       name: null,
     }));
     const cache = new RepositoryUsers(
-      async () =>
+      new GhCommand(async () =>
         JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]),
+      ),
       storage,
     );
     // When a bare @ requests suggestions for that author's PR
@@ -221,7 +233,7 @@ describe("RepositoryUsers", () => {
   test("deduplicates the author case-insensitively and retains their display name", async () => {
     // Given a cached author with different login casing
     const cache = new RepositoryUsers(
-      async () =>
+      new GhCommand(async () =>
         JSON.stringify([
           {
             data: {
@@ -236,6 +248,7 @@ describe("RepositoryUsers", () => {
             },
           },
         ]),
+      ),
       storage,
     );
     // When the PR author is preferred
@@ -249,7 +262,7 @@ describe("RepositoryUsers", () => {
 
   test("includes an outside PR author absent from the repository user list", async () => {
     // Given a contributor who is not in mentionableUsers
-    const cache = new RepositoryUsers(async () => response("alice"), storage);
+    const cache = new RepositoryUsers(new GhCommand(async () => response("alice")), storage);
     // When their PR requests mention suggestions
     const users = await cache.search("example/repo", "", "outside-contributor");
     // Then the author is still the first available mention
@@ -261,7 +274,7 @@ describe("RepositoryUsers", () => {
 
   test("filters out the preferred author when searching for someone else", async () => {
     // Given an author whose login does not match the requested user
-    const cache = new RepositoryUsers(async () => response("alice"), storage);
+    const cache = new RepositoryUsers(new GhCommand(async () => response("alice")), storage);
     // When another username is searched
     const users = await cache.search("example/repo", "ALI", "zoe");
     // Then author priority does not override the search filter
@@ -270,7 +283,7 @@ describe("RepositoryUsers", () => {
 
   test("keeps author priority specific to each PR sharing a repository cache", async () => {
     // Given two PRs in the same cached repository
-    const cache = new RepositoryUsers(async () => response("alice"), storage);
+    const cache = new RepositoryUsers(new GhCommand(async () => response("alice")), storage);
     await cache.search("example/repo", "", "first-author");
     // When suggestions are requested for the other PR
     const users = await cache.search("example/repo", "", "second-author");
