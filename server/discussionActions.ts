@@ -11,7 +11,7 @@ import {
   subscribeDiscussion,
   type StoredDiscussion,
 } from "./discussionThreads";
-import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
+import { requireReviewSnapshot, findOrCreateReview } from "./reviewStore";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
 import { findByMarker, publicationMarker, withoutPublicationMarker, type GitHub } from "./github";
@@ -129,7 +129,7 @@ export async function publishLocalThread(
   threadId: string,
 ): Promise<Discussion> {
   // Move the thread's attachment to the PR's current comparison first, so it can be published there.
-  const identity = await reviewIdentity(storage, alias);
+  const identity = await findOrCreateReview(storage, alias);
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
     await github.threadSync.refresh(repo, number);
@@ -167,7 +167,7 @@ export function replyToThread(
  * A published message changes on GitHub first, and the local message stays intact unless GitHub
  * acknowledges the edit or deletion.
  */
-export function changeThreadMessage(
+export function editOrDeleteMessage(
   storage: Storage,
   github: GitHub,
   alias: string,
@@ -183,16 +183,16 @@ export function changeThreadMessage(
       const { repo, number } = parsePrAlias(message.published.pr);
       await github.changeComment(repo, number, message.published.id, "inline", body);
     }
-    changeMessage(discussion, thread, messageId, body);
+    editOrDeleteInDiscussion(discussion, thread, messageId, body);
   });
 }
 
 /**
- * Edit or delete one of the reader's messages; deleting a thread's last message deletes the thread.
+ * Edit or delete one of the reader's messages inside an `updateDiscussion` edit; deleting a thread's last message deletes the thread.
  *
  * Either way it is the reader's change, so attached agents wake even when the thread is gone.
  */
-export function changeMessage(
+export function editOrDeleteInDiscussion(
   discussion: StoredDiscussion,
   thread: ReviewThread,
   messageId: string,

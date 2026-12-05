@@ -1,4 +1,4 @@
-import { reviewIdentity, commentReadSnapshot, findReview } from "./reviewStore";
+import { findOrCreateReview, commentReadsByAlias, findReview } from "./reviewStore";
 import { needsFollowUpDiff, beginHunkReconciliation, parsePatchHunks } from "./logicalHunks";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
@@ -37,7 +37,7 @@ export type InboxSource = Pick<
   | "dashboard"
   | "dashboardActivity"
   | "trackedPullRequests"
-  | "followUpSnapshot"
+  | "verifiedPrDiff"
   | "removeReviewRequest"
 > & { threadSync: Pick<ThreadSync, "refresh"> };
 interface StoredPR {
@@ -529,21 +529,21 @@ export class Inbox {
       reusable,
     );
     // Allocate through the shared progress writer before synchronous discussion persistence.
-    if (activity.events.length) await reviewIdentity(this.storage, id);
+    if (activity.events.length) await findOrCreateReview(this.storage, id);
     await autoReadComments(this.storage, id, activity.events);
     // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
     const review = findReview(this.db, id);
     if (review && needsFollowUpDiff(this.storage, review.id, activity.head)) {
       // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
       const token = beginHunkReconciliation(this.storage, review.id, "pr");
-      const snapshot = await this.source.followUpSnapshot(
+      const diff = await this.source.verifiedPrDiff(
         row.repository.nameWithOwner,
         String(row.number),
         activity.head,
       );
       // Follow-ups only need presence, so this skips import-only classification. It must not
       // record an unclassified comparison, or the next classified one would miss new changes.
-      const hunks = await parsePatchHunks(snapshot.patch, activity.head);
+      const hunks = await parsePatchHunks(diff.patch, activity.head);
       await clearAbsentPrFollowUps(this.storage, review.id, hunks, token);
     }
     // Look again after the GitHub request above, in case a merge moved the PR to another review.
@@ -606,7 +606,7 @@ export class Inbox {
       updatedAt: row.updated_at,
       ...(row.created_at === null ? {} : { createdAt: row.created_at }),
     };
-    const commentReads = new Set(commentReadSnapshot(this.storage, id));
+    const commentReads = new Set(commentReadsByAlias(this.storage, id));
     const unreadThreads = activity
       ? new Set(
           relevantComments(activity.events, this.viewer, summary.author.login)

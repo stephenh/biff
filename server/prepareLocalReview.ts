@@ -2,7 +2,7 @@ import type { Storage } from "./storage";
 import type { GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
 import type { LocalReview } from "../shared/types";
-import { localReview, closeReview } from "./reviewStore";
+import { findOrCreateLocalReview, closeReview } from "./reviewStore";
 import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { acceptSnapshot } from "./reviewSnapshots";
 import { parsePrAlias } from "../shared/reviewAlias";
@@ -15,14 +15,14 @@ export async function prepareLocalReview(
   workspaces?: Workspaces,
 ): Promise<LocalReview> {
   if (snapshot.changes !== "all") return snapshot;
-  let identity = await localReview(storage, snapshot);
+  let identity = await findOrCreateLocalReview(storage, snapshot);
   const reconciliation = beginHunkReconciliation(storage, identity.id, "local");
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
     const pr = await github.pullRequest(repo, number);
     if (pr.state === "closed") {
       await closeReview(storage, identity.id);
-      identity = await localReview(storage, snapshot);
+      identity = await findOrCreateLocalReview(storage, snapshot);
     } else if (workspaces && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.
       const base = await github.mergeBase(repo, pr.base.sha, pr.head.sha);

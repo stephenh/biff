@@ -1,5 +1,5 @@
 import { reviewIdFor } from "./reviewIds";
-import { commentReads, commentReadSnapshot } from "../../server/reviewStore";
+import { markCommentsRead, commentReadsByAlias } from "../../server/reviewStore";
 import { describe, expect, it } from "bun:test";
 import {
   conversationActivity,
@@ -19,7 +19,7 @@ describe("commentActivity", () => {
   it("persists bot receipts alongside existing human receipts", async () => {
     // Given a saved human receipt and newly loaded bot comments
     const storage = new Storage(":memory:");
-    await commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["general:9"]);
+    await markCommentsRead(storage, reviewIdFor(storage, "example/repo/1"), ["general:9"]);
 
     try {
       // When the backend acknowledges automatic comments twice
@@ -27,7 +27,7 @@ describe("commentActivity", () => {
       await autoReadComments(storage, "example/repo/1", conversationActivity(discussion()));
 
       // Then a fresh store reader sees deduplicated durable receipts
-      expect(commentReadSnapshot(storage, "example/repo/1")).toEqual([
+      expect(commentReadsByAlias(storage, "example/repo/1")).toEqual([
         "general:9",
         "general:1",
         "general:3",
@@ -46,7 +46,7 @@ describe("commentActivity", () => {
     try {
       // When the backend loads the discussion and its receipts
       await autoReadComments(storage, "example/repo/1", events);
-      const reads = new Set(await commentReads(storage, reviewIdFor(storage, "example/repo/1")));
+      const reads = new Set(commentReadsByAlias(storage, "example/repo/1"));
 
       // Then ordinary receipt membership leaves only the human comment unread
       expect(
@@ -102,7 +102,7 @@ describe("commentActivity", () => {
       // When the background refresh admitted by the cold read imports the bot messages
       await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });
       await services.prReads.drain();
-      const reads = await commentReads(storage, reviewIdFor(storage, "example/repo/1"));
+      const reads = commentReadsByAlias(storage, "example/repo/1");
 
       // Then consumers receive ordinary persisted read receipts
       expect(reads).toEqual(["general:1", "general:3", "general:4"]);

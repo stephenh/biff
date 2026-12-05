@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import {
-  changeThreadMessage,
+  editOrDeleteMessage,
   createThread,
   discussionUpdates,
   publishLocalThread,
@@ -108,14 +108,14 @@ export const reviewDiscussionProcedures = {
     }),
 
   /** Edit or delete one of the reader's messages; a published message changes on GitHub too. */
-  changeThreadMessage: procedure
+  editOrDeleteMessage: procedure
     .input(ThreadRef.and({ messageId: LocalId, action: "'edit' | 'delete'", "body?": CommentText }))
     .mutation(async (options): Promise<Discussion> => {
       const input = options.input;
       if (input.action === "edit" && input.body === undefined)
         throw new Error("Invalid comment text or anchor");
       const source = await discussionSource(options.ctx, input.review);
-      return changeThreadMessage(
+      return editOrDeleteMessage(
         options.ctx.services.storage,
         options.ctx.services.github,
         source.alias,

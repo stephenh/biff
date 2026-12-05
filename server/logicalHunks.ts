@@ -37,11 +37,16 @@ export interface LogicalHunk {
 /**
  * Share identity between approvals, comment anchors, and flags, including non-text review units.
  *
- * Returns the ID of the row that matches `change`, creating one if none does.
+ * Returns the ID of the row that matches `change`, creating one if none does. When `change` is
+ * a duplicate and the matching row isn't, it also marks the row as a duplicate.
  * I.e. a unique edit that moved from new line 10 to 40 reuses its line-10 row, while
  * a duplicate edit at line 40 only reuses a row recorded at line 40.
  */
-export function logicalHunk(db: Database, review: ReviewId, change: ChangeIdentity): string {
+export function findOrCreateLogicalHunk(
+  db: Database,
+  review: ReviewId,
+  change: ChangeIdentity,
+): string {
   // Rows with the same path and hash that `matchesChange` accepts. When either side
   // is a duplicate, that means the same old and new line too.
   const candidates = db
@@ -150,7 +155,7 @@ export function reviewHunk(
     change.newLine,
   );
   // Then find or create the one row this change maps to. An approval records the head and time on it.
-  const id = logicalHunk(db, review, change);
+  const id = findOrCreateLogicalHunk(db, review, change);
   // Unreviewing is the clear above; the row exists so comments and follow-ups can refer to it.
   if (reviewedAt === null) return;
   db.query(
@@ -332,7 +337,7 @@ export function recordLatestHunks(
       let newReviewableChanges = false;
       const observedAt = new Date().toISOString();
       for (const block of blocks) {
-        const id = logicalHunk(db, reviewId, block);
+        const id = findOrCreateLogicalHunk(db, reviewId, block);
         // With a base, record a full observation of this comparison. Without one,
         // only keep the first text seen for the hunk.
         if (block.text) {

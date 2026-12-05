@@ -7,7 +7,7 @@ import type {
   DraftComment,
   ReviewSubmission,
 } from "../../shared/types";
-import { changeMessage } from "../discussionActions";
+import { editOrDeleteInDiscussion } from "../discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { procedure } from "./init";
@@ -217,10 +217,10 @@ export const prCommentProcedures = {
       if (input.kind === "inline") {
         await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
           await github.changeComment(repo, number, input.id, "inline", value);
-          // changeMessage can remove a thread, so iterate over a copy.
+          // editOrDeleteInDiscussion can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {
             const message = thread.messages.find((entry) => entry.published?.id === input.id);
-            if (message) changeMessage(discussion, thread, message.id, value);
+            if (message) editOrDeleteInDiscussion(discussion, thread, message.id, value);
           }
         });
       } else await github.changeComment(repo, number, input.id, input.kind, value);

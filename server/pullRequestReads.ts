@@ -19,14 +19,14 @@ import { findReview } from "./reviewStore";
 import { prAlias } from "../shared/reviewAlias";
 import { notifyDiscussion } from "./discussionThreads";
 
-/** Each cached PR projection and the snapshot type it serves. */
-export interface CachedSnapshots {
+/** Each cached PR read and the type it serves. */
+export interface CachedPrReads {
   metadata: PullRequest;
   status: PullRequestStatus;
   conversation: Conversation;
 }
-type Resource = keyof CachedSnapshots;
-type Snapshot = CachedSnapshots[Resource];
+type Resource = keyof CachedPrReads;
+type Snapshot = CachedPrReads[Resource];
 interface Row {
   metadata_json: string | null;
   metadata_refreshed_at_ms: number | null;
@@ -58,7 +58,7 @@ export class PullRequestReads {
     number: string,
     resource: R,
     force = false,
-  ): Promise<CachedRead<CachedSnapshots[R]>> {
+  ): Promise<CachedRead<CachedPrReads[R]>> {
     const viewer = await this.github.viewerLogin();
     const alias = prAlias(repo, number);
     const row = this.storage.db.query<Row, [string]>("SELECT * FROM prs WHERE id=?").get(alias);
@@ -98,7 +98,7 @@ export class PullRequestReads {
       ...(error ? { error } : {}),
     };
     // The branches above choose the snapshot by `resource`, which TypeScript cannot follow through `R`.
-    return { ...(data ? { data: data as CachedSnapshots[R] } : {}), sync };
+    return { ...(data ? { data: data as CachedPrReads[R] } : {}), sync };
   }
 
   /** Coalesce tabs and retry requests; the next local poll sees the committed result. */

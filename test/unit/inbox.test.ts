@@ -1,5 +1,5 @@
 import { reviewIdFor } from "./reviewIds";
-import { commentReads, commentReadSnapshot } from "../../server/reviewStore";
+import { markCommentsRead, commentReadsByAlias } from "../../server/reviewStore";
 import { followUpHunk } from "../../server/followUps";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -299,7 +299,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // When only the first reply is read in its thread
-    await commentReads(storage, reviewIdFor(storage, id), ["github:1"]);
+    await markCommentsRead(storage, reviewIdFor(storage, id), ["github:1"]);
 
     // Then the second reply remains unread
     expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(1);
@@ -795,7 +795,7 @@ describe("Inbox", () => {
       { key: "inline:3", thread: "inline:3", actor: "other", at: "", kind: "reply" },
     ];
     await inbox.refresh("requested");
-    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
+    await markCommentsRead(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // When another reply arrives in my thread
     activity.events.push({
@@ -820,7 +820,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I read that reply
-    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
+    await markCommentsRead(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then the review request alone keeps it in Todo
     expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
@@ -908,7 +908,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I explicitly read the reply without another GitHub refresh
-    await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
+    await markCommentsRead(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then local polling moves the completed PR to Archived
     expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(true);
@@ -1120,7 +1120,7 @@ describe("Inbox", () => {
     await inbox.drain();
 
     // Then the backend has acknowledged only the automated messages
-    expect(commentReadSnapshot(storage, id)).toEqual(["general:1", "github:2"]);
+    expect(commentReadsByAlias(storage, id)).toEqual(["general:1", "github:2"]);
   });
   test("summary refreshes persist typed fields without losing cached activity on a fetch failure", async () => {
     // Given a cached PR and activity snapshot

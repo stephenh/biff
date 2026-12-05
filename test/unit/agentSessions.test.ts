@@ -8,7 +8,7 @@ import {
   readDiscussion,
   updateDiscussion,
 } from "../../server/discussionThreads";
-import { changeMessage, replyToThread } from "../../server/discussionActions";
+import { editOrDeleteInDiscussion, replyToThread } from "../../server/discussionActions";
 import { commitReview } from "../../server/reviewStore";
 import { readSnapshot } from "../../server/reviewSnapshots";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -126,7 +126,7 @@ describe("agentSessions", () => {
     );
 
     // Then it is the session's own review
-    expect(discussion.identity.id).toBe(session.reviewId);
+    expect(discussion.identity?.id).toBe(session.reviewId);
   });
 
   test("an agent reply does not wake the agent", async () => {
@@ -159,7 +159,7 @@ describe("agentSessions", () => {
 
     // When the reader deletes the comment, and with it the thread
     await updateDiscussion(storage, sessions.openAlias(session.id), (discussion) => {
-      changeMessage(discussion, discussion.threads[0], "message");
+      editOrDeleteInDiscussion(discussion, discussion.threads[0], "message");
     });
 
     // Then the deletion is new feedback
@@ -204,7 +204,7 @@ describe("agentSessions", () => {
     expect(refreshed.acknowledged).toBe(0);
   });
 
-  /** A review named the way `localReview` names a bookmark's review, `jj/workspace/<review>`. */
+  /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workspace/<review>`. */
   async function bookmarkReview() {
     return { id: await commitReview(storage, "workspace", "b".repeat(40)), closed: false };
   }

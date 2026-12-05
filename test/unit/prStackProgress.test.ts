@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHub } from "../../server/github";
 import { beginHunkReconciliation, recordLatestHunks } from "../../server/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
-import { reviewIdentity } from "../../server/reviewStore";
+import { findOrCreateReview } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
 import type { ChangeIdentity } from "../../shared/progress";
 
@@ -49,7 +49,7 @@ describe("prStackProgress", () => {
 
   test("counts current reviewable units without fetching any diffs", async () => {
     // Given one approved hunk, an untouched hunk, and an auto-reviewed unit
-    await reviewIdentity(storage, scope);
+    await findOrCreateReview(storage, scope);
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
@@ -90,7 +90,7 @@ describe("prStackProgress", () => {
 
   test("omits a stale head's counts", async () => {
     // Given a comparison from before the latest push
-    await reviewIdentity(storage, scope);
+    await findOrCreateReview(storage, scope);
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
@@ -110,7 +110,7 @@ describe("prStackProgress", () => {
 
   test("omits counts after the comparison base changes", async () => {
     // Given the same head was compared against an older base
-    await reviewIdentity(storage, scope);
+    await findOrCreateReview(storage, scope);
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),
@@ -130,7 +130,7 @@ describe("prStackProgress", () => {
 
   test("keeps known empty comparisons distinct from unknown totals", async () => {
     // Given a complete comparison with no reviewable units
-    await reviewIdentity(storage, scope);
+    await findOrCreateReview(storage, scope);
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, scope),

@@ -95,7 +95,7 @@ test.describe("Line comments", () => {
       "review.discussion": () => discussion(),
       "review.createThread": () => changed(),
       "review.replyToThread": () => changed(),
-      "review.changeThreadMessage": () => changed(),
+      "review.editOrDeleteMessage": () => changed(),
       "review.publishThread": () => changed(),
       "review.resolveLocalThread": (input) => {
         const target = threads.find((thread) => thread.id === input.threadId);

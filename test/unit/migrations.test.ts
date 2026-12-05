@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
 import { identifyChanges } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
 import { captureHunkTexts } from "../../shared/hunkText";
-import { hunkApprovals, logicalHunk } from "../../server/logicalHunks";
-import { findOrCreateReview } from "../../server/reviewStore";
+import { hunkApprovals, findOrCreateLogicalHunk } from "../../server/logicalHunks";
+import { findOrCreateReviewInTransaction } from "../../server/reviewStore";
 
 describe("migrations", () => {
   let directory: string;
@@ -226,7 +226,7 @@ describe("migrations", () => {
   test("the indentation upgrade preserves captured hunk IDs and review state", async () => {
     // Given an approved, seen, flagged edit with its original exact-text fingerprint
     const scope = "example/repo/1";
-    const review = findOrCreateReview(storage.db, scope);
+    const review = findOrCreateReviewInTransaction(storage.db, scope);
     const oldHash = legacyHash(["  before();\n"], ["  after();\n"]);
     storage.db
       .query(`INSERT INTO logical_hunks
@@ -236,7 +236,7 @@ describe("migrations", () => {
     // When the upgrade runs and the same edit is subsequently re-indented
     rerunIndentationMigration(storage.db);
     const [current] = await identifyChanges(parseInput(migrationPatch("\t")));
-    const id = logicalHunk(storage.db, review.id, current);
+    const id = findOrCreateLogicalHunk(storage.db, review.id, current);
     // Then the existing entity and all its review evidence survive
     expect(
       storage.db
@@ -272,7 +272,7 @@ describe("migrations", () => {
   test("the indentation upgrade does not spread approvals across newly identical edits", async () => {
     // Given two differently indented occurrences, only one approved
     const scope = "example/repo/1";
-    const review = findOrCreateReview(storage.db, scope);
+    const review = findOrCreateReviewInTransaction(storage.db, scope);
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -293,7 +293,7 @@ describe("migrations", () => {
     rerunIndentationMigration(storage.db);
     const patch = migrationPatch("") + "@@ -20 +20 @@\n-    before();\n+    after();\n";
     const blocks = await identifyChanges(parseInput(patch));
-    const ids = blocks.map((block) => logicalHunk(storage.db, review.id, block));
+    const ids = blocks.map((block) => findOrCreateLogicalHunk(storage.db, review.id, block));
     // Then each occurrence still has its own entity and approval
     expect(
       storage.db
@@ -307,7 +307,7 @@ describe("migrations", () => {
 
   test("the indentation upgrade merges same-position variants without dropping anchors or observations", async () => {
     // Given two historical indentation variants at the same coordinates
-    const review = findOrCreateReview(storage.db, "example/repo/1");
+    const review = findOrCreateReviewInTransaction(storage.db, "example/repo/1");
     for (const [index, indent] of ["  ", "\t"].entries()) {
       storage.db
         .query(`INSERT INTO logical_hunks
@@ -450,7 +450,7 @@ describe("migrations", () => {
         ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
         DELETE FROM schema_migrations WHERE version=35;`);
       // And a saved lookup for the main bookmark
-      findOrCreateReview(db, `jj/ws1/${id}`, id);
+      findOrCreateReviewInTransaction(db, `jj/ws1/${id}`, id);
       db.query("INSERT INTO local_reviews (scope,review_id) VALUES (?,?)").run(
         '["ws1","main"]',
         id,
@@ -522,7 +522,7 @@ function version35Database(): Database {
     ALTER TABLE agent_sessions ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
     DELETE FROM schema_migrations WHERE version=36;`);
   const id = "a".repeat(64);
-  findOrCreateReview(db, "collaboration/session", id);
+  findOrCreateReviewInTransaction(db, "collaboration/session", id);
   db.query("UPDATE reviews SET discussion_version=3 WHERE id=?").run(id);
   db.query(
     "INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,5)",

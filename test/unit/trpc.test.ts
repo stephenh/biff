@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApi } from "../../server/api";
 import { readDiscussion } from "../../server/discussionThreads";
+import { findOrCreateReview } from "../../server/reviewStore";
 import { Storage } from "../../server/storage";
 import type { StackPullRequest } from "../../server/prStack";
 import { testServices } from "./testServices";
@@ -92,6 +93,7 @@ describe("trpc", () => {
 
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
+    await findOrCreateReview(storage, "example/project/12");
     const api = createApi(testServices(storage, githubFixture));
     const input = encodeURIComponent(
       JSON.stringify({ review: { repo: "example/project", number: 12 } }),

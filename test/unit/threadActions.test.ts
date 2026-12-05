@@ -1,4 +1,4 @@
-import { commentReadSnapshot } from "../../server/reviewStore";
+import { commentReadsByAlias } from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
@@ -116,7 +116,7 @@ describe("threadActions", () => {
     await act({ resolved: true, keys: ["github:1", "github:2"] });
 
     // Then only the displayed messages have persisted receipts
-    expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
   });
 
   it("completing an owned thread resolves it on GitHub", async () => {
@@ -147,7 +147,7 @@ describe("threadActions", () => {
     await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then displayed comments are acknowledged without needing a second request
-    expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
   });
 
   it("a failed resolution does not acknowledge the thread", async () => {
@@ -158,7 +158,7 @@ describe("threadActions", () => {
     await act({ resolved: true, keys: ["github:1"] }).catch(() => undefined);
 
     // Then the failed action has no read receipts
-    expect(commentReadSnapshot(storage, "example/repo/1")).toEqual([]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual([]);
   });
 
   it("retrying an already-resolved action retains its original read snapshot", async () => {
@@ -169,7 +169,7 @@ describe("threadActions", () => {
     await act({ resolved: true, keys: ["github:1", "github:2"] });
 
     // Then the later reply remains unread
-    expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
   });
 
   it("returns acknowledged resolution permissions with the updated read snapshot", async () => {
@@ -196,7 +196,7 @@ describe("threadActions", () => {
     await act({ complete: true, keys });
 
     // Then the displayed IDs are recorded and the unseen reply stays unread
-    expect(commentReadSnapshot(storage, "example/repo/1")).toEqual(keys);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(keys);
   });
 
   /** Exercise the real API contract, validation, GitHub adapter, and SQLite receipt store. */

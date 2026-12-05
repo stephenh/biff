@@ -4,7 +4,7 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { identifyChanges } from "../../shared/changeProgress";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { Storage } from "../../server/storage";
-import { findOrCreateReview } from "../../server/reviewStore";
+import { findOrCreateReviewInTransaction } from "../../server/reviewStore";
 import {
   beginHunkReconciliation,
   hunkApprovals,
@@ -27,7 +27,7 @@ describe("seenHunks", () => {
   const next = { ...comparison, head: "c".repeat(40) };
   beforeEach(() => {
     storage = new Storage(":memory:");
-    findOrCreateReview(storage.db, scope);
+    findOrCreateReviewInTransaction(storage.db, scope);
   });
   afterEach(async () => {
     await settleReviewReconciliations(storage);
@@ -153,12 +153,12 @@ describe("seenHunks", () => {
 
   test("linking reviews preserves seen evidence", async () => {
     // Given a seen local identity and an unseen matching PR identity
-    const local = findOrCreateReview(storage.db, "local");
+    const local = findOrCreateReviewInTransaction(storage.db, "local");
     const [unit] = await reconcile("first", comparison, "local", "local");
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review
-    mergeLogicalHunks(storage.db, local.id, findOrCreateReview(storage.db, scope).id);
+    mergeLogicalHunks(storage.db, local.id, findOrCreateReviewInTransaction(storage.db, scope).id);
     // Then the canonical hunk keeps its encounter evidence
     expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
       { hash: unit.hash, present: true },

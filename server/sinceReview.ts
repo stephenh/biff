@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ChangeIdentity } from "../shared/progress";
 import type { SinceReview } from "../shared/sinceReview";
 import { reviewPr, type ReviewId } from "./reviewStore";
-import { hunkIdentity, logicalHunk, type LogicalHunk } from "./logicalHunks";
+import { hunkIdentity, findOrCreateLogicalHunk, type LogicalHunk } from "./logicalHunks";
 
 interface SubmittedReview {
   id: number;
@@ -129,5 +129,8 @@ export function recordSinceReview(
   for (const unit of units)
     db.query(
       "UPDATE logical_hunks SET since_review='existing',seen_at=COALESCE(seen_at,?) WHERE id=?",
-    ).run(row.submitted_at ?? new Date().toISOString(), logicalHunk(db, reviewId, unit));
+    ).run(
+      row.submitted_at ?? new Date().toISOString(),
+      findOrCreateLogicalHunk(db, reviewId, unit),
+    );
 }

@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewMessage, ReviewThread, Discussion } from "../shared/discussion";
 import type { CommentHunkAnchor } from "../shared/types";
-import { logicalHunk } from "./logicalHunks";
+import { findOrCreateLogicalHunk } from "./logicalHunks";
 import { perStorage, type Storage } from "./storage";
 import { isDeepStrictEqual } from "node:util";
 import {
   addCommentReads,
-  findOrCreateReview,
+  findOrCreateReviewInTransaction,
   findReview,
   newReviewId,
   ReviewStore,
@@ -218,15 +218,26 @@ export class DiscussionThreads {
   /** Unique edits share a logical hunk across moves; duplicate edits retain position-dependent identity. */
   private hunk(review: ReviewId, anchor: CommentHunkAnchor | undefined): string | null {
     if (!anchor) return null;
-    return logicalHunk(this.db, review, anchor.change);
+    return findOrCreateLogicalHunk(this.db, review, anchor.change);
   }
 }
 
-/** Read only one review's discussion, preserving its shared local/PR identity. */
-export function readDiscussion(storage: Storage, alias: string): Promise<StoredDiscussion> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => discussionOf(storage.db, findOrCreateReview(storage.db, alias)))(),
-  );
+/**
+ * Read one review's discussion, preserving its shared local/PR identity.
+ *
+ * Reading never creates a review. When the alias has no review yet, such as a PR nobody has
+ * opened, the discussion is empty and has no `identity`; the first edit creates the review.
+ */
+export function readDiscussion(
+  storage: Storage,
+  alias: string,
+): Promise<Omit<StoredDiscussion, "identity"> & { identity?: StoredReview }> {
+  return storage.serialize("review", async () => {
+    const review = findReview(storage.db, alias);
+    return review
+      ? discussionOf(storage.db, review)
+      : { version: 0, humanSequence: 0, threads: [], commentReads: [] };
+  });
 }
 
 /**
@@ -269,7 +280,7 @@ export async function updateDiscussion(
       discussion.humanSequence !== humanSequence;
     db.transaction(() => {
       // Linking a PR can move the alias to another review while the callback waits on GitHub.
-      if (findOrCreateReview(db, alias, identity.id).id !== identity.id)
+      if (findOrCreateReviewInTransaction(db, alias, identity.id).id !== identity.id)
         throw new Error("This review changed while saving. Retry your changes.");
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
