@@ -12,7 +12,7 @@ import { commentReadSnapshot } from "./reviewStore";
 import { findReview } from "./reviewStore";
 import type { Storage } from "./storage";
 import { prAlias } from "../shared/reviewAlias";
-import { withoutPublicationMarker } from "./github";
+import { publicationMarkerIds, withoutPublicationMarker } from "./github";
 import { createGitHubThread } from "./discussionThreads";
 
 export interface ActivitySnapshot extends PullTimeline {
@@ -473,8 +473,21 @@ export class PrActivity {
     return createGitHubThread(this.db, review.id, kind, key);
   }
 
-  /** Fill canonical comment rows without changing their local publication identities. */
-  comment(pr: string, comment: DiscussionComment, kind: "issue_comment" | "inline_comment") {
+  /**
+   * Fill canonical comment rows without changing their local publication identities.
+   *
+   * An inline comment that Biff published becomes its local message rather than a second copy; see
+   * `claimPublication`. `publishedFrom` names that message when the caller just published it.
+   * A new inline root also gets its GitHub coordinates as an anchor, which Biff needs to show and
+   * follow the thread in the diff.
+   */
+  comment(
+    pr: string,
+    comment: DiscussionComment,
+    kind: "issue_comment" | "inline_comment",
+    publishedFrom?: string,
+  ) {
+    if (kind === "inline_comment") this.claimPublication(pr, comment, publishedFrom);
     const thread = this.thread(
       pr,
       kind === "issue_comment" ? "general" : `inline:${comment.in_reply_to_id ?? comment.id}`,
@@ -482,9 +495,12 @@ export class PrActivity {
       comment.id,
     );
     const body = withoutPublicationMarker(comment.body ?? "");
+
+    // A new message goes after the thread's existing ones. I.e. a GitHub reply to a local thread
+    // whose messages have sequences 1 and 2 gets 3. Updates keep their sequence.
     this.db
       .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,body_known)
-      VALUES (?,?,'user',?,?,?,0,?,?,?,?,?,1) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
+      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,1) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
       thread_id=excluded.thread_id,login=excluded.login,body=CASE WHEN review_messages.author='agent' AND substr(excluded.body,1,12)='**Agent:**\n\n' THEN substr(excluded.body,13) ELSE excluded.body END,
       github_url=excluded.github_url,published_at=excluded.published_at,body_known=1,remote_deleted_at=NULL`)
       .run(
@@ -493,12 +509,31 @@ export class PrActivity {
         comment.user.login,
         body,
         comment.created_at ?? "",
+        thread,
         pr,
         kind,
         comment.id,
         comment.html_url,
         comment.created_at ?? "",
       );
+
+    // A thread that Biff started, or that a follow-up flag created, already has an anchor; keep it.
+    if (kind === "inline_comment" && !comment.in_reply_to_id && comment.path) {
+      const line = comment.original_line ?? comment.line ?? 1;
+      this.db
+        .query(`INSERT INTO thread_anchors (thread_id,path,side,line,end_line,commit_id,excerpt)
+        SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM thread_anchors WHERE thread_id=?)`)
+        .run(
+          thread,
+          comment.path,
+          comment.side ?? "RIGHT",
+          line,
+          line,
+          comment.original_commit_id ?? comment.commit_id ?? "",
+          comment.diff_hunk ?? body,
+          thread,
+        );
+    }
     this.markDiscussionChanged(pr);
     // Bodies and publication identity stay relational; only GitHub-only coordinates need JSON.
     const {
@@ -526,6 +561,52 @@ export class PrActivity {
       this.db
         .query("UPDATE review_threads SET github_thread=?,resolved=? WHERE id=?")
         .run(JSON.stringify(reviewThread), Number(reviewThread.resolved), thread);
+  }
+
+  /**
+   * Give a local message the GitHub ID of the comment it was published as, if it has none yet.
+   *
+   * That happens when GitHub accepted a publish but its response was lost, or the daemon stopped
+   * before saving it. The comment's hidden marker names the local thread and message. Its text must
+   * also match: a message edited after an unconfirmed publish stays unsent, and the published
+   * comment is imported on its own. `publishedFrom` is a message the caller just published under
+   * another marker, so its text is not compared.
+   */
+  private claimPublication(pr: string, comment: DiscussionComment, publishedFrom?: string): void {
+    const review = findReview(this.db, pr);
+    if (!review) return;
+    const known = this.db
+      .query(
+        "SELECT 1 FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?",
+      )
+      .get(pr, comment.id);
+    if (known) return;
+    const marker = publicationMarkerIds(comment.body ?? "");
+    const id = publishedFrom ?? marker?.messageId;
+    if (id === undefined) return;
+    const local = this.db
+      .query<
+        { thread_id: string; author: string; body: string },
+        [string, string]
+      >(`SELECT m.thread_id,m.author,m.body FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.id=? AND t.review_id=? AND m.github_id IS NULL`)
+      .get(id, review.id);
+    if (!local) return;
+
+    // A marker match needs the marker's thread and the same text; `publishedFrom` needs neither.
+    // Biff publishes an agent's message with an "**Agent:**" heading; see `publishThread`.
+    const published = `${local.author === "agent" ? "**Agent:**\n\n" : ""}${local.body}`;
+    if (
+      publishedFrom === undefined &&
+      (local.thread_id !== marker!.threadId ||
+        published !== withoutPublicationMarker(comment.body ?? ""))
+    )
+      return;
+    this.db
+      .query(
+        "UPDATE review_messages SET github_pr=?,github_kind='inline_comment',github_id=? WHERE id=?",
+      )
+      .run(pr, comment.id, id);
   }
 
   /** Store explicit bot reopens as well as resolutions; remote refreshes leave this flag alone. */

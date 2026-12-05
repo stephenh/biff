@@ -17,6 +17,7 @@ import { reconcileFollowUpThreads } from "./followUps";
 import { invalidateSinceReview } from "./sinceReview";
 import { findReview } from "./reviewStore";
 import { prAlias } from "../shared/reviewAlias";
+import { notifyDiscussion } from "./discussionThreads";
 
 /** Each cached PR projection and the snapshot type it serves. */
 export interface CachedSnapshots {
@@ -46,7 +47,7 @@ export class PullRequestReads {
   constructor(
     private storage: Storage,
     private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation"> & {
-      threadSync: Pick<ThreadSync, "observe">;
+      threadSync: Pick<ThreadSync, "refresh">;
     },
     private now: () => number = Date.now,
   ) {}
@@ -144,7 +145,8 @@ export class PullRequestReads {
     ]);
     const saved = await this.storage.serialize("review", async () =>
       this.storage.db.transaction(() => {
-        if (activities.version(alias) !== version) return;
+        // A comment, edit or resolution acknowledged during the fetch is newer than what GitHub sent.
+        if (activities.version(alias) !== version) return false;
         const now = this.now();
         if (metadata.status === "fulfilled") {
           activities.metadata(repo, metadata.value, now);
@@ -161,7 +163,7 @@ export class PullRequestReads {
               .run(now, viewer, alias);
           }
         }
-        if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) return;
+        if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
         if (discussion.status === "fulfilled") {
           activities.conversation(alias, discussion.value);
           this.storage.db
@@ -180,12 +182,16 @@ export class PullRequestReads {
         }
         const review = findReview(this.storage.db, alias);
         if (review) invalidateSinceReview(this.storage.db, review.id, viewer);
-        return activities.version(alias);
+        return true;
       })(),
     );
     this.failures.delete(alias);
-    if (saved !== undefined && discussion.status === "fulfilled") {
-      await this.github.threadSync.observe(repo, number, discussion.value.inline, undefined, saved);
+    if (saved && discussion.status === "fulfilled") {
+      if (discussion.value.inline.length) {
+        // The import may have published local messages and added GitHub threads that need attachments.
+        notifyDiscussion(this.storage);
+        await this.github.threadSync.refresh(repo, number);
+      }
       await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
       const review = findReview(this.storage.db, alias);
       if (review)

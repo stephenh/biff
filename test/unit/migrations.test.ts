@@ -51,6 +51,7 @@ describe("migrations", () => {
       { version: 34 },
       { version: 35 },
       { version: 36 },
+      { version: 37 },
     ]);
   });
 
@@ -127,6 +128,7 @@ describe("migrations", () => {
       { version: 34 },
       { version: 35 },
       { version: 36 },
+      { version: 37 },
       { version: 999 },
     ]);
   });

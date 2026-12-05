@@ -467,6 +467,39 @@ describe("relational followUps", () => {
       { type: "thread", id: "local:thread", label: "Updated question" },
     ]);
   });
+
+  test("a published review comment's follow-up keeps its GitHub ID", async () => {
+    // Given a review comment that GitHub published as comment 42
+    await updateDiscussion(storage, pr, (discussion) => {
+      const comment: ReviewThread = { ...thread("comment", block), kind: "review" };
+      comment.messages[0].published = {
+        pr,
+        id: 42,
+        url: "https://github.com/comment/42",
+        publishedAt: "today",
+      };
+      discussion.threads.push(comment);
+    });
+
+    // When the reader flags that GitHub thread on the PR page
+    await followUpThread(
+      storage,
+      reviewIdFor(storage, pr),
+      "pr",
+      {
+        type: "thread",
+        id: "github:42",
+        label: "Question",
+        location: { path: "file.ts", side: "RIGHT", line: 1 },
+      },
+      true,
+    );
+
+    // Then the PR page finds the flag under the ID it set
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([
+      { type: "thread", id: "github:42" },
+    ]);
+  });
 });
 
 /** Supply an anchored discussion that shares the flagged edit's identity. */

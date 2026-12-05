@@ -24,7 +24,6 @@ export interface ReviewThread {
   id: string;
   kind?: "review" | "github";
   discarded?: boolean;
-  forkedFrom?: string;
   anchor: ReviewLine & {
     endLine: number;
     commitId: string;

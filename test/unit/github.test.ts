@@ -124,7 +124,13 @@ describe("github", () => {
     if (options?.input) {
       const body: unknown = JSON.parse(options.input);
       written.push(body);
-      return JSON.stringify({ id: 42, submitted: body });
+      // Answer like GitHub: the created comment or review, with its author and link.
+      return JSON.stringify({
+        id: 42,
+        user: { login: "reviewer" },
+        html_url: "https://github.com/example/project/pull/12#discussion_r42",
+        submitted: body,
+      });
     }
     if (endpoint === "repos/example/project/pulls/12")
       return JSON.stringify({

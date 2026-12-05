@@ -18,6 +18,7 @@ import type { DiscussionComment, PullRequestSummary } from "../shared/types";
 import { commentReadKey, relevantComments } from "../shared/commentActivity";
 import { autoReadComments } from "./reviewStore";
 import { PrActivity } from "./prActivity";
+import { notifyDiscussion } from "./discussionThreads";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import {
   registerReviewChanges,
@@ -543,7 +544,7 @@ export class Inbox {
           .filter((event) => event.key.startsWith("inline:"))
           .map((event) => Number(event.key.slice(7))),
       );
-    if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion)
+    if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion) {
       this.db.transaction(() => {
         // Replies and pushes do not wake manual archives. Only a newly outstanding review request does.
         if (activity.reviewRequested && this.tracked(id)?.state === "OPEN") {
@@ -561,6 +562,9 @@ export class Inbox {
           .query("UPDATE prs SET activity_updated=?, activity_error=NULL WHERE id=?")
           .run(fresh ? row.updatedAt : null, id);
       })();
+      // Importing the conversation may have published local messages that open discussions show.
+      if (activity.conversation) notifyDiscussion(this.storage);
+    }
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
     if (needsReviewChangesBaseline(this.db, id) && this.tracked(id)?.state === "OPEN") {
       await this.source.threadSync.refresh(row.repository.nameWithOwner, String(row.number));

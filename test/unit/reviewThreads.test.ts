@@ -94,7 +94,7 @@ describe("reviewThreads", () => {
   test("published GitHub threads follow in Biff without changing their remote identity", async () => {
     // Given a GitHub thread originally attached to the first head
     state.inline = [comment()];
-    await github.threadSync!.observe("example/project", "12", state.inline);
+    await importInline(storage, github, state.inline);
     // And GitHub now calls it outdated while its unchanged edit moved
     state.head = second;
     state.inline[0] = { ...state.inline[0], line: null };
@@ -323,7 +323,7 @@ describe("reviewThreads", () => {
     const published = { ...comment(), body: `Keep this comment.\n\n<!-- biff:${id}:${id} -->` };
 
     // When importing the receipt
-    await github.threadSync!.observe("example/project", "12", [published]);
+    await importInline(storage, github, [published]);
     const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then only the newer text remains an unsent comment
@@ -332,7 +332,7 @@ describe("reviewThreads", () => {
 
   test("manual published-thread re-anchoring changes only Biff's evidence", async () => {
     // Given a published thread with a current Biff attachment
-    await github.threadSync!.observe("example/project", "12", [comment()]);
+    await importInline(storage, github, [comment()]);
     const attached = await github.threadSync!.attach("example/project", "12", [comment()]);
 
     // When explicitly choosing another line within that hunk
@@ -437,13 +437,13 @@ describe("reviewThreads", () => {
       id: 43,
       body: `A later submitted edit.\n\n<!-- biff:${id}:${id} -->`,
     };
-    await github.threadSync!.observe("example/project", "12", [original, later]);
+    await importInline(storage, github, [original, later]);
     // And their unchanged hunk moves
     state.head = second;
 
     // When synchronizing and reading both published roots again
     await github.threadSync.refresh("example/project", "12");
-    await github.threadSync!.observe("example/project", "12", [original, later]);
+    await importInline(storage, github, [original, later]);
     const attached = await github.threadSync!.attach("example/project", "12", [original, later]);
 
     // Then neither publication overwrites the other's stable remote identity or Biff location
@@ -479,7 +479,7 @@ describe("reviewThreads", () => {
 
     // When a full GitHub fetch supplies the comment body and original coordinates
     state.inline = [comment()];
-    await github.threadSync!.observe("example/project", "12", state.inline);
+    await importInline(storage, github, state.inline);
 
     // Then the same publication becomes an anchored discussion rather than a second message
     expect(
@@ -540,7 +540,7 @@ describe("reviewThreads", () => {
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_threads").get()!;
 
     // When GitHub supplies the actual root and the attachment is refreshed
-    await github.threadSync!.observe("example/project", "12", [comment()]);
+    await importInline(storage, github, [comment()]);
 
     // Then the same thread owns the flag and the current message label
     expect(storage.db.query("SELECT id,follow_up FROM review_threads").all()).toEqual([
@@ -754,6 +754,12 @@ function comment(): DiscussionComment {
 /** Exact text is identical across heads; only its file coordinates change. */
 function patch(line: number): string {
   return `diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -${line},2 +${line},2 @@\n-old first\n-old second\n+new first\n+new second\n`;
+}
+
+/** Import inline comments the way a conversation refresh does, then refresh their attachments. */
+async function importInline(storage: Storage, github: GitHub, inline: DiscussionComment[]) {
+  new PrActivity(storage.db).conversation(scope, { comments: [], inline, reviews: [] });
+  await github.threadSync.refresh("example/project", "12");
 }
 
 /** Submit a retryable review through the HTTP boundary, never against real GitHub. */

@@ -58,7 +58,7 @@ Biff CLI / agent adapter ─ HTTP / long polling ─┤
 | `server/storage.ts`                         | SQLite schema setup/evolution, connection ownership, asynchronous serialization                                                                        |
 | `server/migrations.ts`                      | Ordered schema migrations on top of the frozen baseline in `schema.ts`                                                                                 |
 | `server/discussionThreads.ts`               | Relational threads, messages, logical hunks, anchor evidence, and current attachments                                                                  |
-| `server/threadSync.ts`                      | Review-draft admission, GitHub thread import, exact-hunk re-anchoring, and publication coordinates                                                     |
+| `server/threadSync.ts`                      | Review-draft admission, attachment sync, exact-hunk re-anchoring, and publication coordinates                                                          |
 
 These are concrete service classes and functions, not a layered entity model. `server/services.ts` builds them once for the daemon and for tests. `AgentSessions` owns agent sessions, which attach to the reviews that `reviewStore.ts` stores.
 
@@ -107,6 +107,7 @@ Agent sessions don't copy threads. Every human change to a discussion stamps `re
 
 - GitHub owns remote PR facts, published content, and actual thread permissions/resolution. Biff owns local notes, review intent, personal inbox decisions, receipts, and synchronization intent.
 - Comment publication stores intent and uses stable hidden markers to recover remote success after a lost response. This is a useful pattern to preserve.
+- One importer, `PrActivity.comment`, writes GitHub comments into `review_messages`. An inline comment whose marker names an unpublished local message with the same text becomes that message, so a publish whose response was lost is linked by the next conversation refresh. A new inline root gets an anchor at its GitHub coordinates.
 - The Viewed worker polls registered review state every 15 seconds, imports remote marks when preparing a new head, and persists acknowledgements/errors. PR progress mutations wake it; linked local changes are found by polling.
 - Review loading fetches a live, SHA-pinned diff and starts progressive reconciliation in the background. Progress/draft/local-discussion reads can await shared prerequisites; cached metadata/status/conversation reads do not await reconciliation or remote writes.
 - Viewed synchronization compares local intent with its last acknowledgement; it does not continuously reread same-head GitHub changes. Import/conflict policy and head/base races need explicit treatment.

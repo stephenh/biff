@@ -29,6 +29,7 @@ import { prHunkProgress } from "./logicalHunks";
 import { reviewChangesStatus } from "./reviewChanges";
 import { invalidateSinceReview } from "./sinceReview";
 import { prAlias } from "../shared/reviewAlias";
+import { notifyDiscussion } from "./discussionThreads";
 
 interface StatusPR {
   reviewDecision: string;
@@ -263,8 +264,6 @@ export class GitHub {
       ]);
       conversation = { comments, inline, reviews };
       events = conversationActivity(conversation);
-      if (discussionVersion === activities.version(alias))
-        await this.threadSync.observe(repo, number, inline);
     }
     await this.threadSync.refresh(
       repo,
@@ -601,7 +600,8 @@ export class GitHub {
     const version = activities.version(alias);
     const conversation = await this.fetchConversation(repo, number);
     const { comments, inline, reviews, viewer } = conversation;
-    let importedVersion: number | undefined;
+    let imported = false;
+    // Skip the import if a comment, edit or resolution was acknowledged during the fetch, which may predate it.
     if (version === activities.version(alias)) {
       if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) {
         const [tracked] = await this.trackedPullRequests([alias]);
@@ -614,16 +614,24 @@ export class GitHub {
           .query("UPDATE prs SET conversation_viewer=? WHERE id=?")
           .run(viewer!, alias);
         invalidateSinceReview(this.storage.db, review.id, viewer!);
-        importedVersion = activities.version(alias);
+        imported = true;
       }
     }
-    if (importedVersion !== undefined)
-      await this.threadSync.observe(repo, number, inline, undefined, importedVersion);
-    const attached = await this.threadSync.attach(repo, number, inline);
+    if (imported && inline.length) {
+      // The import may have published local messages and added GitHub threads that need attachments.
+      notifyDiscussion(this.storage);
+      await this.threadSync.refresh(repo, number);
+    }
+    const attached = await this.threadSync.attach(repo, number, inline.map(stripPublicationMarker));
     return { ...conversation, inline: attached, version: activities.version(alias) };
   }
 
-  /** Fetch a complete remote discussion without committing it ahead of newer local acknowledgements. */
+  /**
+   * Fetch a complete remote discussion without committing it ahead of newer local acknowledgements.
+   *
+   * Inline comments keep their hidden publication markers, so the import can match them to the
+   * local messages they were published from. `PrActivity` strips the markers when it saves them.
+   */
   async fetchConversation(repo: string, number: string): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
     const [comments, inline, reviews, threads, viewer] = await Promise.all([
@@ -640,7 +648,7 @@ export class GitHub {
           (entry) => entry.comments.nodes[0]?.databaseId === (comment.in_reply_to_id ?? comment.id),
         );
         return {
-          ...stripPublicationMarker(comment),
+          ...comment,
           ...(thread ? { reviewThread: threadResolution(thread) } : {}),
         };
       }),
@@ -1195,8 +1203,12 @@ interface GraphqlResult<T> {
   errors?: { message: string }[];
 }
 
-/** The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt. */
-const publicationMarkerSuffix = /\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/;
+/**
+ * The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt.
+ *
+ * The groups hold the marker's thread ID and message ID.
+ */
+const publicationMarkerSuffix = /\n\n<!-- biff:([a-f0-9-]+):([a-f0-9-]+) -->\s*$/;
 
 /**
  * The hidden receipt Biff appends to a published body, so a retry can find what GitHub already accepted.
@@ -1205,6 +1217,14 @@ const publicationMarkerSuffix = /\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/;
  */
 export function publicationMarker(threadId: string, messageId: string): string {
   return `<!-- biff:${threadId}:${messageId} -->`;
+}
+
+/** The local thread and message named by a published body's marker, if it has one. */
+export function publicationMarkerIds(
+  body: string,
+): { threadId: string; messageId: string } | undefined {
+  const match = body.match(publicationMarkerSuffix);
+  return match ? { threadId: match[1], messageId: match[2] } : undefined;
 }
 
 /** The comment or review whose body ends with `marker`, if GitHub already accepted it. */

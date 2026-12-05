@@ -55,12 +55,11 @@ export function followUps(
       const githubId =
         row.github_id ??
         (row.thread_key?.startsWith("inline:") ? Number(row.thread_key.slice(7)) : undefined);
+      // The PR page shows GitHub threads and published review comments by their GitHub ID. Local
+      // threads keep their own ID even when published, because the local discussion shows them.
       return {
         type: "thread",
-        id:
-          row.kind === "github" && githubId !== undefined
-            ? `github:${githubId}`
-            : `local:${row.id}`,
+        id: row.kind !== null && githubId !== undefined ? `github:${githubId}` : `local:${row.id}`,
         label: row.label?.slice(0, 120) || "Thread",
         location: { path: row.path, side: row.side, line: row.line },
         ...(githubId === undefined ? {} : { githubId }),
