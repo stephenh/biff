@@ -1,8 +1,6 @@
-import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ChangeIdentity } from "./progress";
 import type { ImportGroup } from "./importGroups";
-import { firstChangeLine } from "./firstChangeLine";
-import { changeHashInput } from "./changeText";
+import type { ChangeContent, FileDiffMetadata } from "@pierre/diffs";
 
 export interface ChangeBlock extends ChangeIdentity {
   fileIndex: number;
@@ -122,4 +120,48 @@ export async function identifyMetadata(
       };
     }),
   );
+}
+
+/** Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable. */
+export function firstChangeLine(
+  file: FileDiffMetadata,
+  content: ChangeContent,
+  start: number,
+  visible?: (index: number) => boolean,
+): number | undefined {
+  const ranges = [
+    {
+      start: start + content.deletions,
+      count: content.additions,
+      lines: file.additionLines,
+      source: content.additionLineIndex,
+    },
+    {
+      start,
+      count: content.deletions,
+      lines: file.deletionLines,
+      source: content.deletionLineIndex,
+    },
+  ];
+  for (const range of ranges) {
+    let first: number | undefined;
+    for (let offset = 0; offset < range.count; offset++) {
+      const index = range.start + offset;
+      if (visible && !visible(index)) continue;
+      first ??= index;
+      if (range.lines[range.source + offset].trim()) return index;
+    }
+    // Do not jump into collapsed deletions just because the additions are all blank.
+    if (first !== undefined) return first;
+  }
+}
+
+/** Ignore indentation only; preserve internal/trailing whitespace, line boundaries, and EOF evidence. */
+export function normalizeIndentation(text: string): string {
+  return text.replace(/^[\t ]+/gm, "");
+}
+
+/** Share the exact fingerprint input between live comparisons and stored-text migrations. */
+export function changeHashInput(deleted: string[], added: string[]): string {
+  return JSON.stringify([deleted.map(normalizeIndentation), added.map(normalizeIndentation)]);
 }

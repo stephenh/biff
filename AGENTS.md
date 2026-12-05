@@ -3,6 +3,13 @@
 - Give new tables a synthetic primary key. Keep domain identities in unique constraints and reference the synthetic key from new foreign keys.
 - Name integer timestamp columns with their unit, such as `started_at_ms` for epoch milliseconds. A bare `_at` is ambiguous: older integer columns such as `updated_at` hold milliseconds, while text columns such as `reviewed_at` hold ISO strings.
 
+# Files and modules
+
+- Name a file after the concept it holds, not after one function in it.
+- Put a small helper next to its only caller, or in the module that owns its concept. Don't create a file for one small function, hook, or constant.
+- A new file is right for a real concept: a component with its own state or markup, a cohesive hook, or a domain module with several related functions.
+- Don't create a catch-all `utils.ts`.
+
 # Optimistic UX and background saves
 
 - Apply a user's change immediately and send its mutation without waiting. Navigation, focus, scrolling, and unrelated actions never wait for a save.

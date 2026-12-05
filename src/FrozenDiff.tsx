@@ -14,14 +14,14 @@ import { findDiffLine, revealDiffLine } from "./diffViewport";
 import { importGroups, importGroupId } from "./importFolds";
 import { highlightMovedLines } from "./movedLines";
 import { lineLocation } from "./navigation";
-import { semanticDividerCSS } from "./semanticDividers";
+import { semanticDividerCSS } from "./DiffSurface";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 import { ActivityStatus } from "./ActivityStatus";
 import { ModalHeader } from "./ModalHeader";
 import { readLineAnchor } from "./lineAnchor";
 import { textSelectionShortcuts } from "./shortcutDefinitions";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 export interface FrozenLocation {
   file: FileDiffMetadata;

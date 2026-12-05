@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import { useActivity } from "./activity";
 import { DiscussionDrawer } from "./DiscussionDrawer";
 import { LocalThreadDialog } from "./LocalThreadDialog";
-import { localLineThread } from "./localLineThread";
+import { localLineThread } from "./LocalThreadDialog";
 import { Markdown } from "./Markdown";
 import { subscribeAgentReview } from "./resourceEvents";
 import { backgroundWrite } from "./backgroundWrite";

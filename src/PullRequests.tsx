@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { InboxAction, InboxPR } from "../shared/inbox";
+import type { InboxAction, InboxList, InboxPR, InboxTab } from "../shared/inbox";
 import { useInbox } from "./useInbox";
 import { UnreadThreadBadge } from "./UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
 import { ActivityScope } from "./ActivityStatus";
-import { age } from "./age";
 import { inboxFilters, visibleInboxRows } from "./visibleInboxRows";
-import { InboxRow } from "./InboxRow";
+import { age, InboxRow } from "./InboxRow";
 import { OpenPullRequestForm } from "./OpenPullRequestForm";
-import { useDocumentTitle } from "./useDocumentTitle";
+import { useDocumentTitle } from "./reactHooks";
 import { inboxLink, useInboxSelection } from "./useInboxSelection";
-import { useInboxRepository } from "./useInboxRepository";
 import { useInboxShortcuts } from "./useInboxShortcuts";
 import { inboxSaveScope, useInboxTriage } from "./useInboxTriage";
 import { useInboxRows } from "./useInboxRows";
+import { backgroundWrite } from "./backgroundWrite";
+import { trpc } from "./trpc";
 
 /**
  * Present a persistent personal inbox without acknowledging activity just by listing it.
@@ -272,4 +272,38 @@ function authorStats(items: InboxPR[]): string {
     .replace("just now", "0m")} - ${age(Math.min(...dates))
     .replace(" ago", "")
     .replace("just now", "0m")}`;
+}
+
+/**
+ * Filter a list by repository, starting from the choice the server saved for it.
+ *
+ * The saved choice applies once per list, when its first snapshot arrives, so a later refresh does
+ * not undo the reader's newer choice.
+ */
+function useInboxRepository(tab: InboxTab, list: InboxList | undefined) {
+  const [repository, setRepository] = useState("");
+  const preferencesTab = useRef("");
+
+  useEffect(() => {
+    if (!list || preferencesTab.current === tab) return;
+    preferencesTab.current = tab;
+    setRepository(list.preferences?.repository ?? "");
+  }, [list, tab]);
+
+  /** Persist preferences without waiting to apply the reader's selection. */
+  function saveRepository(nextRepository: string) {
+    preferencesTab.current = tab;
+    const previous = repository;
+    setRepository(nextRepository);
+    backgroundWrite({
+      scope: `inbox-preferences:${tab}`,
+      label: "Save inbox repository filter",
+      send: async () => {
+        await trpc.inbox.savePreferences.mutate({ tab, repository: nextRepository });
+      },
+      failed: () => setRepository(previous),
+    });
+  }
+
+  return { repository, saveRepository };
 }

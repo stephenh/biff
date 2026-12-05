@@ -3,7 +3,7 @@ import type { DiscussionComment, ReviewLine } from "../shared/types";
 import { lineLocation } from "./navigation";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { captureLineAnchor } from "./lineAnchor";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 export interface LineThread {
   id: string;

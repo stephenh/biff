@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer, getHighlighterType, type HunksRenderResult } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
-import { diffHighlightOptions } from "../../src/diffHighlights";
+import { diffHighlightOptions } from "../../src/config";
 import { parseInput } from "../../src/patches";
 
 type DiffNode = NonNullable<HunksRenderResult["unifiedContentAST"]>[number];

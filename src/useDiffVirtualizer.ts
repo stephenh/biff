@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_VIRTUAL_FILE_METRICS, Virtualizer, type VirtualizedFileDiff } from "@pierre/diffs";
 import { ReadingTypographyContext } from "./Settings";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 
 /**
  * Give each reading pane its own native window while sharing typography and resize handling.

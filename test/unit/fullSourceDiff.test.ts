@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer, type HunksRenderResult } from "@pierre/diffs";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
-import { diffHighlightOptions } from "../../src/diffHighlights";
+import { diffHighlightOptions } from "../../src/config";
 import { fullSourceDiff } from "../../src/fullSourceDiff";
 import { parseInput } from "../../src/patches";
 

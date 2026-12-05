@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import { ActivityStatus } from "./ActivityStatus";
 import { installDiffTextSelection } from "./diffTextSelection";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 
 /**
  * Share selection lifecycle and truthful clipboard feedback across reading panes.

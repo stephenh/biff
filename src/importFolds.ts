@@ -1,6 +1,6 @@
 import type { ChangeContent, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { findImportGroups, type ImportGroup } from "../shared/importGroups";
-import { firstChangeLine } from "../shared/firstChangeLine";
+import { firstChangeLine } from "../shared/changeProgress";
 import { recordFileTiming } from "./diffMetrics";
 
 interface CachedGroups {

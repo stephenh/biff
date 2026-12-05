@@ -6,7 +6,7 @@ import { useResource } from "./api";
 import { trpc } from "./trpc";
 import { Viewer, type ViewerComments, type ViewerProps } from "./Viewer";
 import { LocalReviewOptions } from "./LocalReviewOptions";
-import { useDocumentTitle } from "./useDocumentTitle";
+import { useDocumentTitle } from "./reactHooks";
 import {
   LocalDiscussionButton,
   LocalDiscussionPanel,

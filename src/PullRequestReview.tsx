@@ -16,7 +16,7 @@ import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { LinkedLocalReview } from "./LocalReviewOptions";
-import { useDocumentTitle } from "./useDocumentTitle";
+import { useDocumentTitle } from "./reactHooks";
 import { LocalDiscussionPanel, LocalThreadComposer, useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
 import { ActiveTime } from "./ActiveTime";

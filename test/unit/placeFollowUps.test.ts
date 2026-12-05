@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { identifyChanges } from "../../shared/changeProgress";
 import type { FollowUp } from "../../shared/followUps";
 import { parseInput } from "../../src/patches";
-import { placeFollowUps } from "../../src/placeFollowUps";
+import { placeFollowUps } from "../../src/FollowUpList";
 
 const patch = [
   "diff --git a/a.ts b/a.ts",

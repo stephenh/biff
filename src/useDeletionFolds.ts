@@ -3,7 +3,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewLine } from "../shared/types";
 import { deletionFolds, revealedDeletions, type FoldedRange } from "./deletionFolds";
 import { installDeletionHover } from "./deletionHover";
-import { useStableCallback } from "./useStableCallback";
+import { useStableCallback } from "./reactHooks";
 
 /**
  * Share controlled deletion folds between the main and frozen native reading windows.

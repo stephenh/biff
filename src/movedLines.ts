@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 interface MatchingLines {
   deleted: number[];

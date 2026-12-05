@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewLine } from "../shared/types";
-import { firstChangeLine } from "../shared/firstChangeLine";
+import { firstChangeLine } from "../shared/changeProgress";
 
 export interface CodeLocation extends ReviewLine {
   /** Historical coordinates are a navigation hint, not an attachment to the current diff. */

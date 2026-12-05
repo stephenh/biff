@@ -1,4 +1,4 @@
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 /**
  * Select code or gutter rows only on an intentional click, without scrolling.

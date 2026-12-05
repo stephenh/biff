@@ -4,7 +4,7 @@ import { symbolWords } from "../shared/symbols";
 import { wordAtPoint } from "./diffTextSelection";
 import { selectedSourceText } from "./selectedSourceText";
 import { lineLocation } from "./navigation";
-import { rowLineIndex } from "./rowLineIndex";
+import { rowLineIndex } from "./diffViewport";
 
 export type SymbolLookup = Map<string, ReviewSymbol[]>;
 type SourcePointer = Pick<MouseEvent, "clientX" | "clientY" | "composedPath">;
