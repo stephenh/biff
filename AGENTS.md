@@ -1,11 +1,12 @@
 # Database schema
 
 - Give new tables a synthetic primary key. Keep domain identities in unique constraints and reference the synthetic key from new foreign keys.
+- Each table has one owning module, listed in `test/unit/architecture.test.ts`. Only the owner writes the table, and SQL lives only in owners and `src/server/database/`. The test's allowlist holds today's exceptions; delete entries as code moves, never add them.
 - Name integer timestamp columns with their unit, such as `started_at_ms` for epoch milliseconds. A bare `_at` is ambiguous: older integer columns such as `updated_at` hold milliseconds, while text columns such as `reviewed_at` hold ISO strings.
 
 # Files and modules
 
-- Code lives in `src/client` (the React app), `src/server` (the daemon), `src/shared` (pure types and logic), `src/cli` and `src/integrations`. `src/shared` must not import from `src/client` or `src/server`, and the client imports only types from the server.
+- Code lives in `src/client` (the React app), `src/server` (the daemon), `src/shared` (pure types and logic), `src/cli` and `src/integrations`. `src/shared` must not import from `src/client` or `src/server`, and the client imports only types from the server. `test/unit/architecture.test.ts` checks both.
 - Group files by feature. A feature uses the same folder name on every side where it exists, such as `inbox`, `pullRequests`, `discussions`, `progress` or `workspaces`. A feature's tRPC procedures sit in its folder, and `src/server/trpc/router.ts` composes them.
 - Name a file after the concept it holds, not after one function in it.
 - Put a small helper next to its only caller, or in the module that owns its concept. Don't create a file for one small function, hook, or constant.
