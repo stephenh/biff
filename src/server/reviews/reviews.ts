@@ -3,15 +3,15 @@ import type { Storage } from "../database/storage";
 import type { LocalReview, ReviewId } from "../../shared/types";
 import {
   insertReviewIfMissing,
-  queryHasSnapshotCommit,
   queryReviewByAlias,
+  queryHasSnapshotCommit,
+  updateReviewClosed,
   queryReviewById,
   storeCommitReview,
   storeLocalSnapshot,
   storePullRequest,
-  updateReviewClosed,
+  type StoredReview,
 } from "./reviewStore";
-import type { StoredReview } from "./reviewStore";
 import { linkReviews } from "./reviewMerge";
 
 /**

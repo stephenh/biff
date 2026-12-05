@@ -8,7 +8,8 @@ import type {
 import type { GitHub } from "../github/github";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
-import { importConversation, readConversation } from "./conversationImport";
+import { importConversation } from "./conversationImport";
+import { readConversation } from "./conversation";
 import {
   queryHasPullRequest,
   updateConversationStale,

@@ -8,8 +8,7 @@ import { Storage } from "../../src/server/database/storage";
  *
  * Only the owner may INSERT, UPDATE or DELETE its tables. SQL lives only in owners and
  * `src/server/database/`. An owner may read other owners' tables, such as joining them to
- * return its own rows. `workspaceStore.ts` doesn't exist yet; until `workspaces.ts` becomes it,
- * the allowlist below holds that SQL.
+ * return its own rows.
  */
 const owners: Record<string, string> = {
   reviews: "src/server/reviews/reviewStore.ts",
@@ -49,9 +48,7 @@ const owners: Record<string, string> = {
  *
  * `write` lists tables the file inserts, updates or deletes; `read` lists tables a non-owner only reads.
  */
-const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
-  "src/server/workspaces/workspaces.ts": { write: ["workspaces"] },
-};
+const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {};
 
 /** Today's imports across the client, server and shared boundaries. Delete entries as they go. */
 const allowedImports: ImportSite[] = [];

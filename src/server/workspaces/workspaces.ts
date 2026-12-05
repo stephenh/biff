@@ -4,6 +4,12 @@ import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkspaceProvider } from "./localWorkspaceProvider";
 import type { WorkspaceProvider } from "./workspaceProvider";
 import { acceptSnapshot, readWorkingTree } from "../reviews/reviewSnapshots";
+import {
+  deleteWorkspace,
+  queryWorkspaces,
+  upsertWorkspace,
+  queryWorkspaceById,
+} from "./workspaceStore";
 
 /** Own registrations centrally and route source operations through a working-copy provider. */
 export class Workspaces {
@@ -21,35 +27,26 @@ export class Workspaces {
 
   /** Read the registry without contacting its source provider. */
   async list(): Promise<WorkingCopy[]> {
-    return this.storage.db
-      .query<WorkingCopy, []>("SELECT id,name,path FROM workspaces ORDER BY name")
-      .all();
+    return queryWorkspaces(this.storage.db);
   }
 
   /** Local registration resolves paths before committing; no database lock spans a source command. */
   async add(path: string, name?: string): Promise<WorkingCopy> {
     const entry = await this.local.add(path, name);
-    this.storage.db
-      .query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`)
-      .run(entry.id, entry.name, entry.path);
+    upsertWorkspace(this.storage.db, entry);
     return entry;
   }
 
   /** Removing a registration does not delete accepted reviews or touch the source directory. */
   async remove(id: string): Promise<void> {
-    this.storage.db.query("DELETE FROM workspaces WHERE id=?").run(id);
+    deleteWorkspace(this.storage.db, id);
   }
 
   /** Discovery is a local operation, limited to immediate children of the selected directory. */
   async discover(path: string): Promise<WorkingCopy[]> {
     const entries = await this.local.discover(path);
     this.storage.db.transaction(() => {
-      for (const entry of entries)
-        this.storage.db
-          .query(`INSERT INTO workspaces (id,name,path) VALUES (?,?,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name,path=excluded.path`)
-          .run(entry.id, entry.name, entry.path);
+      for (const entry of entries) upsertWorkspace(this.storage.db, entry);
     })();
     return entries;
   }
@@ -89,9 +86,7 @@ export class Workspaces {
 
   /** A request selects a registered identity, never an arbitrary provider path. */
   private workspace(id: string): WorkingCopy {
-    const workspace = this.storage.db
-      .query<WorkingCopy, [string]>("SELECT id,name,path FROM workspaces WHERE id=?")
-      .get(id);
+    const workspace = queryWorkspaceById(this.storage.db, id);
     if (!workspace) throw new Error("Working copy not found. Add it from the dashboard.");
     return workspace;
   }

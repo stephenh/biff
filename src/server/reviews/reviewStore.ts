@@ -231,7 +231,7 @@ export function updateReviewPr(db: Database, reviewId: ReviewId, pr: string): vo
   db.query("UPDATE reviews SET pr=COALESCE(pr,?) WHERE id=?").run(pr, reviewId);
 }
 
-/** Closing a PR ends its review without changing old bookmark snapshot aliases. */
+/** Mark a review closed, inside the caller's transaction. `closeReview` in `reviews.ts` commits it. */
 export function updateReviewClosed(db: Database, reviewId: ReviewId): void {
   db.query("UPDATE reviews SET closed=1 WHERE id=?").run(reviewId);
 }

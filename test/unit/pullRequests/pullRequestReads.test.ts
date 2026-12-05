@@ -5,10 +5,8 @@ import {
   updateGitHubMessage,
   updateGitHubResolution,
 } from "../../../src/server/discussions/threadStore";
-import {
-  readConversation,
-  saveCommentReceipt,
-} from "../../../src/server/pullRequests/conversationImport";
+import { readConversation } from "../../../src/server/pullRequests/conversation";
+import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { startReviewReconciliation } from "../../../src/server/reviews/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../../../src/shared/types";

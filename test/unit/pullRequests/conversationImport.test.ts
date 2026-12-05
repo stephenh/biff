@@ -7,8 +7,8 @@ import {
   updateStatus,
   storeSummary,
 } from "../../../src/server/pullRequests/pullRequestStore";
+import { conversationEvents } from "../../../src/server/pullRequests/conversation";
 import {
-  conversationEvents,
   importConversation,
   saveCommentReceipt,
   saveReviewReceipt,
