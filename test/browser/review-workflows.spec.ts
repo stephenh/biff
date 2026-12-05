@@ -3658,6 +3658,32 @@ test.describe("integration", () => {
     // Then navigation selects the next paragraph rather than skipping the function body
     await expect(page.locator("[data-biff-focused]")).toHaveText("  prune(joins);");
   });
+
+  test("a saved browser copy from the previous release does not replace the server's draft", async () => {
+    // Given the server holds a summary
+    state.draft = { commitId: head, version: 5, body: "The server's summary.", comments: [] };
+    // And the previous release left an already saved browser copy with older text
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "biff:review-current:example/project/12",
+        JSON.stringify({
+          commitId: "a".repeat(40),
+          body: "Old copy.",
+          comments: [],
+          browserPending: false,
+        }),
+      ),
+    );
+
+    // When the reader opens the PR overview
+    await page.goto(`${url}/pr/example/project/12`);
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the summary is the server's
+    await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
+      "The server's summary.",
+    );
+  });
 });
 
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */

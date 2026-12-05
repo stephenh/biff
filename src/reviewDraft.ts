@@ -271,12 +271,18 @@ function persistBrowser(alias: string, store: DraftStore) {
   }
 }
 
-/** A corrupt or missing copy means there is nothing unsaved to restore. */
+/**
+ * A corrupt or missing copy means there is nothing unsaved to restore.
+ *
+ * The previous release also kept copies the server had already saved, marked
+ * `browserPending: false`. Restoring one would save stale text over the server's draft.
+ */
 function readBrowserCopy(alias: string): ReviewDraft | undefined {
   try {
-    const value = JSON.parse(
-      localStorage.getItem(`biff:review-current:${alias}`) || "null",
-    ) as ReviewDraft | null;
+    const value = JSON.parse(localStorage.getItem(`biff:review-current:${alias}`) || "null") as
+      | (ReviewDraft & { browserPending?: boolean })
+      | null;
+    if (value?.browserPending === false) return undefined;
     if (value && typeof value.body === "string" && Array.isArray(value.comments)) return value;
   } catch {
     /* The server's draft is still available. */
