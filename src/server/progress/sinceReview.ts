@@ -4,6 +4,11 @@ import type { SinceReview } from "../../shared/progress/sinceReview";
 import { queryReconciledCursors, queryReviewPr } from "../reviews/reviewStore";
 import type { ReviewId } from "../../shared/types";
 import {
+  queryLatestSubmittedReview,
+  queryReviewByGitHubId,
+  updateReviewBase,
+} from "../pullRequests/pullRequestStore";
+import {
   updateSinceReviewCleared,
   upsertLogicalHunk,
   queryHunksAtPrHead,
@@ -11,14 +16,6 @@ import {
   updateSinceReviewReset,
   querySinceReviewHunks,
 } from "./hunkStore";
-
-interface SubmittedReview {
-  id: number;
-  github_id: number;
-  commit_sha: string | null;
-  comparison_base_sha: string | null;
-  submitted_at: string | null;
-}
 
 /** Copy the displayed complete inventory before publication can overlap another push. */
 export function captureSinceReview(
@@ -35,34 +32,16 @@ export function captureSinceReview(
   };
 }
 
-/** The reader's latest submission on a PR, such as `owner/name/12`. Standalone inline comments create GitHub reviews too; only explicit submissions count. */
-export function latestSubmittedReview(
-  db: Database,
-  pr: string,
-  viewer: string,
-): SubmittedReview | null {
-  return db
-    .query<
-      SubmittedReview,
-      [string, string]
-    >(`SELECT id,github_id,commit_sha,comparison_base_sha,submitted_at FROM pr_reviews
-    WHERE pr_id=? AND login=? COLLATE NOCASE AND remote_deleted_at IS NULL
-      AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED')
-      AND (state!='COMMENTED' OR has_body=1 OR comparison_base_sha IS NOT NULL)
-    ORDER BY submitted_at DESC,github_id DESC LIMIT 1`)
-    .get(pr, viewer);
-}
-
 /** A newer external submission must not relabel membership from an older review. */
 export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: string): void {
-  const latest = latestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
+  const latest = queryLatestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
   if (!latest?.comparison_base_sha || !latest.commit_sha) updateSinceReviewCleared(db, reviewId);
 }
 
 /** Read membership only for the authenticated reader and the current complete comparison. */
 export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string): SinceReview {
   invalidateSinceReview(db, reviewId, viewer);
-  const latest = latestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
+  const latest = queryLatestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
   const current = queryReconciledCursors(db, reviewId);
   const review =
     latest?.comparison_base_sha && latest.commit_sha
@@ -103,14 +82,10 @@ export function recordSinceReview(
   units: HunkIdentity[],
 ): void {
   const pr = queryReviewPr(db, reviewId) ?? "";
-  const row = db
-    .query<SubmittedReview, [string, number]>(
-      "SELECT * FROM pr_reviews WHERE pr_id=? AND github_id=?",
-    )
-    .get(pr, githubId);
+  const row = queryReviewByGitHubId(db, pr, githubId);
   if (!row || row.comparison_base_sha || row.commit_sha !== head) return;
-  db.query("UPDATE pr_reviews SET comparison_base_sha=? WHERE id=?").run(base, row.id);
-  if (latestSubmittedReview(db, pr, viewer)?.id !== row.id) return;
+  updateReviewBase(db, row.id, base);
+  if (queryLatestSubmittedReview(db, pr, viewer)?.id !== row.id) return;
   updateSinceReviewReset(db, reviewId);
   for (const unit of units)
     updateExistingSinceReview(

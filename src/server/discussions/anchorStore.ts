@@ -180,3 +180,40 @@ export function upsertAttachmentHead(
     "INSERT INTO thread_attachment_heads VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base",
   ).run(reviewId, head, base);
 }
+
+/** The current attachment of each of the review's threads, by thread ID. */
+export function queryAttachmentsByThread(
+  db: Database,
+  reviewId: ReviewId,
+): Map<string, AttachmentRow> {
+  return new Map(
+    db
+      .query<AttachmentRow & { thread_id: string }, [string]>(`SELECT a.* FROM thread_attachments a
+      JOIN review_threads t ON t.id=a.thread_id WHERE t.review_id=?`)
+      .all(reviewId)
+      .map((row) => [row.thread_id, row]),
+  );
+}
+
+/** Anchor an imported GitHub thread at its original coordinates, unless it already has an anchor. */
+export function insertGitHubAnchorIfMissing(
+  db: Database,
+  threadId: string,
+  path: string,
+  side: "LEFT" | "RIGHT",
+  line: number,
+  commitId: string,
+  excerpt: string,
+): void {
+  db.query(`INSERT INTO thread_anchors (thread_id,path,side,line,end_line,commit_id,excerpt)
+        SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM thread_anchors WHERE thread_id=?)`).run(
+    threadId,
+    path,
+    side,
+    line,
+    line,
+    commitId,
+    excerpt,
+    threadId,
+  );
+}

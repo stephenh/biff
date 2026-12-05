@@ -14,7 +14,7 @@ import { GitHub } from "../../../src/server/github/github";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import type { DiscussionComment, ReviewDraft } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
@@ -724,7 +724,7 @@ function patch(line: number): string {
 
 /** Import inline comments the way a conversation refresh does, then refresh their attachments. */
 async function importInline(storage: Storage, github: GitHub, inline: DiscussionComment[]) {
-  new PrActivity(storage.db).conversation(scope, { comments: [], inline, reviews: [] }, Date.now());
+  importConversation(storage.db, scope, { comments: [], inline, reviews: [] }, Date.now());
   await github.threadSync.refresh("example/project", "12");
 }
 

@@ -4,7 +4,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { Storage } from "../../../src/server/database/storage";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import type { DiscussionComment } from "../../../src/shared/types";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { createCaller } from "../../../src/server/trpc/router";
 import { apiClient } from "../../support/apiClient";
 import { stopServices } from "../../../src/server/daemon/services";
@@ -1350,7 +1350,7 @@ describe("github", () => {
   test("mention searches reuse the saved PR author without another GitHub metadata read", async () => {
     // Given locally saved PR metadata and a cached repository user list
     const storage = new Storage(":memory:");
-    new PrActivity(storage.db).summary({
+    storeSummary(storage.db, {
       number: 12,
       title: "A PR",
       url: "https://github.com/example/project/pull/12",

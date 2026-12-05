@@ -6,7 +6,7 @@ import type { ReviewId } from "../../../src/shared/types";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { seedReview } from "../../support/seedReview";
 
 describe("followUpPersistence", () => {
@@ -127,7 +127,8 @@ describe("followUpPersistence", () => {
       .get()!;
 
     // When the canonical remote message is fetched
-    new PrActivity(storage.db).comment(
+    saveCommentReceipt(
+      storage.db,
       pr,
       {
         id: 42,

@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import type { DiscussionComment, ReviewDraft, ReviewSubmission } from "../../shared/types";
-import { PrActivity } from "../pullRequests/prActivity";
+import { saveReviewReceipt } from "../pullRequests/conversationImport";
+import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
 import { registerReviewChanges } from "../inbox/reviewChanges";
 import { acknowledgeReview, readReviewDraft } from "./reviewDrafts";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
@@ -156,8 +157,8 @@ export const prDraftRouter = {
           storage.db.transaction(() => {
             const db = storage.db;
             const current = queryReviewByAlias(db, alias);
-            if (!current || !db.query("SELECT id FROM prs WHERE id=?").get(alias)) return;
-            new PrActivity(db).review(alias, review);
+            if (!current || !queryHasPullRequest(db, alias)) return;
+            saveReviewReceipt(db, alias, review);
             registerReviewChanges(db, alias, review.user.login);
             recordSinceReview(
               db,

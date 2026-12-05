@@ -8,9 +8,8 @@ import { Storage } from "../../src/server/database/storage";
  *
  * Only the owner may INSERT, UPDATE or DELETE its tables. SQL lives only in owners and
  * `src/server/database/`. An owner may read other owners' tables, such as joining them to
- * return its own rows. Some owners don't exist yet: `threadStore.ts` will take the thread SQL
- * from `discussionThreads.ts` and `prActivity.ts`, and `hunkStore.ts` grows out of
- * `logicalHunks.ts`. Until then, the allowlist below holds that SQL.
+ * return its own rows. `workspaceStore.ts` doesn't exist yet; until `workspaces.ts` becomes it,
+ * the allowlist below holds that SQL.
  */
 const owners: Record<string, string> = {
   reviews: "src/server/reviews/reviewStore.ts",
@@ -51,24 +50,6 @@ const owners: Record<string, string> = {
  * `write` lists tables the file inserts, updates or deletes; `read` lists tables a non-owner only reads.
  */
 const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
-  "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
-  "src/server/github/github.ts": { write: ["prs"] },
-  "src/server/inbox/inbox.ts": { write: ["prs"] },
-  "src/server/inbox/reviewChanges.ts": { write: ["pr_reviews"] },
-  "src/server/progress/sinceReview.ts": { write: ["pr_reviews"] },
-  "src/server/pullRequests/prActivity.ts": {
-    write: [
-      "pr_reviews",
-      "prs",
-      "repositories",
-      "review_messages",
-      "review_threads",
-      "thread_anchors",
-    ],
-    read: ["pr_user_state", "thread_attachments"],
-  },
-  "src/server/pullRequests/pullRequestReads.ts": { write: ["prs"] },
-  "src/server/pullRequests/repositoryUsers.ts": { write: ["repositories", "repository_users"] },
   "src/server/workspaces/workspaces.ts": { write: ["workspaces"] },
 };
 

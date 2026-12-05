@@ -27,7 +27,22 @@ import {
   relevantComments,
 } from "../../shared/discussions/commentActivity";
 import { autoReadComments } from "../discussions/commentReads";
-import { PrActivity, viewerRequestedAt } from "../pullRequests/prActivity";
+import {
+  conversationEvents,
+  importConversation,
+  saveReviewReceipt,
+} from "../pullRequests/conversationImport";
+import {
+  updateConversationStale,
+  queryPullRequestRow,
+  queryPullRequestStatus,
+  updateConversationImport,
+  storeMetadata,
+  updateRefreshError,
+  updateStatus,
+  storeSummary,
+  queryViewerRequestedAt,
+} from "../pullRequests/pullRequestStore";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
@@ -69,19 +84,6 @@ export type InboxSource = Pick<
   | "verifiedPrDiff"
   | "removeReviewRequest"
 > & { threadSync: Pick<ThreadSync, "refresh"> };
-interface StoredPR {
-  id: string;
-  number: number;
-  title: string;
-  url: string;
-  repository: string;
-  author: string;
-  is_draft: number;
-  updated_at: string;
-  created_at: string | null;
-  conversation_pr_updated_at: string | null;
-  refresh_error: string | null;
-}
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
 const day = 86_400_000;
@@ -89,7 +91,6 @@ const day = 86_400_000;
 /** Separate GitHub snapshots from durable personal choices in one local inbox database. */
 export class Inbox {
   private db: Database;
-  private activities: PrActivity;
   private pending = new Map<InboxTab, Promise<void>>();
   private includingArchives = new Set<InboxTab>();
   private details = new Map<string, Promise<void>>();
@@ -104,7 +105,6 @@ export class Inbox {
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
-    this.activities = new PrActivity(storage.db);
   }
 
   /** Keep both inbox tabs warm without requiring an open browser. */
@@ -267,10 +267,10 @@ export class Inbox {
   recordReview(id: string, review: DiscussionComment, receipt?: ReviewChangesReceipt): void {
     if (!this.stored(id)) return;
     this.db.transaction(() => {
-      this.activities.review(id, review);
+      saveReviewReceipt(this.db, id, review);
       registerReviewChanges(this.db, id, this.viewer);
       observeReviewChanges(this.db, id, this.viewer, receipt, review.id);
-      this.db.query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?").run(id);
+      updateConversationStale(this.db, id);
     })();
   }
 
@@ -378,9 +378,12 @@ export class Inbox {
     if (existing) return existing;
     const task = this.fetchDetails(read)
       .catch((error) => {
-        this.db
-          .query("UPDATE prs SET refresh_error=?,refresh_attempted_at_ms=? WHERE id=?")
-          .run(error instanceof Error ? error.message : String(error), this.now(), id);
+        updateRefreshError(
+          this.db,
+          id,
+          error instanceof Error ? error.message : String(error),
+          this.now(),
+        );
       })
       .finally(() => this.details.delete(id));
     this.details.set(id, task);
@@ -450,12 +453,8 @@ export class Inbox {
     if (events.length) await findOrCreateReview(this.storage, id);
     await autoReadComments(this.storage, id, events);
     this.db.transaction(() => {
-      const complete = this.activities.conversation(id, conversation, startedAt);
-      this.db
-        .query(
-          "UPDATE prs SET conversation_pr_updated_at=?,conversation_viewer=?,refresh_error=NULL WHERE id=?",
-        )
-        .run(complete ? read.pr.updatedAt : null, this.viewer, id);
+      const complete = importConversation(this.db, id, conversation, startedAt);
+      updateConversationImport(this.db, id, complete ? read.pr.updatedAt : null, this.viewer);
       observeReviewChanges(this.db, id, this.viewer);
     })();
     // Importing the conversation may have published local messages that open discussions show.
@@ -476,7 +475,7 @@ export class Inbox {
     const row = this.stored(id);
     if (!row) return;
     const personal = this.personal(id);
-    const status = this.activities.status(id, this.viewer);
+    const status = queryPullRequestStatus(this.db, id, this.viewer);
     // Derive personal approval and re-review from saved facts, not cached account-specific flags.
     if (status)
       Object.assign(
@@ -497,7 +496,7 @@ export class Inbox {
     // Count threads with a relevant message the reader hasn't read; see `relevantComments`.
     const commentReads = new Set(commentReadsByAlias(this.storage, id));
     const unreadThreads = new Set(
-      relevantComments(this.activities.events(id), this.viewer, summary.author.login)
+      relevantComments(conversationEvents(this.db, id), this.viewer, summary.author.login)
         .filter((event) => !commentReads.has(commentReadKey(event)))
         .map((event) => event.thread ?? event.key),
     ).size;
@@ -601,24 +600,24 @@ export class Inbox {
   }
 
   private stored(id: string) {
-    return this.db.query<StoredPR, [string]>("SELECT * FROM prs WHERE id=?").get(id);
+    return queryPullRequestRow(this.db, id);
   }
 
   /**
    * Save what one GitHub query returned about a PR: its summary, overview and status.
    *
    * A review request newer than a manual archive wakes the PR, and ends any snooze. An outstanding
-   * request is newer than any archive; see `viewerRequestedAt`. I.e. archived at 10:00, a request
+   * request is newer than any archive; see `queryViewerRequestedAt`. I.e. archived at 10:00, a request
    * at 10:05 wakes it. Replies and pushes do not.
    */
   private saveRead(read: PullRequestRead) {
     const id = prId(read.pr);
-    this.activities.summary(read.pr);
+    storeSummary(this.db, read.pr);
     if (read.metadata)
-      this.activities.metadata(read.pr.repository.nameWithOwner, read.metadata, this.now());
-    this.activities.saveStatus(id, read.status, this.viewer, this.now());
+      storeMetadata(this.db, read.pr.repository.nameWithOwner, read.metadata, this.now());
+    updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (
-      viewerRequestedAt(this.db, id, this.viewer) !== undefined &&
+      queryViewerRequestedAt(this.db, id, this.viewer) !== undefined &&
       this.tracked(id)?.state === "OPEN"
     )
       updateUnarchived(this.db, id);

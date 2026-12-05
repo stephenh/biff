@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import {
+  updateGitHubMessage,
+  updateGitHubResolution,
+} from "../../../src/server/discussions/threadStore";
+import {
+  readConversation,
+  saveCommentReceipt,
+} from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { startReviewReconciliation } from "../../../src/server/reviews/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../../../src/shared/types";
@@ -228,7 +235,7 @@ describe("pullRequestReads", () => {
     const task = reads.refresh("example/repo", "1");
     await started.promise;
     // And the user has successfully edited its canonical text
-    new PrActivity(storage.db).editOrDeleteComment(scope, 1, "general", "Acknowledged edit");
+    updateGitHubMessage(storage.db, scope, 1, "general", "Acknowledged edit");
     // When the older response arrives
     held.resolve(conversation());
     await task;
@@ -249,7 +256,8 @@ describe("pullRequestReads", () => {
     const task = reads.refresh("example/repo", "1");
     await started.promise;
     // And a newer comment has been acknowledged
-    new PrActivity(storage.db).comment(
+    saveCommentReceipt(
+      storage.db,
       scope,
       {
         id: 4,
@@ -263,11 +271,10 @@ describe("pullRequestReads", () => {
     held.resolve(conversation());
     await task;
     // Then the publication remains present in the local read model
-    expect(
-      new PrActivity(storage.db)
-        .readConversation(storage, scope, "me")
-        .comments.map((comment) => comment.body),
-    ).toEqual(["Saved feedback", "Just published"]);
+    expect(readConversation(storage, scope, "me").comments.map((comment) => comment.body)).toEqual([
+      "Saved feedback",
+      "Just published",
+    ]);
   });
 
   it("acknowledged thread resolution wins over a held refresh", async () => {
@@ -282,19 +289,22 @@ describe("pullRequestReads", () => {
     const task = reads.refresh("example/repo", "1");
     await started.promise;
     // And GitHub has acknowledged resolution
-    new PrActivity(storage.db).resolution(scope, {
+    updateGitHubResolution(
+      storage.db,
+      scope,
+      { id: "thread", resolved: true, canResolve: false, canReopen: true },
+      Date.now(),
+    );
+    // When the older unresolved snapshot arrives
+    held.resolve(conversation());
+    await task;
+    // Then cached readers retain the resolution receipt
+    expect(readConversation(storage, scope, "me").inline[0]?.reviewThread).toEqual({
       id: "thread",
       resolved: true,
       canResolve: false,
       canReopen: true,
     });
-    // When the older unresolved snapshot arrives
-    held.resolve(conversation());
-    await task;
-    // Then cached readers retain the resolution receipt
-    expect(
-      new PrActivity(storage.db).readConversation(storage, scope, "me").inline[0]?.reviewThread,
-    ).toEqual({ id: "thread", resolved: true, canResolve: false, canReopen: true });
   });
 
   it("complete snapshots and refresh errors survive reopening SQLite", async () => {

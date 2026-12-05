@@ -19,7 +19,15 @@ import { stackPosition, type StackPullRequest } from "../pullRequests/prStack";
 import { RepositoryUsers } from "../pullRequests/repositoryUsers";
 import type { PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
 import type { Storage } from "../database/storage";
-import { PrActivity } from "../pullRequests/prActivity";
+import { importConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
+import {
+  queryHasPullRequest,
+  updateConversationStale,
+  queryPullRequestRow,
+  updateConversationViewer,
+  storeSummary,
+} from "../pullRequests/pullRequestStore";
+import { updateGitHubMessage, updateGitHubResolution } from "../discussions/threadStore";
 import { parsePatchFiles } from "@pierre/diffs";
 import { ThreadSync } from "../discussions/threadSync";
 import { queryPrHunkProgress } from "../progress/hunkStore";
@@ -307,9 +315,7 @@ export class GitHub {
   async mentionUsers(repo: string, number: string, search: string): Promise<MentionUser[]> {
     if (search.length > 100) throw new Error("Mention search is too long");
     // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
-    const saved = this.storage.db
-      .query<{ author: string }, [string]>("SELECT author FROM prs WHERE id=?")
-      .get(prAlias(repo, number));
+    const saved = queryPullRequestRow(this.storage.db, prAlias(repo, number));
     const author = saved?.author ?? (await this.pullRequest(repo, number)).user.login;
     return this.users.search(repo, search, author);
   }
@@ -418,7 +424,7 @@ export class GitHub {
   /**
    * Load live review and CI status independently so status failures cannot block the diff.
    *
-   * It has no personal fields; `PrActivity.status` derives them from what Biff saved.
+   * It has no personal fields; `queryPullRequestStatus` derives them from what Biff saved.
    */
   async status(repo: string, number: string): Promise<PullRequestStatus> {
     const [owner, name] = repo.split("/");
@@ -579,23 +585,20 @@ export class GitHub {
   /** Include pagination for long-running PR discussions and review threads. */
   async conversation(repo: string, number: string): Promise<Conversation> {
     const alias = prAlias(repo, number);
-    const activities = new PrActivity(this.storage.db);
     // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
     const startedAt = Date.now();
     const conversation = await this.fetchConversation(repo, number);
     const { comments, inline, reviews, viewer } = conversation;
-    if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) {
+    if (!queryHasPullRequest(this.storage.db, alias)) {
       const [tracked] = await this.trackedPullRequests([alias]);
-      activities.summary(tracked.pr);
+      storeSummary(this.storage.db, tracked.pr);
     }
     const review = await findOrCreateReview(this.storage, alias);
     this.storage.db.transaction(() => {
       // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
-      if (!activities.conversation(alias, { comments, inline, reviews }, startedAt))
-        this.storage.db
-          .query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?")
-          .run(alias);
-      this.storage.db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer!, alias);
+      if (!importConversation(this.storage.db, alias, { comments, inline, reviews }, startedAt))
+        updateConversationStale(this.storage.db, alias);
+      updateConversationViewer(this.storage.db, alias, viewer!);
       invalidateSinceReview(this.storage.db, review.id, viewer!);
     })();
     if (inline.length) {
@@ -611,7 +614,7 @@ export class GitHub {
    * Fetch a complete remote discussion without committing it ahead of newer local acknowledgements.
    *
    * Inline comments keep their hidden publication markers, so the import can match them to the
-   * local messages they were published from. `PrActivity` strips the markers when it saves them.
+   * local messages they were published from. `conversationImport` strips the markers when it saves them.
    */
   async fetchConversation(repo: string, number: string): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
@@ -667,7 +670,7 @@ export class GitHub {
     if (!thread) throw new Error("Thread not found in this PR");
     if (thread.isResolved === resolved) {
       const resolution = threadResolution(thread);
-      new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
+      updateGitHubResolution(this.storage.db, prAlias(repo, number), resolution, Date.now());
       return resolution;
     }
     if (!(resolved ? thread.viewerCanResolve : thread.viewerCanUnresolve))
@@ -681,7 +684,7 @@ export class GitHub {
     if (!updated)
       throw new Error("GitHub did not return the updated thread. Retry to confirm its state.");
     const resolution = threadResolution(updated);
-    new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
+    updateGitHubResolution(this.storage.db, prAlias(repo, number), resolution, Date.now());
     return resolution;
   }
 
@@ -841,7 +844,7 @@ export class GitHub {
     if (replyTo === undefined) {
       await findOrCreateReview(this.storage, prAlias(repo, number));
       this.storage.db.transaction(() =>
-        new PrActivity(this.storage.db).comment(prAlias(repo, number), comment, "issue_comment"),
+        saveCommentReceipt(this.storage.db, prAlias(repo, number), comment, "issue_comment"),
       )();
     }
     return comment;
@@ -946,7 +949,7 @@ export class GitHub {
     if (!comment) {
       // A retry after GitHub accepted a deletion should still remove the saved local copy.
       if (body === undefined) {
-        new PrActivity(this.storage.db).editOrDeleteComment(prAlias(repo, number), id, kind);
+        updateGitHubMessage(this.storage.db, prAlias(repo, number), id, kind);
         return;
       }
       throw new Error("Comment not found in this PR");
@@ -962,7 +965,7 @@ export class GitHub {
         input: JSON.stringify({ body: body + marker }),
       });
     }
-    new PrActivity(this.storage.db).editOrDeleteComment(prAlias(repo, number), id, kind, body);
+    updateGitHubMessage(this.storage.db, prAlias(repo, number), id, kind, body);
   }
 
   /** Share the authenticated identity until the server restarts, retrying failed lookups. */
@@ -1288,7 +1291,7 @@ function pullRequestRead(
 /**
  * Normalize the same GitHub status fields for both the queue and an independently opened PR.
  *
- * Approvers and requested changes come from the saved reviews instead; see `PrActivity.status`.
+ * Approvers and requested changes come from the saved reviews instead; see `queryPullRequestStatus`.
  */
 function reviewStatus(pr: StatusPR, viewer: string): PullRequestStatus {
   const check = pr.commits.nodes.at(-1)?.commit.statusCheckRollup?.state;

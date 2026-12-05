@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { updateStatus, storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { reviewChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
 import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
 import { FakeInboxSource } from "../../fakes/FakeInboxSource";
@@ -30,9 +30,8 @@ describe("inboxPersistence", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-inbox-persistence-");
     storage = new Storage(`${directory}/inbox.sqlite`);
-    const activities = new PrActivity(storage.db);
-    activities.summary(summary);
-    activities.saveStatus(id, activity, "me", 0);
+    storeSummary(storage.db, summary);
+    updateStatus(storage.db, id, activity, "me", 0);
     storage.db
       .query("UPDATE prs SET conversation_pr_updated_at=?,refresh_error='offline' WHERE id=?")
       .run(summary.updatedAt, id);

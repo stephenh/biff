@@ -6,6 +6,11 @@ import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewSto
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { updateSinceReviewCleared } from "../progress/hunkStore";
 import {
+  updateReviewBasesCleared,
+  queryLatestCompletedReview,
+  queryReviewGitHubId,
+} from "../pullRequests/pullRequestStore";
+import {
   queryAttention,
   queryAttentionWithReview,
   queryChangesViewer,
@@ -28,7 +33,7 @@ export function registerReviewChanges(db: Database, pr: string, viewer: string):
     const review = queryReviewByAlias(db, pr);
     if (review) updateSinceReviewCleared(db, review.id);
     // Membership is personal, so switching accounts also invalidates old capture evidence.
-    db.query("UPDATE pr_reviews SET comparison_base_sha=NULL WHERE pr_id=?").run(pr);
+    updateReviewBasesCleared(db, pr);
   }
   upsertChangesViewer(db, pr, viewer);
 }
@@ -93,23 +98,17 @@ export function observeReviewChanges(
 
   // GitHub also creates empty COMMENTED reviews for standalone inline comments. Only a summary,
   // an explicit Biff submission, or its retained receipt proves a completed comment-only review.
-  const latest = db
-    .query<
-      { id: number; github_id: number; commit_sha: string | null; state: string },
-      [string, string, number | null, number | null]
-    >(`SELECT id,github_id,commit_sha,state FROM pr_reviews
-    WHERE pr_id=? AND login=? COLLATE NOCASE AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED') AND remote_deleted_at IS NULL
-      AND (state!='COMMENTED' OR has_body=1 OR github_id=? OR id=?)
-    ORDER BY github_id DESC LIMIT 1`)
-    .get(pr, viewer, submittedReview ?? null, current.last_review_id);
+  const latest = queryLatestCompletedReview(
+    db,
+    pr,
+    viewer,
+    submittedReview ?? null,
+    current.last_review_id,
+  );
   if (!latest || latest.id === current.last_review_id) return;
   const previous =
-    current.last_review_id === null
-      ? undefined
-      : db
-          .query<{ github_id: number }, [number]>("SELECT github_id FROM pr_reviews WHERE id=?")
-          .get(current.last_review_id);
-  if (previous && previous.github_id >= latest.github_id) return;
+    current.last_review_id === null ? undefined : queryReviewGitHubId(db, current.last_review_id);
+  if (previous !== undefined && previous >= latest.github_id) return;
 
   const comparison = review && queryReconciledCursors(db, review.id);
   const head = receipt?.head ?? latest.commit_sha;
