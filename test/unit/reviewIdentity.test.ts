@@ -5,21 +5,21 @@ import {
   findOrCreateLocalReview,
   findOrCreateReview,
   ReviewStore,
-} from "../../server/reviewStore";
-import { hunkApprovals } from "../../server/logicalHunks";
-import { reviewReconciliation } from "../../server/reviewReconciliation";
+} from "../../src/server/reviews/reviewStore";
+import { hunkApprovals } from "../../src/server/progress/logicalHunks";
+import { reviewReconciliation } from "../../src/server/reviews/reviewReconciliation";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createApi } from "../../server/api";
-import { runCommand } from "../../server/commands";
-import { Workspaces } from "../../server/workspaces";
-import { Storage } from "../../server/storage";
-import type { LocalReview } from "../../shared/types";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import { createCaller } from "../../server/trpc/router";
+import { createApi } from "../../src/server/daemon/api";
+import { runCommand } from "../../src/server/daemon/commands";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { Storage } from "../../src/server/database/storage";
+import type { LocalReview } from "../../src/shared/types";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import { createCaller } from "../../src/server/trpc/router";
 import { apiClient } from "./apiClient";
-import { stopServices, type Services } from "../../server/services";
+import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 describe("reviewIdentity", () => {

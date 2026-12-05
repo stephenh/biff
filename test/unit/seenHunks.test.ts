@@ -1,23 +1,23 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { captureHunkTexts } from "../../shared/hunkText";
-import { Storage } from "../../server/storage";
-import { findOrCreateReviewInTransaction } from "../../server/reviewStore";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { captureHunkTexts } from "../../src/shared/diffs/hunkText";
+import { Storage } from "../../src/server/database/storage";
+import { findOrCreateReviewInTransaction } from "../../src/server/reviews/reviewStore";
 import {
   beginHunkReconciliation,
   hunkApprovals,
   recordLatestHunks,
   mergeLogicalHunks,
-} from "../../server/logicalHunks";
-import { readHunkHistory, readSeenHunks, seeHunk } from "../../server/hunkHistory";
+} from "../../src/server/progress/logicalHunks";
+import { readHunkHistory, readSeenHunks, seeHunk } from "../../src/server/progress/hunkHistory";
 import {
   settleReviewReconciliations,
   startReviewReconciliation,
-} from "../../server/reviewReconciliation";
-import type { Comparison } from "../../shared/hunkHistory";
-import { createCaller } from "../../server/trpc/router";
+} from "../../src/server/reviews/reviewReconciliation";
+import type { Comparison } from "../../src/shared/progress/hunkHistory";
+import { createCaller } from "../../src/server/trpc/router";
 import { testServices } from "./testServices";
 
 describe("seenHunks", () => {

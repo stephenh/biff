@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { matchingChangedLines } from "../../src/movedLines";
-import { parseInput } from "../../src/patches";
+import { matchingChangedLines } from "../../src/client/viewer/movedLines";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("movedLines", () => {
   test("the deleted and added copies of a long line match across indentation changes", () => {

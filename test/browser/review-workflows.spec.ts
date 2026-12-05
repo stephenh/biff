@@ -15,21 +15,25 @@ import type {
   LocalReview,
   ReviewDraft,
   ReviewSubmission,
-} from "../../shared/types";
-import type { Discussion } from "../../shared/discussion";
-import type { InboxList } from "../../shared/inbox";
-import type { PullRequestStatus } from "../../shared/types";
+} from "../../src/shared/types";
+import type { Discussion } from "../../src/shared/discussions/discussion";
+import type { InboxList } from "../../src/shared/inbox/inbox";
+import type { PullRequestStatus } from "../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewTimings } from "../../src/diffMetrics";
+import type { ReviewTimings } from "../../src/client/viewer/diffMetrics";
 import {
   identifyHunks,
   identifyMetadata,
   matchesHunk,
   type HunkIdentity,
-} from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import { anchorComment, commentHunks, followComment } from "../../shared/commentHunks";
+} from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import {
+  anchorComment,
+  commentHunks,
+  followComment,
+} from "../../src/shared/discussions/commentHunks";
 import {
   cachedRead,
   fakeApi,
@@ -3742,7 +3746,7 @@ test.describe("integration", () => {
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */
 async function diffTimingSnapshot(page: Page): Promise<ReviewTimings[]> {
   return page.evaluate(async () => {
-    const path = "/src/diffMetrics.ts";
+    const path = "/src/client/viewer/diffMetrics.ts";
     const module: { diffMetrics: { snapshot(): ReviewTimings[] } } = await import(path);
     return module.diffMetrics.snapshot();
   });

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { anchorComment, commentHunks, followComment } from "../../shared/commentHunks";
+import {
+  anchorComment,
+  commentHunks,
+  followComment,
+} from "../../src/shared/discussions/commentHunks";
 
 describe("commentHunks", () => {
   test("a comment follows an unchanged semantic hunk after unrelated lines move", async () => {

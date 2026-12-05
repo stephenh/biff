@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { RepositoryUsers } from "../../server/repositoryUsers";
-import { Storage } from "../../server/storage";
+import { RepositoryUsers } from "../../src/server/pullRequests/repositoryUsers";
+import { Storage } from "../../src/server/database/storage";
 
 describe("RepositoryUsers", () => {
   let directory: string;

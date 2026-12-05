@@ -1,16 +1,20 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { PrActivity } from "../../server/prActivity";
-import { beginHunkReconciliation } from "../../server/logicalHunks";
+import { Storage } from "../../src/server/database/storage";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import { beginHunkReconciliation } from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
-import { recordPullRequest } from "../../server/reviewStore";
-import { recordPrHunks } from "../../server/recordPrHunks";
-import { captureSinceReview, readSinceReview, recordSinceReview } from "../../server/sinceReview";
-import { registerReviewChanges } from "../../server/reviewChanges";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
-import type { GitHubReview } from "../../shared/types";
+import { recordPullRequest } from "../../src/server/reviews/reviewStore";
+import { recordPrHunks } from "../../src/server/progress/recordPrHunks";
+import {
+  captureSinceReview,
+  readSinceReview,
+  recordSinceReview,
+} from "../../src/server/progress/sinceReview";
+import { registerReviewChanges } from "../../src/server/inbox/reviewChanges";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
+import type { GitHubReview } from "../../src/shared/types";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
 

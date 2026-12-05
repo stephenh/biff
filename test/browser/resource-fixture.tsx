@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { latestVersion, useResource } from "../../src/api";
-import { notifyResource, useResourceEvents } from "../../src/resourceEvents";
+import { latestVersion, useResource } from "../../src/client/resources/api";
+import { notifyResource, useResourceEvents } from "../../src/client/resources/resourceEvents";
 
 interface Snapshot {
   version?: number;

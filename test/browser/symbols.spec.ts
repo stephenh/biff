@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import type { ReviewSymbol, SymbolIndex } from "../../shared/symbols";
+import type { ReviewSymbol, SymbolIndex } from "../../src/shared/symbols";
 import {
   beforeContents,
   isContents,

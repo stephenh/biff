@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { readingDefaults } from "../../src/config";
+import { readingDefaults } from "../../src/shared/preferences";
 import { localReviewFixture, fakeApi } from "./fixtures/fakeApi";
 
 test.describe("Settings", () => {

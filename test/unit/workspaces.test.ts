@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Workspaces } from "../../server/workspaces";
-import { Storage } from "../../server/storage";
-import { runCommand } from "../../server/commands";
-import { parseInput } from "../../src/patches";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { Storage } from "../../src/server/database/storage";
+import { runCommand } from "../../src/server/daemon/commands";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("workspaces", () => {
   let directory: string;

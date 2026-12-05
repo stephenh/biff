@@ -1,0 +1,42 @@
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import type { Services } from "../daemon/services";
+import { agentReviewRouter } from "../agentSessions/agentReviewRouter";
+import { createCallerFactory, router } from "./init";
+import { inboxRouter } from "../inbox/inboxRouter";
+import { prRouter } from "../pullRequests/prRouter";
+import { reviewRouter } from "../reviews/reviewRouter";
+import { workspacesRouter } from "../workspaces/workspacesRouter";
+
+/**
+ * Every typed procedure, for the browser, the `biff` CLI, and the OpenCode plugin.
+ *
+ * The browser imports only `AppRouter` as a type, so server code never reaches the bundle.
+ */
+const appRouter = router({
+  agentReview: agentReviewRouter,
+  inbox: inboxRouter,
+  pr: prRouter,
+  review: reviewRouter,
+  workspaces: workspacesRouter,
+});
+
+export type AppRouter = typeof appRouter;
+
+const callerFactory = createCallerFactory(appRouter);
+
+/** Call procedures directly in tests, with validation but without HTTP. */
+export function createCaller(services: Services) {
+  return callerFactory({ services });
+}
+
+/** Serve `/api/trpc/*` after createApi has already rejected cross-site and non-local requests. */
+export function handleTrpc(request: Request, services: Services): Promise<Response> {
+  return fetchRequestHandler({
+    endpoint: "/api/trpc",
+    req: request,
+    router: appRouter,
+    createContext: () => ({ services }),
+    // Match the hand-written routes: API responses describe live state and must never be cached.
+    responseMeta: () => ({ headers: new Headers({ "Cache-Control": "no-store" }) }),
+  });
+}

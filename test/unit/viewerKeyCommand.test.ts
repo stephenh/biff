@@ -4,7 +4,7 @@ import {
   viewerShortcutList,
   type KeyPress,
   type ViewerKeyContext,
-} from "../../src/viewerKeyCommand";
+} from "../../src/client/navigation/viewerKeyCommand";
 
 describe("viewerKeyCommand", () => {
   it("moves to the next line with j", () => {

@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { InboxPR } from "../../shared/inbox";
+import type { InboxPR } from "../../src/shared/inbox/inbox";
 import { inboxPR, inboxList } from "./inbox-fixture";
 import { cachedRead, fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";

@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi } from "../../server/api";
-import { stopServices, type Services } from "../../server/services";
-import { Storage as BiffStorage } from "../../server/storage";
-import { summarizeActiveTime, type ActiveTimeSegment } from "../../shared/activeTime";
+import { createApi } from "../../src/server/daemon/api";
+import { stopServices, type Services } from "../../src/server/daemon/services";
+import { Storage as BiffStorage } from "../../src/server/database/storage";
+import { summarizeActiveTime, type ActiveTimeSegment } from "../../src/shared/progress/activeTime";
 import {
   ActiveTimeTracker,
   flushActiveTime,
   idleGraceMs,
   idleMs,
   saveActiveTime,
-} from "../../src/activeTimeTracker";
+} from "../../src/client/progress/activeTimeTracker";
 import { MemoryStorage } from "./MemoryStorage";
-import { createCaller } from "../../server/trpc/router";
+import { createCaller } from "../../src/server/trpc/router";
 import { testServices } from "./testServices";
 
 describe("activeTime", () => {

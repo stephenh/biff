@@ -1,20 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { AgentSessions } from "../../server/agentSessions";
+import { Storage } from "../../src/server/database/storage";
+import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
 import {
   editVersion,
   humanChange,
   newMessage,
   readDiscussion,
   updateDiscussion,
-} from "../../server/discussionThreads";
-import { editOrDeleteInDiscussion, replyToThread } from "../../server/discussionActions";
-import { commitReview } from "../../server/reviewStore";
-import { readSnapshot } from "../../server/reviewSnapshots";
-import { reviewAlias } from "../../shared/reviewAlias";
-import type { LocalReview } from "../../shared/types";
-import type { ReviewThread } from "../../shared/discussion";
-import type { ReviewSession } from "../../shared/reviewSession";
+} from "../../src/server/discussions/discussionThreads";
+import {
+  editOrDeleteInDiscussion,
+  replyToThread,
+} from "../../src/server/discussions/discussionActions";
+import { commitReview } from "../../src/server/reviews/reviewStore";
+import { readSnapshot } from "../../src/server/reviews/reviewSnapshots";
+import { reviewAlias } from "../../src/shared/reviewAlias";
+import type { LocalReview } from "../../src/shared/types";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
+import type { ReviewSession } from "../../src/shared/reviewSession";
 
 describe("agentSessions", () => {
   let storage: Storage;

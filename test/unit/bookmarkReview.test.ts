@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { Workspaces } from "../../server/workspaces";
-import { runCommand } from "../../server/commands";
-import { createCaller } from "../../server/trpc/router";
-import { acceptSnapshot } from "../../server/reviewSnapshots";
-import { Storage } from "../../server/storage";
-import { stopServices, type Services } from "../../server/services";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { runCommand } from "../../src/server/daemon/commands";
+import { createCaller } from "../../src/server/trpc/router";
+import { acceptSnapshot } from "../../src/server/reviews/reviewSnapshots";
+import { Storage } from "../../src/server/database/storage";
+import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
-import { prepareLocalReview } from "../../server/prepareLocalReview";
+import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
 
 describe("bookmarkReview", () => {
   let directory: string;

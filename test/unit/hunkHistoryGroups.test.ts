@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { groupHunkHistory, type HunkObservation } from "../../shared/hunkHistory";
+import { groupHunkHistory, type HunkObservation } from "../../src/shared/progress/hunkHistory";
 
 describe("hunkHistoryGroups", () => {
   test("overlap chains form one group without a stored group identity", () => {

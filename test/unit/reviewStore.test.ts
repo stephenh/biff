@@ -4,11 +4,11 @@ import {
   commentReadsByAlias,
   closeReview,
   type ReviewId,
-} from "../../server/reviewStore";
+} from "../../src/server/reviews/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { ReviewStore } from "../../server/reviewStore";
+import { Storage } from "../../src/server/database/storage";
+import { ReviewStore } from "../../src/server/reviews/reviewStore";
 import { seedReview } from "./seedReview";
 
 describe("reviewStore", () => {

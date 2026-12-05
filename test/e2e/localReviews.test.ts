@@ -2,15 +2,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect as browserExpect, type Browser } from "@playwright/test";
-import { createApi } from "../../server/api";
-import { AgentSessions } from "../../server/agentSessions";
-import { Workspaces } from "../../server/workspaces";
-import { Storage } from "../../server/storage";
-import { runCommand } from "../../server/commands";
-import type { ReviewSession } from "../../shared/reviewSession";
-import { forwardReview, type FeedbackPrompt } from "../../integrations/feedback";
-import { biffClient } from "../../bin/client";
-import { stopServices, type Services } from "../../server/services";
+import { createApi } from "../../src/server/daemon/api";
+import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { Storage } from "../../src/server/database/storage";
+import { runCommand } from "../../src/server/daemon/commands";
+import type { ReviewSession } from "../../src/shared/reviewSession";
+import { forwardReview, type FeedbackPrompt } from "../../src/integrations/feedback";
+import { biffClient } from "../../src/cli/client";
+import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "../unit/testServices";
 
 describe("localReviews", () => {
@@ -117,7 +117,7 @@ describe("localReviews", () => {
 
   /** Reply as the agent does, by running `biff review reply`. */
   async function cliReply(threadId: string, body: string): Promise<void> {
-    const cli = new URL("../../bin/biff.ts", import.meta.url).pathname;
+    const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
     const child = Bun.spawn(["bun", cli, "review", "reply", review.id, threadId, "--body", body], {
       env: { ...process.env, BIFF_PORT: String(server.port) },
       stdout: "pipe",

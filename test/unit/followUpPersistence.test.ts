@@ -1,11 +1,11 @@
 import { reviewIdFor } from "./reviewIds";
-import { updateDiscussion } from "../../server/discussionThreads";
-import { followUpHunk, followUpThread, followUps } from "../../server/followUps";
-import { markCommentsRead, type ReviewId } from "../../server/reviewStore";
+import { updateDiscussion } from "../../src/server/discussions/discussionThreads";
+import { followUpHunk, followUpThread, followUps } from "../../src/server/progress/followUps";
+import { markCommentsRead, type ReviewId } from "../../src/server/reviews/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { PrActivity } from "../../server/prActivity";
+import { Storage } from "../../src/server/database/storage";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
 import { seedReview } from "./seedReview";
 
 describe("followUpPersistence", () => {

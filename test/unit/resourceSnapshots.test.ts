@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { latestVersion } from "../../src/api";
+import { latestVersion } from "../../src/client/resources/api";
 
 describe("resourceSnapshots", () => {
   it("accepts the initial acknowledged snapshot", () => {

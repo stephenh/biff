@@ -1,20 +1,20 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
+import { Storage } from "../../src/server/database/storage";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
 import {
   reviewReconciliation,
   settleReviewReconciliations,
   startReviewReconciliation,
   waitForReviewState,
-} from "../../server/reviewReconciliation";
-import { hunkApprovals } from "../../server/logicalHunks";
+} from "../../src/server/reviews/reviewReconciliation";
+import { hunkApprovals } from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
-import { identifyHunks, matchesHunk } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import { splitSemanticChanges } from "../../shared/semanticChanges";
-import type { GitHubReview } from "../../shared/types";
+import { identifyHunks, matchesHunk } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import { splitSemanticChanges } from "../../src/shared/diffs/semanticChanges";
+import type { GitHubReview } from "../../src/shared/types";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";

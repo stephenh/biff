@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { completeMention, mentionAtCaret } from "../../src/mentions";
+import { completeMention, mentionAtCaret } from "../../src/client/ui/mentions";
 
 describe("mentions", () => {
   test("a mention at the caret exposes the repository-user search prefix", () => {

@@ -1,18 +1,18 @@
 import { reviewIdFor } from "./reviewIds";
-import { markCommentsRead, commentReadsByAlias } from "../../server/reviewStore";
+import { markCommentsRead, commentReadsByAlias } from "../../src/server/reviews/reviewStore";
 import { describe, expect, it } from "bun:test";
 import {
   conversationActivity,
   relevantComments,
   commentReadKey,
   isAutoReadAuthor,
-} from "../../shared/commentActivity";
-import { autoReadComments } from "../../server/reviewStore";
-import { Storage } from "../../server/storage";
-import type { Conversation } from "../../shared/types";
-import { GitHub } from "../../server/github";
-import { createCaller } from "../../server/trpc/router";
-import { stopServices } from "../../server/services";
+} from "../../src/shared/discussions/commentActivity";
+import { autoReadComments } from "../../src/server/reviews/reviewStore";
+import { Storage } from "../../src/server/database/storage";
+import type { Conversation } from "../../src/shared/types";
+import { GitHub } from "../../src/server/github/github";
+import { createCaller } from "../../src/server/trpc/router";
+import { stopServices } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 describe("commentActivity", () => {

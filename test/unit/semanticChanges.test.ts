@@ -1,10 +1,10 @@
 import { reviewIdFor } from "./reviewIds";
-import { followUpHunk, followUps } from "../../server/followUps";
+import { followUpHunk, followUps } from "../../src/server/progress/followUps";
 import {
   beginHunkReconciliation,
   parsePatchHunks,
   recordLatestHunks,
-} from "../../server/logicalHunks";
+} from "../../src/server/progress/logicalHunks";
 import { describe, expect, test } from "bun:test";
 import {
   DiffHunksRenderer,
@@ -13,12 +13,12 @@ import {
   type FileDiffMetadata,
 } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
-import { splitSemanticChanges } from "../../shared/semanticChanges";
-import { identifyHunks, isImportOnly, matchesHunk } from "../../shared/hunkIdentity";
-import { findImportGroups } from "../../shared/importGroups";
-import { hunkStarts, lineLocation } from "../../src/navigation";
-import { parseInput } from "../../src/patches";
-import { Storage } from "../../server/storage";
+import { splitSemanticChanges } from "../../src/shared/diffs/semanticChanges";
+import { identifyHunks, isImportOnly, matchesHunk } from "../../src/shared/diffs/hunkIdentity";
+import { findImportGroups } from "../../src/shared/diffs/importGroups";
+import { hunkStarts, lineLocation } from "../../src/client/navigation/navigation";
+import { parseInput } from "../../src/client/viewer/patches";
+import { Storage } from "../../src/server/database/storage";
 
 const smallRemoval = "legacyOne();\nlegacyTwo();\nlegacyThree();\nlegacyFour();\n";
 const replacementPrefix = "setup();\n\nconfigure();\n\n";

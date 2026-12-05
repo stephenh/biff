@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { stackPosition, type StackPullRequest } from "../../server/prStack";
+import { stackPosition, type StackPullRequest } from "../../src/server/pullRequests/prStack";
 import { cachedRead, fakeApi, prReviewFixture, type ApiHandlers } from "./fixtures/fakeApi";
-import type { PullRequestStatus } from "../../shared/types";
+import type { PullRequestStatus } from "../../src/shared/types";
 
 const pulls = [
   { number: 11, title: "Add the storage layer" },

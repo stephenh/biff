@@ -5,6 +5,8 @@
 
 # Files and modules
 
+- Code lives in `src/client` (the React app), `src/server` (the daemon), `src/shared` (pure types and logic), `src/cli` and `src/integrations`. `src/shared` must not import from `src/client` or `src/server`, and the client imports only types from the server.
+- Group files by feature. A feature uses the same folder name on every side where it exists, such as `inbox`, `pullRequests`, `discussions`, `progress` or `workspaces`. A feature's tRPC procedures sit in its folder, and `src/server/trpc/router.ts` composes them.
 - Name a file after the concept it holds, not after one function in it.
 - Put a small helper next to its only caller, or in the module that owns its concept. Don't create a file for one small function, hook, or constant.
 - A new file is right for a real concept: a component with its own state or markup, a cohesive hook, or a domain module with several related functions.

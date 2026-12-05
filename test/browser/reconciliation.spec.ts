@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReconciliationStatus } from "../../shared/reconciliation";
+import type { ReconciliationStatus } from "../../src/shared/progress/reconciliation";
 import { localReviewFixture, fakeApi, prReviewFixture, serveContents } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 

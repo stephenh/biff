@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createApi } from "../../server/api";
-import { readDiscussion } from "../../server/discussionThreads";
-import { findOrCreateReview } from "../../server/reviewStore";
-import { Storage } from "../../server/storage";
-import type { StackPullRequest } from "../../server/prStack";
+import { createApi } from "../../src/server/daemon/api";
+import { readDiscussion } from "../../src/server/discussions/discussionThreads";
+import { findOrCreateReview } from "../../src/server/reviews/reviewStore";
+import { Storage } from "../../src/server/database/storage";
+import type { StackPullRequest } from "../../src/server/pullRequests/prStack";
 import { testServices } from "./testServices";
 
 describe("trpc", () => {

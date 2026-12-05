@@ -1,0 +1,83 @@
+import { useEffect, useState } from "react";
+import type { ReviewSession } from "../../shared/reviewSession";
+import { WorkspaceReviewView } from "./WorkspaceReview";
+import { useActivity } from "../resources/activity";
+import { subscribeAgentReview } from "../resources/resourceEvents";
+import { trpc } from "../resources/trpc";
+
+/**
+ * Keep a review open while the agent edits code and replies to its threads.
+ *
+ * The session supplies the snapshot to show, which the agent refreshes as it edits. Threads belong
+ * to the session's review, so the page comments through that review's local discussion like any other.
+ */
+export function WorkspaceCollaboration(props: { id: string; workspaceId: string }) {
+  const [review, setReview] = useState<ReviewSession>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useActivity({
+    label: "Connect to collaborative review",
+    loading: !review,
+    error,
+    retry: () => setAttempt((value) => value + 1),
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const unsubscribe = subscribeAgentReview(
+      props.id,
+      (next) => {
+        acceptReview(next);
+        setError("");
+      },
+      () => setError("Review connection interrupted. Reconnecting…"),
+    );
+
+    trpc.agentReview.get
+      .query({ id: props.id }, { signal: controller.signal })
+      .then(async (current) => {
+        // Show the saved diff without waiting for the stream or a fresh working-copy capture.
+        acceptReview(current);
+        // Reloading the workspace picks up edits; finished sessions keep their final snapshot.
+        if (!current.finished && !controller.signal.aborted) {
+          acceptReview(
+            await trpc.agentReview.refresh.mutate({ id: props.id }, { signal: controller.signal }),
+          );
+        }
+      })
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      });
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+
+    /** Keep a delayed HTTP answer from replacing a newer stream event; ISO times sort as text. */
+    function acceptReview(next: ReviewSession) {
+      if (controller.signal.aborted) return;
+      setReview((current) => (!current || next.updatedAt >= current.updatedAt ? next : current));
+      if (next.finished) unsubscribe();
+    }
+  }, [props.id, attempt]);
+
+  if (!review)
+    return (
+      <p className="muted">
+        {error ? "Review unavailable. Open Activity to retry." : "Loading review…"}
+      </p>
+    );
+  const snapshot = review.snapshot;
+  if (snapshot.workspace.id !== props.workspaceId)
+    return <p role="alert">This review belongs to a different workspace.</p>;
+  return (
+    <WorkspaceReviewView
+      id={snapshot.workspace.id}
+      revision={snapshot.selected.change_id}
+      data={snapshot}
+      error={error}
+      discussion={{ workspace: snapshot.workspace.id, id: review.reviewId }}
+      controls={<span className="muted">{review.finished ? "Finished" : "Agent connected"}</span>}
+    />
+  );
+}

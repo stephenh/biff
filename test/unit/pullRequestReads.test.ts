@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { PullRequestReads } from "../../server/pullRequestReads";
-import { PrActivity } from "../../server/prActivity";
-import { Storage } from "../../server/storage";
-import { startReviewReconciliation } from "../../server/reviewReconciliation";
-import type { Conversation, PullRequest, PullRequestStatus } from "../../shared/types";
-import { reviewWaitingStatus } from "../../server/reviewChanges";
-import { createCaller } from "../../server/trpc/router";
+import { PullRequestReads } from "../../src/server/pullRequests/pullRequestReads";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import { Storage } from "../../src/server/database/storage";
+import { startReviewReconciliation } from "../../src/server/reviews/reviewReconciliation";
+import type { Conversation, PullRequest, PullRequestStatus } from "../../src/shared/types";
+import { reviewWaitingStatus } from "../../src/server/inbox/reviewChanges";
+import { createCaller } from "../../src/server/trpc/router";
 import { testServices } from "./testServices";
-import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
-import type { ReviewThread } from "../../shared/discussion";
-import { editOrDeleteInDiscussion } from "../../server/discussionActions";
+import { readDiscussion, updateDiscussion } from "../../src/server/discussions/discussionThreads";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
+import { editOrDeleteInDiscussion } from "../../src/server/discussions/discussionActions";
 
 describe("pullRequestReads", () => {
   let storage: Storage;

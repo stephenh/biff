@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { groupFiles } from "../../src/fileOrder";
+import { groupFiles } from "../../src/client/navigation/fileOrder";
 
 describe("fileOrder", () => {
   test("groups companions after their source in reading order", () => {

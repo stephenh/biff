@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { GitHub } from "../../server/github";
-import { createApi } from "../../server/api";
-import { Storage } from "../../server/storage";
-import type { CommandOptions } from "../../server/commands";
-import type { DiscussionComment } from "../../shared/types";
-import { PrActivity } from "../../server/prActivity";
-import { createCaller } from "../../server/trpc/router";
+import { GitHub } from "../../src/server/github/github";
+import { createApi } from "../../src/server/daemon/api";
+import { Storage } from "../../src/server/database/storage";
+import type { CommandOptions } from "../../src/server/daemon/commands";
+import type { DiscussionComment } from "../../src/shared/types";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import { createCaller } from "../../src/server/trpc/router";
 import { apiClient } from "./apiClient";
-import { stopServices } from "../../server/services";
+import { stopServices } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
-import { conversationActivity } from "../../shared/commentActivity";
+import { conversationActivity } from "../../src/shared/discussions/commentActivity";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);

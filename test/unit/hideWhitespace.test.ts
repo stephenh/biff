@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { hideWhitespace } from "../../shared/hideWhitespace";
-import { parseInput } from "../../src/patches";
-import { lineLocation } from "../../src/navigation";
+import { hideWhitespace } from "../../src/shared/diffs/hideWhitespace";
+import { parseInput } from "../../src/client/viewer/patches";
+import { lineLocation } from "../../src/client/navigation/navigation";
 
 const header =
   "diff --git a/file.ts b/file.ts\nindex 1234567..abcdef0 100644\n--- a/file.ts\n+++ b/file.ts\n";

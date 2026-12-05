@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
-import { outlineSymbols, SymbolIndexes, type SymbolSource } from "../../server/symbolIndexes";
-import { Storage } from "../../server/storage";
-import { createCaller } from "../../server/trpc/router";
-import { symbolWords } from "../../shared/symbols";
-import { symbolLookup } from "../../src/diffSymbols";
-import { findSymbols } from "../../src/SymbolPicker";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
+import {
+  outlineSymbols,
+  SymbolIndexes,
+  type SymbolSource,
+} from "../../src/server/symbols/symbolIndexes";
+import { Storage } from "../../src/server/database/storage";
+import { createCaller } from "../../src/server/trpc/router";
+import { symbolWords } from "../../src/shared/symbols";
+import { symbolLookup } from "../../src/client/symbols/diffSymbols";
+import { findSymbols } from "../../src/client/symbols/SymbolPicker";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";

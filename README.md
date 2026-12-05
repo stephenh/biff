@@ -106,7 +106,7 @@ Use the arrow keys to preview matching lines, then `Enter` to jump into the code
 
 ## Personal preferences
 
-Edit [`src/config.ts`](src/config.ts) for auto-read comment authors, auto-reviewed file paths/names/suffixes, default reading settings, and diff appearance. Auto-reviewed paths match from the repository root; names and suffixes match in any directory. Saved browser settings take precedence over reading defaults.
+Edit [`src/shared/preferences.ts`](src/shared/preferences.ts) for auto-read comment authors, auto-reviewed file paths/names/suffixes, default reading settings, and diff appearance. Auto-reviewed paths match from the repository root; names and suffixes match in any directory. Saved browser settings take precedence over reading defaults.
 
 Rebuild and restart Biff after changing this file, then refresh the browser tab.
 

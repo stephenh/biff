@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewDraft } from "../../shared/types";
+import type { ReviewDraft } from "../../src/shared/types";
 import { fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 

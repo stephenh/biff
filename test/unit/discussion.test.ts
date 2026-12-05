@@ -1,16 +1,16 @@
-import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
+import { readDiscussion, updateDiscussion } from "../../src/server/discussions/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createApi } from "../../server/api";
-import { runCommand, type RunCommand } from "../../server/commands";
-import { Storage } from "../../server/storage";
-import type { Discussion } from "../../shared/discussion";
-import type { ReviewSession } from "../../shared/reviewSession";
-import type { DiscussionComment, LocalReview } from "../../shared/types";
+import { createApi } from "../../src/server/daemon/api";
+import { runCommand, type RunCommand } from "../../src/server/daemon/commands";
+import { Storage } from "../../src/server/database/storage";
+import type { Discussion } from "../../src/shared/discussions/discussion";
+import type { ReviewSession } from "../../src/shared/reviewSession";
+import type { DiscussionComment, LocalReview } from "../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "./apiClient";
-import type { WorkspaceReviewRef } from "../../server/trpc/refs";
-import { stopServices, type Services } from "../../server/services";
+import type { WorkspaceReviewRef } from "../../src/server/trpc/refs";
+import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 describe("discussion", () => {

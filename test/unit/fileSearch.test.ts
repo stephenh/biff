@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
-import { fileSearchMatches } from "../../src/fileSearchMatches";
-import { parseInput } from "../../src/patches";
+import { fileSearchMatches } from "../../src/client/search/fileSearchMatches";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("fileSearch", () => {
   test("lowercase queries count literal occurrences regardless of case", () => {

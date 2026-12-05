@@ -1,16 +1,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Workspaces } from "../../server/workspaces";
-import { Storage } from "../../server/storage";
-import { runCommand } from "../../server/commands";
-import { parseInput } from "../../src/patches";
-import { findOrCreateLocalReview } from "../../server/reviewStore";
-import { createApi } from "../../server/api";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { createCaller } from "../../server/trpc/router";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { Storage } from "../../src/server/database/storage";
+import { runCommand } from "../../src/server/daemon/commands";
+import { parseInput } from "../../src/client/viewer/patches";
+import { findOrCreateLocalReview } from "../../src/server/reviews/reviewStore";
+import { createApi } from "../../src/server/daemon/api";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { createCaller } from "../../src/server/trpc/router";
 import { apiClient } from "./apiClient";
-import { stopServices, type Services } from "../../server/services";
+import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 describe("gitWorkspaces", () => {

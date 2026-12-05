@@ -11,15 +11,5 @@
     "verbatimModuleSyntax": true,
     "types": ["vite/client", "bun"]
   },
-  "include": [
-    "src",
-    "server",
-    "shared",
-    "bin",
-    "integrations",
-    ".opencode/plugins",
-    "test",
-    "playwright.config.ts",
-    "vite.config.ts"
-  ]
+  "include": ["src", ".opencode/plugins", "test", "playwright.config.ts", "vite.config.ts"]
 }

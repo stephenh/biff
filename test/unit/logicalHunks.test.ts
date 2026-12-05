@@ -1,20 +1,24 @@
 import { reviewIdFor } from "./reviewIds";
-import { findOrCreateReview } from "../../server/reviewStore";
-import { updateDiscussion, readDiscussion } from "../../server/discussionThreads";
-import { followUpHunk, followUps } from "../../server/followUps";
+import { findOrCreateReview } from "../../src/server/reviews/reviewStore";
+import { updateDiscussion, readDiscussion } from "../../src/server/discussions/discussionThreads";
+import { followUpHunk, followUps } from "../../src/server/progress/followUps";
 import {
   hunkApprovals,
   beginHunkReconciliation,
   parsePatchHunks,
   recordLatestHunks,
-} from "../../server/logicalHunks";
+} from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { identifyHunks, identifyMetadata, type HunkIdentity } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import type { ReviewThread } from "../../shared/discussion";
+import { Storage } from "../../src/server/database/storage";
+import {
+  identifyHunks,
+  identifyMetadata,
+  type HunkIdentity,
+} from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
 
 describe("logicalHunks", () => {
   let directory: string;

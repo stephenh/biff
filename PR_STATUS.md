@@ -278,12 +278,12 @@ hunk/thread genuinely disappears.
 
 ## Implementation references
 
-- [Types and filters](shared/inbox.ts)
-- [State, refresh, and archival](server/inbox.ts)
-- [GitHub discovery and current review requests](server/github.ts)
-- [Relevant discussion messages](shared/commentActivity.ts)
-- [Dashboard actions and author hierarchy](src/PullRequests.tsx)
-- [Shared thread receipts](src/useCommentReads.ts)
-- [Follow-up persistence](server/followUps.ts)
-- [New-change attention and acknowledgment](server/reviewChanges.ts)
-- [Classified PR comparison](server/recordPrHunks.ts)
+- [Types and filters](src/shared/inbox/inbox.ts)
+- [State, refresh, and archival](src/server/inbox/inbox.ts)
+- [GitHub discovery and current review requests](src/server/github/github.ts)
+- [Relevant discussion messages](src/shared/discussions/commentActivity.ts)
+- [Dashboard actions and author hierarchy](src/client/inbox/PullRequests.tsx)
+- [Shared thread receipts](src/client/discussions/useCommentReads.ts)
+- [Follow-up persistence](src/server/progress/followUps.ts)
+- [New-change attention and acknowledgment](src/server/inbox/reviewChanges.ts)
+- [Classified PR comparison](src/server/progress/recordPrHunks.ts)

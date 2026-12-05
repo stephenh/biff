@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, identifyMetadata } from "../../shared/hunkIdentity";
-import { captureHunkTexts } from "../../shared/hunkText";
-import { splitSemanticChanges } from "../../shared/semanticChanges";
+import { identifyHunks, identifyMetadata } from "../../src/shared/diffs/hunkIdentity";
+import { captureHunkTexts } from "../../src/shared/diffs/hunkText";
+import { splitSemanticChanges } from "../../src/shared/diffs/semanticChanges";
 
 describe("hunkText", () => {
   test("captures a replacement without surrounding context", async () => {

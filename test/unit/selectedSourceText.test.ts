@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
-import { parseInput } from "../../src/patches";
-import { selectedSourceText, textPointIndex } from "../../src/selectedSourceText";
-import { lineLocation } from "../../src/navigation";
+import { parseInput } from "../../src/client/viewer/patches";
+import { selectedSourceText, textPointIndex } from "../../src/client/viewer/selectedSourceText";
+import { lineLocation } from "../../src/client/navigation/navigation";
 
 describe("selectedSourceText", () => {
   test("copies inclusive word boundaries with original indentation and line breaks", () => {

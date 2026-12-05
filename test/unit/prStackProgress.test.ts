@@ -1,11 +1,11 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GitHub } from "../../server/github";
-import { beginHunkReconciliation, recordLatestHunks } from "../../server/logicalHunks";
+import { GitHub } from "../../src/server/github/github";
+import { beginHunkReconciliation, recordLatestHunks } from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
-import { findOrCreateReview } from "../../server/reviewStore";
-import { Storage } from "../../server/storage";
-import type { HunkIdentity } from "../../shared/hunkIdentity";
+import { findOrCreateReview } from "../../src/server/reviews/reviewStore";
+import { Storage } from "../../src/server/database/storage";
+import type { HunkIdentity } from "../../src/shared/diffs/hunkIdentity";
 
 describe("prStackProgress", () => {
   let storage: Storage;

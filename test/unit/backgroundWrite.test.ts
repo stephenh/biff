@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { backgroundWrite, writeReceipts } from "../../src/backgroundWrite";
+import { backgroundWrite, writeReceipts } from "../../src/client/resources/backgroundWrite";
 
 describe("backgroundWrite", () => {
   it("shows a write as saving before it completes", async () => {

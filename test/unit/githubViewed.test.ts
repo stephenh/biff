@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GitHub } from "../../server/github";
-import { hunkApprovals } from "../../server/logicalHunks";
-import { settleReviewReconciliations } from "../../server/reviewReconciliation";
-import { stopServices, type Services } from "../../server/services";
-import { Storage } from "../../server/storage";
-import { createCaller } from "../../server/trpc/router";
-import { identifyHunks, type RenderedHunk } from "../../shared/hunkIdentity";
-import type { GitHubReview } from "../../shared/types";
-import { parseInput } from "../../src/patches";
+import { GitHub } from "../../src/server/github/github";
+import { hunkApprovals } from "../../src/server/progress/logicalHunks";
+import { settleReviewReconciliations } from "../../src/server/reviews/reviewReconciliation";
+import { stopServices, type Services } from "../../src/server/daemon/services";
+import { Storage } from "../../src/server/database/storage";
+import { createCaller } from "../../src/server/trpc/router";
+import { identifyHunks, type RenderedHunk } from "../../src/shared/diffs/hunkIdentity";
+import type { GitHubReview } from "../../src/shared/types";
+import { parseInput } from "../../src/client/viewer/patches";
 import { reviewIdFor } from "./reviewIds";
 import { offlineGitHub, testServices } from "./testServices";
 
