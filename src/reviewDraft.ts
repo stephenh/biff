@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from "react";
-import type { DraftComment, ReviewDraft } from "../shared/types";
+import type { ReviewDraft } from "../shared/types";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import { backgroundWrite } from "./backgroundWrite";
 import { subscribeDiscussion } from "./resourceEvents";
+import { importLegacyDrafts, readOlderDrafts, readStoredDraft } from "./legacyReviewDrafts";
+import {
+  mergeAttachments,
+  publicationResultMatches,
+  sameDraftIntent,
+  unpublishedComments,
+} from "./reviewDraftMerge";
 
 export type { ReviewDraft } from "../shared/types";
 export type ReviewDraftState = ReturnType<typeof useReviewDraft>;
@@ -207,28 +214,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
   function acknowledge(sent: ReviewDraft, confirmed?: ReviewDraft) {
     const current = store.snapshot.draft;
     const before = store.snapshot.confirmed;
-    const comments = current.comments
-      .filter(
-        (comment) =>
-          !sent.comments.some(
-            (entry) =>
-              (sameComment(entry, comment) ||
-                (comment.supersedes === entry.id &&
-                  comment.body === entry.body &&
-                  samePublicationAnchor(comment, entry))) &&
-              (!comment.reanchor ||
-                (entry.path === comment.path &&
-                  entry.side === comment.side &&
-                  entry.line === comment.line)),
-          ),
-      )
-      .map((comment) => {
-        if (!sent.comments.some((entry) => entry.id === comment.id)) return comment;
-        const fork = confirmed?.comments.find(
-          (entry) => entry.supersedes === comment.id && entry.body === comment.body,
-        );
-        return fork ? { ...fork, body: comment.body } : { ...comment, id: crypto.randomUUID() };
-      });
+    const comments = unpublishedComments(current.comments, sent.comments, confirmed);
     const next = {
       ...current,
       body: current.body === sent.body ? (confirmed?.body ?? "") : current.body,
@@ -308,29 +294,15 @@ async function loadDraft(
   if (store.snapshot.loaded && store.comparison === `${head}:${base}` && !force) return;
   const task = (async () => {
     try {
-      let remote = await trpc.pr.reviewDraft.query({ pr });
-      const legacy = [store.snapshot.draft, ...store.snapshot.olderDrafts];
-      for (const source of legacy) {
-        if (source.version !== undefined) continue;
-        const comments = await Promise.all(
-          source.comments.map(async (comment, index) => ({
-            ...comment,
-            id: comment.id ?? (await legacyCommentId(pr, source.commitId, comment, index)),
-            commitId: comment.commitId ?? source.commitId,
-            baseCommitId: comment.baseCommitId ?? (source.commitId === head ? base : undefined),
-          })),
-        );
-        const body = source.commitId === head ? source.body : "";
-        if (comments.length || body.trim())
-          remote = await trpc.pr.saveReviewDraft.mutate({
-            pr,
-            ...source,
-            comments,
-            body,
-            version: remote.version ?? 0,
-            importing: true,
-          });
-      }
+      const saved = await trpc.pr.reviewDraft.query({ pr });
+      // Drafts that older releases kept only in this browser join the server's draft first.
+      const remote = await importLegacyDrafts(
+        pr,
+        [store.snapshot.draft, ...store.snapshot.olderDrafts],
+        saved,
+        head,
+        base,
+      );
       const dirty = store.snapshot.dirty && !sameDraftIntent(store.snapshot.draft, remote);
       if (!dirty || store.snapshot.draft.version === undefined)
         store.serverVersion = remote.version ?? 0;
@@ -359,20 +331,6 @@ async function loadDraft(
   return task;
 }
 
-/** Keep newer text while accepting server-computed locations for existing comments. */
-function mergeAttachments(current: ReviewDraft, saved: ReviewDraft): ReviewDraft {
-  return {
-    ...current,
-    version: Math.max(current.version ?? 0, saved.version ?? 0),
-    currentHead: saved.currentHead,
-    currentBase: saved.currentBase,
-    comments: current.comments.map((comment) => {
-      const match = saved.comments.find((entry) => entry.id === comment.id);
-      return match && !comment.reanchor ? { ...match, body: comment.body } : comment;
-    }),
-  };
-}
-
 /** Synchronous browser persistence closes the gap between clicking Save and starting the server request. */
 function persistBrowser(alias: string, store: DraftStore) {
   try {
@@ -388,140 +346,6 @@ function persistBrowser(alias: string, store: DraftStore) {
         "Could not save your browser copy. Keep this tab open until the server save succeeds.",
     };
   }
-}
-
-/** Retain old summaries and original coordinates as recovery, even when their hunk no longer matches. */
-function readOlderDrafts(alias: string, commitId: string): ReviewDraft[] {
-  const prefix = `biff:review:${alias}`;
-  const drafts = new Map<string, ReviewDraft>();
-  const legacy = readStoredDraft(prefix);
-  if (legacy) drafts.set(legacy.commitId, legacy);
-  try {
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith(`${prefix}:`) && !key?.startsWith(`biff:review-recovery:${alias}:`))
-        continue;
-      const saved = readStoredDraft(key);
-      if (saved) drafts.set(key.startsWith(`biff:review-recovery:`) ? key : saved.commitId, saved);
-    }
-  } catch {
-    /* Recovery must not prevent opening the current review. */
-  }
-  return [...drafts.entries()]
-    .filter(
-      (entry) =>
-        (entry[1].commitId !== commitId || entry[0].startsWith("biff:review-recovery:")) &&
-        (entry[1].body.trim() || entry[1].comments.length),
-    )
-    .map((entry) => entry[1]);
-}
-
-/** Corrupt browser data never replaces a durable server draft. */
-function readStoredDraft(key: string): ReviewDraft | undefined {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) || "null") as ReviewDraft | null;
-    if (
-      value &&
-      typeof value.body === "string" &&
-      typeof value.commitId === "string" &&
-      Array.isArray(value.comments)
-    )
-      return value;
-  } catch {
-    /* Keep server recovery available when browser storage is unreadable. */
-  }
-}
-
-/**
- * A deterministic import ID makes repeat migration safe across reloads, tabs, and server restarts.
- *
- * The hash includes the PR's old API path, as it always has. Hashing anything else would give an
- * already imported comment a new ID, and the server would import it a second time.
- */
-async function legacyCommentId(
-  pr: PullRequestRef,
-  commitId: string,
-  comment: DraftComment,
-  index: number,
-): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(
-      JSON.stringify([
-        `/api/github/pr/${pr.repo}/${pr.number}`.toLowerCase(),
-        commitId,
-        index,
-        comment.path,
-        comment.side,
-        comment.line,
-        comment.body,
-      ]),
-    ),
-  );
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/** Acknowledgement matches text as well as identity so a newer edit is never cleared. */
-function sameComment(left: DraftComment, right: DraftComment): boolean {
-  return (
-    left.body === right.body &&
-    (left.id && right.id
-      ? left.id === right.id
-      : left.path === right.path && left.line === right.line && left.side === right.side)
-  );
-}
-
-/** A fork explicitly moved to another hunk must not be consumed because its words match an older submission. */
-function samePublicationAnchor(left: DraftComment, right: DraftComment): boolean {
-  if (left.anchor && right.anchor)
-    return (
-      left.side === right.side &&
-      left.anchor.change.path === right.anchor.change.path &&
-      left.anchor.change.hash === right.anchor.change.hash &&
-      left.anchor.offset === right.anchor.offset
-    );
-  return left.path === right.path && left.side === right.side && left.line === right.line;
-}
-
-/** Server attachment updates may change coordinates, but never acknowledge a newer text edit or removal. */
-function sameDraftIntent(left: ReviewDraft, right: ReviewDraft): boolean {
-  return (
-    left.body === right.body &&
-    left.comments.length === right.comments.length &&
-    left.comments.every((comment, index) => {
-      const other = right.comments[index];
-      return (
-        sameComment(comment, other) &&
-        (!(comment.reanchor || other.reanchor) ||
-          (comment.path === other.path &&
-            comment.side === other.side &&
-            comment.line === other.line))
-      );
-    })
-  );
-}
-
-/** Distinguish our own acknowledgement from unrelated edits returned in the same server snapshot. */
-function publicationResultMatches(
-  before: ReviewDraft,
-  sent: ReviewDraft,
-  after: ReviewDraft,
-): boolean {
-  const body = before.body === sent.body ? "" : before.body;
-  if (body !== after.body) return false;
-  const remaining = before.comments.filter(
-    (comment) => !sent.comments.some((entry) => sameComment(entry, comment)),
-  );
-  if (remaining.length !== after.comments.length) return false;
-  return after.comments.every((comment) => {
-    const prior = remaining.find(
-      (entry) => entry.id === comment.id || entry.id === comment.supersedes,
-    );
-    return prior?.body === comment.body;
-  });
 }
 
 /** Every mounted view observes the same mutation before any network request completes. */
