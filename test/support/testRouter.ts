@@ -340,6 +340,18 @@ export const testRouter = t.router({
       }),
   }),
 
+  /** People GitHub suggests when the reader types `@` in a repository's comments. */
+  users: t.router({
+    /** Add a person to a repository's mention suggestions, such as `alice` in `example/project`. */
+    create: t.procedure
+      .input((input: unknown) => input as { repo: string; login: string; name?: string })
+      .mutation((options): void => {
+        const input = options.input;
+        const users = (options.ctx.server.github.users[input.repo.toLowerCase()] ??= []);
+        users.push({ login: input.login, name: input.name ?? null });
+      }),
+  }),
+
   /** Review threads on GitHub, each started by a line comment. */
   threads: t.router({
     /** Resolve or reopen a thread, or change whether the viewer may resolve it. */

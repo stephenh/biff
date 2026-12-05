@@ -9,7 +9,6 @@ import {
 } from "@playwright/test";
 import type {
   DiscussionComment,
-  DraftComment,
   PullRequestDiff,
   LocalReview,
   ReviewDraft,
@@ -43,8 +42,6 @@ interface FixtureState {
   rejectReview: boolean;
   empty: boolean;
   inline: DiscussionComment[];
-  lineWrites: { commitId: string; comment: DraftComment }[];
-  replies: { body: string; replyTo?: number }[];
   rejectInline: boolean;
   prHead?: string;
   draft?: ReviewDraft;
@@ -76,8 +73,6 @@ test.describe("integration", () => {
       rejectReview: false,
       empty: false,
       inline: [],
-      lineWrites: [],
-      replies: [],
       rejectInline: false,
     };
     context = await browser.newContext({
@@ -91,13 +86,6 @@ test.describe("integration", () => {
       {
         "pr.conversation": () =>
           cachedRead({ viewer: "reviewer", comments: [], inline: state.inline, reviews: [] }),
-        "pr.mentions": (input) => {
-          const query = input.query.toLowerCase();
-          return [
-            { login: "alice", name: "Alice Reviewer" },
-            { login: "albert", name: "Albert Reviewer" },
-          ].filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(query));
-        },
       },
       fake,
     );
@@ -172,15 +160,6 @@ test.describe("integration", () => {
       },
       "pr.postInlineComment": (input) => {
         if (state.rejectInline) throw new Error("GitHub rejected this line comment");
-        state.lineWrites.push({
-          commitId: input.commitId,
-          comment: {
-            path: input.comment.path,
-            line: input.comment.line,
-            side: input.comment.side,
-            body: input.comment.body,
-          },
-        });
         acknowledgeDraft(state, { commitId: input.commitId, body: "", comments: [input.comment] });
         return {
           ...input.comment,
@@ -188,20 +167,6 @@ test.describe("integration", () => {
           user: { login: "reviewer" },
           html_url: "",
         };
-      },
-      "pr.editOrDeleteComment": (input) => {
-        if (state.rejectInline) throw new Error("GitHub rejected this comment change");
-        if (input.action === "delete")
-          state.inline = state.inline.filter((entry) => entry.id !== input.id);
-        else state.inline.find((entry) => entry.id === input.id)!.body = input.body!;
-        return { saved: true };
-      },
-      "pr.postComment": (input) => {
-        state.replies.push({
-          body: input.body,
-          ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-        });
-        return { id: 100, body: input.body, user: { login: "reviewer" }, html_url: "" };
       },
       // Flagging a hunk also approves it, as the server does in one durable operation.
     } satisfies Partial<ApiHandlers>);
@@ -262,288 +227,6 @@ test.describe("integration", () => {
     await expect(page.getByLabel("Review summary")).toHaveValue("Keep this draft.");
   });
 
-  test("opening an inline thread does not reflow the code", async () => {
-    // Given a published thread with a reply on the first added line
-    state.inline = [
-      inlineComment(42, "Please explain this constant before merging."),
-      { ...inlineComment(43, "Here is the explanation."), in_reply_to_id: 42 },
-    ];
-    await page.goto(`${url}/pr/example/project/12`);
-    const line = page.locator('[data-content] > [data-line="3"][data-line-type="change-addition"]');
-    await line.waitFor();
-    const before = await line.boundingBox();
-
-    // When the short author preview is opened
-    await commentBadge(page).click();
-    await page.getByRole("dialog", { name: "Comment thread", exact: true }).waitFor();
-    await page.getByText("Here is the explanation.", { exact: true }).waitFor();
-
-    // Then the code line retains exactly the same position and size
-    // Comment-read updates can replace Pierre's rows after the dialog appears.
-    // Reacquire the same source line and wait for its layout, not keyboard focus.
-    await expect.poll(() => line.boundingBox()).toEqual(before);
-  });
-
-  test("Save as Comment publishes a new line thread immediately", async () => {
-    // Given the full PR diff
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When a new thread is saved as a comment
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Publish this now.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the API receives the current head and exact line coordinate
-    await expect
-      .poll(() => state.lineWrites)
-      .toEqual([
-        {
-          commitId: head,
-          comment: { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Publish this now." },
-        },
-      ]);
-  });
-
-  test("an inline thread reply is posted to its root comment", async () => {
-    // Given an existing inline thread
-    state.inline = [inlineComment(42, "Please explain this constant.")];
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When the reader replies in the floating overlay
-    await commentBadge(page).click();
-    await page.getByLabel("Thread reply", { exact: true }).fill("Here is why.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the reply targets the existing root rather than creating a new thread
-    await expect.poll(() => state.replies).toEqual([{ body: "Here is why.", replyTo: 42 }]);
-  });
-
-  test("a rejected comment keeps its text in the open composer", async () => {
-    // Given GitHub rejects the next line comment
-    state.rejectInline = true;
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When immediate publication fails
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Keep my explanation.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await activityFailure(page, "GitHub rejected this line comment");
-
-    // Then the composer still holds the text, and Activity can retry it
-    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(
-      "Keep my explanation.",
-    );
-  });
-
-  test("saved review comments survive reload without publishing", async () => {
-    // Given a new comment in the line overlay
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Save for the review.");
-
-    // When the reader saves it as a review comment and reloads
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.reload();
-    await commentBadge(page).click();
-
-    // Then the local review comment is available for editing
-    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(
-      "Save for the review.",
-    );
-  });
-
-  test("Escape closes the overlay without losing unsaved text", async () => {
-    // Given an unsaved line comment
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Still composing.");
-
-    // When the reader dismisses and reopens the composer
-    await page.keyboard.press("Escape");
-    await composeComment(page);
-
-    // Then the unsaved text is retained
-    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(
-      "Still composing.",
-    );
-  });
-
-  test("multiple threads on one line can each receive a reply", async () => {
-    // Given two separate root comments at the same coordinate
-    state.inline = [inlineComment(42, "First thread."), inlineComment(44, "Second thread.")];
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When the second thread is selected at the gutter and answered
-    await page.getByRole("button", { name: "2 threads on line 3", exact: true }).click();
-    await page
-      .getByRole("dialog", { name: "Choose comment thread" })
-      .getByRole("button")
-      .filter({ hasText: "Second thread." })
-      .click();
-    await page.getByLabel("Thread reply", { exact: true }).fill("Answer for the second thread.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the reply targets the selected root comment
-    await expect
-      .poll(() => state.replies)
-      .toEqual([{ body: "Answer for the second thread.", replyTo: 44 }]);
-  });
-
-  test("edited review comments reopen with their saved text", async () => {
-    // Given a saved inline review comment
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Initial draft.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-
-    // When the draft is edited, saved, and opened again
-    await commentBadge(page).click();
-    await page.getByLabel("Inline comment", { exact: true }).fill("Revised draft.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await commentBadge(page).click();
-
-    // Then the overlay shows the revised saved comment
-    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue("Revised draft.");
-  });
-
-  test("c opens a composer on the keyboard-focused line", async () => {
-    // Given the reader navigated down from the first changed line
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("j");
-
-    // When c opens the overlay and the reader saves a comment
-    await page.keyboard.press("c");
-    await page.getByLabel("Inline comment", { exact: true }).fill("On the next line.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the comment belongs to the focused line, not the initial hunk line
-    await expect
-      .poll(() => state.lineWrites)
-      .toEqual([
-        {
-          commitId: head,
-          comment: { path: "src/reviews.ts", line: 4, side: "RIGHT", body: "On the next line." },
-        },
-      ]);
-  });
-
-  test("c opens an existing thread on the focused line", async () => {
-    // Given a published comment on the initial focused line
-    state.inline = [inlineComment(42, "Please explain this constant.")];
-    await page.goto(`${url}/pr/example/project/12`);
-    await commentBadge(page).waitFor();
-
-    // When the reader presses c
-    await page.keyboard.press("c");
-
-    // Then the existing thread opens with its comment selected for keyboard reading
-    await expect(
-      page
-        .locator(".comment-message[data-selected]")
-        .filter({ hasText: "Please explain this constant." }),
-    ).toBeFocused();
-  });
-
-  test("inline mention suggestions support keyboard selection and continued typing", async () => {
-    // Given a new inline comment on a PR
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-
-    // When the reader selects the second repository user with the keyboard
-    const composer = page.getByLabel("Inline comment", { exact: true });
-    await composer.fill("Please ask @al");
-    await page.getByRole("option", { name: "@alice Alice Reviewer", exact: true }).waitFor();
-    await composer.press("ArrowDown");
-    await composer.press("Enter");
-    await composer.pressSequentially("to check.");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the published comment contains the selected GitHub username
-    await expect
-      .poll(() => state.lineWrites)
-      .toEqual([
-        {
-          commitId: head,
-          comment: {
-            path: "src/reviews.ts",
-            line: 3,
-            side: "RIGHT",
-            body: "Please ask @albert to check.",
-          },
-        },
-      ]);
-  });
-
-  test("discussion comments accept mention suggestions by mouse", async () => {
-    // Given the PR discussion composer
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "Review comments", exact: true }).click();
-    await page.getByRole("button", { name: "New PR comment", exact: true }).click();
-
-    // When a suggested repository user is clicked and the comment is posted
-    await page.getByLabel("Discussion comment", { exact: true }).fill("Thanks @ali");
-    await page.getByRole("option", { name: "@alice Alice Reviewer", exact: true }).click();
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-
-    // Then the general comment contains the literal GitHub mention
-    await expect.poll(() => state.replies).toEqual([{ body: "Thanks @alice " }]);
-  });
-
-  test("thread replies support repository-user mentions", async () => {
-    // Given an existing inline thread
-    state.inline = [inlineComment(42, "Who can check this?")];
-    await page.goto(`${url}/pr/example/project/12`);
-    await commentBadge(page).click();
-
-    // When a reply mentions a repository user
-    await page.getByLabel("Thread reply", { exact: true }).fill("Ask @ali");
-    await page.getByRole("option", { name: "@alice Alice Reviewer", exact: true }).click();
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the mention is sent as part of the existing thread reply
-    await expect.poll(() => state.replies).toEqual([{ body: "Ask @alice ", replyTo: 42 }]);
-  });
-
-  test("Escape dismisses mention suggestions without closing the comment overlay", async () => {
-    // Given an inline composer showing repository-user suggestions
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    const composer = page.getByLabel("Inline comment", { exact: true });
-    await composer.fill("Ask @ali");
-    await page.getByRole("option", { name: "@alice Alice Reviewer", exact: true }).waitFor();
-
-    // When suggestions are dismissed and typing continues
-    await composer.press("Escape");
-    await composer.pressSequentially("ce manually");
-
-    // Then the composer remains open with the unmodified typed text
-    await expect(composer).toHaveValue("Ask @alice manually");
-  });
-
-  test("a failed mention lookup does not prevent composing a comment", async () => {
-    // Given GitHub rejects repository-user lookup
-    api["pr.mentions"] = () => {
-      throw new Error("GitHub unavailable");
-    };
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-
-    // When a mention search fails and the reader dismisses suggestions
-    const composer = page.getByLabel("Inline comment", { exact: true });
-    await composer.fill("Please check @alice");
-    await activityFailure(page, "GitHub unavailable");
-    await composer.press("Escape");
-
-    // Then the comment body remains available for manual editing or publication
-    await expect(composer).toHaveValue("Please check @alice");
-  });
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
     // Given a PR with an unpublished local note
     localDiscussionFixture(api);
@@ -669,59 +352,6 @@ test.describe("integration", () => {
 
     // Then the independent reply has no stale-draft warning
     await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
-  });
-
-  test("a published inline comment can be edited in its thread", async () => {
-    // Given a published inline comment
-    state.inline = [inlineComment(42, "Original comment.")];
-    await page.goto(`${url}/pr/example/project/12`);
-    await commentBadge(page).click();
-
-    // When its author edits by typing immediately after clicking Edit
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await page.keyboard.press("ControlOrMeta+a");
-    await page.keyboard.insertText("Edited comment.");
-    await page.getByRole("button", { name: "Save changes", exact: true }).click();
-
-    // Then the refreshed thread shows the saved body
-    await expect(
-      page.getByRole("dialog").getByText("Edited comment.", { exact: true }),
-    ).toBeVisible();
-  });
-
-  test("deleting a published inline comment removes it from the diff", async () => {
-    // Given a published inline comment
-    state.inline = [inlineComment(42, "Remove this comment.")];
-    await page.goto(`${url}/pr/example/project/12`);
-    await commentBadge(page).click();
-
-    // When its author deletes it
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Then the deleted thread no longer has a diff marker
-    await expect(commentBadge(page)).toHaveCount(0);
-  });
-
-  test("a rejected comment edit retains the unsaved text for retry", async () => {
-    // Given an inline comment whose update will fail
-    state.inline = [inlineComment(42, "Original comment.")];
-    state.rejectInline = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await commentBadge(page).click();
-
-    // When an edit is rejected by GitHub
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await page
-      .getByRole("textbox", { name: "Edit comment", exact: true })
-      .fill("Keep this unsaved edit.");
-    await page.getByRole("button", { name: "Save changes", exact: true }).click();
-    await activityFailure(page);
-
-    // Then the editor retains the user's text
-    await expect(page.getByRole("textbox", { name: "Edit comment", exact: true })).toHaveValue(
-      "Keep this unsaved edit.",
-    );
   });
 
   test("Approve directly submits a review without requiring a summary", async () => {
