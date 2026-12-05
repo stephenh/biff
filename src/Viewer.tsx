@@ -15,14 +15,11 @@ import { viewerShortcuts, progressShortcuts } from "./shortcutDefinitions";
 import { parseInput } from "./patches";
 import { groupFiles } from "./fileOrder";
 import { VirtualizedFileDiff } from "@pierre/diffs";
-import type {
-  FileDiffContentsLoader,
-  FileDiffLoadedFiles,
-  FileDiffMetadata,
-  FileDiffOptions,
-} from "@pierre/diffs";
+import type { FileDiffContentsLoader, FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import "./style.css";
 import { useDeletionFolds } from "./useDeletionFolds";
+import { useDiffSources } from "./useDiffSources";
+import { useImportFolds } from "./useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readLineAnchor } from "./lineAnchor";
 import {
@@ -46,7 +43,6 @@ import { semanticDividerCSS } from "./semanticDividers";
 import { createSmoothScroll, type SmoothScroll } from "./smoothScroll";
 import { useStableCallback } from "./useStableCallback";
 import { foldedImportAt, firstNonImportChange, importGroups, importGroupId } from "./importFolds";
-import { importSourceMayHelp } from "../shared/importGroups";
 import { useChangeProgress } from "./useChangeProgress";
 import { useReconciliation } from "./useReconciliation";
 import { isImportOnly, type ChangeBlock } from "../shared/changeProgress";
@@ -70,7 +66,6 @@ import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
 import { findDiffLine, revealDiffLine } from "./diffViewport";
-import { canLoadDiffSource, fullSourceDiff } from "./fullSourceDiff";
 import { readReviewPosition, saveReviewPosition } from "./reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "./useHunkHistory";
@@ -279,23 +274,20 @@ export function Viewer(props: ViewerProps) {
   const scrollHeight = useRef<number | undefined>(undefined);
   const resizeRemainder = useRef(0);
   const followLine = useRef(false);
-  const sourceRequests = useRef(new WeakMap<FileDiffMetadata, Promise<FileDiffLoadedFiles>>());
-  const sourceContents = useRef(new WeakMap<FileDiffMetadata, FileDiffLoadedFiles>());
-  const sourceFailures = useRef(new WeakSet<FileDiffMetadata>());
-  const [sourceVersion, setSourceVersion] = useState(0);
-  const [sourceLoads, setSourceLoads] = useState(0);
-  const [expandedImports, setExpandedImports] = useState<Map<string, Set<string>>>(new Map());
-  const expanded = useMemo(
-    () => expandedImports.get(file.name) ?? new Set<string>(),
-    [expandedImports, file.name],
-  );
   const activeDiff = useRef(file);
   const renderedFile = useRef<FileDiffMetadata | null>(null);
   const preparedFile = useRef<FileDiffMetadata | null>(null);
-  const needsImportSource = useMemo(
-    () => Boolean(props.loadDiffFiles) && importSourceMayHelp(file),
-    [file, Boolean(props.loadDiffFiles)],
-  );
+  const sources = useDiffSources({
+    load: props.loadDiffFiles,
+    files,
+    file,
+    index,
+    navigationVersion,
+    onSourceUpgrade: preserveSourceLocation,
+  });
+  const needsImportSource = sources.needsImportSource;
+  const folds = useImportFolds(file, sources.contentsOf, activeDiff);
+  const expanded = folds.expanded;
   const hunks = changeStarts(file);
   const currentBlock = progress.blocks.find(
     (block) => block.fileIndex === index && block.hunkIndex === position.hunkIndex,
@@ -303,7 +295,7 @@ export function Viewer(props: ViewerProps) {
   const historicalHunkCount = (history.data?.hunks ?? []).filter(
     (unit) => unit.path === file.name && !unit.present,
   ).length;
-  const fileImportGroups = importGroups(file, sourceContents.current.get(file));
+  const fileImportGroups = importGroups(file, sources.contentsOf(file));
   const selectedLocation = lineLocation(file, cursorLineIndex());
   const deletions = useDeletionFolds(
     file,
@@ -313,11 +305,11 @@ export function Viewer(props: ViewerProps) {
     selectedLocation,
   );
   const reviewableBlocks = useMemo(() => {
-    const groups = files.map((entry) => importGroups(entry, sourceContents.current.get(entry)));
+    const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
     return progress.blocks.filter(
       (block) => !isAutoReviewedFile(block.path) && !isImportOnly(block, groups[block.fileIndex]),
     );
-  }, [files, progress.blocks, sourceVersion]);
+  }, [files, progress.blocks, sources.version]);
   const fileBlocks = reviewableBlocks.filter((block) => block.fileIndex === index);
   const reviewedBlockCount = fileBlocks.filter(progress.reviewed).length;
   const totalReviewedBlocks = reviewableBlocks.filter(progress.reviewed).length;
@@ -350,7 +342,7 @@ export function Viewer(props: ViewerProps) {
     [
       files,
       index,
-      sourceVersion,
+      sources.version,
       progress.blocks,
       progress.metadata,
       progress.reviewed,
@@ -398,8 +390,8 @@ export function Viewer(props: ViewerProps) {
     !reconciliation.stale &&
     props.reviewStateReady !== false &&
     (!needsImportSource ||
-      sourceContents.current.has(file) ||
-      (!props.reconciliation && sourceFailures.current.has(file))) &&
+      sources.contentsOf(file) !== undefined ||
+      (!props.reconciliation && sources.failed(file))) &&
     (!props.review || progress.ready || (!props.reconciliation && Boolean(progress.error)));
   const finishRender = useStableCallback(() => {
     scrollToHunk();
@@ -415,7 +407,7 @@ export function Viewer(props: ViewerProps) {
   >(
     () => (diff) => {
       inheritDiffTracking(file, diff);
-      const definitions = importGroups(diff, sourceContents.current.get(file));
+      const definitions = importGroups(diff, sources.contentsOf(file));
       const imports = definitions.map((group) => {
         const count = (props.inlineThreads ?? []).filter(
           (thread) =>
@@ -433,7 +425,7 @@ export function Viewer(props: ViewerProps) {
       });
       return deletions.resolve(diff, imports);
     },
-    [file, sourceContents.current.get(file), expanded, props.inlineThreads, deletions.resolve],
+    [file, sources.contentsOf(file), expanded, props.inlineThreads, deletions.resolve],
   );
   const getLayoutAnchor = useStableCallback((diff: FileDiffMetadata) => {
     // Selection may already name the next row while the old fold layout is mounted.
@@ -488,7 +480,7 @@ export function Viewer(props: ViewerProps) {
     }
   });
   const loadDiffContents = useStableCallback(loadContext);
-  const loadSearchContents = useStableCallback(fetchContents);
+  const loadSearchContents = useStableCallback(sources.fetchSource);
 
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
@@ -564,63 +556,6 @@ export function Viewer(props: ViewerProps) {
   }
 
   useEffect(() => {
-    if (!props.loadDiffFiles || (!needsImportSource && !canLoadDiffSource(file))) return;
-    if (sourceContents.current.has(file)) return;
-    let active = true;
-    const started = performance.now();
-    // Full source also supplies syntax state before hunks that start inside a
-    // template literal or comment. Only import classification holds the initial pane.
-    void fetchContents(file).then(
-      () => {
-        if (active) {
-          recordFileTiming(file, {
-            phase: "full-source notification",
-            durationMs: performance.now() - started,
-            outcome: "loaded",
-          });
-        }
-      },
-      () => {
-        if (active) {
-          sourceFailures.current.add(file);
-          setSourceVersion((version) => version + 1);
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [file, needsImportSource, Boolean(props.loadDiffFiles)]);
-
-  useEffect(() => {
-    if (!props.loadDiffFiles) return;
-    let stopped = false;
-    // The visible file already has a foreground request. Warm the remaining
-    // candidates in reading order without flooding gh with one request per file.
-    const candidates = [...files.slice(index + 1), ...files.slice(0, index)].filter(
-      importSourceMayHelp,
-    );
-    let cursor = 0;
-
-    /** Share in-flight requests and cache entries with foreground navigation. */
-    async function prefetch() {
-      while (!stopped && cursor < candidates.length) {
-        const candidate = candidates[cursor++];
-        try {
-          await fetchContents(candidate);
-        } catch {
-          /* A speculative failure stays retryable when the file is opened. */
-        }
-      }
-    }
-
-    for (let worker = 0; worker < 3; worker++) void prefetch();
-    return () => {
-      stopped = true;
-    };
-  }, [files, Boolean(props.loadDiffFiles)]);
-
-  useEffect(() => {
     // Search previews must not replace the origin entry's file URL.
     if (!searchOpen) navigation.syncFile(file.name);
   }, [file, routeNames, searchOpen]);
@@ -665,42 +600,6 @@ export function Viewer(props: ViewerProps) {
     return () => observer.disconnect();
   }, []);
 
-  /** Resolve visibility using the actual rendered metadata, including native source hydration. */
-  function currentImportGroups() {
-    return importGroups(
-      activeDiff.current.name === file.name ? activeDiff.current : file,
-      sourceContents.current.get(file),
-    );
-  }
-
-  /** Control fold state using stable source coordinates, never renderer row attributes. */
-  function setImportExpanded(id: string, open: boolean) {
-    const group = currentImportGroups().find((entry) => importGroupId(entry) === id);
-    if (!group) return;
-    setExpandedImports((current) => {
-      const next = new Map(current);
-      const keys = new Set(current.get(file.name));
-      for (const key of group.keys) {
-        if (open) keys.add(key);
-        else keys.delete(key);
-      }
-      next.set(file.name, keys);
-      return next;
-    });
-  }
-
-  /** Reveal a requested comment coordinate before trying to find its rendered line. */
-  function revealImportLocation(location: ReviewLine): boolean {
-    const group = currentImportGroups().find(
-      (entry) =>
-        entry.keys.includes(`${location.side}:${location.line}`) &&
-        !entry.keys.some((key) => expanded.has(key)),
-    );
-    if (!group) return false;
-    setImportExpanded(importGroupId(group), true);
-    return true;
-  }
-
   /** Reveal only a rendered, classified pane; slow or failed source lookups cannot flash raw imports. */
   function finishImportPreparation() {
     if (!sourceReady || renderedFile.current !== file || pendingScroll.current) return;
@@ -737,62 +636,6 @@ export function Viewer(props: ViewerProps) {
       measureFileTiming(file, "file slide animation setup", () => fileSlide.current!.slide.play());
   }
 
-  /** Share full-source requests between syntax highlighting, import recognition and context expansion. */
-  function fetchContents(diff: FileDiffMetadata): Promise<FileDiffLoadedFiles> {
-    const existing = sourceRequests.current.get(diff);
-    if (existing) return existing;
-    const started = performance.now();
-    const version = navigationVersion.current;
-    setSourceLoads((count) => count + 1);
-    const request = Promise.resolve()
-      .then(() => props.loadDiffFiles!(diff))
-      .then(
-        (contents) => {
-          recordFileTiming(diff, {
-            phase: "source fetch",
-            durationMs: performance.now() - started,
-            outcome: "loaded",
-          });
-          sourceContents.current.set(diff, contents);
-          sourceFailures.current.delete(diff);
-          // Prepare classification while this file is still in the background too.
-          importGroups(diff, contents);
-          if (
-            version === navigationVersion.current &&
-            diff === file &&
-            fullSourceDiff(diff, contents) !== diff
-          )
-            preserveSourceLocation();
-          setSourceVersion((version) => version + 1);
-          return contents;
-        },
-        (error: unknown) => {
-          recordFileTiming(diff, {
-            phase: "source fetch",
-            durationMs: performance.now() - started,
-            outcome: "failed",
-          });
-          sourceRequests.current.delete(diff);
-          throw error;
-        },
-      )
-      .finally(() => setSourceLoads((count) => count - 1));
-    sourceRequests.current.set(diff, request);
-    return request;
-  }
-
-  /** Keep a reconciled file's imports complete even if its browser source request failed. */
-  async function retrySource() {
-    sourceFailures.current.delete(file);
-    setSourceVersion((version) => version + 1);
-    try {
-      await fetchContents(file);
-    } catch {
-      sourceFailures.current.add(file);
-      setSourceVersion((version) => version + 1);
-    }
-  }
-
   /** Change navigation skips folded import stanzas instead of stopping inside them. */
   function moveChange(direction: 1 | -1) {
     if (props.review && progress.ready) {
@@ -802,11 +645,11 @@ export function Viewer(props: ViewerProps) {
     let next = nextHunk(files, position, direction);
     if (
       next.fileIndex === index &&
-      foldedImportAt(currentImportGroups(), expanded, hunks[next.hunkIndex])
+      foldedImportAt(folds.currentImportGroups(), expanded, hunks[next.hunkIndex])
     ) {
       const target = firstNonImportChange(
         file,
-        currentImportGroups(),
+        folds.currentImportGroups(),
         expanded,
         next.hunkIndex,
         direction,
@@ -851,9 +694,9 @@ export function Viewer(props: ViewerProps) {
     for (const block of candidates) {
       if (exclude.includes(block) || progress.reviewed(block)) continue;
       const targetFile = files[block.fileIndex];
-      const definitions = importGroups(targetFile, sourceContents.current.get(targetFile));
+      const definitions = importGroups(targetFile, sources.contentsOf(targetFile));
       if (isImportOnly(block, definitions)) continue;
-      const keys = expandedImports.get(targetFile.name) ?? new Set<string>();
+      const keys = folds.expandedIn(targetFile.name);
       const visible = firstNonImportChange(targetFile, definitions, keys, block.hunkIndex);
       if (!visible || visible.hunkIndex !== block.hunkIndex) continue;
       navigateTo({
@@ -981,7 +824,7 @@ export function Viewer(props: ViewerProps) {
     const lineIndex = cursorLineIndex();
     // An import-only file has no visible cursor. Expanding context must not turn
     // its folded first change into an explicit request to reveal imports.
-    if (!foldedImportAt(currentImportGroups(), expanded, lineIndex)) {
+    if (!foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
       focusRequest.current ??= lineLocation(activeDiff.current, lineIndex);
     }
     openAtFileStart.current = false;
@@ -1025,7 +868,7 @@ export function Viewer(props: ViewerProps) {
     const target = files[fileIndex];
     const first = firstNonImportChange(
       target,
-      importGroups(target, sourceContents.current.get(target)),
+      importGroups(target, sources.contentsOf(target)),
       new Set(),
       0,
     );
@@ -1207,7 +1050,7 @@ export function Viewer(props: ViewerProps) {
         !progress.reviewed(entry) &&
         !isImportOnly(
           entry,
-          importGroups(files[entry.fileIndex], sourceContents.current.get(files[entry.fileIndex])),
+          importGroups(files[entry.fileIndex], sources.contentsOf(files[entry.fileIndex])),
         ),
     );
     // Binary and metadata-only files still need review when no unreviewed text hunks remain.
@@ -1234,7 +1077,7 @@ export function Viewer(props: ViewerProps) {
   /** File state is derived from text hunks and explicit non-text review units. */
   function isFileReviewed(fileIndex: number): boolean {
     const entry = files[fileIndex];
-    const groups = importGroups(entry, sourceContents.current.get(entry));
+    const groups = importGroups(entry, sources.contentsOf(entry));
     const blocks = progress.blocks.filter(
       (block) => block.fileIndex === fileIndex && !isImportOnly(block, groups),
     );
@@ -1269,7 +1112,7 @@ export function Viewer(props: ViewerProps) {
       let candidate = cursorLineIndex() + direction;
       for (; candidate >= 0 && candidate < diff.unifiedLineCount; candidate += direction) {
         const location = lineLocation(diff, candidate);
-        if (!location || foldedImportAt(currentImportGroups(), expanded, candidate)) continue;
+        if (!location || foldedImportAt(folds.currentImportGroups(), expanded, candidate)) continue;
         const hidden = hiddenDeletions.find(
           (range) => candidate >= range.start && candidate <= range.end,
         );
@@ -1327,8 +1170,7 @@ export function Viewer(props: ViewerProps) {
       focusRequest.current.path !== file.prevName
     )
       return;
-    if (needsImportSource && !sourceContents.current.has(file) && !sourceFailures.current.has(file))
-      return;
+    if (needsImportSource && !sources.contentsOf(file) && !sources.failed(file)) return;
     const lineIndex = cursorLineIndex();
     if (lineIndex === undefined) {
       scrolling.current?.cancel();
@@ -1350,7 +1192,7 @@ export function Viewer(props: ViewerProps) {
         (block) => block.fileIndex === index && !progress.reviewed(block),
       );
       const target = candidates.find(
-        (block) => !foldedImportAt(currentImportGroups(), expanded, block.selected),
+        (block) => !foldedImportAt(folds.currentImportGroups(), expanded, block.selected),
       );
       if (target && position.lineIndex !== target.selected) {
         setPosition({ fileIndex: index, hunkIndex: target.hunkIndex, lineIndex: target.selected });
@@ -1361,7 +1203,7 @@ export function Viewer(props: ViewerProps) {
       const request = focusRequest.current;
       if ((unmodifiedOpen || unmodifiedPeek) && activeDiff.current.isPartial && props.loadDiffFiles)
         return;
-      if (revealImportLocation(request)) return;
+      if (folds.revealImportLocation(request)) return;
       const match = findDiffLine(root, activeDiff.current, request);
       if (match) {
         const matchedIndex = rowLineIndex(match);
@@ -1379,8 +1221,13 @@ export function Viewer(props: ViewerProps) {
         setError("That line is outside the context included in this diff.");
       }
     }
-    if (foldedImportAt(currentImportGroups(), expanded, lineIndex)) {
-      const next = firstNonImportChange(file, currentImportGroups(), expanded, position.hunkIndex);
+    if (foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
+      const next = firstNonImportChange(
+        file,
+        folds.currentImportGroups(),
+        expanded,
+        position.hunkIndex,
+      );
       if (next) {
         pendingScroll.current = true;
         setPosition({ fileIndex: index, hunkIndex: next.hunkIndex, lineIndex: next.index });
@@ -1811,7 +1658,7 @@ export function Viewer(props: ViewerProps) {
     selectedFollowUp,
     position,
     expanded,
-    sourceVersion,
+    sources.version,
     progress,
     resolveFoldedRanges,
     unmodifiedOpen,
@@ -1996,17 +1843,13 @@ export function Viewer(props: ViewerProps) {
 
           <ActivityStatus
             label={
-              sourceFailures.current.has(file)
+              sources.failed(file)
                 ? `Load source · ${file.name}`
-                : `Load source files (${sourceLoads})`
+                : `Load source files (${sources.loads})`
             }
-            loading={sourceLoads > 0}
-            error={
-              sourceFailures.current.has(file)
-                ? `Could not load source for ${file.name}`
-                : undefined
-            }
-            retry={() => void retrySource()}
+            loading={sources.loads > 0}
+            error={sources.failed(file) ? `Could not load source for ${file.name}` : undefined}
+            retry={() => void sources.retry()}
           />
           <ActivityStatus
             label="Load changes since review"
@@ -2042,7 +1885,7 @@ export function Viewer(props: ViewerProps) {
                   <FrozenDiff
                     key={frozen.request}
                     frozen={frozen}
-                    contents={sourceContents.current.get(frozen.file)}
+                    contents={sources.contentsOf(frozen.file)}
                     loadContents={props.loadDiffFiles ? loadSearchContents : undefined}
                     onClose={closeFrozen}
                   />
@@ -2081,7 +1924,7 @@ export function Viewer(props: ViewerProps) {
                       ? origin.closest<HTMLElement>("[data-fold-toggle]")
                       : null;
                   if (button)
-                    setImportExpanded(
+                    folds.setImportExpanded(
                       button.dataset.foldToggle!,
                       button.getAttribute("aria-expanded") !== "true",
                     );
@@ -2091,7 +1934,7 @@ export function Viewer(props: ViewerProps) {
                   {sourceReady && (
                     <DiffSurface
                       file={file}
-                      contents={sourceContents.current.get(file)}
+                      contents={sources.contentsOf(file)}
                       virtualizer={virtualizer}
                       metrics={virtualMetrics}
                       options={{
@@ -2217,7 +2060,7 @@ export function Viewer(props: ViewerProps) {
   async function loadContext(diff: Parameters<FileDiffContentsLoader>[0]) {
     const version = navigationVersion.current;
     try {
-      const contents = await fetchContents(diff);
+      const contents = await sources.fetchSource(diff);
       if (version !== navigationVersion.current) return contents;
       preserveSourceLocation();
       return contents;
