@@ -8,7 +8,7 @@
 - Apply a user's change immediately and send its mutation without waiting. Navigation, focus, scrolling, and unrelated actions never wait for a save.
 - For data a `useResource` owns, use its `mutate(label, update, send)`: it shows `update` now, sends, shows the server's answer, and on failure reloads the server's data. Other writes use `backgroundWrite({ scope, label, send, failed })`. Give each a useful label, such as the file and line.
 - On failure, show the error in Activity with Retry, which sends the same write again. Reload the server's state rather than tracking what the last acknowledged value was. Keep drafts and selection.
-- Don't queue, coalesce, or order writes in the browser. If two in-flight writes race, the next reload shows what the server saved. The review draft is the one exception: the server checks its version and the summary saves as the reader types, so `reviewDraft.ts` sends one save at a time, then the latest text.
+- Don't queue, coalesce, or order writes in the browser. If two in-flight writes race, the next reload shows what the server saved.
 - For appends such as publishing a comment, send a stable submission ID and deduplicate on the server, so Retry cannot post twice. Keep the composer text until the server acknowledges it.
 - Never claim an action is published or durable before the server acknowledges it. Confirm destructive or non-idempotent operations.
 - Test that the UI changes before the request completes, that a failure rolls back and Retry works, and that the next action isn't blocked. Prefer state-based checks of what the server ends up saving.

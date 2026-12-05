@@ -200,13 +200,15 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         thread.resolved = input.resolved;
       }),
     "pr.reviewDraft": () => state.draft,
+    // Like the server, a save older than the stored one changes nothing.
     "pr.saveReviewDraft": (input) => {
-      state.draft = {
-        commitId: input.commitId,
-        body: input.body,
-        comments: input.comments,
-        version: (state.draft.version ?? 0) + 1,
-      };
+      if (input.version >= (state.draft.version ?? 0))
+        state.draft = {
+          commitId: input.commitId,
+          body: input.body,
+          comments: input.comments,
+          version: input.version,
+        };
       return state.draft;
     },
     // Submitting removes what was sent from the draft, so the next read starts empty.
@@ -222,7 +224,6 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         body: input.body,
         user: { login: "me" },
         html_url: "",
-        biffDraft: state.draft,
       };
     },
     "inbox.queue": () => emptyQueue(),

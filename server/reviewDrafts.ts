@@ -1,11 +1,9 @@
-import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
-import type { DraftComment, ReviewDraft } from "../shared/types";
+import type { ReviewDraft } from "../shared/types";
 import type { ReviewThread } from "../shared/discussion";
 import type { ReviewId } from "./reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
-import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
 
 interface DraftState {
   version: number;
@@ -44,16 +42,19 @@ export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<R
 }
 
 /**
- * Reject stale draft versions while retaining idempotent imports and already published comments.
+ * Save the whole draft unless a newer save already arrived; the newest save wins, even across tabs.
  *
- * Import receipts and thread tombstones prevent an older browser from resurrecting submitted text.
+ * `version` is the browser's edit time, so a save that arrives late cannot replace newer text. The
+ * server keeps its own locations for existing comments, except when the reader re-anchors one.
+ * Published or removed comments stay that way. `addOnly` admits new comments without touching the
+ * summary, other comments, or the version, so publishing never loses a comment.
  */
 export async function saveReviewDraft(
   storage: Storage,
   reviewId: ReviewId,
   draft: ReviewDraft,
   incoming: ReviewThread[],
-  importing = false,
+  addOnly = false,
 ): Promise<ReviewDraft> {
   let changed = false;
   const result = await storage.serialize("review", async () =>
@@ -66,39 +67,7 @@ export async function saveReviewDraft(
       };
       const before = new DiscussionThreads(db).get(reviewId);
       const threads = structuredClone(before);
-      const importHash = createHash("sha256")
-        .update(
-          JSON.stringify([
-            draft.commitId,
-            draft.body,
-            draft.comments.map((comment) => [comment.id, comment.body]),
-          ]),
-        )
-        .digest("hex");
-      if (
-        importing &&
-        db
-          .query(
-            "SELECT token FROM review_draft_receipts WHERE review_id=? AND kind='import' AND token=?",
-          )
-          .get(reviewId, importHash)
-      )
-        return draftOf(threads, current);
-      if (!importing && current.version !== draft.version) {
-        const saved = draftOf(threads, current);
-        if (
-          saved.body === draft.body &&
-          saved.comments.length === draft.comments.length &&
-          saved.comments.every(
-            (comment, index) =>
-              comment.id === draft.comments[index].id &&
-              comment.body === draft.comments[index].body &&
-              !draft.comments[index].reanchor,
-          )
-        )
-          return saved;
-        throw new Error(reviewDraftChanged);
-      }
+      if (!addOnly && (draft.version ?? 0) < current.version) return draftOf(threads, current);
       for (const thread of incoming) {
         const owner = db
           .query<{ review_id: string }, [string]>("SELECT review_id FROM review_threads WHERE id=?")
@@ -107,12 +76,7 @@ export async function saveReviewDraft(
           throw new Error("This comment belongs to another review.");
         const existing = threads.find((entry) => entry.id === thread.id);
         if (existing) {
-          if (importing) continue;
-          if (existing.discarded || existing.messages[0]?.published) {
-            if (existing.messages[0]?.body !== thread.messages[0].body)
-              throw new Error(reviewCommentPublished);
-            continue;
-          }
+          if (addOnly || existing.discarded || existing.messages[0]?.published) continue;
           existing.messages[0].body = thread.messages[0].body;
           if (draft.comments.find((comment) => comment.id === thread.id)?.reanchor) {
             existing.anchor = thread.anchor;
@@ -121,7 +85,7 @@ export async function saveReviewDraft(
           }
         } else threads.push(thread);
       }
-      if (!importing)
+      if (!addOnly)
         for (const thread of threads) {
           if (
             thread.kind === "review" &&
@@ -130,11 +94,9 @@ export async function saveReviewDraft(
           )
             thread.discarded = true;
         }
-      const next = {
-        version: current.version + 1,
-        body: importing ? current.body || draft.body : draft.body,
-        commitId: draft.commitId,
-      };
+      const next = addOnly
+        ? current
+        : { version: draft.version ?? 0, body: draft.body, commitId: draft.commitId };
       saveThreadChanges(db, reviewId, before, threads);
       db.query(`INSERT INTO review_draft_state (review_id,version,body,commit_id) VALUES (?,?,?,?)
       ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(
@@ -143,10 +105,6 @@ export async function saveReviewDraft(
         next.body,
         next.commitId,
       );
-      if (importing)
-        db.query(
-          "INSERT INTO review_draft_receipts (review_id,kind,token) VALUES (?,'import',?)",
-        ).run(reviewId, importHash);
       db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(
         reviewId,
       );
@@ -159,10 +117,11 @@ export async function saveReviewDraft(
 }
 
 /**
- * Clear only acknowledged text; edits made during publication remain unsent.
+ * Clear what a published review sent, and keep anything whose text changed since.
  *
- * Newer text gets a separate thread identity, and publication receipts prevent a recovered response
- * from consuming another summary typed after the original acknowledgement.
+ * The browser locks the draft while it publishes, so normally nothing changed. A comment edited in
+ * another tab meanwhile stays in the draft with its newer text. A publication receipt keeps a
+ * recovered response from clearing a summary typed after the first acknowledgement.
  */
 export async function acknowledgeReview(
   storage: Storage,
@@ -188,30 +147,9 @@ export async function acknowledgeReview(
       const before = new DiscussionThreads(db).get(reviewId);
       const threads = structuredClone(before);
       for (const comment of sent.comments) {
-        for (const pending of threads) {
-          if (
-            pending.kind === "review" &&
-            pending.forkedFrom === comment.id &&
-            !pending.messages[0]?.published &&
-            pending.messages[0]?.body === comment.body &&
-            samePublicationAnchor(pending, comment)
-          )
-            pending.discarded = true;
-        }
         const thread = threads.find((entry) => entry.id === comment.id);
         if (!thread || thread.discarded) continue;
-        if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) {
-          const id = crypto.randomUUID();
-          threads.push({
-            ...thread,
-            id,
-            forkedFrom: thread.id,
-            kind: "review",
-            discarded: false,
-            messages: [{ ...thread.messages[0], id, publicationPending: undefined }],
-          });
-          thread.messages[0].body = comment.body;
-        }
+        if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
         thread.discarded = true;
       }
       saveThreadChanges(db, reviewId, before, threads);
@@ -244,7 +182,6 @@ function draftOf(threads: ReviewThread[], state?: DraftState): ReviewDraft {
         const location = thread.attachment?.matched ? thread.attachment : thread.anchor;
         return {
           id: thread.id,
-          ...(thread.forkedFrom ? { supersedes: thread.forkedFrom } : {}),
           path: location.path,
           side: location.side,
           line: location.line,
@@ -256,21 +193,4 @@ function draftOf(threads: ReviewThread[], state?: DraftState): ReviewDraft {
         };
       }),
   };
-}
-
-/** Identical words moved to another hunk are a different pending comment. */
-function samePublicationAnchor(thread: ReviewThread, comment: DraftComment): boolean {
-  if (thread.hunk && comment.anchor)
-    return (
-      thread.anchor.side === comment.side &&
-      thread.hunk.change.path === comment.anchor.change.path &&
-      thread.hunk.change.hash === comment.anchor.change.hash &&
-      thread.hunk.offset === comment.anchor.offset
-    );
-  const location = thread.attachment?.matched ? thread.attachment : thread.anchor;
-  return (
-    location.path === comment.path &&
-    location.side === comment.side &&
-    location.line === comment.line
-  );
 }

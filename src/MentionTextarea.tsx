@@ -20,6 +20,8 @@ interface Props {
   label: string;
   value: string;
   placeholder?: string;
+  /** The text is locked, such as while the review it belongs to publishes. */
+  disabled?: boolean;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   onValueChange(value: string): void;
 }
@@ -151,6 +153,7 @@ export function MentionTextarea(props: Props) {
         aria-label={props.label}
         placeholder={props.placeholder}
         value={props.value}
+        disabled={props.disabled}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open}

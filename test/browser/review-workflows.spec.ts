@@ -54,7 +54,6 @@ interface FixtureState {
   syncErrors?: { path: string; error: string }[];
   draft?: ReviewDraft;
   discarded?: Set<string>;
-  draftImports?: Set<string>;
   rejectDraft?: boolean;
   rejectAnchor?: boolean;
 }
@@ -179,7 +178,6 @@ test.describe("integration", () => {
           body: input.body,
           user: { login: "reviewer" },
           html_url: "",
-          biffDraft: state.draft,
         };
       },
       "pr.reanchorThread": (input) => {
@@ -225,7 +223,6 @@ test.describe("integration", () => {
           id: 99,
           user: { login: "reviewer" },
           html_url: "",
-          biffDraft: state.draft,
         };
       },
       "pr.resolveThread": (input) => {
@@ -2559,36 +2556,6 @@ test.describe("integration", () => {
     await expect(icon).toHaveAttribute("href", "/favicon.svg");
   });
 
-  test("older review summaries and line comments remain recoverable after a push", async () => {
-    // Given a legacy draft with a summary and an old line anchor
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.evaluate(
-      (commitId) =>
-        localStorage.setItem(
-          "biff:review:/api/github/pr/example/project/12",
-          JSON.stringify({
-            commitId,
-            body: "Keep the earlier summary.",
-            comments: [
-              { path: "old.ts", line: 99, side: "LEFT", body: "Keep this old line comment." },
-            ],
-          }),
-        ),
-      previous,
-    );
-
-    // When opening the current review and its saved earlier drafts
-    await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByText("Earlier drafts (1)", { exact: true }).click();
-
-    // Then the original summary and comment text are available without re-anchoring them
-    await expect(page.locator(".older-review-drafts .markdown-text")).toHaveText([
-      "Keep the earlier summary.",
-      "Keep this old line comment.",
-    ]);
-  });
-
   test("new review submissions never include older drafts or their stale line anchors", async () => {
     // Given unsent text and an old-file line comment on a previous head
     await page.goto(`${url}/pr/example/project/12`);
@@ -2652,45 +2619,6 @@ test.describe("integration", () => {
     await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
       "Second head's draft.",
     );
-  });
-
-  test("current-head legacy drafts still migrate with their summary and line comments", async () => {
-    // Given a legacy draft for the current head before per-head storage exists
-    await page.goto(`${url}/prs`);
-    await page.evaluate(
-      (commitId) =>
-        localStorage.setItem(
-          "biff:review:/api/github/pr/example/project/12",
-          JSON.stringify({
-            commitId,
-            body: "Keep this current review.",
-            comments: [
-              {
-                path: "src/reviews.ts",
-                line: 3,
-                side: "RIGHT",
-                body: "Keep this current comment.",
-              },
-            ],
-          }),
-        ),
-      head,
-    );
-
-    // When opening its review
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // Then the current draft is saved under its scoped key without dropping either kind of text
-    await expect
-      .poll(() => state.draft)
-      .toMatchObject({
-        commitId: head,
-        body: "Keep this current review.",
-        comments: [
-          { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Keep this current comment." },
-        ],
-      });
   });
 
   test("submitted per-head drafts do not resurrect an older legacy copy", async () => {
@@ -3407,12 +3335,13 @@ test.describe("integration", () => {
     );
   });
 
-  test("an older review response cannot clear a newer summary typed while publication was held", async () => {
-    // Given an acknowledged draft summary and a held GitHub submission
+  test("the review draft is locked while its review publishes", async () => {
+    // Given a saved summary
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
     await expect.poll(() => state.draft?.body).toBe("The submitted summary.");
+    // And a GitHub submission that is held
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     const submit = api["pr.submitReview"];
@@ -3423,27 +3352,38 @@ test.describe("integration", () => {
     };
 
     try {
-      // When a newer summary is typed before the earlier publication is acknowledged
+      // When the review is published and the overview reopened before GitHub answers
       await page
         .getByRole("group", { name: "Submit review", exact: true })
         .getByRole("button", { name: "Comment", exact: true })
         .click();
       await started.promise;
       await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByLabel("Review summary", { exact: true })
-        .fill("A newer summary, still unsent.");
-      await expect.poll(() => state.draft?.body).toBe("A newer summary, still unsent.");
-      held.resolve();
-      await expect.poll(() => state.writes.length).toBe(1);
 
-      // Then the old response does not clear the new editor text
-      await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
-        "A newer summary, still unsent.",
-      );
+      // Then the summary cannot be edited until the publication ends
+      await expect(page.getByLabel("Review summary", { exact: true })).toBeDisabled();
     } finally {
       held.resolve();
     }
+  });
+
+  test("a published review clears the summary it sent", async () => {
+    // Given a saved summary
+    await page.goto(`${url}/pr/example/project/12`);
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
+    await expect.poll(() => state.draft?.body).toBe("The submitted summary.");
+
+    // When the review is published and GitHub accepts it
+    await page
+      .getByRole("group", { name: "Submit review", exact: true })
+      .getByRole("button", { name: "Comment", exact: true })
+      .click();
+    await expect.poll(() => state.writes.length).toBe(1);
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the summary is empty
+    await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue("");
   });
 
   test("review comments follow unchanged hunks into a new head and line coordinate", async () => {
@@ -3585,142 +3525,6 @@ test.describe("integration", () => {
     ).toBeVisible();
   });
 
-  test("reload after a stale-tab conflict keeps the conflicting text as visible recovery", async () => {
-    // Given two tabs reading the same saved draft
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary", { exact: true }).fill("Original summary.");
-    await expect.poll(() => state.draft?.body).toBe("Original summary.");
-    const other = await context.newPage();
-    await other.goto(`${url}/pr/example/project/12`);
-    await other.getByRole("button", { name: "PR overview", exact: true }).click();
-    await other.waitForFunction(
-      () =>
-        (
-          document.querySelector(
-            'textarea[aria-label="Review summary"]',
-          ) as HTMLTextAreaElement | null
-        )?.value === "Original summary.",
-    );
-    // And the first tab advances the saved version
-    await page.getByLabel("Review summary", { exact: true }).fill("Newer saved summary.");
-    await expect.poll(() => state.draft?.body).toBe("Newer saved summary.");
-
-    // When the stale tab edits and explicitly reloads after the conflict
-    await other.getByLabel("Review summary", { exact: true }).fill("Keep my conflicting text too.");
-    await other
-      .locator(".draft-conflict")
-      .filter({ hasText: "changed since you loaded it" })
-      .waitFor();
-    await other.getByRole("button", { name: "Reload saved draft", exact: true }).click();
-
-    // Then its conflicting text remains available rather than being discarded by reload
-    await expect(other.locator(".older-review-drafts .markdown-text")).toHaveText([
-      "Keep my conflicting text too.",
-    ]);
-  });
-
-  test("a published review preserves a newer saved edit to the same comment after reload", async () => {
-    // Given an acknowledged review comment and a held GitHub submission
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("The submitted comment.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await expect.poll(() => state.draft?.comments.length).toBe(1);
-    const held = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    const submit = api["pr.submitReview"];
-    api["pr.submitReview"] = async (input) => {
-      started.resolve();
-      await held.promise;
-      return submit(input);
-    };
-
-    try {
-      // When editing that comment while its earlier text is being published
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByRole("group", { name: "Submit review", exact: true })
-        .getByRole("button", { name: "Comment", exact: true })
-        .click();
-      await started.promise;
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByLabel("Draft comment 1", { exact: true })
-        .fill("The newer comment is still unsent.");
-      await expect
-        .poll(() => state.draft?.comments[0]?.body)
-        .toBe("The newer comment is still unsent.");
-      held.resolve();
-      await expect.poll(() => state.writes.length).toBe(1);
-      await page.reload();
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-      // Then only the newer edit remains as a durable unsent draft
-      await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
-        "The newer comment is still unsent.",
-      );
-    } finally {
-      held.resolve();
-    }
-  });
-
-  test("a publication acknowledgement preserves comment text whose newer draft save is still held", async () => {
-    // Given an acknowledged review comment and independently held publication and draft writes
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("The submitted comment.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await expect.poll(() => state.draft?.comments.length).toBe(1);
-    const publish = Promise.withResolvers<void>();
-    const publishing = Promise.withResolvers<void>();
-    const edit = Promise.withResolvers<void>();
-    const editing = Promise.withResolvers<void>();
-    const submit = api["pr.submitReview"];
-    api["pr.submitReview"] = async (input) => {
-      publishing.resolve();
-      await publish.promise;
-      return submit(input);
-    };
-
-    try {
-      // When new text is typed but not yet persisted as the old review succeeds
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByRole("group", { name: "Submit review", exact: true })
-        .getByRole("button", { name: "Comment", exact: true })
-        .click();
-      await publishing.promise;
-      const save = api["pr.saveReviewDraft"];
-      api["pr.saveReviewDraft"] = async (input) => {
-        editing.resolve();
-        await edit.promise;
-        return save(input);
-      };
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByLabel("Draft comment 1", { exact: true })
-        .fill("Keep this even before its save completes.");
-      await editing.promise;
-      publish.resolve();
-      await expect.poll(() => state.writes.length).toBe(1);
-      edit.resolve();
-      await expect
-        .poll(() => state.draft?.comments[0]?.body)
-        .toBe("Keep this even before its save completes.");
-      await page.reload();
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-      // Then the newer text survives acknowledgement, a stale write response, and reload
-      await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
-        "Keep this even before its save completes.",
-      );
-    } finally {
-      publish.resolve();
-      edit.resolve();
-    }
-  });
-
   test("matched draft comments have no manual placement control", async () => {
     // Given a saved comment attached to the current hunk
     await page.goto(`${url}/pr/example/project/12`);
@@ -3761,7 +3565,7 @@ test.describe("integration", () => {
     await expect(page.getByRole("button", { name: "Choose new line", exact: true })).toHaveCount(0);
   });
 
-  test("a later acknowledged review clears an older covered publication error", async () => {
+  test("a new review submission replaces an earlier failed one in Activity", async () => {
     // Given a failed summary-free review containing a saved comment
     state.rejectReview = true;
     await page.goto(`${url}/pr/example/project/12`);
@@ -3796,11 +3600,10 @@ test.describe("integration", () => {
         .getByRole("button", { name: "Comment", exact: true })
         .click();
       await started.promise;
-      await activityFailure(page, "GitHub rejected this review");
       held.resolve();
       await expect.poll(() => state.writes.length).toBe(1);
 
-      // Then the acknowledged publication retires the older covered failure
+      // Then the earlier failure and its Retry are gone
       await expect(
         page
           .locator(".activity-panel .activity-failure")
@@ -3811,81 +3614,6 @@ test.describe("integration", () => {
     }
   });
 
-  test("a later review cannot clear an error for different unsent summary words", async () => {
-    // Given a failed review with a nonempty summary
-    state.rejectReview = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary", { exact: true }).fill("Keep this unsent summary.");
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await activityFailure(page, "GitHub rejected this review");
-    // And GitHub can now accept another review
-    state.rejectReview = false;
-
-    // When a different summary is published
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary", { exact: true }).fill("A different summary.");
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await expect.poll(() => state.writes.length).toBe(1);
-
-    // Then the earlier unsent words still have a visible recovery action
-    await page
-      .getByRole("button", { name: /Activity: .*attention/ })
-      .first()
-      .click();
-    await expect(
-      page
-        .getByRole("dialog", { name: "Activity" })
-        .locator(".activity-entry")
-        .filter({ hasText: "GitHub rejected this review" })
-        .getByRole("button", { name: "Retry", exact: true }),
-    ).toBeVisible();
-  });
-
-  test("a later review cannot clear an error for different unsent comment words", async () => {
-    // Given a failed review containing an immutable snapshot of a saved comment
-    state.rejectReview = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Keep this earlier comment too.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await activityFailure(page, "GitHub rejected this review");
-    // And GitHub can now accept another review
-    state.rejectReview = false;
-
-    // When the comment is changed and its newer words are published
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Draft comment 1", { exact: true }).fill("Different comment words.");
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await expect.poll(() => state.writes.length).toBe(1);
-
-    // Then the earlier unsent words still have a visible recovery action
-    await page
-      .getByRole("button", { name: /Activity: .*attention/ })
-      .first()
-      .click();
-    await expect(
-      page
-        .getByRole("dialog", { name: "Activity" })
-        .locator(".activity-entry")
-        .filter({ hasText: "GitHub rejected this review" })
-        .getByRole("button", { name: "Retry", exact: true }),
-    ).toBeVisible();
-  });
   test("pending comments can be recovered from the Comments panel after a push", async () => {
     // Given a saved comment whose selected code changed
     await page.goto(`${url}/pr/example/project/12`);
@@ -3929,18 +3657,6 @@ test.describe("integration", () => {
 
     // Then navigation selects the next paragraph rather than skipping the function body
     await expect(page.locator("[data-biff-focused]")).toHaveText("  prune(joins);");
-  });
-  test("a normally saved review draft has no reload recovery action", async () => {
-    // Given a review summary being edited normally
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    // When the draft saves successfully
-    await page.getByLabel("Review summary", { exact: true }).fill("Ordinary saved summary.");
-    await expect.poll(() => state.draft?.body).toBe("Ordinary saved summary.");
-    // Then conflict recovery does not clutter the overview
-    await expect(page.getByRole("button", { name: "Reload saved draft", exact: true })).toHaveCount(
-      0,
-    );
   });
 });
 
@@ -4122,48 +3838,28 @@ function inlineComment(id: number, body: string): DiscussionComment {
  * Read or save the review draft like the server: stale versions are rejected, imports add without
  * replacing saved text, and comments follow their hunks to the PR's current head.
  */
-async function reviewDraft(
-  state: FixtureState,
-  update?: ReviewDraft & { importing?: boolean },
-): Promise<ReviewDraft> {
+async function reviewDraft(state: FixtureState, update?: ReviewDraft): Promise<ReviewDraft> {
   state.draft ??= { commitId: state.prHead ?? head, version: 0, body: "", comments: [] };
   const hunks = await commentHunks(state.patch);
   if (update) {
-    const importKey = JSON.stringify([
-      update.commitId,
-      update.body,
-      update.comments.map((comment) => [comment.id, comment.body]),
-    ]);
     if (state.rejectDraft) throw new Error("Draft save rejected");
-    if (!update.importing && update.version !== state.draft.version)
-      throw new Error(
-        "This review draft changed since you loaded it. Your text is kept in this browser; reload the saved draft before retrying.",
-      );
-    if (!update.importing || !state.draftImports?.has(importKey)) {
+    // Like the server, a save older than the stored one changes nothing.
+    if ((update.version ?? 0) >= (state.draft.version ?? 0)) {
       const comments = update.comments
         .filter((comment) => !state.discarded?.has(comment.id!))
         .map((comment) => {
           const existing = state.draft!.comments.find((entry) => entry.id === comment.id);
-          if (existing && !comment.reanchor)
-            return { ...existing, body: update.importing ? existing.body : comment.body };
+          if (existing && !comment.reanchor) return { ...existing, body: comment.body };
           return comment.commitId === (state.prHead ?? head)
             ? anchorComment(hunks, comment)
             : comment;
         });
       state.draft = {
         commitId: update.commitId,
-        version: (state.draft.version ?? 0) + 1,
-        body: update.importing ? state.draft.body || update.body : update.body,
-        comments: update.importing
-          ? [
-              ...state.draft.comments,
-              ...comments.filter(
-                (comment) => !state.draft!.comments.some((entry) => entry.id === comment.id),
-              ),
-            ]
-          : comments,
+        version: update.version,
+        body: update.body,
+        comments,
       };
-      if (update.importing) (state.draftImports ??= new Set()).add(importKey);
     }
   }
   state.draft.comments = state.draft.comments.map((comment) => {
@@ -4279,16 +3975,13 @@ async function pullRequestReview(
 function acknowledgeDraft(state: FixtureState, sent: ReviewDraft) {
   if (!state.draft) return;
   if (state.draft.body === sent.body) state.draft.body = "";
-  state.draft.comments = state.draft.comments.flatMap((comment) => {
-    const submitted = sent.comments.find((entry) => entry.id === comment.id);
-    if (!submitted) return [comment];
-    return submitted.body === comment.body
-      ? []
-      : [{ ...comment, id: crypto.randomUUID(), supersedes: comment.id }];
-  });
+  // Like the server, a comment whose text changed since it was sent stays in the draft.
+  const published = state.draft.comments.filter((comment) =>
+    sent.comments.some((entry) => entry.id === comment.id && entry.body === comment.body),
+  );
+  state.draft.comments = state.draft.comments.filter((comment) => !published.includes(comment));
   state.draft.version = (state.draft.version ?? 0) + 1;
-  for (const comment of sent.comments)
-    if (comment.id) (state.discarded ??= new Set()).add(comment.id);
+  for (const comment of published) (state.discarded ??= new Set()).add(comment.id!);
 }
 
 /** Background failures report in Activity, which keeps its entries in the DOM while the panel is closed. */

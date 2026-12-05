@@ -131,23 +131,42 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("a stale tab cannot replace a newer saved draft", async () => {
-    // Given two tabs which both read version one
-    const saved = await github.threadSync!.saveDraft("example/project", "12", draft());
-    // And the first tab saves its edit
+  test("a save that arrives late cannot replace newer text", async () => {
+    // Given a draft saved at time 1
+    await github.threadSync!.saveDraft("example/project", "12", { ...draft(), version: 1 });
+    // And a newer edit saved at time 3
     await github.threadSync!.saveDraft("example/project", "12", {
-      ...saved,
+      ...draft(),
       body: "Newer summary.",
+      version: 3,
     });
 
-    // When the stale tab tries replacing the draft
-    await expect(
-      github.threadSync!.saveDraft("example/project", "12", { ...saved, body: "Stale summary." }),
-    ).rejects.toThrow("changed since you loaded it");
+    // When an older save made at time 2 arrives last
+    await github.threadSync!.saveDraft("example/project", "12", {
+      ...draft(),
+      body: "Older summary.",
+      version: 2,
+    });
     const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
-    // Then the newer summary remains durable
+    // Then the newer summary remains
     expect(current.body).toEqual("Newer summary.");
+  });
+
+  test("the newest save wins when two tabs edit one draft", async () => {
+    // Given one tab saved a summary at time 1
+    await github.threadSync!.saveDraft("example/project", "12", { ...draft(), version: 1 });
+
+    // When another tab that read the same draft saves its own summary at time 2
+    await github.threadSync!.saveDraft("example/project", "12", {
+      ...draft(),
+      body: "Other tab's summary.",
+      version: 2,
+    });
+    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+
+    // Then the later save is the draft
+    expect(current.body).toEqual("Other tab's summary.");
   });
 
   test("manual re-anchoring appends evidence instead of erasing the first location", async () => {
@@ -174,37 +193,25 @@ describe("reviewThreads", () => {
     );
   });
 
-  test("repeating browser migration cannot resurrect an acknowledged review", async () => {
-    // Given a browser-only draft imported into Biff and then submitted
-    const source = draft();
-    const imported = await github.threadSync!.saveDraft("example/project", "12", source, true);
-    await acknowledgeReview(storage, reviewIdFor(storage, scope), imported);
-
-    // When an old browser repeats the same import
-    const restored = await github.threadSync!.saveDraft("example/project", "12", source, true);
-
-    // Then neither the old summary nor its submitted comment reappears as unsent
-    expect(restored).toMatchObject({ body: "", comments: [] });
-  });
-
-  test("publication acknowledgement preserves edits made while the request was held", async () => {
+  test("publication acknowledgement keeps text another tab changed meanwhile", async () => {
     // Given an immutable review submission
     const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    // And a newer edit was saved before GitHub acknowledged it
+    // And another tab saved a newer edit before GitHub acknowledged it
     await github.threadSync!.saveDraft("example/project", "12", {
       ...sent,
       body: "Newer summary.",
       comments: [{ ...sent.comments[0], body: "Newer comment." }],
+      version: 1,
     });
 
     // When the older submission succeeds
     await acknowledgeReview(storage, reviewIdFor(storage, scope), sent);
     const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
-    // Then the newer text remains in the draft
+    // Then the newer text remains in the draft, as the same comment
     expect(current).toMatchObject({
       body: "Newer summary.",
-      comments: [{ supersedes: id, body: "Newer comment." }],
+      comments: [{ id, body: "Newer comment." }],
     });
   });
 

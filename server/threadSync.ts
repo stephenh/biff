@@ -42,7 +42,7 @@ export class ThreadSync {
     repo: string,
     number: string,
     draft: ReviewDraft,
-    importing = false,
+    addOnly = false,
   ): Promise<ReviewDraft> {
     const alias = prAlias(repo, number);
     const threads: ReviewThread[] = [];
@@ -84,7 +84,7 @@ export class ThreadSync {
       (await reviewIdentity(this.storage, alias)).id,
       draft,
       threads,
-      importing,
+      addOnly,
     );
     try {
       await this.refresh(repo, number);

@@ -140,7 +140,6 @@ test.describe("PR header status", () => {
         state: "APPROVED",
         body: "",
         html_url: "",
-        biffDraft: draft,
       };
     };
     await page.goto("/pr/example/repo/22");
@@ -185,7 +184,6 @@ test.describe("PR header status", () => {
         state: "APPROVED",
         body: "",
         html_url: "",
-        biffDraft: draft,
       };
     };
     await page.goto("/pr/example/repo/22");
@@ -397,7 +395,6 @@ test.describe("PR header status", () => {
         state: "APPROVED",
         body: "",
         html_url: "",
-        biffDraft: draft,
       };
     };
     await page.goto("/pr/example/repo/22");

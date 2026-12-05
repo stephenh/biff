@@ -195,7 +195,7 @@ test.describe("Staged review comment deletion", () => {
     ).toBe(true);
   });
 
-  test("two quick deletions save in order without restoring another comment", async () => {
+  test("two quick deletions both reach the saved draft", async () => {
     // Given the first staged comment is deleted while its save is held
     await openDraft(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -207,9 +207,8 @@ test.describe("Staged review comment deletion", () => {
       .click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     held.resolve();
-    await activity(page, "Activity: Saved").waitFor();
-    // Then both deletion intents reached the saved draft
-    expect(draft.comments).toEqual([]);
+    // Then both deletion intents reach the saved draft, once the second save's short delay passes
+    await expect.poll(() => draft.comments).toEqual([]);
   });
 
   test("a failed removal preserves text edited while the save was pending", async () => {

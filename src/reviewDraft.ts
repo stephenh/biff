@@ -5,42 +5,37 @@ import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 import { backgroundWrite } from "./backgroundWrite";
 import { subscribeDiscussion } from "./resourceEvents";
-import { importLegacyDrafts, readOlderDrafts, readStoredDraft } from "./legacyReviewDrafts";
-import {
-  mergeAttachments,
-  publicationResultMatches,
-  sameDraftIntent,
-  unpublishedComments,
-} from "./reviewDraftMerge";
 
 export type { ReviewDraft } from "../shared/types";
 export type ReviewDraftState = ReturnType<typeof useReviewDraft>;
 interface Snapshot {
   draft: ReviewDraft;
-  confirmed: ReviewDraft;
-  olderDrafts: ReviewDraft[];
-  storageError: string;
   loaded: boolean;
-  dirty: boolean;
+  /** Why the draft could not be loaded; the browser copy stays on screen. */
+  storageError: string;
+  /** A review is publishing, so the draft cannot change until it succeeds or fails. */
+  publishing: boolean;
 }
 interface DraftStore {
   snapshot: Snapshot;
   listeners: Set<() => void>;
+  /** The version of the newest edit the server has not confirmed, or 0 once it has. */
+  pending: number;
+  /** The newest version this tab sent, so the next one is always larger. */
+  sent: number;
+  timer?: ReturnType<typeof setTimeout>;
   loading?: Promise<void>;
-  /** The running save. The server checks versions, so each draft sends one save at a time. */
-  saving?: Promise<void>;
-  serverVersion: number;
-  comparison?: string;
 }
 const stores = new Map<string, DraftStore>();
+const saveDelayMs = 300;
 
 /**
  * Share one durable PR draft across the inbox, diff viewer, modal dismissal, and head changes.
  *
- * Browser text survives failed writes, and server versions reject stale tabs.
- *
- * The summary saves as the reader types, and each save must carry the version the last one
- * returned. So unlike other writes, a draft sends one save at a time, then the latest text.
+ * Typing shows at once and saves the whole draft shortly after. Each save carries the time it was
+ * made as its version, and the server ignores a save older than the one it holds. So saves need no
+ * ordering here, and with two tabs the last save wins. Until the server confirms the newest edit,
+ * the browser keeps a copy, so closing the tab or a failed save cannot lose text.
  */
 export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitId?: string) {
   const alias = reviewAlias(pr);
@@ -72,16 +67,15 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
   );
 
   useEffect(() => {
-    void loadDraft(pr, store, commitId, baseCommitId).then(() => {
-      if (store.snapshot.loaded && store.snapshot.dirty) save();
+    void load().then(() => {
+      if (store.pending) save();
     });
   }, [alias, commitId, baseCommitId]);
 
   useEffect(() => {
-    /** A sync or another tab can move attachments without changing this view's mounted draft hook. */
+    /** A sync or another tab can move comments; unsaved edits here take priority until they save. */
     function refreshSavedDraft() {
-      if (!store.snapshot.dirty && !store.saving)
-        void loadDraft(pr, store, commitId, baseCommitId, true);
+      if (!store.pending) void load(true);
     }
     // Thread sync and other tabs change the discussion, which is how this draft learns its comments moved.
     const unsubscribe = subscribeDiscussion(pr, refreshSavedDraft);
@@ -89,7 +83,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     /** A failed initial read must recover without discarding a browser draft. */
     function retryReconciliation(event: Event) {
       if ((event as CustomEvent<string>).detail === alias && !store.snapshot.loaded)
-        void loadDraft(pr, store, commitId, baseCommitId, true);
+        void load(true);
     }
     window.addEventListener("biff-reconciliation-retry", retryReconciliation);
     return () => {
@@ -99,10 +93,32 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     };
   }, [alias, commitId, baseCommitId]);
 
-  /** Keep the text immediately and persist in the background; failed saves never erase a draft. */
-  function setDraft(update: SetStateAction<ReviewDraft>) {
+  /**
+   * Show the server's draft, unless this tab has edits it has not saved yet.
+   *
+   * A forced load reads again even when the draft is already loaded.
+   */
+  function load(force = false): Promise<void> {
+    if (store.loading) return store.loading;
+    if (store.snapshot.loaded && !force) return Promise.resolve();
+    const task = trpc.pr.reviewDraft.query({ pr }).then(
+      (remote) => {
+        update({ ...(store.pending ? {} : { draft: remote }), loaded: true, storageError: "" });
+      },
+      (cause: unknown) => {
+        update({
+          storageError: `Could not load the review draft: ${cause instanceof Error ? cause.message : String(cause)}. Your browser copy is kept.`,
+        });
+      },
+    );
+    store.loading = task.finally(() => (store.loading = undefined));
+    return store.loading;
+  }
+
+  /** Show the change now and save it shortly; a failed save keeps the text and offers Retry. */
+  function setDraft(change: SetStateAction<ReviewDraft>) {
     const current = { ...store.snapshot.draft, commitId };
-    const next = typeof update === "function" ? update(current) : update;
+    const next = typeof change === "function" ? change(current) : change;
     next.comments = next.comments.map((comment) => ({
       ...comment,
       id: comment.id ?? crypto.randomUUID(),
@@ -111,234 +127,141 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
         comment.baseCommitId ??
         (comment.commitId && comment.commitId !== commitId ? undefined : baseCommitId),
     }));
-    store.snapshot = { ...store.snapshot, draft: next, dirty: true };
-    persistBrowser(alias, store);
-    notify(store);
-    if (store.snapshot.loaded) save();
+    store.pending = nextVersion();
+    update({ draft: next });
+    clearTimeout(store.timer);
+    store.timer = setTimeout(save, saveDelayMs);
   }
 
-  /**
-   * Save the browser draft in the background, keeping it if the save fails.
-   *
-   * A failure stays in Activity until a later save succeeds; typing or Retry starts that save.
-   */
+  /** Save the newest edits in the background; Activity shows a failure with Retry. */
   function save() {
-    if (store.saving || !store.snapshot.loaded || !store.snapshot.dirty) return;
+    clearTimeout(store.timer);
+    if (!store.snapshot.loaded || !store.pending) return;
     backgroundWrite({
       id: scope,
       scope,
       label: `Review draft · ${pr.repo} #${pr.number}`,
-      send: () => (store.saving ??= sendLatest().finally(() => (store.saving = undefined))),
+      send: sendLatest,
     });
   }
 
   /**
-   * Send the draft until the server holds its latest text, using the last acknowledged version.
+   * Send the whole draft as it is now, and show the server's answer if nothing changed meanwhile.
    *
-   * If the reader changed the draft while a save was failing, send the newer text anyway. I.e. a
-   * review published during an edit's save advances the version, so that save fails, but the edit
-   * still needs saving with the new version.
+   * The answer carries the server's comment locations, which can move when the PR changes.
    */
   async function sendLatest(): Promise<void> {
-    while (store.snapshot.loaded && store.snapshot.dirty) {
-      const value = store.snapshot.draft;
-      let result: ReviewDraft;
-      try {
-        result = await trpc.pr.saveReviewDraft.mutate({
-          pr,
-          ...value,
-          version: store.serverVersion,
-        });
-      } catch (cause) {
-        if (sameDraftIntent(store.snapshot.draft, value)) throw cause;
-        continue;
-      }
-      const unchanged = sameDraftIntent(store.snapshot.draft, value);
-      store.serverVersion = Math.max(store.serverVersion, result.version ?? 0);
-      store.snapshot = {
-        ...store.snapshot,
-        confirmed: result,
-        draft: unchanged ? result : mergeAttachments(store.snapshot.draft, result),
-        dirty: !unchanged,
-      };
-      persistBrowser(alias, store);
-      notify(store);
-    }
+    const version = store.pending;
+    if (!version) return;
+    const result = await trpc.pr.saveReviewDraft.mutate({
+      pr,
+      ...store.snapshot.draft,
+      version,
+    });
+    if (store.pending !== version) return;
+    store.pending = 0;
+    update({ draft: result });
   }
 
-  /** Publication must wait for durable draft admission, not for unrelated background saves. */
+  /** Publication must wait until the server holds every edit on screen. */
   async function flush(): Promise<void> {
-    await loadDraft(pr, store, commitId, baseCommitId);
+    await load();
     if (!store.snapshot.loaded)
       throw new Error(
         "Your review draft has not reached Biff yet. Retry loading it before publishing; your browser copy is kept.",
       );
-    save();
-    while (store.saving) await store.saving.catch(() => undefined);
-    if (store.snapshot.dirty)
-      throw new Error(
-        "Save the review draft before publishing. Your text is kept; retry the failed save.",
-      );
-  }
-
-  /** Preserve conflicting browser text as recovery before accepting another tab's saved draft. */
-  async function reload(): Promise<void> {
-    if (store.saving) return;
-    const recovery = store.snapshot.draft;
-    if (recovery.body.trim() || recovery.comments.length) {
-      store.snapshot = {
-        ...store.snapshot,
-        olderDrafts: [...store.snapshot.olderDrafts, recovery],
-      };
-      try {
-        localStorage.setItem(
-          `biff:review-recovery:${alias}:${crypto.randomUUID()}`,
-          JSON.stringify(recovery),
-        );
-      } catch {
-        /* The in-memory recovery remains visible. */
-      }
-    }
-    store.snapshot = { ...store.snapshot, dirty: false, loaded: false };
-    await loadDraft(pr, store, commitId, baseCommitId, true);
-    save();
+    clearTimeout(store.timer);
+    await sendLatest();
   }
 
   /** Retry initial loading without replacing an unsaved browser draft. */
   async function retryLoad(): Promise<void> {
-    await loadDraft(pr, store, commitId, baseCommitId, true);
+    await load(true);
     save();
   }
 
-  /** Remove only the immutable submission; typing done during its request remains in the draft. */
-  function acknowledge(sent: ReviewDraft, confirmed?: ReviewDraft) {
+  /**
+   * Publish with the draft locked, so what was sent is exactly what is on screen.
+   *
+   * The lock lifts when the request ends; a failure keeps the text for Retry.
+   */
+  async function publish<T>(send: () => Promise<T>): Promise<T> {
+    update({ publishing: true });
+    try {
+      return await send();
+    } finally {
+      update({ publishing: false });
+    }
+  }
+
+  /** Remove what GitHub published; text that changed since it was sent stays in the draft. */
+  function acknowledge(sent: Pick<ReviewDraft, "body" | "comments">) {
     const current = store.snapshot.draft;
-    const before = store.snapshot.confirmed;
-    const comments = unpublishedComments(current.comments, sent.comments, confirmed);
-    const next = {
-      ...current,
-      body: current.body === sent.body ? (confirmed?.body ?? "") : current.body,
-      comments,
-    };
-    // Only our publication may advance the write base automatically. Other-tab
-    // changes still need the ordinary conflict/recovery flow, not a blanket overwrite.
-    if (
-      confirmed &&
-      (sameDraftIntent(next, confirmed) || publicationResultMatches(before, sent, confirmed))
-    )
-      store.serverVersion = Math.max(store.serverVersion, confirmed.version ?? 0);
-    next.version = store.serverVersion;
-    store.snapshot = {
-      ...store.snapshot,
-      draft: next,
-      confirmed: confirmed ?? next,
-      dirty: confirmed ? !sameDraftIntent(next, confirmed) : false,
-    };
+    update({
+      draft: {
+        ...current,
+        body: current.body === sent.body ? "" : current.body,
+        comments: current.comments.filter(
+          (comment) =>
+            !sent.comments.some((entry) => entry.id === comment.id && entry.body === comment.body),
+        ),
+      },
+    });
+  }
+
+  /** Replace part of the shared snapshot, keep the browser copy current, and notify every view. */
+  function update(change: Partial<Snapshot>) {
+    store.snapshot = { ...store.snapshot, ...change };
     persistBrowser(alias, store);
-    notify(store);
-    save();
+    store.listeners.forEach((listener) => listener());
+  }
+
+  /** Strictly increasing per tab, even within one millisecond. */
+  function nextVersion(): number {
+    store.sent = Math.max(Date.now(), store.sent + 1);
+    return store.sent;
   }
 
   return {
     draft,
     setDraft,
-    olderDrafts: snapshot.olderDrafts,
     storageError: snapshot.storageError,
     loaded: snapshot.loaded,
+    publishing: snapshot.publishing,
     scope,
     flush,
-    reload,
     retryLoad,
+    publish,
     acknowledge,
   };
 }
 
-/** Initialize without writing an empty record over another mounted view's saved text. */
+/** Start from this browser's unsaved copy, if a save never reached the server. */
 function getStore(alias: string, commitId: string): DraftStore {
   let store = stores.get(alias);
   if (store) return store;
-  const legacy =
-    readStoredDraft(`biff:review:${alias}:${commitId}`) ?? readStoredDraft(`biff:review:${alias}`);
-  const draft = readStoredDraft(`biff:review-current:${alias}`) ??
-    (legacy?.commitId === commitId ? legacy : undefined) ?? { commitId, body: "", comments: [] };
-  const dirty = Boolean((draft as ReviewDraft & { browserPending?: boolean }).browserPending);
+  const saved = readBrowserCopy(alias);
   store = {
     snapshot: {
-      draft,
-      confirmed: { commitId, version: 0, body: "", comments: [] },
-      olderDrafts: readOlderDrafts(alias, commitId),
-      storageError: "",
+      draft: saved ?? { commitId, body: "", comments: [] },
       loaded: false,
-      dirty,
+      storageError: "",
+      publishing: false,
     },
     listeners: new Set(),
-    serverVersion: draft.version ?? 0,
+    pending: saved ? Date.now() : 0,
+    sent: 0,
   };
   stores.set(alias, store);
   return store;
 }
 
-/**
- * Migrate browser-only comments additively, with stable IDs so retries cannot resurrect submitted notes.
- *
- * Server-backed pending copies retain their original edit version; loading another tab's version is not permission to overwrite it.
- */
-async function loadDraft(
-  pr: PullRequestRef,
-  store: DraftStore,
-  head: string,
-  base?: string,
-  force = false,
-): Promise<void> {
-  if (store.loading) return store.loading;
-  if (store.snapshot.loaded && store.comparison === `${head}:${base}` && !force) return;
-  const task = (async () => {
-    try {
-      const saved = await trpc.pr.reviewDraft.query({ pr });
-      // Drafts that older releases kept only in this browser join the server's draft first.
-      const remote = await importLegacyDrafts(
-        pr,
-        [store.snapshot.draft, ...store.snapshot.olderDrafts],
-        saved,
-        head,
-        base,
-      );
-      const dirty = store.snapshot.dirty && !sameDraftIntent(store.snapshot.draft, remote);
-      if (!dirty || store.snapshot.draft.version === undefined)
-        store.serverVersion = remote.version ?? 0;
-      store.snapshot = {
-        ...store.snapshot,
-        draft: dirty ? mergeAttachments(store.snapshot.draft, remote) : remote,
-        confirmed: remote,
-        loaded: true,
-        dirty,
-        storageError: "",
-      };
-      store.comparison = `${head}:${base}`;
-      persistBrowser(reviewAlias(pr), store);
-    } catch (cause) {
-      store.snapshot = {
-        ...store.snapshot,
-        storageError: `Could not load or save the review draft: ${cause instanceof Error ? cause.message : String(cause)}. Your browser copy is kept.`,
-      };
-    }
-    notify(store);
-  })();
-  store.loading = task;
-  void task.finally(() => {
-    if (store.loading === task) store.loading = undefined;
-  });
-  return task;
-}
-
-/** Synchronous browser persistence closes the gap between clicking Save and starting the server request. */
+/** Keep unsaved text in the browser until the server confirms it, so closing the tab cannot lose it. */
 function persistBrowser(alias: string, store: DraftStore) {
+  const key = `biff:review-current:${alias}`;
   try {
-    localStorage.setItem(
-      `biff:review-current:${alias}`,
-      JSON.stringify({ ...store.snapshot.draft, browserPending: store.snapshot.dirty }),
-    );
-    store.snapshot = { ...store.snapshot, storageError: "" };
+    if (store.pending) localStorage.setItem(key, JSON.stringify(store.snapshot.draft));
+    else localStorage.removeItem(key);
   } catch {
     store.snapshot = {
       ...store.snapshot,
@@ -348,7 +271,14 @@ function persistBrowser(alias: string, store: DraftStore) {
   }
 }
 
-/** Every mounted view observes the same mutation before any network request completes. */
-function notify(store: DraftStore) {
-  store.listeners.forEach((listener) => listener());
+/** A corrupt or missing copy means there is nothing unsaved to restore. */
+function readBrowserCopy(alias: string): ReviewDraft | undefined {
+  try {
+    const value = JSON.parse(
+      localStorage.getItem(`biff:review-current:${alias}`) || "null",
+    ) as ReviewDraft | null;
+    if (value && typeof value.body === "string" && Array.isArray(value.comments)) return value;
+  } catch {
+    /* The server's draft is still available. */
+  }
 }

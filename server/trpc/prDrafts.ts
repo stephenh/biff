@@ -11,9 +11,6 @@ import { findOrCreateReviewId, findReviewId, PullRequestRef } from "./refs";
 import { findReview } from "../reviewStore";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
-/** GitHub's receipt for a submitted review, with the saved draft left after removing what was sent. */
-export type SubmittedReview = DiscussionComment & { biffDraft?: ReviewDraft };
-
 /** Up to 100 line comments, each with its own draft ID, as GitHub's review API accepts them. */
 const DraftComments = DraftCommentInput.array()
   .atMostLength(100)
@@ -49,18 +46,13 @@ export const prDraftProcedures = {
       return readReviewDraft(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
     }),
 
-  /**
-   * Save the whole draft. `version` is the last one this tab saw, so a stale tab cannot overwrite another's edits.
-   *
-   * `importing` adds a browser-only draft from before drafts were saved in Biff, without replacing saved text.
-   */
+  /** Save the whole draft. `version` is the browser's edit time; a save older than the stored one is ignored. */
   saveReviewDraft: procedure
     .input(
       type({
         pr: PullRequestRef,
         ...ReviewContent,
         version: "number.integer >= 0",
-        "importing?": "boolean",
       }),
     )
     .mutation((options): Promise<ReviewDraft> => {
@@ -75,7 +67,6 @@ export const prDraftProcedures = {
         input.pr.repo,
         String(input.pr.number),
         draft,
-        input.importing === true,
       );
     }),
 
@@ -94,7 +85,7 @@ export const prDraftProcedures = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<SubmittedReview> => {
+    .mutation(async (options): Promise<DiscussionComment> => {
       const input = options.input;
       const services = options.ctx.services;
       const github = services.github;
@@ -129,7 +120,7 @@ export const prDraftProcedures = {
           "The reviewed comparison is no longer current. Refresh the PR before submitting.",
         );
 
-      // Save line comments first and follow them to the current head, so a rejected review keeps them.
+      // Admit line comments first and follow them to the current head, so a rejected review keeps them.
       if (!receipt && submission.comments.length) {
         await github.threadSync.saveDraft(repo, number, submission, true);
         const current = await github.review(repo, number, "all");
@@ -177,12 +168,6 @@ export const prDraftProcedures = {
             );
           })(),
         );
-      return {
-        ...review,
-        biffDraft: await readReviewDraft(
-          storage,
-          await findOrCreateReviewId(options.ctx, input.pr),
-        ),
-      };
+      return review;
     }),
 };

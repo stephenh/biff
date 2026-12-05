@@ -22,6 +22,8 @@ interface Props {
   reads: ReturnType<typeof useCommentReads>;
   body: string;
   stale: boolean;
+  /** The review draft is publishing, so nothing may be added to or removed from it. */
+  locked?: boolean;
   onBodyChange(body: string): void;
   onClose(): void;
   onSaveComment(): void;
@@ -194,7 +196,7 @@ export function CommentOverlay(props: Props) {
             </button>
           )}
           <button
-            disabled={busy || (pending && !kind) || !props.body.trim()}
+            disabled={busy || props.locked || (pending && !kind) || !props.body.trim()}
             onClick={props.onSaveComment}
           >
             Save as Comment
@@ -221,14 +223,14 @@ export function CommentOverlay(props: Props) {
           {!published && props.onSaveReviewComment && (
             <button
               className="primary"
-              disabled={busy || props.stale || !props.body.trim()}
+              disabled={busy || props.locked || props.stale || !props.body.trim()}
               onClick={props.onSaveReviewComment}
             >
               Save as Review Comment
             </button>
           )}
           {props.thread?.draftIndex !== undefined && props.onDeleteReviewComment && (
-            <button disabled={busy} onClick={props.onDeleteReviewComment}>
+            <button disabled={busy || props.locked} onClick={props.onDeleteReviewComment}>
               Delete
             </button>
           )}

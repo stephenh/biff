@@ -173,10 +173,7 @@ export function usePullRequestComposer(options: {
           submissionId: requestId,
         });
         commentPublications.acknowledge(alias, requestId, result);
-        draftState.acknowledge(
-          { commitId: head, body: "", comments: [reviewComment] },
-          result.biffDraft,
-        );
+        draftState.acknowledge({ body: "", comments: [reviewComment] });
         setBodies((current) => {
           if (current[key] !== entry) return current;
           const next = { ...current };
