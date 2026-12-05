@@ -143,7 +143,6 @@ export function resolveConversationThread(
           (current) =>
             current && {
               ...current,
-              version: result.version ?? current.version,
               comments: current.comments.map((entry) =>
                 entry.id === root.id ? { ...entry, biffResolved: result.resolved } : entry,
               ),
@@ -198,7 +197,6 @@ export function resolveConversationThread(
         );
         return {
           ...current,
-          version: Math.max(current.version ?? 0, result.version ?? 0),
           commentReads: [
             ...new Set([...(current.commentReads ?? []), ...(result.commentReads ?? [])]),
           ],

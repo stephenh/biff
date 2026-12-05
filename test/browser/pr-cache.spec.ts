@@ -26,7 +26,6 @@ test.describe("Cached PR reads", () => {
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
     snapshot = {
-      version: 1,
       viewer: "me",
       comments: [
         { id: 1, body: "Previously saved feedback", user: { login: "reviewer" }, html_url: "" },
@@ -124,28 +123,9 @@ test.describe("Cached PR reads", () => {
     // When another background import commits newer text
     snapshot = {
       ...snapshot,
-      version: 2,
       comments: [{ ...snapshot.comments[0]!, body: "Updated feedback" }],
     };
     // Then the existing dialog updates through local polling
     await expect(page.getByText("Updated feedback", { exact: true })).toBeVisible();
-  });
-
-  test("an older read cannot replace a newer displayed conversation", async () => {
-    // Given a displayed acknowledged version
-    snapshot.version = 2;
-    await page.goto("/pr/example/repo/1?comments=unread");
-    await page.getByText("Previously saved feedback", { exact: true }).waitFor();
-    // And an earlier read arrives after that acknowledgment
-    const previousPolls = polls;
-    snapshot = {
-      ...snapshot,
-      version: 1,
-      comments: [{ ...snapshot.comments[0]!, body: "Obsolete feedback" }],
-    };
-    // When local polling receives the obsolete result
-    await expect.poll(() => polls).toBeGreaterThan(previousPolls);
-    // Then the newer displayed state remains intact
-    await expect(page.getByText("Previously saved feedback", { exact: true })).toBeVisible();
   });
 });

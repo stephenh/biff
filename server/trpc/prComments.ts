@@ -15,32 +15,21 @@ import { PullRequestRef } from "./refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
-/** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
-
-/** The conversation after a thread resolution, with the activity version and read receipts when storage is available. */
-export type ResolvedThread = Conversation & { version?: number; commentReads?: string[] };
-
 /** Procedures that write PR comments and threads to GitHub. */
 export const prCommentProcedures = {
-  /** Resolve or reopen a general PR comment; this is Biff's personal state and never changes GitHub. */
+  /**
+   * Resolve or reopen a general PR comment; this is Biff's personal state and never changes GitHub.
+   *
+   * The browser resolves only comments it read from the saved conversation, so the comment is in SQLite.
+   */
   resolveComment: procedure
     .input(type({ pr: PullRequestRef, id: "number.integer > 0", resolved: "boolean" }))
-    .mutation(async (options): Promise<{ resolved: boolean; version: number }> => {
-      const storage = options.ctx.services.storage;
-      const alias = reviewAlias(options.input.pr);
-      const conversation = await options.ctx.services.github.conversation(
-        options.input.pr.repo,
-        String(options.input.pr.number),
-      );
-      const comment = conversation.comments.find((entry) => entry.id === options.input.id);
-      if (!comment)
+    .mutation((options): { resolved: boolean } => {
+      const input = options.input;
+      const db = options.ctx.services.storage.db;
+      if (!new PrActivity(db).resolveComment(reviewAlias(input.pr), input.id, input.resolved))
         throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found in this PR" });
-      const activities = new PrActivity(storage.db);
-      storage.db.transaction(() => {
-        activities.comment(alias, comment, "issue_comment");
-        activities.resolveComment(alias, options.input.id, options.input.resolved);
-      })();
-      return { resolved: options.input.resolved, version: activities.version(alias) };
+      return { resolved: input.resolved };
     }),
 
   /**
@@ -59,7 +48,7 @@ export const prCommentProcedures = {
         keys: ReadKeys,
       }),
     )
-    .mutation(async (options): Promise<ResolvedThread> => {
+    .mutation(async (options): Promise<Conversation> => {
       const input = options.input;
       const github = options.ctx.services.github;
       const repo = input.pr.repo;
@@ -105,11 +94,7 @@ export const prCommentProcedures = {
           if (input.complete || resolution.resolved) markRead(discussion, input.keys);
         });
         for (const comment of comments) comment.reviewThread = resolution;
-        return {
-          ...conversation,
-          version: new PrActivity(storage.db).version(alias),
-          commentReads: discussion.commentReads,
-        };
+        return { ...conversation, commentReads: discussion.commentReads };
       });
     }),
 
