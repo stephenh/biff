@@ -6,6 +6,7 @@ import {
   lineLocation,
   lineText,
   nextHunk,
+  unreviewedCandidates,
 } from "../../src/navigation";
 import { parseInput } from "../../src/patches";
 import { identifyChanges } from "../../shared/changeProgress";
@@ -352,4 +353,54 @@ describe("navigation", () => {
       "RIGHT 11",
     ]);
   });
+
+  test("next unreviewed from a file without blocks goes to a later file", () => {
+    // Given unreviewed blocks in files 2 and 10
+    const blocks = [reviewBlock(2, 0), reviewBlock(10, 0)];
+    // When moving forward from file 8, which has no change blocks
+    const candidates = unreviewedCandidates(blocks, { fileIndex: 8, hunkIndex: 0 }, 1);
+    // Then file 10 is tried first, not the start of the review
+    expect(candidates).toEqual([reviewBlock(10, 0), reviewBlock(2, 0)]);
+  });
+
+  test("previous unreviewed from a file without blocks goes to an earlier file", () => {
+    // Given unreviewed blocks in files 2 and 10
+    const blocks = [reviewBlock(2, 0), reviewBlock(10, 0)];
+    // When moving backward from file 8, which has no change blocks
+    const candidates = unreviewedCandidates(blocks, { fileIndex: 8, hunkIndex: 0 }, -1);
+    // Then file 2 is tried first
+    expect(candidates).toEqual([reviewBlock(2, 0), reviewBlock(10, 0)]);
+  });
+
+  test("completing a block tries the rest of its file before later files", () => {
+    // Given three blocks in file 0 and one in file 1
+    const blocks = [reviewBlock(0, 0), reviewBlock(0, 1), reviewBlock(0, 2), reviewBlock(1, 0)];
+    // When the middle block of file 0 is completed
+    const candidates = unreviewedCandidates(blocks, { fileIndex: 0, hunkIndex: 1 }, 1, true);
+    // Then the later block, the earlier block, and then file 1 are tried
+    expect(candidates).toEqual([reviewBlock(0, 2), reviewBlock(0, 0), reviewBlock(1, 0)]);
+  });
+
+  test("next unreviewed on the last block wraps to the start of the review", () => {
+    // Given unreviewed blocks in files 0 and 1, and the cursor on file 2's only block
+    const blocks = [reviewBlock(0, 0), reviewBlock(1, 0), reviewBlock(2, 0)];
+    // When moving forward
+    const candidates = unreviewedCandidates(blocks, { fileIndex: 2, hunkIndex: 0 }, 1);
+    // Then the search continues from file 0
+    expect(candidates).toEqual([reviewBlock(0, 0), reviewBlock(1, 0)]);
+  });
+
+  test("previous unreviewed on the first block wraps to the end of the review", () => {
+    // Given unreviewed blocks in files 1 and 2, and the cursor on file 0's only block
+    const blocks = [reviewBlock(0, 0), reviewBlock(1, 0), reviewBlock(2, 0)];
+    // When moving backward
+    const candidates = unreviewedCandidates(blocks, { fileIndex: 0, hunkIndex: 0 }, -1);
+    // Then the search continues from the last file
+    expect(candidates).toEqual([reviewBlock(2, 0), reviewBlock(1, 0)]);
+  });
 });
+
+/** A change block's position in review order; navigation order reads nothing else. */
+function reviewBlock(fileIndex: number, hunkIndex: number) {
+  return { fileIndex, hunkIndex };
+}
