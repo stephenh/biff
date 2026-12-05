@@ -88,9 +88,9 @@ export function followUpHunk(
         id,
       );
       if (enabled) reviewHunk(db, reviewId, block, head, new Date().toISOString());
-      db.query(
-        "UPDATE reviews SET local_reconciled_head=NULL,pr_reconciled_head=NULL WHERE id=?",
-      ).run(reviewId);
+      // A comparison fetched before this flag must not clear it, so bump the generations.
+      // Leave the reconciled heads alone: they are the last classified comparison, and
+      // clearing them makes the next one count every hunk as new changes.
       invalidateReconciliations(storage, reviewId);
       return followUps(storage, reviewId, source);
     })(),

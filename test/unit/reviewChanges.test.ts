@@ -757,9 +757,7 @@ describe("reviewChanges", () => {
     // Given a follow-up flag on the first head's hunk
     const [block] = await identifyChanges(parseInput(current.patch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, firstHead, true);
-    // And the first head classified again, because flagging asks for a fresh comparison
-    await reconcile();
-    // And my completed review of that comparison
+    // And my completed review of the first head
     publish();
     // And a push that changes reviewable code
     current = comparison(nextHead, "changed");
@@ -776,6 +774,22 @@ describe("reviewChanges", () => {
     // Then the push is new work
     expect(storage.db.query("SELECT new_changes FROM pr_user_state WHERE id=?").get(id)).toEqual({
       new_changes: 1,
+    });
+  });
+
+  test("flagging a hunk on a reviewed PR is not new work", async () => {
+    // Given my completed review of the current head's classified comparison
+    publish();
+    // And a follow-up flag on that head's hunk
+    const [block] = await identifyChanges(parseInput(current.patch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, firstHead, true);
+
+    // When the same head is classified again
+    await reconcile();
+
+    // Then the flag has not created new changes
+    expect(storage.db.query("SELECT new_changes FROM pr_user_state WHERE id=?").get(id)).toEqual({
+      new_changes: 0,
     });
   });
 });
