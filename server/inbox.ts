@@ -9,20 +9,20 @@ import { reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { ThreadSync } from "./threadSync";
+import type { GitHub } from "./github";
 import { randomUUID } from "node:crypto";
 import type {
   InboxAction,
   InboxPR,
   InboxQueue,
   PersonalState,
-  PullActivity,
   QueueView,
   TrackedPullRequest,
 } from "../shared/inbox";
 import type { DiscussionComment, PullRequestSummary } from "../shared/types";
 import { commentReadKey, relevantComments } from "../shared/commentActivity";
 import { autoReadComments } from "./autoReadComments";
-import { PrActivity, type ActivitySnapshot } from "./prActivity";
+import { PrActivity } from "./prActivity";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import {
   registerReviewChanges,
@@ -35,22 +35,15 @@ import {
 } from "./reviewChanges";
 import { prAlias, parsePrAlias } from "../shared/reviewAlias";
 
-interface Source {
-  dashboard(view: string): Promise<PullRequestSummary[]>;
-  dashboardActivity(
-    repo: string,
-    number: string,
-    previous?: PullActivity,
-  ): Promise<ActivitySnapshot>;
-  trackedPullRequests?(ids: string[]): Promise<TrackedPullRequest[]>;
-  followUpSnapshot?(
-    repo: string,
-    number: string,
-    head: string,
-  ): Promise<{ patch: string; commits: string[] }>;
-  removeReviewRequest?(repo: string, number: string): Promise<void>;
-  threadSync?: Pick<ThreadSync, "refresh">;
-}
+/** What the inbox reads from and asks of GitHub. `GitHub` implements it; tests use one stateful fake. */
+export type InboxSource = Pick<
+  GitHub,
+  | "dashboard"
+  | "dashboardActivity"
+  | "trackedPullRequests"
+  | "followUpSnapshot"
+  | "removeReviewRequest"
+> & { threadSync: Pick<ThreadSync, "refresh"> };
 interface StoredPR {
   id: string;
   number: number;
@@ -110,7 +103,7 @@ export class Inbox {
   constructor(
     private storage: Storage,
     private viewer: string,
-    private source: Source,
+    private source: InboxSource,
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
@@ -220,7 +213,6 @@ export class Inbox {
 
   /** Remember a URL-opened PR without treating navigation as Restore or Mark read. */
   async track(repo: string, number: string): Promise<void> {
-    if (!this.source.trackedPullRequests) throw new Error("Tracked PR lookup is unavailable");
     const [result] = await this.source.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => {
@@ -395,8 +387,6 @@ export class Inbox {
     const archive =
       action.action === "archive" || (action.action === "set" && action.personal.archived);
     if (!archive || this.personal(id).archived) return this.act(id, action);
-    if (!this.source.removeReviewRequest)
-      throw new Error("Removing GitHub review requests is unavailable");
 
     // A refresh started before or during removal still contains the old request.
     this.archiving.add(id);
@@ -452,9 +442,7 @@ export class Inbox {
         ? remembered
         : [...remembered.filter((row) => row.state === "OPEN"), ...completed]
     ).map((row) => row.id);
-    if (missing.length && !this.source.trackedPullRequests)
-      throw new Error("Tracked PR lookup is unavailable");
-    const retained = missing.length ? await this.source.trackedPullRequests!(missing) : [];
+    const retained = missing.length ? await this.source.trackedPullRequests(missing) : [];
     const rows = [...discovered, ...retained.map((result) => result.pr)];
     this.db.transaction(() => {
       for (const row of discovered) this.saveTracking({ pr: row, state: "OPEN", view });
@@ -536,11 +524,7 @@ export class Inbox {
     await autoReadComments(this.storage, id, activity.events);
     // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
     const review = findReview(this.db, id);
-    if (
-      review &&
-      needsFollowUpDiff(this.storage, review.id, activity.head) &&
-      this.source.followUpSnapshot
-    ) {
+    if (review && needsFollowUpDiff(this.storage, review.id, activity.head)) {
       // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
       const token = beginHunkReconciliation(this.storage, review.id, "pr");
       const snapshot = await this.source.followUpSnapshot(
@@ -582,7 +566,7 @@ export class Inbox {
       })();
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
     if (needsReviewChangesBaseline(this.db, id) && this.tracked(id)?.state === "OPEN") {
-      await this.source.threadSync?.refresh(row.repository.nameWithOwner, String(row.number));
+      await this.source.threadSync.refresh(row.repository.nameWithOwner, String(row.number));
     }
   }
 

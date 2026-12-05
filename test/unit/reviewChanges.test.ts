@@ -16,6 +16,8 @@ import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
+import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
+import type { ActivitySnapshot } from "../../server/prActivity";
 
 describe("reviewChanges", () => {
   let storage: Storage;
@@ -32,37 +34,65 @@ describe("reviewChanges", () => {
     reviews = [];
     reviewRequested = false;
     current = comparison(firstHead, "after");
-    inbox = new Inbox(storage, "me", {
-      dashboard: async () => (current.pr.state === "open" ? [summary(current)] : []),
-      trackedPullRequests: async () => [
-        {
-          pr: summary(current),
-          state: current.pr.state === "open" ? "OPEN" : "CLOSED",
-          view: "requested",
-        },
-      ],
-      dashboardActivity: async () => {
-        await reconcile();
-        return {
-          head: current.pr.head.sha,
-          headAuthor: "author",
-          checks: "Passing",
-          reviewDecision: "APPROVED",
-          reviewRequested,
-          approvers: reviews.some((review) => review.state === "APPROVED") ? ["me"] : [],
-          events: [],
-          conversation: { comments: [], inline: [], reviews },
-        };
-      },
-      threadSync: { refresh: reconcile },
-      removeReviewRequest: async () => {},
-    });
+    inbox = new Inbox(storage, "me", comparisonSource());
+    // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
+    await inbox.track("example/repo", "1");
     await inbox.refresh("requested");
   });
   afterEach(async () => {
     await inbox.drain();
     await storage.close();
   });
+
+  /**
+   * GitHub as the inbox sees it, answering from the comparison, review request, and reviews each test sets up.
+   *
+   * Tests replace `current` rather than editing it, so each read first copies the latest state into the fake PR.
+   * Loading activity and syncing threads both classify the comparison, as the daemon's thread sync does.
+   */
+  function comparisonSource(): FakeInboxSource {
+    const source = new FakeInboxSource();
+    const remote = source.add(summary(current), activityOf(), { discoverable: false });
+    const discover = source.dashboard.bind(source);
+    const lookUp = source.trackedPullRequests.bind(source);
+    const loadActivity = source.dashboardActivity.bind(source);
+    source.dashboard = (view) => {
+      follow(remote);
+      return discover(view);
+    };
+    source.trackedPullRequests = (ids) => {
+      follow(remote);
+      return lookUp(ids);
+    };
+    source.dashboardActivity = async (repo, number) => {
+      follow(remote);
+      await reconcile();
+      return loadActivity(repo, number);
+    };
+    source.threadSync = { refresh: reconcile };
+    return source;
+  }
+
+  /** Copy this test's current comparison into the fake PR. */
+  function follow(remote: FakePullRequest): void {
+    remote.summary = summary(current);
+    remote.activity = activityOf();
+    remote.state = current.pr.state === "open" ? "OPEN" : "CLOSED";
+  }
+
+  /** The PR's status and discussion for the current comparison and reviews. */
+  function activityOf(): ActivitySnapshot {
+    return {
+      head: current.pr.head.sha,
+      headAuthor: "author",
+      checks: "Passing",
+      reviewDecision: "APPROVED",
+      reviewRequested,
+      approvers: reviews.some((review) => review.state === "APPROVED") ? ["me"] : [],
+      events: [],
+      conversation: { comments: [], inline: [], reviews },
+    };
+  }
 
   /** Exercise the same classified comparison used by dashboard thread synchronization. */
   async function reconcile() {
