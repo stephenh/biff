@@ -10,7 +10,6 @@ import { CommentMessages } from "./CommentMessages";
 import type { useCommentReads } from "./useCommentReads";
 import { ActivityScope } from "./ActivityStatus";
 import { backgroundWrite } from "./backgroundWrite";
-import { commentPublications, publicationPending } from "./commentPublications";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -22,6 +21,8 @@ interface Props {
   reads: ReturnType<typeof useCommentReads>;
   body: string;
   stale: boolean;
+  /** The caller is publishing this composer's comment; the reader may still close it. */
+  saving?: boolean;
   /** The review draft is publishing, so nothing may be added to or removed from it. */
   locked?: boolean;
   onBodyChange(body: string): void;
@@ -50,9 +51,6 @@ export function CommentOverlay(props: Props) {
   const [busy, setBusy] = useState(false);
   const published = props.thread && props.thread.draftIndex === undefined;
   const kind = props.thread?.kind;
-  const pending = Boolean(
-    props.thread?.comments[0] && publicationPending(props.thread.comments[0]),
-  );
 
   /** Keep the local composer open until the comment saves; a failure stays in Activity with Retry. */
   function saveLocalComment() {
@@ -102,10 +100,10 @@ export function CommentOverlay(props: Props) {
         onClose={props.onClose}
         status={
           <span
-            className={`comment-visibility ${published && !pending ? "published" : "local"}`}
-            title={published && !pending ? "Published to GitHub" : "Not published to GitHub"}
+            className={`comment-visibility ${published ? "published" : "local"}`}
+            title={published ? "Published to GitHub" : "Not published to GitHub"}
           >
-            {pending ? "Not published" : published ? "GitHub" : "Local"}
+            {published ? "GitHub" : "Local"}
           </span>
         }
       />
@@ -144,7 +142,6 @@ export function CommentOverlay(props: Props) {
                         kind: kind ?? "inline",
                         action: "delete",
                       });
-                      commentPublications.remove(alias, kind ? "comments" : "inline", comment.id);
                       props.onCommentChanged();
                       props.onClose();
                     }}
@@ -196,13 +193,12 @@ export function CommentOverlay(props: Props) {
             </button>
           )}
           <button
-            disabled={busy || props.locked || (pending && !kind) || !props.body.trim()}
+            disabled={busy || props.saving || props.locked || !props.body.trim()}
             onClick={props.onSaveComment}
           >
             Save as Comment
           </button>
           {published &&
-            !pending &&
             !kind &&
             !props.selection.embedded &&
             props.onResolve &&
@@ -217,7 +213,7 @@ export function CommentOverlay(props: Props) {
                 {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
               </button>
             )}
-          {published && !pending && !kind && props.thread && (
+          {published && !kind && props.thread && (
             <FollowUpButton review={props.pr} thread={`github:${props.thread.comments[0].id}`} />
           )}
           {!published && props.onSaveReviewComment && (

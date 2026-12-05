@@ -7,7 +7,6 @@ import { ModalBusyContext, ModalHeader } from "./ModalHeader";
 import { commentShortcuts, messageShortcuts } from "./shortcutDefinitions";
 import { EmbeddedThreadActions } from "./CommentFrame";
 import { isTyping } from "./shortcuts";
-import { CommentPublicationStatus } from "./CommentPublicationStatus";
 import { Markdown } from "./Markdown";
 import type { Shortcut } from "./shortcuts";
 
@@ -492,7 +491,6 @@ function CommentPreview(props: { comment: DiscussionComment; reply?: boolean }) 
         </span>
         <strong>{props.comment.user.login}</strong>
         {props.reply && <span className="muted">replied</span>}
-        <CommentPublicationStatus comment={props.comment} />
       </span>
       <Markdown body={props.comment.body} preview />
     </span>

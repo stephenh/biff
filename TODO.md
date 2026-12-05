@@ -135,7 +135,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### F2 — Finish local/session/comment mutation adoption
 
 - [x] Thread resolution, re-anchoring, review drafts, comment and review publication, and the remaining composers no longer use the keyed queues or `useSaveFeedback`.
-- **Outcome:** Reversible changes (resolution, re-anchoring, forgetting a working copy) are optimistic mutations on their owning resource. Composers that must stay open until the server answers, such as editing a comment or saving a local reply, keep their text and report through `backgroundWrite`, whose Retry resends the failed write. Publication keeps its submission IDs and `commentPublications`. The review draft saves with the reader's edit time as its version, and the server keeps the newest.
+- **Outcome:** Reversible changes (resolution, re-anchoring, forgetting a working copy) are optimistic mutations on their owning resource. Composers that must stay open until the server answers, such as editing a comment or saving a local reply, keep their text and report through `backgroundWrite`, whose Retry resends the failed write. Publication keeps its submission IDs; its composers stay open until GitHub accepts the comment. The review draft saves with the reader's edit time as its version, and the server keeps the newest.
 - **Remaining:** Local comment creation, local replies, and session messages still lack submission IDs (C5), so Retry after a lost response can post twice, as before.
 
 ### F3 — Canonical queue identity and typed thread intents

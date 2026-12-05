@@ -1,9 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { useDiscussionDraft } from "./discussionDraft";
 import { backgroundWrite } from "./backgroundWrite";
-import { commentPublications, publicationPending } from "./commentPublications";
+import type { useConversation } from "./useConversation";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -15,7 +16,7 @@ export function GitHubCommentThread(props: {
   selection: CommentSelection;
   reads: ReturnType<typeof useCommentReads>;
   onClose(): void;
-  onChanged(): void;
+  conversation: ReturnType<typeof useConversation>;
   onResolve?(thread: LineThread, resolved: boolean): void;
   onReanchor?(): void;
 }) {
@@ -23,45 +24,53 @@ export function GitHubCommentThread(props: {
   const alias = reviewAlias(props.pr);
   const draft = useDiscussionDraft(props.pr, props.thread.kind ? props.thread.id : String(replyTo));
 
-  /** Save exact text with a stable retry ID; acknowledgement must not clear a newer draft. */
+  const [saving, setSaving] = useState(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
+  /**
+   * Keep the composer open until GitHub accepts the comment, then show it and close.
+   *
+   * The submission ID is fixed per click, so Retry in Activity cannot post twice. A failure keeps
+   * the text in the composer. The reader may close the composer meanwhile; the text stays in its
+   * draft, and success then closes nothing.
+   */
   function publish() {
-    if (
-      !draft.comment.trim() ||
-      (!props.thread.kind &&
-        props.thread.comments[0] &&
-        publicationPending(props.thread.comments[0]))
-    )
-      return;
+    if (!draft.comment.trim()) return;
     const id = crypto.randomUUID();
     const body = draft.comment;
-    const kind = replyTo ? "inline" : "comments";
     backgroundWrite({
       id: `github-comments:${alias}:${id}`,
       scope: `github-comments:${alias}`,
       label: `Comment ${props.thread.location.path}`,
       send: async () => {
-        commentPublications.add(alias, id, kind, {
-          body,
-          user: { login: "You" },
-          html_url: "",
-          ...(replyTo ? { in_reply_to_id: replyTo } : {}),
-        });
-        const comment = await trpc.pr.postComment.mutate({
-          pr: props.pr,
-          body,
-          replyTo,
-          submissionId: id,
-        });
-        commentPublications.acknowledge(alias, id, comment);
-        // Use the submitted thread snapshot so replies arriving during publication stay unread.
-        props.reads.markRead(props.thread);
-        draft.acknowledge();
-        props.onChanged();
+        setSaving(true);
+        try {
+          const comment = await trpc.pr.postComment.mutate({
+            pr: props.pr,
+            body,
+            replyTo,
+            submissionId: id,
+          });
+          props.conversation.addComment(replyTo ? "inline" : "comments", comment);
+          // Use the submitted thread snapshot so replies arriving during publication stay unread.
+          props.reads.markRead(props.thread);
+          const cleared = draft.acknowledge();
+          props.conversation.refresh();
+          // Newer text typed while saving keeps the composer open.
+          if (!mounted.current || !cleared) return;
+          props.onClose();
+          props.selection.onSubmitted?.();
+        } finally {
+          setSaving(false);
+        }
       },
-      failed: () => commentPublications.fail(alias, id),
     });
-    props.onClose();
-    props.selection.onSubmitted?.();
   }
 
   return (
@@ -73,9 +82,10 @@ export function GitHubCommentThread(props: {
       body={draft.comment}
       onBodyChange={draft.setComment}
       stale={false}
+      saving={saving}
       onClose={props.onClose}
       onSaveComment={publish}
-      onCommentChanged={props.onChanged}
+      onCommentChanged={props.conversation.refresh}
       onResolve={(resolved) => props.onResolve?.(props.thread, resolved)}
       onReanchor={props.onReanchor}
     />

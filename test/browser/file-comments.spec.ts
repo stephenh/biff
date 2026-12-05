@@ -893,7 +893,7 @@ test.describe("File comments", () => {
     await expect(page.getByRole("dialog", { name: "File comments", exact: true })).toBeVisible();
   });
 
-  test("saving a GitHub reply selects the next thread before the response", async () => {
+  test("saving a GitHub reply selects the next thread once GitHub accepts it", async () => {
     // Given a reply whose GitHub request is held
     const held = Promise.withResolvers<void>();
     holdUntil(api, "pr.postComment", held.promise);
@@ -904,47 +904,14 @@ test.describe("File comments", () => {
       .getByRole("combobox", { name: "Thread reply", exact: true })
       .fill("Save this in the background");
 
-    try {
-      // When the reply is submitted
-      await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    // When the reply is submitted and GitHub accepts it
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    held.resolve();
 
-      // Then the next thread is ready inside the still-open file-comments browser
-      await expect(
-        page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
-      ).toBeFocused();
-    } finally {
-      held.resolve();
-      await activity(page, "Activity: Saved").waitFor();
-    }
-  });
-
-  test("a new inline comment closes immediately while saving", async () => {
-    // Given a line without an existing thread and a held publication request
-    conversation.inline = [];
-    await page.reload();
-    await page.getByRole("button", { name: "Comments (0/0)", exact: true }).waitFor();
-    const held = Promise.withResolvers<void>();
-    api["pr.postInlineComment"] = async (input) => {
-      await held.promise;
-      return { ...input.comment, id: 99, user: { login: "me" }, html_url: "" };
-    };
-    // And a new inline comment
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("c");
-    await page
-      .getByRole("combobox", { name: "Inline comment", exact: true })
-      .fill("A new background comment");
-
-    try {
-      // When it is submitted
-      await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-
-      // Then the composer closes before GitHub responds
-      await expect(page.locator("dialog[open]")).toHaveCount(0);
-    } finally {
-      held.resolve();
-      await activity(page, "Activity: Saved").waitFor();
-    }
+    // Then the next thread is ready inside the still-open file-comments browser
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
+    ).toBeFocused();
   });
 
   test("a GitHub reply retries with the original submission ID and text", async () => {
@@ -985,8 +952,7 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("First reply");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    // And the reader has opened the thread again and typed different text
-    await page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).click();
+    // And the reader typed different text into the still-open composer
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
       .fill("Keep this newer draft");

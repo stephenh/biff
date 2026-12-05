@@ -3,7 +3,7 @@ import type { Conversation, DiscussionComment } from "../../shared/types";
 import { cachedRead, fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
-test.describe("Optimistic GitHub publication", () => {
+test.describe("GitHub comment publication", () => {
   let browser: Browser;
   let page: Page;
   let held: ReturnType<typeof Promise.withResolvers<void>>;
@@ -115,88 +115,6 @@ test.describe("Optimistic GitHub publication", () => {
     await page.locator("[data-biff-focused]").waitFor();
   });
 
-  test("a new inline comment appears in the list while its request is held", async () => {
-    // Given a new inline submission waiting on GitHub
-    await submitInline(page);
-    // When file comments opens before acknowledgement
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
-    // Then the submitted text is visible with pending feedback, not a duplicate review draft
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }),
-    ).toHaveText(/Saving…Immediate inline comment/);
-  });
-
-  test("an open inline thread survives acknowledgement and a stale cached refresh", async () => {
-    // Given the optimistic inline thread opened before acknowledgement
-    await submitInline(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
-    await page
-      .locator(".file-comment-thread")
-      .filter({ hasText: "Immediate inline comment" })
-      .click();
-    // When GitHub acknowledges but conversation reads still omit the published comment
-    held.resolve();
-    await activity(page, "Activity: Saved").waitFor();
-    // Then the same open thread still contains the acknowledged text
-    await expect(page.locator(".overlay-thread .markdown-text")).toHaveText(
-      "Immediate inline comment",
-    );
-  });
-
-  test("a general PR comment appears before the publish response", async () => {
-    // Given a PR-wide composer
-    await page.getByRole("button", { name: "Review comments", exact: true }).click();
-    await page.getByRole("button", { name: "New PR comment", exact: true }).click();
-    await page
-      .getByRole("combobox", { name: "Discussion comment", exact: true })
-      .fill("Immediate PR comment");
-    // When it is submitted with the request held
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    // Then the comment is already in the conversation list
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Immediate PR comment" }),
-    ).toBeVisible();
-  });
-
-  test("a reply is appended before the publish response", async () => {
-    // Given a reply in an existing thread
-    await submitReply(page);
-    // When the reader returns to that thread while publication is held
-    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
-    // Then the pending reply is visible after the existing root
-    await expect(page.locator(".overlay-thread .markdown-text")).toHaveText([
-      "Existing thread",
-      "Immediate reply",
-    ]);
-  });
-
-  test("a pending comment survives SPA navigation to another page and back", async () => {
-    // Given an inline comment still being published
-    await submitInline(page);
-    // When the reader navigates away and returns without reloading the app
-    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
-    await page.getByRole("link", { name: "Working Copies", exact: true }).click();
-    await page.goBack();
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
-    // Then its optimistic text is still available
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }),
-    ).toBeVisible();
-  });
-
-  test("failed publication keeps the submitted text visibly unpublished", async () => {
-    // Given a pending reply
-    await submitReply(page);
-    // When GitHub rejects publication
-    fail = true;
-    held.resolve();
-    await activity(page, /Activity: .*attention/).waitFor();
-    // Then the failed text stays visible with a recovery instruction
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }),
-    ).toHaveText(/Not published · Retry in ActivityImmediate reply/);
-  });
-
   test("Retry publishes the retained immutable text with the same submission ID", async () => {
     // Given a failed reply retained in the list
     await submitReply(page);
@@ -233,83 +151,6 @@ test.describe("Optimistic GitHub publication", () => {
     ).toHaveCount(1);
   });
 
-  test("a general comment also remains visible through a stale post-save read", async () => {
-    // Given a submitted PR comment whose cached conversation has not caught up
-    await page.getByRole("button", { name: "Review comments", exact: true }).click();
-    await page.getByRole("button", { name: "New PR comment", exact: true }).click();
-    await page
-      .getByRole("combobox", { name: "Discussion comment", exact: true })
-      .fill("Retain this PR comment");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    // When publication is acknowledged
-    held.resolve();
-    await activity(page, "Activity: Saved").waitFor();
-    // Then the acknowledged comment remains in the list
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Retain this PR comment" }),
-    ).toBeVisible();
-  });
-
-  test("two quick replies remain separate optimistic append intents", async () => {
-    // Given a reply still waiting for GitHub
-    await submitReply(page);
-    // When another reply is submitted before the first acknowledgement
-    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
-    await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("A second reply");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    // Then neither append intent replaces the other
-    await expect(
-      page
-        .locator(".file-comment-thread")
-        .filter({ hasText: "Existing thread" })
-        .locator(".markdown-text"),
-    ).toHaveText(["Existing thread", "Immediate reply", "A second reply"]);
-  });
-
-  test("pending inline comments cannot expose remote edit or delete controls", async () => {
-    // Given an optimistic inline comment
-    await submitInline(page);
-    // When it is opened before acknowledgement
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
-    await page
-      .locator(".file-comment-thread")
-      .filter({ hasText: "Immediate inline comment" })
-      .click();
-    // Then publication-dependent edit controls are unavailable
-    await expect(page.locator(".comment-edit-actions button")).toHaveCount(0);
-  });
-
-  test("deleting a newly acknowledged comment does not resurrect its receipt", async () => {
-    // Given a published comment not yet present in cached reads
-    await submitInline(page);
-    held.resolve();
-    await activity(page, "Activity: Saved").waitFor();
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
-    await page
-      .locator(".file-comment-thread")
-      .filter({ hasText: "Immediate inline comment" })
-      .click();
-    // When its author deletes it
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    // Then the optimistic receipt no longer restores the deleted comment
-    await expect(
-      page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }),
-    ).toHaveCount(0);
-  });
-
-  test("acknowledgement keeps keyboard focus on the selected pending reply", async () => {
-    // Given a pending reply selected in its open thread
-    await submitReply(page);
-    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
-    const message = page.locator("[data-comment-message]").filter({ hasText: "Immediate reply" });
-    await message.click();
-    // When GitHub assigns the reply its durable ID
-    held.resolve();
-    await activity(page, "Activity: Saved").waitFor();
-    // Then the reader's focused message does not change
-    await expect(message).toBeFocused();
-  });
-
   test("failed publication can retry from the comment browser's own Activity indicator", async () => {
     // Given a failed reply in the still-open review comments browser
     await submitReply(page);
@@ -324,6 +165,91 @@ test.describe("Optimistic GitHub publication", () => {
     await expect(
       dialog.getByRole("button", { name: "Activity: Saved", exact: true }),
     ).toBeVisible();
+  });
+
+  test("a new inline comment's composer keeps its text while GitHub holds it", async () => {
+    // Given a new inline comment submitted while GitHub holds the request
+    await submitInline(page);
+
+    // When the reader looks at the composer
+    const composer = page.getByRole("combobox", { name: "Inline comment", exact: true });
+
+    // Then it is still open with the submitted text
+    await expect(composer).toHaveValue("Immediate inline comment");
+  });
+
+  test("an accepted inline comment shows in file comments", async () => {
+    // Given the next conversation read includes accepted comments, as the server's does
+    includePublished = true;
+    // And a new inline comment that GitHub accepts
+    await submitInline(page);
+    held.resolve();
+    await page.getByRole("combobox", { name: "Inline comment", exact: true }).waitFor({
+      state: "hidden",
+    });
+
+    // When file comments opens
+    await page.getByRole("button", { name: /^Comments \(/ }).click();
+
+    // Then the comment is listed once
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }),
+    ).toHaveCount(1);
+  });
+
+  test("an accepted general PR comment shows in the conversation list", async () => {
+    // Given the next conversation read includes accepted comments, as the server's does
+    includePublished = true;
+    // And a PR-wide comment waiting on GitHub
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.getByRole("button", { name: "New PR comment", exact: true }).click();
+    await page
+      .getByRole("combobox", { name: "Discussion comment", exact: true })
+      .fill("Immediate PR comment");
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+
+    // When GitHub accepts it
+    held.resolve();
+
+    // Then the comment is in the conversation list
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Immediate PR comment" }),
+    ).toBeVisible();
+  });
+
+  test("an accepted reply follows the existing root in its thread", async () => {
+    // Given the next conversation read includes accepted comments, as the server's does
+    includePublished = true;
+    // And a reply that GitHub accepts
+    await submitReply(page);
+    held.resolve();
+    await page.getByRole("combobox", { name: "Thread reply", exact: true }).waitFor({
+      state: "hidden",
+    });
+
+    // When the reader opens the thread again
+    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
+
+    // Then the reply follows the root
+    await expect(page.locator(".overlay-thread .markdown-text")).toHaveText([
+      "Existing thread",
+      "Immediate reply",
+    ]);
+  });
+
+  test("a failed reply keeps its text in the open composer", async () => {
+    // Given a reply waiting on GitHub
+    await submitReply(page);
+
+    // When GitHub rejects it
+    fail = true;
+    held.resolve();
+    await activity(page, /Activity: .*attention/).waitFor();
+
+    // Then the composer still holds the reply
+    await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
+      "Immediate reply",
+    );
   });
 });
 

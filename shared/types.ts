@@ -120,7 +120,6 @@ export interface ViewedFiles {
 }
 export interface DiscussionComment {
   /** Browser-only publication identity and feedback; not evidence of a GitHub acknowledgement. */
-  publication?: { localId: number; draftId?: string; status: "saving" | "saved" | "error" };
   id: number;
   body: string;
   user: { login: string; type?: string };
