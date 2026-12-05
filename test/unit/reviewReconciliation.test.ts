@@ -42,10 +42,7 @@ describe("reviewReconciliation", () => {
     github.review = async () => review;
     github.pullRequest = async () => review.pr;
     github.threadSync.refresh = async () => {};
-    github.viewedFiles = async () => ({ files: { "first.ts": "VIEWED", "second.ts": "VIEWED" } });
-    github.setFileViewed = async (_repo, _number, _path, viewed) => ({
-      state: viewed ? "VIEWED" : "UNVIEWED",
-    });
+    github.setFileViewed = async () => {};
     github.contents = async (_repo, _head, _base, path) => {
       if (path === "second.ts") await release.promise;
       return {
@@ -77,24 +74,18 @@ describe("reviewReconciliation", () => {
       const block = (await identifyChanges(splitSemanticChanges(parseInput(review.patch))))
         .filter((entry) => entry.path === "first.ts")
         .at(-1)!;
+      await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, head);
+      release.resolve();
+      await settleReviewReconciliations(storage);
       expect(
         (await hunkApprovals(storage, reviewIdFor(storage, scope))).some((entry) =>
           matchesChange(entry, block),
         ),
       ).toEqual(true);
-      await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, head);
-      release.resolve();
-      await settleReviewReconciliations(storage);
-      expect(
-        (await hunkApprovals(storage, reviewIdFor(storage, scope))).filter(
-          (entry) => entry.path === "first.ts" && entry.hash === block.hash,
-        ),
-      ).toEqual([]);
       expect(reviewReconciliation(storage, scope)?.state).toEqual("ready");
     } finally {
       release.resolve();
       await settleReviewReconciliations(storage);
-      await services.githubViewedSync.stop();
     }
   });
 

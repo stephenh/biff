@@ -32,7 +32,7 @@ Biff tracks every hunk as reviewed/not-reviewed, mark hunks reviewed with `space
 
 [![Reviewed code dimmed above an unreviewed change in OneToManyCollection.ts, with per-file and PR hunk progress counters](docs/screenshots/review-progress.png)](docs/screenshots/review-progress.png)
 
-We still read/write GitHub's file-reviewed progress flag, but it's derived by "have you reviewed all hunks".
+Biff still sets GitHub's file Viewed checkbox, derived from "have you reviewed all hunks". It never reads it back, so marks you make on github.com don't change Biff's progress.
 
 ### 3. Logical Hunk Identities
 

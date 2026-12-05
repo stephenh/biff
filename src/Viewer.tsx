@@ -104,7 +104,6 @@ export interface ViewerProps {
   patch: string;
   source?: string;
   focus?: CodeLocation & { request: number };
-  viewedFiles?: Record<string, FileViewedState>;
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; a plain diff has none. */
   comments?: ViewerComments;
@@ -352,17 +351,8 @@ export function Viewer(props: ViewerProps) {
               isFileReviewed(fileIndex) ? "VIEWED" : "UNVIEWED",
             ]),
           )
-        : (props.viewedFiles ?? {}),
-    [
-      files,
-      index,
-      sources.version,
-      progress.blocks,
-      progress.metadata,
-      progress.reviewed,
-      alias,
-      props.viewedFiles,
-    ],
+        : {},
+    [files, index, sources.version, progress.blocks, progress.metadata, progress.reviewed, alias],
   );
   const reviewedFileCount = files.filter((entry) => reviewedFiles[entry.name] === "VIEWED").length;
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
@@ -399,7 +389,7 @@ export function Viewer(props: ViewerProps) {
     return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; }` : ""}`;
   }, [progress.blocks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
-  // classification job feeds background totals and GitHub Viewed sync, so the file never waits for it.
+  // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
   const sourceReady =
     !reconciliation.stale &&
     props.reviewStateReady !== false &&
@@ -1006,10 +996,7 @@ export function Viewer(props: ViewerProps) {
 
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
     const stop = initialReviewStop({
-      reviewed: files.map(
-        (entry, fileIndex) =>
-          isFileReviewed(fileIndex) || props.viewedFiles?.[entry.name] === "VIEWED",
-      ),
+      reviewed: files.map((_entry, fileIndex) => isFileReviewed(fileIndex)),
       blocks: progress.blocks,
       routeFile: initialRoute.current?.file === undefined ? undefined : index,
       needsReview: (entry) =>
@@ -1029,7 +1016,7 @@ export function Viewer(props: ViewerProps) {
       pendingScroll.current = true;
       setPosition({ fileIndex, hunkIndex: block.hunkIndex, lineIndex: block.selected });
     }
-  }, [files, progress, alias, props.viewedFiles, props.focus]);
+  }, [files, progress, alias, props.focus]);
 
   /** Navigate immediately; saving the reviewed file must not block further navigation. */
   function markViewedAndMove(direction: 1 | -1) {

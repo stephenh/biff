@@ -49,22 +49,17 @@ describe("reviewPersistence", () => {
     expect(storage.db.query("SELECT id FROM reviews").all()).toEqual([]);
   });
 
-  test("linking preserves the IDs of remote file flags and read receipts", async () => {
+  test("linking preserves the IDs of read receipts", async () => {
     // Given separate local and remote identities with matching tip/head evidence
     seedLink();
-    storage.db
-      .exec(`INSERT INTO review_files (id,review_id,path,github_viewed,sync_error) VALUES (42,'remote','file.ts',1,'Offline');
-      INSERT INTO review_comment_reads (id,review_id,receipt_key,position) VALUES (50,'local','inline:1',0),(51,'remote','inline:2',0);`);
+    storage.db.exec(
+      "INSERT INTO review_comment_reads (id,review_id,receipt_key,position) VALUES (50,'local','inline:1',0),(51,'remote','inline:2',0);",
+    );
 
     // When observing the PR joins their review identities
     await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared");
 
     // Then remote rows move to the local identity without replacement
-    expect(
-      storage.db.query("SELECT id,review_id,path,github_viewed,sync_error FROM review_files").all(),
-    ).toEqual([
-      { id: 42, review_id: "local", path: "file.ts", github_viewed: 1, sync_error: "Offline" },
-    ]);
     expect(
       storage.db
         .query(
@@ -103,10 +98,10 @@ describe("reviewPersistence", () => {
   });
 
   test("a rejected alias redirect rolls back the entire identity merge", async () => {
-    // Given linkable identities and a file flag owned by the PR
+    // Given linkable identities and a read receipt owned by the PR
     seedLink();
     storage.db
-      .exec(`INSERT INTO review_files (id,review_id,path,github_viewed) VALUES (42,'remote','file.ts',1);
+      .exec(`INSERT INTO review_comment_reads (id,review_id,receipt_key,position) VALUES (42,'remote','inline:1',0);
       CREATE TRIGGER reject_redirect BEFORE UPDATE ON review_aliases BEGIN SELECT RAISE(ABORT,'alias rejected'); END;`);
 
     // When linking fails at the alias redirect after moving dependent entities
@@ -118,7 +113,7 @@ describe("reviewPersistence", () => {
       pr: "example/repo/1",
       closed: false,
     });
-    expect(storage.db.query("SELECT id,review_id FROM review_files").all()).toEqual([
+    expect(storage.db.query("SELECT id,review_id FROM review_comment_reads").all()).toEqual([
       { id: 42, review_id: "remote" },
     ]);
   });
@@ -141,8 +136,7 @@ describe("reviewPersistence", () => {
       changes: [],
       prHeads: ["shared"],
     });
-    storage.db.exec(`INSERT INTO review_aliases VALUES ('example/repo/1','remote');
-      UPDATE reviews SET viewed_sync_head='shared',viewed_sync_base='base' WHERE id='remote';`);
+    storage.db.exec("INSERT INTO review_aliases VALUES ('example/repo/1','remote');");
   }
 });
 

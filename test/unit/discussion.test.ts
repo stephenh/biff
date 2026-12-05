@@ -77,19 +77,7 @@ describe("discussion", () => {
     if (path === "user") return JSON.stringify({ login: "reviewer" });
     if (path === "graphql") {
       const query = args.find((arg) => arg.startsWith("query="))!;
-      // Viewed sync reads GitHub's Viewed flags, which start unviewed, and may then mark files.
-      if (query.includes("viewerViewedState"))
-        return JSON.stringify([
-          {
-            data: {
-              repository: {
-                pullRequest: {
-                  files: { nodes: [{ path: "file.ts", viewerViewedState: "UNVIEWED" }] },
-                },
-              },
-            },
-          },
-        ]);
+      // Saving PR progress may mark files viewed.
       if (query.includes("FileAsViewed")) return JSON.stringify({ data: {} });
       if (query.includes("reviewThreads("))
         return JSON.stringify([

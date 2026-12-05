@@ -1,6 +1,5 @@
 import { AgentSessions } from "./agentSessions";
 import type { GitHub } from "./github";
-import { GitHubViewedSync } from "./githubViewedSync";
 import { Inbox } from "./inbox";
 import { LocalPrLinks } from "./localPrLinks";
 import { PullRequestReads } from "./pullRequestReads";
@@ -18,7 +17,6 @@ export interface Services {
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
-  githubViewedSync: GitHubViewedSync;
   localPrLinks: LocalPrLinks;
 }
 
@@ -42,16 +40,14 @@ export function createServices(storage: Storage, github: GitHub, viewer: string)
     prReads: new PullRequestReads(storage, github),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github),
-    githubViewedSync: new GitHubViewedSync(storage, github),
     localPrLinks: new LocalPrLinks(storage, workspaces),
   };
 }
 
-/** Start the daemon's background polling: inbox discovery, local PR links, and Viewed sync. */
+/** Start the daemon's background polling: inbox discovery and local PR links. */
 export function startServices(services: Services): void {
   services.inbox.start();
   services.localPrLinks.start();
-  services.githubViewedSync.start();
 }
 
 /**
@@ -65,7 +61,6 @@ export async function stopServices(services: Services): Promise<void> {
   const drained = Promise.allSettled([
     services.inbox.stop(),
     services.localPrLinks.stop(),
-    services.githubViewedSync.stop(),
     services.prReads.drain(),
     settleReviewReconciliations(services.storage),
   ]);

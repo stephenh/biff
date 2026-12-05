@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import type { LocalReview } from "../shared/types";
 import type { Storage } from "./storage";
 import { mergeLogicalHunks } from "./logicalHunks";
-import { mergeViewedSync } from "./viewedFiles";
 import { invalidateReconciliations } from "./reconciliation";
 import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
 import type { PullEvent } from "../shared/inbox";
@@ -429,7 +428,7 @@ function discoverLinks(storage: Storage): void {
  * Move dependent entities before deleting the PR's review; surviving rows retain their IDs.
  *
  * Only duplicate domain keys collapse. A remote candidate has no JJ changes, so its commit roles,
- * read receipts, draft state, threads, and file flags are the children that need transferring.
+ * read receipts, draft state, and threads are the children that need transferring.
  */
 function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
@@ -496,7 +495,6 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   // Segment IDs are globally unique, so time moves without deduplication.
   db.query("UPDATE review_active_time SET review_id=? WHERE review_id=?").run(to, from);
   mergeLogicalHunks(db, from, to);
-  mergeViewedSync(db, from, to);
   db.query("UPDATE review_aliases SET review_id=? WHERE review_id=?").run(to, from);
   db.query("UPDATE local_reviews SET review_id=? WHERE review_id=?").run(to, from);
   db.query("UPDATE agent_sessions SET review_id=? WHERE review_id=?").run(to, from);

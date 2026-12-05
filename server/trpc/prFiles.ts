@@ -3,10 +3,8 @@ import { procedure } from "./init";
 import { PullRequestRef } from "./refs";
 import { PathOrRevision } from "./schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
-import type { ViewedFiles } from "../../shared/types";
-import { reviewAlias } from "../../shared/reviewAlias";
 
-/** Procedures for one GitHub PR's files and Viewed flags. */
+/** Procedures for one GitHub PR's files. */
 export const prFileProcedures = {
   /** Both versions of one file in the comparison. `single` compares one commit with its parent. */
   contents: procedure
@@ -30,26 +28,5 @@ export const prFileProcedures = {
         input.oldPath,
         input.single === true,
       );
-    }),
-
-  /** GitHub's Viewed flags, with the background sync's progress and failures once it has prepared this PR. */
-  viewed: procedure
-    .input(type({ pr: PullRequestRef }))
-    .query(async (options): Promise<ViewedFiles> => {
-      const input = options.input;
-      return (
-        options.ctx.services.githubViewedSync.status(reviewAlias(input.pr)) ??
-        (await options.ctx.services.github.viewedFiles(input.pr.repo, String(input.pr.number)))
-      );
-    }),
-
-  /** Retry syncing Viewed flags to GitHub, then answer the sync's status. */
-  retryViewedSync: procedure
-    .input(type({ pr: PullRequestRef }))
-    .mutation(async (options): Promise<ViewedFiles | undefined> => {
-      const sync = options.ctx.services.githubViewedSync;
-      const alias = reviewAlias(options.input.pr);
-      await sync.retry(alias);
-      return sync.status(alias);
     }),
 };

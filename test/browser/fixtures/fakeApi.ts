@@ -301,8 +301,6 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       errors: [],
     }),
     "pr.contents": () => noSource(),
-    "pr.viewed": () => ({ files: {} }),
-    "pr.retryViewedSync": () => ({ files: {} }),
     "workspaces.contents": () => noSource(),
     "pr.review": (input) =>
       prReviewFixture({

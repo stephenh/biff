@@ -17,8 +17,7 @@ import { parsePrAlias } from "../shared/reviewAlias";
 /**
  * Classify a complete PR diff, then record its hunks as the latest PR hunks.
  *
- * Classification belongs to canonical hunks. Remote Viewed flags are observed separately, after
- * this succeeds; neither a partial diff nor an outdated fetch can establish current presence.
+ * Neither a partial diff nor an outdated fetch can establish current presence.
  * Returns false when the diff is incomplete, the PR moved, or a newer reconciliation superseded the token.
  */
 export async function recordPrHunks(
