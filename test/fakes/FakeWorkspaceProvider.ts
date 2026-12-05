@@ -11,7 +11,7 @@ export interface FileChange {
   after?: string;
 }
 
-/** A working copy as the fake holds it: one bookmark with one commit above its base. */
+/** A working copy as the fake holds it: one bookmark with a commit above its base, and maybe a parent. */
 export interface FakeWorkingCopy {
   workspace: WorkingCopy;
   bookmark: string;
@@ -23,6 +23,8 @@ export interface FakeWorkingCopy {
   files: Record<string, FileChange>;
   /** The diff from `base` to `selected`, derived from `files` unless a test wrote its own. */
   patch: string;
+  /** The commit below `selected`, with its own change. A review names it `@-`. */
+  parent?: { revision: Revision; files: Record<string, FileChange>; patch: string };
 }
 
 /** `FakeWorkspaceProvider.save`'s options: the files, and any field a test cares about. */
@@ -35,6 +37,8 @@ export interface FakeWorkingCopyOptions {
   description?: string;
   /** A hand-written patch, for shapes `files` can't express, such as a rename. */
   patch?: string;
+  /** A commit below the change. `files` is what its own change edits, and `@-` reviews it. */
+  parent?: { files: Record<string, FileChange>; description?: string };
 }
 
 /**
@@ -98,22 +102,39 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
       ),
       files: options.files,
       patch: options.patch ?? gitPatch(options.files),
+      ...(options.parent && {
+        parent: {
+          revision: revision(
+            generation.toString(16).padStart(8, "0") + "b".repeat(32),
+            "m".repeat(32),
+            options.parent.description ?? "Parent change",
+          ),
+          files: options.parent.files,
+          patch: gitPatch(options.parent.files),
+        },
+      }),
     };
     this.workingCopies.set(options.id, copy);
     return copy;
   }
 
-  /** One revision's review. The fake has one commit, which a test names as `@`, by commit ID or by change ID. */
+  /**
+   * One revision's review: the change as `@`, or its parent as `@-`, each by commit or change ID too.
+   */
   async review(workspace: WorkingCopy, selector: string): Promise<LocalReview> {
     const copy = this.find(workspace);
-    if (!["@", copy.selected.commit_id, copy.selected.change_id].includes(selector))
-      throw new Error(`Revision not found: ${selector}`);
-    return {
-      workspace: copy.workspace,
-      revisions: [copy.selected],
-      selected: copy.selected,
-      patch: copy.patch,
-    };
+    const parent = copy.parent;
+    const revisions = parent ? [copy.selected, parent.revision] : [copy.selected];
+    if (["@", copy.selected.commit_id, copy.selected.change_id].includes(selector))
+      return { workspace: copy.workspace, revisions, selected: copy.selected, patch: copy.patch };
+    if (parent && ["@-", parent.revision.commit_id, parent.revision.change_id].includes(selector))
+      return {
+        workspace: copy.workspace,
+        revisions,
+        selected: parent.revision,
+        patch: parent.patch,
+      };
+    throw new Error(`Revision not found: ${selector}`);
   }
 
   /** The bookmark's changes since its base. The fake has one commit, so this is that commit's diff. */
@@ -148,8 +169,14 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   async contents(workspace: WorkingCopy, commit: string, path: string): Promise<SnapshotContents> {
     for (const fault of this.faults) if (fault.path === path) await fault.before();
     const copy = this.find(workspace);
-    if (commit !== copy.selected.commit_id) throw new Error(`Revision not found: ${commit}`);
-    const file = copy.files[path];
+    const files =
+      commit === copy.selected.commit_id
+        ? copy.files
+        : commit === copy.parent?.revision.commit_id
+          ? copy.parent.files
+          : undefined;
+    if (!files) throw new Error(`Revision not found: ${commit}`);
+    const file = files[path];
     if (!file) throw new Error(`File not found in this change: ${path}`);
     return {
       oldFile: { name: path, contents: file.before ?? "" },
