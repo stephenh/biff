@@ -439,6 +439,25 @@ export function publishDiscussion(
   return result;
 }
 
+/** A new message for a thread; `sequence` orders it among the thread's messages. */
+export function newMessage(
+  author: "user" | "agent",
+  body: string,
+  sequence: number,
+): ReviewMessage {
+  return { id: crypto.randomUUID(), author, body, createdAt: new Date().toISOString(), sequence };
+}
+
+/** The sequence after every message in the thread and the reader's last human change. */
+export function nextSequence(thread: ReviewThread): number {
+  return Math.max(thread.humanSequence, ...thread.messages.map((message) => message.sequence)) + 1;
+}
+
+/** Add read receipts to a discussion, keeping each key once. */
+export function markRead(discussion: Pick<Discussion, "commentReads">, keys: string[]): void {
+  discussion.commentReads = [...new Set([...(discussion.commentReads ?? []), ...keys])];
+}
+
 /**
  * The local thread holding a GitHub inline thread in this review, found by its root comment's ID.
  *

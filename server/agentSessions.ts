@@ -1,4 +1,5 @@
 import {
+  markRead,
   subscribeDiscussion,
   readReviewDiscussion,
   updateReviewDiscussion,
@@ -122,9 +123,7 @@ export class AgentSessions {
       review.updatedAt = new Date().toISOString();
       await updateReviewDiscussion(this.storage, review.reviewId, (discussion) => {
         mergeThreadEdits(discussion.threads, review.threads, before);
-        discussion.commentReads = [
-          ...new Set([...(discussion.commentReads ?? []), ...(review.commentReads ?? [])]),
-        ];
+        markRead(discussion, review.commentReads ?? []);
       });
       if (!review.finished) await this.syncDiscussion(review, review.threads);
       saveAgentSession(this.storage.db, review);
@@ -290,22 +289,6 @@ function sameReview(previous: LocalReview, current: LocalReview): boolean {
     (previous.progressScope ?? previous.selected.change_id) ===
       (current.progressScope ?? current.selected.change_id)
   );
-}
-
-/** Retain stable message IDs and sequence numbers for reconnects and replies. */
-export function appendMessage(
-  review: ReviewSession,
-  thread: ReviewThread,
-  author: "user" | "agent",
-  body: string,
-) {
-  thread.messages.push({
-    id: crypto.randomUUID(),
-    author,
-    body,
-    createdAt: new Date().toISOString(),
-    sequence: review.sequence,
-  });
 }
 
 /** Merge only the caller's edits so a concurrent local comment cannot be overwritten by an agent reply. */
