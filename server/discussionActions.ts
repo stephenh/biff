@@ -1,6 +1,7 @@
 import type { Discussion, ReviewThread } from "../shared/discussion";
 import type { Storage } from "./storage";
 import {
+  hasSubmittedMessage,
   newMessage,
   nextSequence,
   readDiscussion,
@@ -32,6 +33,8 @@ export interface NewThread {
   commitId: string;
   baseCommitId?: string;
   body: string;
+  /** Makes a retry after a lost response return the saved thread instead of creating another. */
+  submissionId?: string;
 }
 
 /**
@@ -47,6 +50,11 @@ export async function createThread(
   input: NewThread,
 ): Promise<Discussion> {
   const { path, side, line, commitId } = input;
+  // Recognize a retry before checking the anchor: the PR may have moved on since the first attempt saved it.
+  if (input.submissionId !== undefined) {
+    const saved = await readDiscussion(storage, source.alias);
+    if (hasSubmittedMessage(saved.threads, input.submissionId)) return saved;
+  }
   if ("repo" in source && input.baseCommitId === undefined)
     throw new Error("Invalid comment text or anchor");
   const baseCommitId = input.baseCommitId;
@@ -96,11 +104,13 @@ export async function createThread(
       fileHash: fileHash(contents),
       excerpt: commentExcerpt(contents, side, line, endLine),
     },
-    messages: [newMessage("user", input.body, 1)],
+    messages: [newMessage("user", input.body, 1, input.submissionId)],
     ...(hunk ? { hunk } : {}),
   };
   return updateDiscussion(storage, source.alias, (discussion) => {
-    discussion.threads.push(thread);
+    // Two copies of one submission can both pass the check above; the second finds the first here.
+    if (!hasSubmittedMessage(discussion.threads, input.submissionId))
+      discussion.threads.push(thread);
   });
 }
 
@@ -121,15 +131,17 @@ export async function publishLocalThread(
   );
 }
 
-/** Add the reader's reply to a local thread, which reopens it. */
+/** Add the reader's reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
 export function replyToThread(
   storage: Storage,
   alias: string,
   threadId: string,
   body: string,
+  submissionId?: string,
 ): Promise<Discussion> {
-  return updateThread(storage, alias, threadId, (thread) => {
-    const message = newMessage("user", body, nextSequence(thread));
+  return updateThread(storage, alias, threadId, (thread, discussion) => {
+    if (hasSubmittedMessage(discussion.threads, submissionId, threadId)) return;
+    const message = newMessage("user", body, nextSequence(thread), submissionId);
     thread.messages.push(message);
     thread.humanSequence = message.sequence;
     thread.resolved = false;

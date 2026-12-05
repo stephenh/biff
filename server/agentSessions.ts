@@ -107,18 +107,26 @@ export class AgentSessions {
     });
   }
 
-  /** Atomically persist before waking browser streams or waiting agents. */
+  /**
+   * Atomically persist before waking browser streams or waiting agents.
+   *
+   * `change` returns `false` when there is nothing to do, such as a retried append that already
+   * saved. Then nothing is saved, no sequence advances, and nobody wakes.
+   */
   async update(
     id: string,
     human: boolean,
-    change: (review: ReviewSession) => void | Promise<void>,
+    change: (review: ReviewSession) => void | false | Promise<void | false>,
   ): Promise<ReviewSession> {
     return this.storage.serialize(`agent_session:${id}`, async () => {
       const review = await this.read(id);
       if (!review.finished) await this.syncDiscussion(review);
       const before = structuredClone(review.threads);
       review.sequence++;
-      await change(review);
+      if ((await change(review)) === false) {
+        review.sequence--;
+        return review;
+      }
       if (human) review.humanSequence = review.sequence;
       review.updatedAt = new Date().toISOString();
       await updateReviewDiscussion(this.storage, review.reviewId, (discussion) => {

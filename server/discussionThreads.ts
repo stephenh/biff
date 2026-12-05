@@ -431,13 +431,42 @@ export function publishDiscussion(
   return result;
 }
 
-/** A new message for a thread; `sequence` orders it among the thread's messages. */
+/**
+ * A new message for a thread; `sequence` orders it among the thread's messages.
+ *
+ * A client that may retry the append supplies its submission ID as the message's `id`.
+ */
 export function newMessage(
   author: "user" | "agent",
   body: string,
   sequence: number,
+  id: string = crypto.randomUUID(),
 ): ReviewMessage {
-  return { id: crypto.randomUUID(), author, body, createdAt: new Date().toISOString(), sequence };
+  return { id, author, body, createdAt: new Date().toISOString(), sequence };
+}
+
+/**
+ * Whether a retried append already saved its message, found by the submission ID used as the message's ID.
+ *
+ * GitHub publication recovers a lost response the same way: the client's ID is stored with what it
+ * created, so a retry finds the earlier success instead of appending again. A reply names its
+ * `threadId`; a new thread has no ID yet, so the match must be some thread's first message.
+ * An ID that already names a different message is rejected rather than treated as a retry.
+ */
+export function hasSubmittedMessage(
+  threads: ReviewThread[],
+  submissionId: string | undefined,
+  threadId?: string,
+): boolean {
+  if (submissionId === undefined) return false;
+  const thread = threads.find((entry) =>
+    entry.messages.some((message) => message.id === submissionId),
+  );
+  if (!thread) return false;
+  const same =
+    threadId === undefined ? thread.messages[0].id === submissionId : thread.id === threadId;
+  if (!same) throw new Error("This submission ID belongs to another comment.");
+  return true;
 }
 
 /** The sequence after every message in the thread and the reader's last human change. */

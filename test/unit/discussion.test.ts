@@ -1074,6 +1074,149 @@ describe("discussion", () => {
     });
   });
 
+  test("a retried local comment with its submission ID saves one thread", async () => {
+    // Given a local comment whose response was lost
+    const submissionId = "20000000-0000-4000-8000-000000000001";
+    const input = {
+      review: local,
+      path: "file.ts",
+      line: 1,
+      side: "RIGHT" as const,
+      commitId: snapshot.selected.commit_id,
+      baseCommitId: snapshot.base!.commit_id,
+      body: "Saved once",
+      submissionId,
+    };
+    await client().review.createThread.mutate(input);
+
+    // When the browser retries it with the same submission ID
+    const retried = await client().review.createThread.mutate(input);
+
+    // Then the discussion holds one thread, whose message carries that ID
+    expect(retried.threads.map((thread) => thread.messages.map((message) => message.id))).toEqual([
+      [submissionId],
+    ]);
+  });
+
+  test("a retried PR comment is recognized after the PR moves on", async () => {
+    // Given a saved comment on the PR's current comparison
+    await client().pr.review.query({ pr });
+    const input = {
+      review: pr,
+      path: "file.ts",
+      line: 1,
+      side: "RIGHT" as const,
+      commitId: remoteHead,
+      baseCommitId: remoteBase,
+      body: "Saved before the push",
+      submissionId: "20000000-0000-4000-8000-000000000002",
+    };
+    await client().review.createThread.mutate(input);
+    // And a push that moves the PR's head
+    remoteHead = "f".repeat(40);
+
+    // When the browser retries the comment
+    const retried = await client().review.createThread.mutate(input);
+
+    // Then the retry returns the saved thread instead of rejecting the old comparison
+    expect(retried.threads.map((thread) => thread.messages[0].body)).toEqual([
+      "Saved before the push",
+    ]);
+  });
+
+  test("a retried local reply with its submission ID adds one message", async () => {
+    // Given a reply whose response was lost
+    const discussion = await comment();
+    const reply = {
+      review: local,
+      threadId: discussion.threads[0].id,
+      body: "Replied once",
+      submissionId: "20000000-0000-4000-8000-000000000003",
+    };
+    await client().review.replyToThread.mutate(reply);
+
+    // When the browser retries it
+    const retried = await client().review.replyToThread.mutate(reply);
+
+    // Then the thread holds the comment and one reply
+    expect(retried.threads[0].messages.map((message) => message.body)).toEqual([
+      "Please explain these values.",
+      "Replied once",
+    ]);
+  });
+
+  test("a submission ID that names another comment is rejected", async () => {
+    // Given two threads, the first started with a known submission ID
+    const submissionId = "20000000-0000-4000-8000-000000000004";
+    await client().review.createThread.mutate({
+      review: local,
+      path: "file.ts",
+      line: 1,
+      side: "RIGHT",
+      commitId: snapshot.selected.commit_id,
+      baseCommitId: snapshot.base!.commit_id,
+      body: "First thread",
+      submissionId,
+    });
+    const second = await comment();
+
+    // When a reply to the second thread reuses that ID
+    const reply = client().review.replyToThread.mutate({
+      review: local,
+      threadId: second.threads[1].id,
+      body: "Not a retry",
+      submissionId,
+    });
+
+    // Then it is rejected rather than treated as already saved
+    await expect(reply).rejects.toThrow("This submission ID belongs to another comment.");
+  });
+
+  test("a retried agent-session comment saves one thread", async () => {
+    // Given an agent review and a comment whose response was lost
+    const session = await client().agentReview.start.mutate({
+      path: directory,
+      bookmark: "feature",
+      agentSession: "retry-agent",
+    });
+    const input = {
+      id: session.id,
+      path: "file.ts",
+      line: 1,
+      side: "RIGHT" as const,
+      commitId: session.snapshot.selected.commit_id,
+      baseCommitId: session.snapshot.base?.commit_id,
+      body: "Saved once",
+      submissionId: "20000000-0000-4000-8000-000000000005",
+    };
+    await client().agentReview.createThread.mutate(input);
+
+    // When the browser retries it
+    const retried = await client().agentReview.createThread.mutate(input);
+
+    // Then the session holds one thread
+    expect(retried.threads.map((thread) => thread.messages[0].body)).toEqual(["Saved once"]);
+  });
+
+  test("a retried agent reply adds no message and wakes nobody", async () => {
+    // Given an agent's reply whose response was lost
+    const session = await publishedSession();
+    const reply = {
+      id: session.id,
+      threadId: session.threads[0].id,
+      body: "Agent replied once",
+      author: "agent" as const,
+      submissionId: "20000000-0000-4000-8000-000000000006",
+    };
+    const first = await client().agentReview.reply.mutate(reply);
+
+    // When the agent retries it
+    const retried = await client().agentReview.reply.mutate(reply);
+
+    // Then the session is unchanged, including its delivery sequence
+    expect(retried).toEqual(first);
+  });
+
   /** Set up a real shared discussion and publication before exercising either route. */
   async function publishedSession(): Promise<ReviewSession> {
     const discussion = await comment();
