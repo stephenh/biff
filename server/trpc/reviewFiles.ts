@@ -1,23 +1,37 @@
 import { TRPCError } from "@trpc/server";
 import { type } from "arktype";
 import { retryReviewReconciliation, reviewReconciliation } from "../reviewReconciliation";
-import { symbolRequest, symbolSource } from "../symbolApi";
+import type { SymbolSource } from "../symbolIndexes";
 import { procedure } from "./init";
 import { DurableReviewRef, requestAlias, ReviewRef } from "./refs";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
 
 /**
- * The comparison to index and its changed files. `retry` restarts a failed index.
+ * A repository-relative source path.
  *
- * Only the shape is checked here; `symbolRequest` validates revisions and paths with its own messages.
+ * The parser builds its temporary paths from basenames, but a path must still never climb out of the repository.
+ */
+const SourcePath = type("0 < string <= 4096").narrow(
+  (path, ctx) =>
+    (!path.startsWith("/") && !path.split("/").includes("..") && !/[\0\r\n]/.test(path)) ||
+    ctx.mustBe("a repository-relative path"),
+);
+
+/**
+ * The immutable comparison to index and its changed files. `retry` restarts a failed index.
+ *
+ * Revisions are commit SHAs, or a Git working-tree capture, never a branch name that could move.
+ * Browsers name files only; the server reads their source itself.
  */
 const SymbolQuery = type({
-  head: "string",
-  "base?": "string",
+  head: type(/^(?:[a-f0-9]{40,64}|worktree:[^\s]{1,200})$/).describe(
+    "a commit SHA or worktree capture",
+  ),
+  "base?": type(/^[a-f0-9]{40,64}$/).describe("a commit SHA"),
   "single?": "boolean",
   "retry?": "boolean",
-  files: type({ path: "string", oldPath: "string" }).array().atMostLength(5000),
+  files: type({ "+": "delete", path: SourcePath, oldPath: SourcePath }).array().atMostLength(5000),
 });
 
 /** Procedures that prepare a review's files, for PRs and local reviews alike. */
@@ -66,25 +80,42 @@ export const reviewFileProcedures = {
       const review = input.review;
       const symbols = options.ctx.services.symbols;
       const alias = await requestAlias(options.ctx, review);
-      const query = symbolRequest(input);
+      const retry = input.retry === true;
       if (!("repo" in review)) {
         const workspace = review.workspace;
         return symbols.read(
-          symbolSource(alias, query, (file) =>
-            options.ctx.services.workspaces.contents(workspace, query.head, file.path, query.base),
+          symbolSource(alias, input, (file) =>
+            options.ctx.services.workspaces.contents(workspace, input.head, file.path, input.base),
           ),
-          query.retry,
+          retry,
         );
       }
-      const base = query.base;
-      if (!base || !/^[a-f0-9]{40}$/.test(query.head) || !/^[a-f0-9]{40}$/.test(base))
+      const base = input.base;
+      if (!base || !/^[a-f0-9]{40}$/.test(input.head) || !/^[a-f0-9]{40}$/.test(base))
         throw new Error("Invalid PR symbol comparison");
       const github = options.ctx.services.github;
       return symbols.read(
-        symbolSource(alias, query, (file) =>
-          github.contents(review.repo, query.head, base, file.path, file.oldPath, query.single),
+        symbolSource(alias, input, (file) =>
+          github.contents(
+            review.repo,
+            input.head,
+            base,
+            file.path,
+            file.oldPath,
+            input.single === true,
+          ),
         ),
-        query.retry,
+        retry,
       );
     }),
 };
+
+/** The index job for one comparison. Its revision names the exact head, base, and single-commit choice. */
+function symbolSource(
+  alias: string,
+  query: typeof SymbolQuery.infer,
+  load: SymbolSource["load"],
+): SymbolSource {
+  const revision = JSON.stringify([query.head, query.base ?? null, query.single === true]);
+  return { alias, revision, files: query.files, load };
+}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { outlineSymbols, SymbolIndexes, type SymbolSource } from "../../server/symbolIndexes";
 import { Storage } from "../../server/storage";
-import { symbolRequest } from "../../server/symbolApi";
+import { createCaller } from "../../server/trpc/router";
 import { symbolWords } from "../../shared/symbols";
 import { symbolLookup } from "../../src/diffSymbols";
 import { findSymbols } from "../../src/SymbolPicker";
@@ -181,13 +181,16 @@ describe("symbolIndexes", () => {
     expect(storage.db.query("SELECT * FROM symbol_indexes").all()).toEqual([]);
   });
 
-  it("rejects mutable revision names", () => {
+  it("rejects mutable revision names", async () => {
     // Given a request with a branch name rather than the displayed commit
-    // When its manifest is parsed
+    // When its manifest is submitted
+    const request = createCaller(testServices(storage)).review.symbols({
+      review: { repo: "example/repo", number: 1 },
+      head: "main",
+      files: [],
+    });
     // Then no index can silently track a moving branch
-    expect(() => symbolRequest({ head: "main", files: [] })).toThrow(
-      "Invalid symbol head revision",
-    );
+    await expect(request).rejects.toThrow("head must be a commit SHA or worktree capture");
   });
 
   it("matches whole Unicode identifiers in comments and strings", () => {
@@ -253,16 +256,16 @@ describe("symbolIndexes", () => {
     }
   });
 
-  it("does not interpret source paths as filesystem escapes", () => {
+  it("does not interpret source paths as filesystem escapes", async () => {
     // Given an otherwise valid immutable comparison
     // When a path outside its repository is supplied
+    const request = createCaller(testServices(storage)).review.symbols({
+      review: { repo: "example/repo", number: 1 },
+      head: "a".repeat(40),
+      files: [{ path: "../secret.ts", oldPath: "file.ts" }],
+    });
     // Then it is rejected before source reads or parser execution
-    expect(() =>
-      symbolRequest({
-        head: "a".repeat(40),
-        files: [{ path: "../secret.ts", oldPath: "file.ts" }],
-      }),
-    ).toThrow("Invalid symbol source path");
+    await expect(request).rejects.toThrow("files[0].path must be a repository-relative path");
   });
 
   it("handles files without a supported declaration grammar as complete empty indexes", async () => {

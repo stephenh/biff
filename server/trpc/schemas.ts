@@ -31,13 +31,28 @@ export const HunkComparison = type.declare<HunkComparisonValue>().type({
   base: /^(?:[a-f0-9]{40,64})?$/,
 });
 
-/** One browser-recorded stretch of active reading; server/activeTime.ts checks the time range itself. */
-export const ActiveTimeSegment = type.declare<ActiveTimeSegmentValue>().type({
-  id: /^[\w-]{1,64}$/,
-  head: type(/^[\w-]{1,100}$/).or("null"),
-  startedAt: "number.safe",
-  endedAt: "number.safe",
-});
+/** The longest stretch one segment may cover, so a tab left open overnight cannot record a day. */
+const maxActiveTimeSegmentMs = 12 * 60 * 60 * 1000;
+
+/** Browsers on other machines may run slightly ahead of the daemon's clock. */
+const maxClockLeadMs = 5 * 60 * 1000;
+
+/** One browser-recorded stretch of active reading, in epoch milliseconds, ending no later than now. */
+export const ActiveTimeSegment = type
+  .declare<ActiveTimeSegmentValue>()
+  .type({
+    id: /^[\w-]{1,64}$/,
+    head: type(/^[\w-]{1,100}$/).or("null"),
+    startedAt: "number.integer > 0",
+    endedAt: "number.integer > 0",
+  })
+  .narrow(
+    (segment, ctx) =>
+      (segment.endedAt >= segment.startedAt &&
+        segment.endedAt - segment.startedAt <= maxActiveTimeSegmentMs &&
+        segment.endedAt <= Date.now() + maxClockLeadMs) ||
+      ctx.reject({ message: "Invalid active time range" }),
+  );
 
 /** Comment and anchor text: present, not only whitespace, and within GitHub's limit. */
 export const CommentText = type("string.nonblank").and("string <= 65000");
@@ -78,5 +93,5 @@ export const SubmissionId = {
   ),
 } as const;
 
-/** A repository-relative path or revision the browser names; `symbolRequest` and the services check their exact forms. */
+/** A repository-relative path or revision the browser names; the services check their exact forms. */
 export const PathOrRevision = type("string.nonblank").and("string <= 65000");

@@ -7,7 +7,7 @@ import {
   commentReadKey,
   isAutoReadAuthor,
 } from "../../shared/commentActivity";
-import { autoReadComments } from "../../server/commentReadsApi";
+import { autoReadComments } from "../../server/autoReadComments";
 import { Storage } from "../../server/storage";
 import type { Conversation } from "../../shared/types";
 import { GitHub } from "../../server/github";

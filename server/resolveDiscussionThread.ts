@@ -1,13 +1,13 @@
 import type { ReviewThread, Discussion } from "../shared/discussion";
 import type { GitHub } from "./github";
-import { receiptSnapshot } from "./commentReadsApi";
 import { parsePrAlias } from "../shared/reviewAlias";
 import { markRead } from "./discussionThreads";
 
 interface Resolution {
   resolved: boolean;
   author: "user" | "agent";
-  keys?: unknown;
+  /** The read keys of the messages the reader saw, which procedures validate with `ReadKeys`. */
+  keys?: string[];
 }
 
 /**
@@ -41,4 +41,14 @@ export async function resolveDiscussionThread(
 
   thread.resolved = action.resolved;
   if (action.author === "user" && action.resolved) markRead(discussion, keys);
+}
+
+/**
+ * Limit acknowledgement to the displayed message snapshot; late replies stay unread.
+ *
+ * A caller that sends no keys acknowledges every message available now. A displayed message may
+ * have been deleted before the request arrived; its receipt is harmless.
+ */
+export function receiptSnapshot(keys: string[] | undefined, available: string[]): string[] {
+  return keys === undefined ? available : [...new Set(keys)];
 }

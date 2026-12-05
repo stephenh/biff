@@ -9,7 +9,7 @@ import type {
   ReviewSubmission,
 } from "../../shared/types";
 import { changeMessage } from "../changeDiscussionMessage";
-import { receiptSnapshot } from "../commentReadsApi";
+import { receiptSnapshot } from "../resolveDiscussionThread";
 import { markRead, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";

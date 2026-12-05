@@ -11,7 +11,7 @@ import type { ThreadSync } from "./threadSync";
 import { PrActivity } from "./prActivity";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import { registerReviewChanges, observeReviewChanges, reviewChangesStatus } from "./reviewChanges";
-import { autoReadComments } from "./commentReadsApi";
+import { autoReadComments } from "./autoReadComments";
 import { conversationActivity } from "../shared/commentActivity";
 import { reconcileFollowUpThreads } from "./followUps";
 import { invalidateSinceReview } from "./sinceReview";
