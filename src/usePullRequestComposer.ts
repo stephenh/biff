@@ -132,12 +132,7 @@ export function usePullRequestComposer(options: {
     const line = { ...active.line };
     const savedComment =
       thread?.draftIndex === undefined ? undefined : draftState.draft.comments[thread.draftIndex];
-    let submission = submissions.current.get(key);
-    if (!submission || submission.entry !== entry || submission.body !== text) {
-      submission = { entry, body: text, id: crypto.randomUUID() };
-      submissions.current.set(key, submission);
-    }
-    const requestId = submission.id;
+    const requestId = submissionFor(key, entry, text);
     const reviewComment = {
       ...savedComment,
       ...line,
@@ -189,9 +184,19 @@ export function usePullRequestComposer(options: {
   /** Save a PR-side note to the same durable local discussion without a GitHub write. */
   async function saveLocalComment() {
     if (!active || !body.trim()) return;
-    await options.local.create(active, body);
+    await options.local.create(active, body, submissionFor(`local:${bodyKey}`, bodyEntry, body));
     clearComposer();
     setActive(undefined);
+  }
+
+  /** Keep one submission ID per composed text, so Retry or a second click cannot post it twice. */
+  function submissionFor(key: string, entry: ComposerBody | undefined, text: string): string {
+    let submission = submissions.current.get(key);
+    if (!submission || submission.entry !== entry || submission.body !== text) {
+      submission = { entry, body: text, id: crypto.randomUUID() };
+      submissions.current.set(key, submission);
+    }
+    return submission.id;
   }
 
   /** Remove saved text so reopening a review draft reads its latest saved body. */

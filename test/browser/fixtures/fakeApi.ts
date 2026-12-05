@@ -82,6 +82,13 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     return state.discussion;
   }
 
+  /** Whether a message with this submission ID was already saved. */
+  function hasMessage(submissionId: string): boolean {
+    return state.discussion.threads.some((thread) =>
+      thread.messages.some((message) => message.id === submissionId),
+    );
+  }
+
   return {
     "pr.stack": () => null,
     "pr.failedChecks": () => [],
@@ -145,7 +152,9 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "review.discussion": () => state.discussion,
     // No live updates unless a spec sends some; the browser reconnects after each answer, as it would to a restarted server.
     "review.discussionUpdates": () => [],
+    // Like the server, a repeated submission ID returns what its first attempt saved.
     "review.createThread": (input) => {
+      if (hasMessage(input.submissionId)) return state.discussion;
       const thread: ReviewThread = {
         id: crypto.randomUUID(),
         resolved: false,
@@ -161,7 +170,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         },
         messages: [
           {
-            id: crypto.randomUUID(),
+            id: input.submissionId,
             author: "user",
             body: input.body,
             createdAt: new Date().toISOString(),
@@ -179,9 +188,10 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "review.publishThread": (input) => changeThread(input.threadId, () => {}),
     "review.replyToThread": (input) =>
       changeThread(input.threadId, (thread) => {
+        if (hasMessage(input.submissionId)) return;
         thread.humanSequence = Math.max(...thread.messages.map((message) => message.sequence)) + 1;
         thread.messages.push({
-          id: crypto.randomUUID(),
+          id: input.submissionId,
           author: "user",
           body: input.body,
           createdAt: new Date().toISOString(),

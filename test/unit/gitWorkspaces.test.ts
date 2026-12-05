@@ -432,6 +432,7 @@ describe("gitWorkspaces", () => {
     const caller = createCaller(services);
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     await caller.agentReview.createThread({
+      submissionId: crypto.randomUUID(),
       id: review.id,
       path: "example.ts",
       side: "RIGHT",
@@ -548,6 +549,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "different content\n");
     // When a comment is submitted against the old diff
     const result = caller.agentReview.createThread({
+      submissionId: crypto.randomUUID(),
       id: review.id,
       path: "example.ts",
       side: "RIGHT",
@@ -621,6 +623,7 @@ describe("gitWorkspaces", () => {
     });
     // When a local comment is saved on its initial work
     const saved = await apiClient(api, "http://localhost").review.createThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: { workspace: workspace.id, id: review.progressScope! },
       path: "new.ts",
       side: "RIGHT",
@@ -703,6 +706,7 @@ describe("gitWorkspaces", () => {
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
     // When the agent comments on line 2, after the final newline
     const created = caller.agentReview.createThread({
+      submissionId: crypto.randomUUID(),
       id: review.id,
       path: "example.ts",
       side: "RIGHT",

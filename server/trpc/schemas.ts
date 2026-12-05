@@ -87,11 +87,13 @@ export const ReadKeys = type("0 < string <= 200").array().atMostLength(10000);
  * It is a lowercase UUID, as `crypto.randomUUID()` makes, because GitHub's hidden publication
  * marker carries it and recovery matches the marker in lowercase.
  */
-export const SubmissionId = {
-  "submissionId?": type(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/).describe(
-    "a lowercase UUID",
-  ),
-} as const;
+const SubmissionUuid = type(
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
+).describe("a lowercase UUID");
+export const SubmissionId = { "submissionId?": SubmissionUuid } as const;
+
+/** The same ID, for appends whose every caller sends one. */
+export const RequiredSubmissionId = { submissionId: SubmissionUuid } as const;
 
 /** A repository-relative path or revision the browser names; the services check their exact forms. */
 export const PathOrRevision = type("string.nonblank").and("string <= 65000");

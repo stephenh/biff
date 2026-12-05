@@ -82,8 +82,16 @@ export function useLocalDiscussion(
     if (result.publicationError) throw new Error(result.publicationError);
   }
 
-  /** Record the exact base and head used by the visible diff. */
-  async function create(selection: CommentSelection, body: string): Promise<void> {
+  /**
+   * Record the exact base and head used by the visible diff.
+   *
+   * `submissionId` stays the same for the same composed text, so a retry after a lost response adds nothing.
+   */
+  async function create(
+    selection: CommentSelection,
+    body: string,
+    submissionId: string,
+  ): Promise<void> {
     const commitId = snapshot.commitId;
     if (!commitId) throw new Error("Open All changes to comment on this review.");
     await mutate((ref) =>
@@ -93,6 +101,7 @@ export function useLocalDiscussion(
         commitId,
         baseCommitId: snapshot.baseCommitId,
         body,
+        submissionId,
       }),
     );
   }
@@ -170,12 +179,17 @@ export function useLocalDiscussion(
   }
 
   /** Reply to the open thread, or start a thread at the open selection. */
-  function save(selection: CommentSelection, body: string): Promise<void> {
+  function save(selection: CommentSelection, body: string, submissionId: string): Promise<void> {
     return thread
       ? mutate((ref) =>
-          trpc.review.replyToThread.mutate({ review: ref, threadId: thread.id, body }),
+          trpc.review.replyToThread.mutate({
+            review: ref,
+            threadId: thread.id,
+            body,
+            submissionId,
+          }),
         )
-      : create(selection, body);
+      : create(selection, body, submissionId);
   }
 
   /** Resolve the open thread, or reopen it when it is already resolved. */
@@ -345,7 +359,7 @@ export function LocalThreadComposer(props: { local: LocalDiscussion }) {
       followUpReview={review}
       publication={{ pr: local.data?.identity.pr, onPublish: local.publish }}
       onClose={local.close}
-      onSave={(body) => local.save(active, body)}
+      onSave={(body, submissionId) => local.save(active, body, submissionId)}
       onResolve={local.toggleResolved}
       onEdit={local.editMessage}
       onDelete={local.deleteMessage}

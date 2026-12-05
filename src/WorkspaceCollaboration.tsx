@@ -174,7 +174,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       outdated={active.commitId !== commitId || active.baseCommitId !== baseCommitId}
       finished={review.finished}
       onClose={() => setActive(undefined)}
-      onSave={async (body) => {
+      onSave={async (body, submissionId) => {
         if (thread)
           await accept(
             trpc.agentReview.reply.mutate({
@@ -182,6 +182,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
               threadId: thread.id,
               body,
               author: "user",
+              submissionId,
             }),
           );
         else
@@ -192,6 +193,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
               commitId: active.commitId,
               baseCommitId: active.baseCommitId,
               body,
+              submissionId,
             }),
           );
       }}

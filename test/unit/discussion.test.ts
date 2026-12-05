@@ -224,6 +224,7 @@ describe("discussion", () => {
   /** Create a local ranged note on an immutable bookmark snapshot. */
   async function comment(): Promise<Discussion> {
     return client().review.createThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: local,
       path: "file.ts",
       line: 1,
@@ -333,6 +334,7 @@ describe("discussion", () => {
 
     // When saving another reply locally
     const result = await client().review.replyToThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: local,
       threadId: discussion.threads[0].id,
       body: "Also consider zero.",
@@ -511,6 +513,7 @@ describe("discussion", () => {
       threadId: discussion.threads[0].id,
     });
     await client().review.replyToThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: local,
       threadId: discussion.threads[0].id,
       body: "A second note.",
@@ -559,6 +562,7 @@ describe("discussion", () => {
     // When another local reply arrives before the remote request finishes
     try {
       await client().review.replyToThread.mutate({
+        submissionId: crypto.randomUUID(),
         review: local,
         threadId: discussion.threads[0].id,
         body: "Keep this new reply local.",
@@ -579,6 +583,7 @@ describe("discussion", () => {
 
     // When saving a PR-side comment locally
     await client().review.createThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: pr,
       path: "file.ts",
       line: 1,
@@ -928,6 +933,7 @@ describe("discussion", () => {
     const keys = thread.messages.map((message) => `local:${message.id}`);
     // And a newer reply in the shared discussion
     await client().review.replyToThread.mutate({
+      submissionId: crypto.randomUUID(),
       review: local,
       threadId: thread.id,
       body: "New reply",

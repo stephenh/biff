@@ -10,7 +10,7 @@ import {
 } from "../discussionActions";
 import { readDiscussion } from "../discussionThreads";
 import { waitForReviewState } from "../reviewReconciliation";
-import { CommentText, ReadKeys, SubmissionId } from "./schemas";
+import { CommentText, ReadKeys, RequiredSubmissionId } from "./schemas";
 import { procedure, type ApiContext } from "./init";
 import { DurableReviewRef, requestAlias } from "./refs";
 import type { Discussion } from "../../shared/discussion";
@@ -57,7 +57,7 @@ export const reviewDiscussionProcedures = {
         commitId: CommentText,
         "baseCommitId?": CommentText,
         body: CommentText,
-        ...SubmissionId,
+        ...RequiredSubmissionId,
       }),
     )
     .mutation(async (options): Promise<Discussion> => {
@@ -95,7 +95,7 @@ export const reviewDiscussionProcedures = {
 
   /** Reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
   replyToThread: procedure
-    .input(ThreadRef.and({ body: CommentText, ...SubmissionId }))
+    .input(ThreadRef.and({ body: CommentText, ...RequiredSubmissionId }))
     .mutation(async (options): Promise<Discussion> => {
       const source = await discussionSource(options.ctx, options.input.review);
       return replyToThread(
