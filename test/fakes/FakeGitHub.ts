@@ -123,6 +123,8 @@ export class FakeGitHub implements GitHubClient {
    * Reading the list of a repository that has none fails, as it does for an unavailable repository.
    */
   users: Record<string, MentionUser[]> = {};
+  /** Screenshots by GitHub's attachment ID. PR descriptions and comments link to them. */
+  attachments: Record<string, { contentType: string; body: string }> = {};
   /** GitHub's clock, which dates review requests and their removal; tests share theirs with the inbox. */
   now: () => number = Date.now;
   /** Reads file text that no PR's `files` holds, for tests backed by a real repository. */
@@ -249,9 +251,11 @@ export class FakeGitHub implements GitHubClient {
     return structuredClone(users);
   }
 
-  /** The fake holds no screenshots; GitHub answers 404. */
-  async attachment(): Promise<Response> {
-    throw new Error("GitHub attachment failed (404)");
+  /** A screenshot from `attachments`. For any other ID, GitHub answers 404. */
+  async attachment(id: string): Promise<Response> {
+    const file = this.attachments[id];
+    if (!file) throw new Error("GitHub attachment failed (404)");
+    return new Response(file.body, { headers: { "content-type": file.contentType } });
   }
 
   /**
