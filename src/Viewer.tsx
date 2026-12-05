@@ -11,7 +11,12 @@ import {
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "./shortcuts";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
-import { viewerShortcuts, progressShortcuts } from "./shortcutDefinitions";
+import {
+  viewerKeyCommand,
+  viewerShortcutList,
+  type ViewerFeatures,
+  type ViewerKeyCommand,
+} from "./viewerKeyCommand";
 import { parseInput } from "./patches";
 import { groupFiles } from "./fileOrder";
 import { VirtualizedFileDiff } from "@pierre/diffs";
@@ -1426,184 +1431,93 @@ export function Viewer(props: ViewerProps) {
     jumpToCode(symbol, origin);
   }
 
+  const features: ViewerFeatures = {
+    review: Boolean(props.review),
+    symbols: Boolean(props.symbolSource),
+    comments: Boolean(props.onOpenComments),
+    historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
+    closable: Boolean(frozen || historical || fileSearchOpen),
+  };
+  const shortcuts = viewerShortcutList(features);
+  // Each command does its own work; viewerKeyCommand decides which one a key press means.
+  const keyCommands: Record<ViewerKeyCommand, (event: KeyboardEvent) => void> = {
+    findSymbol: always(() => {
+      setSearchOpen(false);
+      setSymbolPicker({});
+    }),
+    pickFile: always(() => {
+      setSearchOpen(false);
+      setFilePickerOpen(true);
+    }),
+    searchReview: always(openReviewSearch),
+    closeFollowUps: always(() => setFollowUpsOpen(false)),
+    searchFile: always(openFileSearch),
+    closeFileSearch: always(closeFileSearch),
+    closeReference: always(closeFrozen),
+    freezeLine: once(freezeLine),
+    copyLine: once(() => void yankLine()),
+    flagFollowUp: once(followUpChange),
+    nextFollowUp: once(() => moveFollowUp(1)),
+    previousFollowUp: once(() => moveFollowUp(-1)),
+    completeChange: once(() => completeChange(false)),
+    completeMatching: once(() => completeChange(true)),
+    openFileComments: once(() => setFileCommentsOpen(true)),
+    openLineComments: commentOnFocusedLine,
+    toggleDeletions: once(() => setNearbyOpen((open) => !open)),
+    peekDeletions: once(() => {
+      deletionPress.current = true;
+      setDeletionPeek(true);
+    }),
+    unmodifiedUnavailable: always(() =>
+      setError(
+        "This patch does not include the omitted lines. Open its working-copy or PR review to expand them.",
+      ),
+    ),
+    toggleUnmodified: once(() => {
+      if (!unmodifiedPeek) anchorUnmodified();
+      setUnmodifiedOpen((open) => !open);
+    }),
+    peekUnmodified: once(() => {
+      if (!unmodifiedOpen && !unmodifiedPeek) anchorUnmodified();
+      unmodifiedPress.current = true;
+      setUnmodifiedPeek(true);
+    }),
+    nextChange: always(() => moveChange(1)),
+    previousChange: always(() => moveChange(-1)),
+    nextLine: always(() => moveLine(1)),
+    previousLine: always(() => moveLine(-1)),
+    openHistorical: once(openHistorical),
+    markFileReviewed: once(() => markViewedAndMove(1)),
+    previousFile: always(() => moveFile(-1)),
+    nextFile: always(() => moveFile(1)),
+  };
+
+  // Register again after every render, as the previous 28-dependency effect nearly did. Window
+  // listeners run in registration order, and the shell's go-to sequences also use n and r, so the
+  // viewer stays after listeners that mount or re-register in between.
   useEffect(() => {
-    const shortcuts = [
-      ...viewerShortcuts,
-      ...(props.review ? progressShortcuts : []),
-      ...(props.symbolSource
-        ? [
-            { keys: "Mod+o", description: "Find symbol" },
-            { keys: "Mod+Click", description: "Go to declaration" },
-          ]
-        : []),
-      ...(props.historical && historicalHunkCount > 0
-        ? [{ keys: "H", description: "Open historical hunks for this file" }]
-        : []),
-      ...(props.onOpenComments
-        ? [
-            { keys: "c", description: "Open comments on focused line" },
-            { keys: "C", description: "Open file comments" },
-          ]
-        : []),
-      ...(frozen || historical || fileSearchOpen
-        ? [{ keys: "Escape", description: "Close file search or reference pane" }]
-        : []),
-    ];
     /** Leave native controls and text selection shortcuts alone. */
     function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        filePickerOpen ||
-        fileCommentsOpen ||
-        lineThreadPicker ||
-        symbolPicker
-      )
-        return;
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "o" &&
-        props.symbolSource &&
-        !document.querySelector("[data-comment-overlay], [popover]:popover-open, dialog[open]")
-      ) {
-        event.preventDefault();
-        setSearchOpen(false);
-        setSymbolPicker({});
-        return;
-      }
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "p" &&
-        !document.querySelector("[data-comment-overlay], [popover]:popover-open")
-      ) {
-        event.preventDefault();
-        setSearchOpen(false);
-        setFilePickerOpen(true);
-        return;
-      }
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "f" &&
-        !document.querySelector("[data-comment-overlay]")
-      ) {
-        event.preventDefault();
-        openReviewSearch();
-        return;
-      }
-      if (searchOpen) return;
-      if (followUpsOpen) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setFollowUpsOpen(false);
-        }
-        return;
-      }
-      if (
-        document.querySelector(
-          '[data-comment-overlay], [popover]:popover-open, dialog[open], [role="dialog"]:not([popover])',
-        ) ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
-      )
-        return;
-      if (preparedFile.current !== file && !["h", "l", "L"].includes(event.key)) return;
-      if (!matchesShortcut(event, shortcuts)) return;
-
-      if (event.key === "/") {
-        event.preventDefault();
-        openFileSearch();
-      } else if (event.key === "Escape" && fileSearchOpen) {
-        event.preventDefault();
-        closeFileSearch();
-      } else if (event.key === "Escape" && (frozen || historical)) {
-        event.preventDefault();
-        closeFrozen();
-      } else if (event.key === "f") {
-        event.preventDefault();
-        if (!event.repeat) freezeLine();
-      } else if (event.key === "y") {
-        event.preventDefault();
-        if (!event.repeat) void yankLine();
-      } else if (event.key === "!" && props.review) {
-        event.preventDefault();
-        if (!event.repeat) followUpChange();
-      } else if ((event.key === "N" || event.key === "P") && props.review) {
-        event.preventDefault();
-        if (!event.repeat) moveFollowUp(event.key === "N" ? 1 : -1);
-      } else if (event.key === " " && props.review) {
-        const origin = event.composedPath()[0];
-        if (origin instanceof Element && origin.closest("button")) return;
-        event.preventDefault();
-        if (!event.repeat) completeChange(event.shiftKey);
-      } else if (event.key === "C" && props.onOpenComments) {
-        event.preventDefault();
-        if (!event.repeat) setFileCommentsOpen(true);
-      } else if (event.key === "c" && props.onOpenComments) {
-        const root = diffRoot();
-        const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
-        const location = row && lineLocation(file, rowLineIndex(row));
-        if (row && location) {
-          event.preventDefault();
-          if (!event.repeat) {
-            const gutter = Array.from(
-              root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
-            ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
-            const button = gutter?.querySelector<HTMLButtonElement>("[data-biff-comments]");
-            if (button) button.click();
-            else {
-              props.onOpenComments({ line: location, anchor: prepareCommentAnchor(row) });
-            }
-          }
-        }
-      } else if (event.key === "d" || event.key === "D") {
-        event.preventDefault();
-        if (!event.repeat) {
-          if (event.shiftKey) {
-            deletionPress.current = true;
-            setDeletionPeek(true);
-          } else {
-            setNearbyOpen((open) => !open);
-          }
-        }
-      } else if (event.key === "u" || event.key === "U") {
-        event.preventDefault();
-        if (file.isPartial && !props.loadDiffFiles) {
-          setError(
-            "This patch does not include the omitted lines. Open its working-copy or PR review to expand them.",
-          );
-          return;
-        }
-        if (!event.repeat) {
-          if (event.shiftKey) {
-            if (!unmodifiedOpen && !unmodifiedPeek) anchorUnmodified();
-            unmodifiedPress.current = true;
-            setUnmodifiedPeek(true);
-          } else {
-            if (!unmodifiedPeek) anchorUnmodified();
-            setUnmodifiedOpen((open) => !open);
-          }
-        }
-      } else if (event.key === "n" || event.key === "p") {
-        event.preventDefault();
-        moveChange(event.key === "n" ? 1 : -1);
-      } else if (event.key === "j" || event.key === "k") {
-        event.preventDefault();
-        moveLine(event.key === "j" ? 1 : -1);
-      } else if (event.key === "H" && props.historical && historicalHunkCount > 0) {
-        event.preventDefault();
-        if (!event.repeat) openHistorical();
-      } else if (event.key === "L" && props.review) {
-        event.preventDefault();
-        if (!event.repeat) void markViewedAndMove(1);
-      } else if (event.key === "h" || event.key === "l") {
-        event.preventDefault();
-        const fileIndex = index + (event.key === "l" ? 1 : -1);
-        if (fileIndex >= 0 && fileIndex < files.length) jumpToFile(fileIndex);
-      }
+      const origin = event.composedPath()[0];
+      const command = viewerKeyCommand(event, {
+        ...features,
+        pickerOpen: Boolean(filePickerOpen || fileCommentsOpen || lineThreadPicker || symbolPicker),
+        searchOpen,
+        followUpsOpen,
+        fileSearchOpen,
+        referenceOpen: Boolean(frozen || historical),
+        overlays: {
+          comment: Boolean(document.querySelector("[data-comment-overlay]")),
+          popover: Boolean(document.querySelector("[popover]:popover-open")),
+          dialog: Boolean(document.querySelector("dialog[open]")),
+          ariaDialog: Boolean(document.querySelector('[role="dialog"]:not([popover])')),
+        },
+        filePrepared: preparedFile.current === file,
+        matched: matchesShortcut(event, shortcuts),
+        fromButton: origin instanceof Element && Boolean(origin.closest("button")),
+        canExpandUnmodified: !file.isPartial || Boolean(props.loadDiffFiles),
+      });
+      if (command) keyCommands[command](event);
     }
 
     /** Shift+D restores the toggle state when either key is released. */
@@ -1639,34 +1553,29 @@ export function Viewer(props: ViewerProps) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", endDeletionPeek);
     };
-  }, [
-    files,
-    frozen,
-    historical,
-    historicalHunkCount,
-    props.historical,
-    searchOpen,
-    fileSearch,
-    fileSearchOpen,
-    filePickerOpen,
-    fileCommentsOpen,
-    lineThreadPicker,
-    symbolPicker,
-    props.symbolSource,
-    followUpsOpen,
-    followUps.items,
-    selectedFollowUp,
-    position,
-    expanded,
-    sources.version,
-    progress,
-    resolveFoldedRanges,
-    unmodifiedOpen,
-    unmodifiedPeek,
-    props.onOpenComments,
-    alias,
-    props.loadDiffFiles,
-  ]);
+  });
+
+  /** Open the focused line's threads, or start a comment there; without a focused line, c does nothing. */
+  function commentOnFocusedLine(event: KeyboardEvent) {
+    const root = diffRoot();
+    const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
+    const location = row && lineLocation(file, rowLineIndex(row));
+    if (!row || !location) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    const gutter = Array.from(
+      root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
+    ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
+    const button = gutter?.querySelector<HTMLButtonElement>("[data-biff-comments]");
+    if (button) button.click();
+    else props.onOpenComments?.({ line: location, anchor: prepareCommentAnchor(row) });
+  }
+
+  /** Jump to the previous or next file, staying put at either end. */
+  function moveFile(direction: 1 | -1) {
+    const fileIndex = index + direction;
+    if (fileIndex >= 0 && fileIndex < files.length) jumpToFile(fileIndex);
+  }
 
   return (
     <SymbolNavigationContext.Provider value={symbolNavigation}>
@@ -2202,4 +2111,20 @@ function FileHunkProgress(props: {
       <span aria-hidden="true">{props.ready ? `${props.reviewed}/${props.total}` : "…"}</span>
     </span>
   );
+}
+
+/** Run a key command, claiming the key so the browser and other shortcuts ignore it. */
+function always(run: () => void) {
+  return (event: KeyboardEvent) => {
+    event.preventDefault();
+    run();
+  };
+}
+
+/** Run a key command once per press, ignoring auto-repeat while the key is held. */
+function once(run: () => void) {
+  return (event: KeyboardEvent) => {
+    event.preventDefault();
+    if (!event.repeat) run();
+  };
 }

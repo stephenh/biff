@@ -1,0 +1,200 @@
+import { describe, expect, it } from "bun:test";
+import {
+  viewerKeyCommand,
+  viewerShortcutList,
+  type KeyPress,
+  type ViewerKeyContext,
+} from "../../src/viewerKeyCommand";
+
+describe("viewerKeyCommand", () => {
+  it("moves to the next line with j", () => {
+    // Given a reader in a prepared file
+    const context = reading();
+
+    // When they press j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the cursor moves down a line
+    expect(command).toEqual("nextLine");
+  });
+
+  it("ignores keys while file comments is open", () => {
+    // Given file comments owns the keyboard
+    const context = { ...reading(), pickerOpen: true };
+
+    // When the reader presses j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the viewer does nothing
+    expect(command).toEqual(undefined);
+  });
+
+  it("opens the file picker with Mod+P even over review search", () => {
+    // Given review search is open
+    const context = { ...reading(), searchOpen: true };
+
+    // When the reader presses Ctrl+P
+    const command = viewerKeyCommand({ ...press("p"), ctrlKey: true }, context);
+
+    // Then the file picker opens
+    expect(command).toEqual("pickFile");
+  });
+
+  it("does not open the file picker over a comment composer", () => {
+    // Given a comment composer is open
+    const context = { ...reading(), overlays: { ...noOverlays(), comment: true } };
+
+    // When the reader presses Ctrl+P
+    const command = viewerKeyCommand({ ...press("p"), ctrlKey: true }, context);
+
+    // Then the viewer leaves the key to the composer
+    expect(command).toEqual(undefined);
+  });
+
+  it("only closes follow-ups while their panel is open", () => {
+    // Given the follow-up list is open
+    const context = { ...reading(), followUpsOpen: true };
+
+    // When the reader presses j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the viewer does nothing until the panel closes
+    expect(command).toEqual(undefined);
+  });
+
+  it("allows only file navigation before the file is prepared", () => {
+    // Given the open file is still preparing
+    const context = { ...reading(), filePrepared: false };
+
+    // When the reader presses l
+    const command = viewerKeyCommand(press("l"), context);
+
+    // Then they can still move to the next file
+    expect(command).toEqual("nextFile");
+  });
+
+  it("ignores j before the file is prepared", () => {
+    // Given the open file is still preparing
+    const context = { ...reading(), filePrepared: false };
+
+    // When the reader presses j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the stale cursor does not move
+    expect(command).toEqual(undefined);
+  });
+
+  it("leaves Space to a focused button", () => {
+    // Given focus is on a toolbar button in a review
+    const context = { ...reading(), fromButton: true };
+
+    // When the reader presses Space
+    const command = viewerKeyCommand(press(" "), context);
+
+    // Then the button gets the press
+    expect(command).toEqual(undefined);
+  });
+
+  it("marks matching hunks with Shift+Space", () => {
+    // Given a reader in a review
+    const context = reading();
+
+    // When they press Shift+Space
+    const command = viewerKeyCommand({ ...press(" "), shiftKey: true }, context);
+
+    // Then matching hunks are completed
+    expect(command).toEqual("completeMatching");
+  });
+
+  it("peeks at deleted lines while Shift+D is held", () => {
+    // Given a reader in a prepared file
+    const context = reading();
+
+    // When they press Shift+D
+    const command = viewerKeyCommand({ ...press("D"), shiftKey: true }, context);
+
+    // Then deletions show only while held
+    expect(command).toEqual("peekDeletions");
+  });
+
+  it("explains that a partial imported patch cannot expand unmodified lines", () => {
+    // Given an imported patch without its omitted context
+    const context = { ...reading(), canExpandUnmodified: false };
+
+    // When the reader presses u
+    const command = viewerKeyCommand(press("u"), context);
+
+    // Then the viewer reports why it cannot expand
+    expect(command).toEqual("unmodifiedUnavailable");
+  });
+
+  it("closes file search before a reference pane on Escape", () => {
+    // Given file search and a frozen reference pane are both open
+    const context = { ...reading(), closable: true, fileSearchOpen: true, referenceOpen: true };
+
+    // When the reader presses Escape
+    const command = viewerKeyCommand(press("Escape"), context);
+
+    // Then file search closes first
+    expect(command).toEqual("closeFileSearch");
+  });
+
+  it("ignores keys that are not shortcuts here, such as typing in a field", () => {
+    // Given matchesShortcut rejected the press
+    const context = { ...reading(), matched: false };
+
+    // When the reader presses j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the viewer does nothing
+    expect(command).toEqual(undefined);
+  });
+
+  it("lists comment shortcuts only when the review has comments", () => {
+    // Given a plain diff without comments
+    const features = { ...reading(), comments: false };
+
+    // When its shortcuts are listed
+    const keys = viewerShortcutList(features).map((shortcut) => shortcut.keys);
+
+    // Then c and C are not offered
+    expect(keys.filter((key) => key === "c" || key === "C")).toEqual([]);
+  });
+});
+
+function press(key: string): KeyPress {
+  return {
+    key,
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    isComposing: false,
+    defaultPrevented: false,
+  };
+}
+
+function noOverlays(): ViewerKeyContext["overlays"] {
+  return { comment: false, popover: false, dialog: false, ariaDialog: false };
+}
+
+/** A review with every feature, read with nothing else open. */
+function reading(): ViewerKeyContext {
+  return {
+    review: true,
+    symbols: true,
+    comments: true,
+    historicalHunks: true,
+    closable: false,
+    pickerOpen: false,
+    searchOpen: false,
+    followUpsOpen: false,
+    fileSearchOpen: false,
+    referenceOpen: false,
+    overlays: noOverlays(),
+    filePrepared: true,
+    matched: true,
+    fromButton: false,
+    canExpandUnmodified: true,
+  };
+}
