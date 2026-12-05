@@ -9,7 +9,7 @@ import { findSymbols } from "../../src/SymbolPicker";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { apiClient } from "./apiClient";
-import { offlineGitHub } from "./offlineGitHub";
+import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 
 describe("symbolIndexes", () => {

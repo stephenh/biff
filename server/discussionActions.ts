@@ -2,6 +2,7 @@ import type { Discussion, ReviewThread } from "../shared/discussion";
 import type { Storage } from "./storage";
 import {
   hasSubmittedMessage,
+  markRead,
   newMessage,
   nextSequence,
   readDiscussion,
@@ -14,8 +15,6 @@ import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
 import { findByMarker, publicationMarker, type GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
-import { changeDiscussionMessage } from "./changeDiscussionMessage";
-import { resolveDiscussionThread } from "./resolveDiscussionThread";
 import { anchorComment, commentHunks } from "../shared/commentHunks";
 import { parsePrAlias } from "../shared/reviewAlias";
 
@@ -176,6 +175,172 @@ export function resolveLocalThread(
   });
 }
 
+/** Apply ownership and publication rules before changing a local or published message. */
+export async function changeDiscussionMessage(
+  threads: ReviewThread[],
+  threadId: string,
+  messageId: string,
+  body: string | undefined,
+  github?: Pick<GitHub, "changeComment">,
+): Promise<ReviewThread> {
+  const thread = threads.find((entry) => entry.id === threadId);
+  if (!thread) throw new Error("Comment thread not found");
+  const message = thread.messages.find((entry) => entry.id === messageId);
+  if (!message) throw new Error("Comment not found");
+  if (message.author !== "user") throw new Error("You can only change your own comments.");
+  if (thread.messages.some((entry) => entry.publicationPending))
+    throw new Error("Finish the pending publication before changing this thread.");
+
+  // Keep the local message intact unless GitHub acknowledges the published edit or deletion.
+  if (message.published) {
+    if (!github) throw new Error("GitHub is required to change a published comment");
+    const { repo, number } = parsePrAlias(message.published.pr);
+    await github.changeComment(repo, number, message.published.id, "inline", body);
+  }
+  changeMessage(threads, thread, messageId, body);
+  return thread;
+}
+
+/** Delete empty threads along with their last message; other replies keep their anchors. */
+export function changeMessage(
+  threads: ReviewThread[],
+  thread: ReviewThread,
+  messageId: string,
+  body?: string,
+): void {
+  const message = thread.messages.find((entry) => entry.id === messageId);
+  if (!message) throw new Error("Comment not found");
+  if (body === undefined) {
+    thread.messages = thread.messages.filter((entry) => entry.id !== messageId);
+    if (!thread.messages.length) threads.splice(threads.indexOf(thread), 1);
+  } else {
+    message.body = body;
+    message.sequence = nextSequence(thread);
+    if (message.author === "user") thread.humanSequence = message.sequence;
+  }
+}
+
+interface Resolution {
+  resolved: boolean;
+  author: "user" | "agent";
+  /** The read keys of the messages the reader saw, which procedures validate with `ReadKeys`. */
+  keys?: string[];
+}
+
+/**
+ * Resolve the same local/published thread regardless of which UI or agent route received the action.
+ *
+ * GitHub must acknowledge published changes before local state advances. Agent actions never read human messages.
+ */
+export async function resolveDiscussionThread(
+  discussion: Pick<Discussion, "commentReads">,
+  thread: ReviewThread,
+  action: Resolution,
+  github?: Pick<GitHub, "reviewThreads" | "resolveThread">,
+) {
+  const keys =
+    action.author === "user"
+      ? receiptSnapshot(
+          action.keys,
+          thread.messages.map((message) => `local:${message.id}`),
+        )
+      : [];
+  const published = thread.messages.find((message) => message.published)?.published;
+  if (published) {
+    if (!github) throw new Error("GitHub is required to resolve a published thread");
+    const { repo, number } = parsePrAlias(published.pr);
+    const remote = (await github.reviewThreads(repo, number)).find(
+      (entry) => entry.comments.nodes[0]?.databaseId === published.id,
+    );
+    if (!remote) throw new Error("Published thread not found on GitHub");
+    await github.resolveThread(repo, number, remote.id, action.resolved);
+  }
+
+  thread.resolved = action.resolved;
+  if (action.author === "user" && action.resolved) markRead(discussion, keys);
+}
+
+/**
+ * Limit acknowledgement to the displayed message snapshot; late replies stay unread.
+ *
+ * A caller that sends no keys acknowledges every message available now. A displayed message may
+ * have been deleted before the request arrived; its receipt is harmless.
+ */
+export function receiptSnapshot(keys: string[] | undefined, available: string[]): string[] {
+  return keys === undefined ? available : [...new Set(keys)];
+}
+
+/** The last line of a new comment's range, which may span at most 500 lines. */
+export function commentEndLine(line: number, endLine = line): number {
+  if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
+  return endLine;
+}
+
+/**
+ * The commented lines with two lines of context, so a thread stays readable after its file changes.
+ *
+ * A file's final newline does not start another line. I.e. `"a\nb\n"` has two lines, so a comment on
+ * line 3 is outside the file.
+ */
+export function commentExcerpt(
+  contents: FileDiffLoadedFiles,
+  side: "LEFT" | "RIGHT",
+  line: number,
+  endLine: number,
+): string {
+  // An added file has no old side, which reads as empty.
+  const text = (side === "LEFT" ? contents.oldFile : contents.newFile)?.contents ?? "";
+  const lines = text.split("\n");
+  if (text.endsWith("\n") || !text) lines.pop();
+  if (endLine > lines.length) throw new Error("Line outside reviewed file");
+  return lines.slice(Math.max(0, line - 3), endLine + 2).join("\n");
+}
+
+/** Compare complete file versions, independent of abbreviated Git blob IDs or context width. */
+export function fileHash(contents: FileDiffLoadedFiles): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        contents.oldFile?.contents ?? contents.newFile.contents,
+        contents.newFile.contents,
+      ]),
+    )
+    .digest("hex");
+}
+
+/**
+ * Yield the discussion now and after every change, so tabs see agent replies without reloading.
+ *
+ * It subscribes before the first read, so a comment posted while connecting cannot be missed.
+ * Changes that arrive during a read collapse into one later snapshot, never an older one.
+ */
+export async function* discussionUpdates(
+  storage: Storage,
+  alias: string,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<Discussion> {
+  let changed = Promise.withResolvers<void>();
+  let stale = true;
+  const unsubscribe = subscribeDiscussion(storage, () => {
+    stale = true;
+    changed.resolve();
+  });
+  const stopped = new Promise<void>((resolve) =>
+    signal?.addEventListener("abort", () => resolve(), { once: true }),
+  );
+  try {
+    while (!signal?.aborted) {
+      if (!stale) await Promise.race([changed.promise, stopped]);
+      if (signal?.aborted) return;
+      stale = false;
+      changed = Promise.withResolvers();
+      yield await readDiscussion(storage, alias);
+    }
+  } finally {
+    unsubscribe();
+  }
+}
+
 /** Change one existing thread inside the discussion's write queue. */
 function updateThread(
   storage: Storage,
@@ -263,75 +428,4 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
 function rejectPublication(thread: ReviewThread, reason: string): never {
   for (const message of thread.messages) if (!message.published) delete message.publicationPending;
   throw new Error(reason);
-}
-
-/** The last line of a new comment's range, which may span at most 500 lines. */
-export function commentEndLine(line: number, endLine = line): number {
-  if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
-  return endLine;
-}
-
-/**
- * The commented lines with two lines of context, so a thread stays readable after its file changes.
- *
- * A file's final newline does not start another line. I.e. `"a\nb\n"` has two lines, so a comment on
- * line 3 is outside the file.
- */
-export function commentExcerpt(
-  contents: FileDiffLoadedFiles,
-  side: "LEFT" | "RIGHT",
-  line: number,
-  endLine: number,
-): string {
-  // An added file has no old side, which reads as empty.
-  const text = (side === "LEFT" ? contents.oldFile : contents.newFile)?.contents ?? "";
-  const lines = text.split("\n");
-  if (text.endsWith("\n") || !text) lines.pop();
-  if (endLine > lines.length) throw new Error("Line outside reviewed file");
-  return lines.slice(Math.max(0, line - 3), endLine + 2).join("\n");
-}
-
-/** Compare complete file versions, independent of abbreviated Git blob IDs or context width. */
-export function fileHash(contents: FileDiffLoadedFiles): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        contents.oldFile?.contents ?? contents.newFile.contents,
-        contents.newFile.contents,
-      ]),
-    )
-    .digest("hex");
-}
-
-/**
- * Yield the discussion now and after every change, so tabs see agent replies without reloading.
- *
- * It subscribes before the first read, so a comment posted while connecting cannot be missed.
- * Changes that arrive during a read collapse into one later snapshot, never an older one.
- */
-export async function* discussionUpdates(
-  storage: Storage,
-  alias: string,
-  signal: AbortSignal | undefined,
-): AsyncGenerator<Discussion> {
-  let changed = Promise.withResolvers<void>();
-  let stale = true;
-  const unsubscribe = subscribeDiscussion(storage, () => {
-    stale = true;
-    changed.resolve();
-  });
-  const stopped = new Promise<void>((resolve) =>
-    signal?.addEventListener("abort", () => resolve(), { once: true }),
-  );
-  try {
-    while (!signal?.aborted) {
-      if (!stale) await Promise.race([changed.promise, stopped]);
-      if (signal?.aborted) return;
-      stale = false;
-      changed = Promise.withResolvers();
-      yield await readDiscussion(storage, alias);
-    }
-  } finally {
-    unsubscribe();
-  }
 }

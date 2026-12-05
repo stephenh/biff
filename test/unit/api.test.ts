@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createApi } from "../../server/api";
 import { stopServices, type Services } from "../../server/services";
 import { Storage } from "../../server/storage";
-import { offlineGitHub } from "./offlineGitHub";
+import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 
 const publicOrigin = "https://biff.draconian.app";

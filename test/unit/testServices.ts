@@ -2,7 +2,6 @@ import type { RunCommand } from "../../server/commands";
 import { GitHub } from "../../server/github";
 import { createServices, type Services } from "../../server/services";
 import type { Storage } from "../../server/storage";
-import { offlineGitHub } from "./offlineGitHub";
 
 /**
  * Every service the daemon builds, over `storage`, with `gh` answered by `github`.
@@ -24,4 +23,13 @@ export function testServices(
     github instanceof GitHub ? github : new GitHub(github, storage),
     viewer,
   );
+}
+
+/**
+ * A `gh` that answers nothing, for tests that never expect to reach GitHub.
+ *
+ * Tests must not run the real `gh`: it would read or publish to GitHub with the developer's credentials.
+ */
+export async function offlineGitHub(args: string[]): Promise<string> {
+  throw new Error(`Unexpected GitHub call in a test: ${args.join(" ")}`);
 }

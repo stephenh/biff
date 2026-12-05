@@ -7,6 +7,8 @@ import { mergeLogicalHunks } from "./logicalHunks";
 import { mergeViewedSync } from "./viewedFiles";
 import { invalidateReconciliations } from "./reconciliation";
 import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
+import type { Activity } from "../shared/inbox";
+import { commentReadKey, isAutoReadAuthor } from "../shared/commentActivity";
 
 export interface ReviewMetadata extends ReviewIdentity {
   id: ReviewId;
@@ -335,6 +337,20 @@ export function commentReads(
 export function commentReadSnapshot(storage: Storage, alias: string): string[] {
   const review = findReview(storage.db, alias);
   return review ? new ReviewStore(storage.db).reads(review.id) : [];
+}
+
+/** Persist automatic acknowledgements through the same receipt store as explicit reads. */
+export async function autoReadComments(
+  storage: Storage,
+  pr: string,
+  events: Activity[],
+): Promise<void> {
+  const saved = new Set(commentReadSnapshot(storage, pr));
+  const keys = events
+    .filter((event) => isAutoReadAuthor(event.actor))
+    .map(commentReadKey)
+    .filter((key) => !saved.has(key));
+  if (keys.length) await commentReads(storage, (await reviewIdentity(storage, pr)).id, keys);
 }
 
 /** Append observations without rewriting other commit roles or their synthetic IDs. */

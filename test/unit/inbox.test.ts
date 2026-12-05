@@ -12,7 +12,7 @@ import type { TrackedPullRequest } from "../../shared/inbox";
 import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { apiClient } from "./apiClient";
-import { offlineGitHub } from "./offlineGitHub";
+import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
 import { identifyChanges } from "../../shared/changeProgress";

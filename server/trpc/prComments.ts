@@ -8,8 +8,8 @@ import type {
   ReviewDraft,
   ReviewSubmission,
 } from "../../shared/types";
-import { changeMessage } from "../changeDiscussionMessage";
-import { receiptSnapshot } from "../resolveDiscussionThread";
+import { changeMessage } from "../discussionActions";
+import { receiptSnapshot } from "../discussionActions";
 import { markRead, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { readReviewDraft } from "../reviewDrafts";
