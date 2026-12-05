@@ -365,6 +365,7 @@ function PullRequestContent(props: {
         body={composer.body}
         onBodyChange={composer.setBody}
         stale={composer.stale}
+        locked={draftState.publishing}
         onClose={() => setActive(undefined)}
         onSaveComment={composer.saveComment}
         onSaveReviewComment={composer.saveReviewComment}

@@ -10,17 +10,6 @@ import { Markdown } from "./Markdown";
 import { backgroundWrite, writeReceipts } from "./backgroundWrite";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
 import { ActivityStatus, ActivityScope } from "./ActivityStatus";
-import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
-
-interface ReviewIntent {
-  /** The submission's Activity entry ID. */
-  id: string;
-  scope: string;
-  event: ReviewSubmission["event"];
-  draft: ReviewDraft;
-}
-/** Submitted reviews by Activity entry ID, so a later success can retire a failure it covers. */
-const reviewIntents = new Map<string, ReviewIntent>();
 
 /** PR metadata and review submission stay separate from browsing comment threads. */
 export function PullRequestOverview(props: {
@@ -34,7 +23,9 @@ export function PullRequestOverview(props: {
   onSubmitted?(): void;
   onReanchor?(id: string): void;
 }) {
-  const { draft, setDraft, olderDrafts, storageError } = props.draftState;
+  const draft = props.draftState.draft;
+  const setDraft = props.draftState.setDraft;
+  const locked = props.draftState.publishing;
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const submitting = useRef(false);
@@ -45,13 +36,9 @@ export function PullRequestOverview(props: {
     () => writeReceipts.getSnapshot(),
   );
   const busy =
-    starting || receipts.some((entry) => entry.scope === scope && entry.status === "saving");
-  const draftConflict = receipts.find(
-    (entry) =>
-      entry.scope === props.draftState.scope &&
-      entry.status === "error" &&
-      (entry.error === reviewDraftChanged || entry.error === reviewCommentPublished),
-  );
+    starting ||
+    locked ||
+    receipts.some((entry) => entry.scope === scope && entry.status === "saving");
   const stale = !props.draftState.loaded;
   const included = draft.comments.filter((comment) => !comment.needsReanchoring);
 
@@ -69,33 +56,31 @@ export function PullRequestOverview(props: {
         comments: included,
       });
       const submission = await submissionId(alias, event, sent);
-      const id = submission.id;
-      const intent = { id: `${scope}:${id}`, scope, event, draft: sent };
-      reviewIntents.set(intent.id, intent);
-      // Resubmitting the same review reuses its submission ID, so it replaces a failed entry.
+      // One Activity entry per PR: a new submission replaces an earlier failed one, so that
+      // failure's Retry cannot publish words the reader has since changed.
       backgroundWrite({
-        id: intent.id,
+        id: scope,
         scope,
         label: `Submit review ${props.pullRequest.number}`,
-        send: async () => {
-          await props.draftState.flush();
-          const result = await trpc.pr.submitReview.mutate({
-            pr: props.pr,
-            ...sent,
-            event,
-            submissionId: id,
-          });
-          props.draftState.acknowledge(sent, result.biffDraft);
-          acknowledgeCoveredReviews(intent);
-          try {
-            if (localStorage.getItem(submission.key) === id)
-              localStorage.removeItem(submission.key);
-          } catch {
-            /* Publication is acknowledged even if browser cleanup fails. */
-          }
-          props.onSubmitted?.();
-          window.dispatchEvent(new CustomEvent("biff-review-submitted", { detail: alias }));
-        },
+        send: () =>
+          props.draftState.publish(async () => {
+            await props.draftState.flush();
+            await trpc.pr.submitReview.mutate({
+              pr: props.pr,
+              ...sent,
+              event,
+              submissionId: submission.id,
+            });
+            props.draftState.acknowledge(sent);
+            try {
+              if (localStorage.getItem(submission.key) === submission.id)
+                localStorage.removeItem(submission.key);
+            } catch {
+              /* Publication is acknowledged even if browser cleanup fails. */
+            }
+            props.onSubmitted?.();
+            window.dispatchEvent(new CustomEvent("biff-review-submitted", { detail: alias }));
+          }),
       });
       props.onClose();
     } catch (error) {
@@ -118,7 +103,7 @@ export function PullRequestOverview(props: {
         scope={`load:${alias}/review-draft`}
         label="Load review draft"
         loading={!props.draftState.loaded}
-        error={storageError}
+        error={props.draftState.storageError}
         retry={() => void props.draftState.retryLoad()}
       />
       <ActivityStatus
@@ -132,43 +117,11 @@ export function PullRequestOverview(props: {
       <ActivityScope scope="review-changes" />
       <section className="review-compose">
         <h3>Your review</h3>
-        {olderDrafts.length > 0 && (
-          <details className="older-review-drafts" open>
-            <summary>Earlier drafts ({olderDrafts.length})</summary>
-            <p className="muted">
-              Original browser copies are kept here for recovery. Saved comments follow unchanged
-              hunks; unmatched comments stay in your review below.
-            </p>
-            {olderDrafts.map((older, index) => (
-              <section
-                key={`${older.commitId}:${index}`}
-                aria-label={`Draft on commit ${older.commitId}`}
-              >
-                <h4>Commit {older.commitId.slice(0, 8)}</h4>
-                {older.body && <Markdown body={older.body} />}
-                {older.comments.map((entry, index) => (
-                  <article className="draft-comment" key={index}>
-                    <p className="muted">
-                      {entry.path}:{entry.line} · {entry.side}
-                    </p>
-                    <Markdown body={entry.body} />
-                  </article>
-                ))}
-              </section>
-            ))}
-          </details>
-        )}
         {draft.comments.some((comment) => comment.needsReanchoring) && (
           <p className="error">
             Some comment locations no longer match the current diff. Their text is saved; choose a
             new line to include them in this review. They remain unsent until you do.
           </p>
-        )}
-        {draftConflict && (
-          <div className="draft-conflict">
-            <p className="muted">{draftConflict.error}</p>
-            <button onClick={() => void props.draftState.reload()}>Reload saved draft</button>
-          </div>
         )}
         <label>
           Summary
@@ -176,6 +129,7 @@ export function PullRequestOverview(props: {
             pr={props.pr}
             label="Review summary"
             value={draft.body}
+            disabled={locked}
             onValueChange={(body) => setDraft((current) => ({ ...current, body }))}
           />
         </label>
@@ -187,9 +141,12 @@ export function PullRequestOverview(props: {
                 {entry.needsReanchoring ? " · Needs a new location" : ""}
               </span>
               {entry.needsReanchoring && props.onReanchor && entry.id && (
-                <button onClick={() => props.onReanchor?.(entry.id!)}>Choose new line</button>
+                <button disabled={locked} onClick={() => props.onReanchor?.(entry.id!)}>
+                  Choose new line
+                </button>
               )}
               <button
+                disabled={locked}
                 onClick={() =>
                   setDraft((current) => ({
                     ...current,
@@ -204,6 +161,7 @@ export function PullRequestOverview(props: {
               pr={props.pr}
               label={`Draft comment ${index + 1}`}
               value={entry.body}
+              disabled={locked}
               onValueChange={(body) =>
                 setDraft((current) => ({
                   ...current,
@@ -271,32 +229,6 @@ export function PullRequestOverview(props: {
       </section>
     </OverviewDialog>
   );
-}
-
-/**
- * A later successful review may cover an older failed attempt, but never different words or review outcomes.
- *
- * Retrying a covered failure would publish its comments a second time, so its Retry is removed.
- */
-function acknowledgeCoveredReviews(published: ReviewIntent) {
-  for (const [key, prior] of reviewIntents) {
-    if (
-      prior.scope !== published.scope ||
-      prior.event !== published.event ||
-      (prior.draft.body.trim() && prior.draft.body !== published.draft.body)
-    )
-      continue;
-    if (
-      !prior.draft.comments.every((comment) =>
-        published.draft.comments.some(
-          (entry) => entry.id === comment.id && entry.body === comment.body,
-        ),
-      )
-    )
-      continue;
-    writeReceipts.acknowledgeFailed(prior.id);
-    reviewIntents.delete(key);
-  }
 }
 
 /** Recover the same publication after a lost response, including after a browser or service restart. */

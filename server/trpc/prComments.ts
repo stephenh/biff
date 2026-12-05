@@ -5,21 +5,18 @@ import type {
   Conversation,
   DiscussionComment,
   DraftComment,
-  ReviewDraft,
   ReviewSubmission,
 } from "../../shared/types";
 import { changeMessage } from "../discussionActions";
 import { receiptSnapshot } from "../discussionActions";
 import { markRead, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
-import { readReviewDraft } from "../reviewDrafts";
 import { procedure } from "./init";
-import { findOrCreateReviewId, PullRequestRef } from "./refs";
+import { PullRequestRef } from "./refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "./schemas";
 
 /** GitHub's receipt for a published comment, with the saved review draft it was removed from. */
-export type PublishedComment = DiscussionComment & { biffDraft?: ReviewDraft };
 
 /** The conversation after a thread resolution, with the activity version and read receipts when storage is available. */
 export type ResolvedThread = Conversation & { version?: number; commentReads?: string[] };
@@ -157,7 +154,7 @@ export const prCommentProcedures = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<PublishedComment> => {
+    .mutation(async (options): Promise<DiscussionComment> => {
       const input = options.input;
       const github = options.ctx.services.github;
       const repo = input.pr.repo;
@@ -185,14 +182,7 @@ export const prCommentProcedures = {
       const posted =
         receipt ?? (await github.inlineComment(repo, number, head, comment, input.submissionId));
       await github.threadSync.observe(repo, number, [posted], comment.id);
-      const storage = options.ctx.services.storage;
-      return {
-        ...posted,
-        biffDraft: await readReviewDraft(
-          storage,
-          await findOrCreateReviewId(options.ctx, input.pr),
-        ),
-      };
+      return posted;
     }),
 
   /** Edit or delete one of the reader's published comments, keeping linked local threads in step. */

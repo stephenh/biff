@@ -185,7 +185,6 @@ export interface DraftComment extends ReviewLine {
   baseCommitId?: string;
   needsReanchoring?: boolean;
   reanchor?: boolean;
-  supersedes?: string;
 }
 export interface ReviewDraft {
   commitId: string;
