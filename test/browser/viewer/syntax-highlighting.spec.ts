@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
@@ -119,6 +120,66 @@ test.describe("Syntax highlighting", () => {
     // Then the current reading file remains selected
     await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
   });
+  test("reformatted calls highlight changed symbols rather than every argument", async ({
+    page,
+    biff,
+  }) => {
+    // Given a call expanded from one line to many, with one renamed argument
+    const before =
+      "const cellElement = renderFn(columnIndex, cellCss, content, row, rowStyle, undefined, cellOnClick, tooltip);\n";
+    const after =
+      "const cellElement = renderFn(\n  columnIndex,\n  cellCss,\n  renderedContent,\n  row,\n  rowStyle,\n  undefined,\n  cellOnClick,\n  tooltip,\n);\n";
+
+    // When the actual viewer renders its patched Pierre word highlighting
+    await openWorkingCopy(page, biff, { "file.ts": { before, after } });
+
+    // Then only the new argument and added punctuation receive stronger emphasis
+    await expect(page.locator('[data-line-type="change-addition"] [data-diff-span]')).toHaveText([
+      "renderedContent",
+      ",",
+    ]);
+  });
+
+  test("new comment phrases have continuous highlights across their spaces", async ({
+    page,
+    biff,
+  }) => {
+    // Given a replacement comment in a hunk that also reformats a call
+    const before = "// Previously\ncall(value);\n";
+    const after = "// Given two authors that are in this state\ncall(\n  value\n);\n";
+
+    // When the real viewer decorates the newly added phrase
+    await openWorkingCopy(page, biff, { "file.ts": { before, after } });
+
+    // Then its internal spaces share the words' stronger addition highlight
+    await expect(page.locator('[data-line-type="change-addition"] [data-diff-span]')).toHaveText([
+      "Given two authors that are in this state",
+    ]);
+  });
+
+  test("returning to a file preserves its syntax and word highlights", async ({ page, biff }) => {
+    // Given a highlighted file in a two-file review
+    await openWorkingCopy(page, biff, {
+      "first.ts": { after: "function firstA() {}\n\nfunction firstB() {}\n" },
+      "second.ts": { after: "function secondA() {}\n\nfunction secondB() {}\n" },
+    });
+    await page.locator("[data-biff-focused]").waitFor();
+    const before = await page
+      .locator("[data-content] > [data-line]")
+      .evaluateAll((rows) => rows.map((row) => row.innerHTML));
+
+    // When switching to the other file and back
+    await page.keyboard.press("l");
+    await page.locator("[data-biff-focused]").filter({ hasText: "function secondA()" }).waitFor();
+    await page.keyboard.press("h");
+    await page.locator("[data-biff-focused]").filter({ hasText: "function firstA()" }).waitFor();
+
+    // Then remounting without a shared token cache retains the same source and decorations
+    const after = await page
+      .locator("[data-content] > [data-line]")
+      .evaluateAll((rows) => rows.map((row) => row.innerHTML));
+    expect(after).toEqual(before);
+  });
 });
 
 /**
@@ -148,4 +209,14 @@ function declaration(page: Page) {
     .getByRole("main", { name: "Diff reading surface", exact: true })
     .locator("[data-content] > [data-line]")
     .filter({ hasText: 'it("hides proposed fields"' });
+}
+
+/** Open the `fixture` working copy, whose change edits `files`. */
+async function openWorkingCopy(
+  page: Page,
+  biff: Biff,
+  files: Record<string, FileChange>,
+): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
+  await page.goto("/workspaces/fixture");
 }

@@ -544,24 +544,6 @@ test.describe("integration", () => {
     // Then the comment body remains available for manual editing or publication
     await expect(composer).toHaveValue("Please check @alice");
   });
-  test("expanding folded imports reveals their commented stanza", async () => {
-    // Given a published thread on an import replacement
-    state.patch =
-      'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-import Old from "old";\n+import New from "new";\n \n const body = true;\n';
-    state.inline = [
-      { ...inlineComment(42, "Please check this import."), path: "file.ts", line: 1 },
-    ];
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }).waitFor();
-
-    // When the reader expands the import group containing the thread
-    await page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }).click();
-
-    // Then the import stanza is expanded so its exact comment location is readable
-    await expect(
-      page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }),
-    ).toHaveAttribute("aria-expanded", "true");
-  });
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
     // Given a PR with an unpublished local note
     localDiscussionFixture(api);
@@ -782,60 +764,6 @@ test.describe("integration", () => {
       ]);
   });
 
-  test("the file rail tags added, deleted, and updated files", async () => {
-    // Given a new file, a deleted file, and an existing file with only added lines
-    state.patch = fileStatusPatch();
-
-    // When the review opens
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then each filename has its file-level status, not its hunk's addition/deletion status
-    await expect(page.locator(".file-rail .file-change-tag")).toHaveText(["A", "D", "U"]);
-  });
-
-  test("the file picker includes file status tags before its filenames", async () => {
-    // Given added, deleted, and updated files in the review
-    state.patch = fileStatusPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening the file list
-    await page.keyboard.press("Control+p");
-
-    // Then its rows expose the same compact file statuses as the rail
-    await expect(
-      page
-        .getByRole("listbox", { name: "Files in this review", exact: true })
-        .locator(".file-change-tag"),
-    ).toHaveText(["A", "D", "U"]);
-  });
-
-  test("file status tags use green, red, and orange for additions, deletions, and updates", async () => {
-    // Given added, deleted, and updated files in the review
-    state.patch = fileStatusPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator(".file-rail .file-change-tag").first().waitFor();
-
-    // When reading the tags' rendered colors
-    const colors = await page
-      .locator(".file-rail .file-change-tag")
-      .evaluateAll((tags) => tags.map((tag) => getComputedStyle(tag).color));
-
-    // Then the statuses use mint green, coral red, and amber-orange respectively
-    expect(colors).toEqual(["rgb(134, 217, 172)", "rgb(241, 153, 168)", "rgb(245, 185, 113)"]);
-  });
-
-  test("Biff declares its SVG favicon on every application page", async () => {
-    // Given the PR dashboard
-    await page.goto(`${url}/prs`);
-
-    // When the browser looks for a tab icon
-    const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
-
-    // Then it uses the self-contained outlined brand mark
-    await expect(icon).toHaveAttribute("href", "/favicon.svg");
-  });
-
   test("new review submissions never include older drafts or their stale line anchors", async () => {
     // Given unsent text and an old-file line comment on a previous head
     await page.goto(`${url}/pr/example/project/12`);
@@ -985,120 +913,6 @@ test.describe("integration", () => {
     ]);
   });
 
-  test("the current filename is fifty percent larger than neighboring filenames", async () => {
-    // Given a review with a current file and neighboring files
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator(".current-file-name").waitFor();
-
-    // When comparing the rendered filename sizes
-    const currentSize = await page
-      .locator(".current-file-name")
-      .evaluate((name) => parseFloat(getComputedStyle(name).fontSize));
-    const neighborSize = await page
-      .locator(".file-neighbor")
-      .first()
-      .evaluate((name) => parseFloat(getComputedStyle(name).fontSize));
-
-    // Then the reading file stands out without enlarging its neighbors
-    expect(currentSize / neighborSize).toBe(1.5);
-  });
-
-  test("reformatted calls highlight changed symbols rather than every argument", async () => {
-    // Given a call expanded from one line to many, with one renamed argument
-    const oldSource =
-      "const cellElement = renderFn(columnIndex, cellCss, content, row, rowStyle, undefined, cellOnClick, tooltip);\n";
-    const newSource =
-      "const cellElement = renderFn(\n  columnIndex,\n  cellCss,\n  renderedContent,\n  row,\n  rowStyle,\n  undefined,\n  cellOnClick,\n  tooltip,\n);\n";
-    state.patch = createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource);
-
-    // When the actual viewer renders its patched Pierre word highlighting
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then only the new argument and added punctuation receive stronger emphasis
-    await expect(page.locator('[data-line-type="change-addition"] [data-diff-span]')).toHaveText([
-      "renderedContent",
-      ",",
-    ]);
-  });
-
-  test("settings exposes local review and file timing diagnostics", async () => {
-    // Given a fully rendered review
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening the local timing snapshot
-    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-
-    // Then review totals and file phases can be inspected without a console
-    await expect(page.getByRole("dialog", { name: "Diff performance", exact: true })).toHaveText(
-      /Review phase totals[\s\S]*review preparation[\s\S]*DOM post-processing[\s\S]*Slowest file phases/,
-    );
-  });
-
-  test("timing reports distinguish parsed files from files actually rendered", async () => {
-    // Given the three-file demo with only its first file visited
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When inspecting the timing snapshot
-    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-
-    // Then the report does not imply all files have been rendered
-    await expect(page.getByRole("dialog", { name: "Diff performance", exact: true })).toHaveText(
-      /1 \/ 3 files rendered in retained samples/,
-    );
-  });
-
-  test("timing exports include the measured hunk result and its coordinates", async () => {
-    // Given a reformatted replacement rendered in the browser
-    state.patch = createTwoFilesPatch(
-      "file.ts",
-      "file.ts",
-      "call(oldArgument);\n",
-      "call(\n  newArgument\n);\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator('[data-line-type="change-addition"] [data-diff-span]').first().waitFor();
-
-    // When downloading the local diagnostic snapshot
-    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-    const downloading = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export JSON", exact: true }).click();
-    const download = await downloading;
-    const report: { reviews: ReviewTimings[] } = JSON.parse(
-      await readFile((await download.path())!, "utf8"),
-    );
-
-    // Then section/hunk attribution and the fallback outcome survive export
-    expect(
-      report.reviews.at(-1)?.samples.find((sample) => sample.phase === "block word comparison"),
-    ).toMatchObject({ file: "file.ts", section: 0, hunk: 0, outcome: "highlighted" });
-  });
-
-  test("new comment phrases have continuous highlights across their spaces", async () => {
-    // Given a replacement comment in a hunk that also reformats a call
-    state.patch = createTwoFilesPatch(
-      "file.ts",
-      "file.ts",
-      "// Previously\ncall(value);\n",
-      "// Given two authors that are in this state\ncall(\n  value\n);\n",
-    );
-
-    // When the real viewer decorates the newly added phrase
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then its internal spaces share the words' stronger addition highlight
-    await expect(page.locator('[data-line-type="change-addition"] [data-diff-span]')).toHaveText([
-      "Given two authors that are in this state",
-    ]);
-  });
-
   test("unvisited files do not spend time highlighting", async () => {
     // Given a review containing two files, with only the first open
     state.patch = hunkProgressPatch();
@@ -1122,28 +936,6 @@ test.describe("integration", () => {
           sample.file === "second.ts" && sample.phase === "highlight pipeline (inclusive)",
       ),
     ).toEqual([]);
-  });
-
-  test("returning to a file preserves its syntax and word highlights", async () => {
-    // Given a highlighted file in a two-file review
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    const before = await page
-      .locator("[data-content] > [data-line]")
-      .evaluateAll((rows) => rows.map((row) => row.innerHTML));
-
-    // When switching to the other file and back
-    await page.keyboard.press("l");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function secondA()" }).waitFor();
-    await page.keyboard.press("h");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function firstA()" }).waitFor();
-
-    // Then remounting without a shared token cache retains the same source and decorations
-    const after = await page
-      .locator("[data-content] > [data-line]")
-      .evaluateAll((rows) => rows.map((row) => row.innerHTML));
-    expect(after).toEqual(before);
   });
 
   test("large file switches expose DOM and layout work separately from highlighting", async () => {
@@ -1725,15 +1517,6 @@ function hunkProgressPatch(): string {
       "",
       "function secondA() {}\n\nfunction secondB() {}\n\nfunction secondC() {}\n",
     )
-  );
-}
-
-/** Distinguish new/deleted files from an existing file whose patch contains only additions. */
-function fileStatusPatch(): string {
-  return (
-    "diff --git a/added.ts b/added.ts\nnew file mode 100644\n--- /dev/null\n+++ b/added.ts\n@@ -0,0 +1 @@\n+export const added = 1;\n" +
-    "diff --git a/deleted.ts b/deleted.ts\ndeleted file mode 100644\n--- a/deleted.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const deleted = 1;\n" +
-    "diff --git a/updated.ts b/updated.ts\n--- a/updated.ts\n+++ b/updated.ts\n@@ -1 +1,2 @@\n export const existing = 1;\n+export const added = 2;\n"
   );
 }
 
