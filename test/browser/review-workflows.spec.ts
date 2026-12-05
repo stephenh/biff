@@ -304,16 +304,24 @@ test.describe("integration", () => {
     await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
 
     // Then the API receives the reviewed SHA and exact line coordinate
-    expect(state.writes).toEqual([
-      {
-        commitId: head,
-        body: "One question.",
-        event: "COMMENT",
-        comments: [
-          { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Please explain this constant." },
-        ],
-      },
-    ]);
+    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
+    await expect
+      .poll(() => state.writes)
+      .toEqual([
+        {
+          commitId: head,
+          body: "One question.",
+          event: "COMMENT",
+          comments: [
+            {
+              path: "src/reviews.ts",
+              line: 3,
+              side: "RIGHT",
+              body: "Please explain this constant.",
+            },
+          ],
+        },
+      ]);
   });
 
   test("a failed GitHub write keeps the draft available for correction", async () => {
@@ -1305,7 +1313,10 @@ test.describe("integration", () => {
     await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
 
     // Then GitHub receives an approval for the current head
-    expect(state.writes).toEqual([{ commitId: head, body: "", comments: [], event: "APPROVE" }]);
+    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
+    await expect
+      .poll(() => state.writes)
+      .toEqual([{ commitId: head, body: "", comments: [], event: "APPROVE" }]);
   });
 
   test("Request changes directly submits the written feedback", async () => {
@@ -1319,14 +1330,17 @@ test.describe("integration", () => {
     await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
 
     // Then GitHub receives the requested outcome and summary
-    expect(state.writes).toEqual([
-      {
-        commitId: head,
-        body: "Please handle the empty case.",
-        comments: [],
-        event: "REQUEST_CHANGES",
-      },
-    ]);
+    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
+    await expect
+      .poll(() => state.writes)
+      .toEqual([
+        {
+          commitId: head,
+          body: "Please handle the empty case.",
+          comments: [],
+          event: "REQUEST_CHANGES",
+        },
+      ]);
   });
 
   test("opening a review comment shows its file and line in the shared browser", async () => {
