@@ -3,8 +3,6 @@ import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { ActivityScope } from "./ActivityStatus";
 import { isTyping } from "./shortcuts";
-import { CommentPublicationStatus } from "./CommentPublicationStatus";
-import { publicationPending } from "./commentPublications";
 import type { DiscussionComment } from "../shared/types";
 
 /**
@@ -117,8 +115,7 @@ export function CommentMessages(props: {
               }}
             >
               <div className="comment-message-actions">
-                <CommentPublicationStatus comment={message} />
-                {!message.own && !publicationPending(message) && (
+                {!message.own && (
                   <button
                     className="message-read"
                     aria-label={unread ? "Mark comment read" : "Comment read"}
@@ -160,7 +157,7 @@ export function CommentMessages(props: {
   );
 }
 
-/** Publication must not replace the focused message's DOM node when GitHub assigns its ID. */
+/** Identify a message for selection and focus. */
 function messageId(message: DiscussionComment) {
-  return message.publication?.localId ?? message.id;
+  return message.id;
 }

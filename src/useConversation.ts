@@ -1,7 +1,5 @@
-import { useMemo, useSyncExternalStore } from "react";
-import type { Conversation } from "../shared/types";
+import type { Conversation, DiscussionComment } from "../shared/types";
 import { latestVersion, useResource, resourceLabel } from "./api";
-import { commentPublications } from "./commentPublications";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -17,13 +15,17 @@ export function useConversation(pr: PullRequestRef) {
     },
     { reconcile: latestVersion },
   );
-  const version = useSyncExternalStore(
-    (listener) => commentPublications.subscribe(listener),
-    () => commentPublications.getSnapshot(),
-  );
-  const data = useMemo(
-    () => commentPublications.project(alias, resource.data),
-    [alias, resource.data, version],
-  );
-  return { ...resource, data };
+
+  /** Show a comment GitHub just accepted, without waiting for the next read to include it. */
+  function addComment(kind: "comments" | "inline", comment: DiscussionComment) {
+    resource.setData(
+      (current) =>
+        current && {
+          ...current,
+          [kind]: [...current[kind].filter((entry) => entry.id !== comment.id), comment],
+        },
+    );
+  }
+
+  return { ...resource, addComment };
 }

@@ -931,7 +931,7 @@ test.describe("Unread comment inbox", () => {
     expect(publications).toEqual(1);
   });
 
-  test("replying selects the next inbox thread without waiting for publication", async () => {
+  test("replying selects the next inbox thread once GitHub accepts it", async () => {
     // Given two unread threads and a held reply request
     api["pr.conversation"] = () =>
       cachedRead({
@@ -966,16 +966,14 @@ test.describe("Unread comment inbox", () => {
     await openThread(page, "First question");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
 
-    // When the reply is submitted
+    // When the reply is submitted and GitHub accepts it
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    try {
-      // Then the next thread is selected in the still-open browser while publication is pending
-      await expect(
-        page.locator(".file-comment-thread").filter({ hasText: "Next question" }),
-      ).toBeFocused();
-    } finally {
-      held.resolve();
-    }
+    held.resolve();
+
+    // Then the next thread is selected in the still-open browser
+    await expect(
+      page.locator(".file-comment-thread").filter({ hasText: "Next question" }),
+    ).toBeFocused();
   });
 
   test("replying to the final thread keeps the comments browser open", async () => {

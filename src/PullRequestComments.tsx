@@ -84,7 +84,7 @@ export function PullRequestComments(props: {
         selection={active}
         reads={reads}
         onClose={() => setActive(undefined)}
-        onChanged={props.conversation.refresh}
+        conversation={props.conversation}
         onResolve={resolve}
         onReanchor={
           props.onChooseLine && !thread.kind

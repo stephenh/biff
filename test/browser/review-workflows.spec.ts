@@ -458,7 +458,7 @@ test.describe("integration", () => {
     await expect.poll(() => state.replies).toEqual([{ body: "Here is why.", replyTo: 42 }]);
   });
 
-  test("a rejected background comment keeps its text in the reopened thread", async () => {
+  test("a rejected comment keeps its text in the open composer", async () => {
     // Given GitHub rejects the next line comment
     state.rejectInline = true;
     await page.goto(`${url}/pr/example/project/12`);
@@ -468,12 +468,11 @@ test.describe("integration", () => {
     await page.getByLabel("Inline comment", { exact: true }).fill("Keep my explanation.");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await activityFailure(page, "GitHub rejected this line comment");
-    await composeComment(page);
 
-    // Then the reopened thread keeps the same text, marked unpublished so Activity can retry it
-    await expect(
-      page.getByRole("dialog", { name: "Comment thread" }).getByRole("article"),
-    ).toHaveText("reviewerKeep my explanation.");
+    // Then the composer still holds the text, and Activity can retry it
+    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(
+      "Keep my explanation.",
+    );
   });
 
   test("saved review comments survive reload without publishing", async () => {
@@ -2663,10 +2662,11 @@ test.describe("integration", () => {
     };
 
     try {
-      // When publishing, navigating away, and returning on a new head before acknowledgement
+      // When publishing, closing the composer, navigating away, and returning on a new head
       await commentBadge(page).click();
       await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
       await started.promise;
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Biff menu", exact: true }).click();
       await page
         .getByRole("navigation", { name: "Main navigation", exact: true })

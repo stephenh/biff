@@ -7,7 +7,6 @@ import {
 } from "../shared/commentActivity";
 import type { LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
-import { publicationPending, publicationThreadId } from "./commentPublications";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { trpc } from "./trpc";
 
@@ -20,7 +19,7 @@ export function buildThreads(
   const threads: LineThread[] = inline
     .filter((entry) => !entry.in_reply_to_id && entry.path)
     .map((entry) => ({
-      id: publicationThreadId(entry, "inline"),
+      id: `comment-${entry.id}`,
       location: entry.biffAttachment?.matched
         ? entry.biffAttachment
         : {
@@ -35,30 +34,18 @@ export function buildThreads(
       canReopen: entry.reviewThread?.canReopen,
       comments: [entry, ...inline.filter((reply) => reply.in_reply_to_id === entry.id)],
     }));
-  // The durable draft remains recovery text, but is not a second copy of its submitted message.
-  const submitted = new Map(
-    inline
-      .filter((comment) => comment.publication?.draftId)
-      .map((comment) => [comment.publication!.draftId, comment.body]),
-  );
   return [
     ...threads,
-    ...drafts.flatMap((draft, index) =>
-      draft.id && submitted.get(draft.id) === draft.body
-        ? []
-        : [
-            {
-              id: `draft-${index}`,
-              location: draft,
-              draftIndex: index,
-              outdated: draft.needsReanchoring,
-              needsReanchoring: draft.needsReanchoring,
-              comments: [
-                { id: -index - 1, body: draft.body, user: { login: "You (draft)" }, html_url: "" },
-              ],
-            },
-          ],
-    ),
+    ...drafts.map((draft, index) => ({
+      id: `draft-${index}`,
+      location: draft,
+      draftIndex: index,
+      outdated: draft.needsReanchoring,
+      needsReanchoring: draft.needsReanchoring,
+      comments: [
+        { id: -index - 1, body: draft.body, user: { login: "You (draft)" }, html_url: "" },
+      ],
+    })),
   ];
 }
 
@@ -79,12 +66,12 @@ export function buildDiscussionThreads(
   // GitHub issue comments are independent top-level messages, not replies to the first comment.
   const general: LineThread[] = conversation.comments.map((comment) => ({
     ...generalDiscussionThread(),
-    id: publicationThreadId(comment, "general"),
+    id: `general:${comment.id}`,
     comments: [comment],
-    readKeys: publicationPending(comment) ? [] : [`general:${comment.id}`],
+    readKeys: [`general:${comment.id}`],
     resolved: isCommentResolved(comment),
-    canResolve: !publicationPending(comment),
-    canReopen: !publicationPending(comment),
+    canResolve: true,
+    canReopen: true,
   }));
   const reviews: LineThread[] = conversation.reviews
     .filter((review) => review.state !== "PENDING" && review.body?.trim())
@@ -95,31 +82,20 @@ export function buildDiscussionThreads(
       comments: [review],
       readKeys: [`review:${review.id}`],
     }));
-  return [...inline, ...general, ...reviews].map((thread) => {
-    // These are the viewer's own submissions, even before GitHub returns the author's login.
-    const submittedKeys = new Set(
-      thread.comments
-        .filter((comment) => comment.publication)
-        .map((comment) => `${thread.kind ?? "github"}:${comment.id}`),
-    );
-    return {
-      ...thread,
-      comments: thread.comments.map((comment) => ({
-        ...comment,
-        readKey: `${thread.kind ?? "github"}:${comment.id}`,
-        own:
-          !publicationPending(comment) &&
-          Boolean(
-            comment.publication ||
-            (conversation.viewer &&
-              conversation.viewer.toLowerCase() === comment.user.login.toLowerCase()),
-          ),
-      })),
-      readKeys: (
-        thread.readKeys ?? thread.comments.map((comment) => `github:${comment.id}`)
-      ).filter((key) => (!relevant || relevant.has(key)) && !submittedKeys.has(key)),
-    };
-  });
+  return [...inline, ...general, ...reviews].map((thread) => ({
+    ...thread,
+    comments: thread.comments.map((comment) => ({
+      ...comment,
+      readKey: `${thread.kind ?? "github"}:${comment.id}`,
+      own: Boolean(
+        conversation.viewer &&
+        conversation.viewer.toLowerCase() === comment.user.login.toLowerCase(),
+      ),
+    })),
+    readKeys: (thread.readKeys ?? thread.comments.map((comment) => `github:${comment.id}`)).filter(
+      (key) => !relevant || relevant.has(key),
+    ),
+  }));
 }
 
 /** Supply the shared location and a stable composer for a new top-level PR comment. */
@@ -148,7 +124,7 @@ export function resolveConversationThread(
   complete = false,
 ): void {
   const root = thread.comments[0];
-  if (!root || thread.resolved === undefined || publicationPending(root)) return;
+  if (!root || thread.resolved === undefined) return;
 
   // A PR comment's resolution is Biff's own state; GitHub has no resolution for it.
   if (thread.kind === "general") {
@@ -180,9 +156,7 @@ export function resolveConversationThread(
 
   const target = root.reviewThread;
   if (!target) return;
-  const keys = thread.comments
-    .filter((comment) => !publicationPending(comment))
-    .map((comment) => comment.readKey ?? `github:${comment.id}`);
+  const keys = thread.comments.map((comment) => comment.readKey ?? `github:${comment.id}`);
   const preview = complete ? target.resolved || Boolean(root.own && target.canResolve) : resolved;
   // Allow reversing the change before the server sends fresh permissions.
   const previewThread = {

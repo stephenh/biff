@@ -344,7 +344,7 @@ function PullRequestContent(props: {
         thread={readThread}
         reads={reads}
         onClose={() => setActive(undefined)}
-        onChanged={conversation.refresh}
+        conversation={conversation}
         onResolve={resolveComment}
         onReanchor={
           !readThread.kind && pullRequestThreads.canReanchor(readThread.comments[0].id)
@@ -365,6 +365,7 @@ function PullRequestContent(props: {
         body={composer.body}
         onBodyChange={composer.setBody}
         stale={composer.stale}
+        saving={composer.saving}
         locked={draftState.publishing}
         onClose={() => setActive(undefined)}
         onSaveComment={composer.saveComment}

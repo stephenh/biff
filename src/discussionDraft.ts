@@ -24,13 +24,14 @@ export function useDiscussionDraft(pr: PullRequestRef, key: string) {
     saveDraft(alias, { ...current, bodies: { ...current.bodies, [key]: { body } } });
   }
 
-  /** A delayed acknowledgement can remove only the exact draft that was submitted. */
-  function acknowledge() {
+  /** A delayed acknowledgement can remove only the exact draft that was submitted; says whether it did. */
+  function acknowledge(): boolean {
     const current = readDraft(alias);
-    if (current.bodies[key] !== entry) return;
+    if (current.bodies[key] !== entry) return false;
     const bodies = { ...current.bodies };
     delete bodies[key];
     saveDraft(alias, { ...current, bodies });
+    return true;
   }
 
   return { comment: entry?.body ?? "", error: draft.error, setComment, acknowledge };

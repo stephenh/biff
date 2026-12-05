@@ -3,7 +3,6 @@ import type { PullRequest } from "../shared/types";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { backgroundWrite } from "./backgroundWrite";
-import { commentPublications } from "./commentPublications";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { LocalDiscussion } from "./LocalDiscussion";
 import type { ReviewDraftState } from "./reviewDraft";
@@ -47,6 +46,7 @@ export function usePullRequestComposer(options: {
   const reanchorId = options.reanchorDraftId;
   const [active, setActive] = useState<CommentSelection>();
   const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
+  const [saving, setSaving] = useState(false);
   const submissions = useRef(new Map<string, CommentSubmission>());
   const stale = draftState.draft.commitId !== head;
   const unsent = Object.values(bodies).some((entry) => entry.body.trim());
@@ -119,10 +119,10 @@ export function usePullRequestComposer(options: {
   }
 
   /**
-   * Return to the review immediately and publish an immutable submission in the background.
+   * Publish the comment, keeping the composer open with its text until GitHub accepts it.
    *
-   * Keep the draft until GitHub acknowledges it. Identity checks prevent an older submission
-   * from clearing text typed into a reopened composer while its request was still pending.
+   * The comment also joins the review draft first, so closing the tab cannot lose it. Identity
+   * checks keep a finished submission from clearing text typed for it meanwhile.
    */
   function saveComment() {
     if (!active || !body.trim()) return;
@@ -152,40 +152,38 @@ export function usePullRequestComposer(options: {
         ? current.comments.map((entry) => (entry.id === reviewComment.id ? reviewComment : entry))
         : [...current.comments, reviewComment],
     }));
-    const viewer = options.conversation.data?.viewer ?? "You";
+    const selection = active;
     backgroundWrite({
       id: `github-comments:${alias}:${requestId}`,
       scope: `github-comments:${alias}`,
       label: `Comment ${line.path}:${line.line}`,
       send: async () => {
-        commentPublications.add(
-          alias,
-          requestId,
-          "inline",
-          { ...line, body: text, user: { login: viewer }, html_url: "", commit_id: head },
-          reviewComment.id,
-        );
-        await draftState.flush();
-        const result = await trpc.pr.postInlineComment.mutate({
-          pr,
-          commitId: head,
-          comment: reviewComment,
-          submissionId: requestId,
-        });
-        commentPublications.acknowledge(alias, requestId, result);
-        draftState.acknowledge({ body: "", comments: [reviewComment] });
-        setBodies((current) => {
-          if (current[key] !== entry) return current;
-          const next = { ...current };
-          delete next[key];
-          return next;
-        });
-        options.conversation.refresh();
+        setSaving(true);
+        try {
+          await draftState.flush();
+          const result = await trpc.pr.postInlineComment.mutate({
+            pr,
+            commitId: head,
+            comment: reviewComment,
+            submissionId: requestId,
+          });
+          options.conversation.addComment("inline", result);
+          draftState.acknowledge({ body: "", comments: [reviewComment] });
+          setBodies((current) => {
+            if (current[key] !== entry) return current;
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+          options.conversation.refresh();
+          // The composer stayed open while saving; close it unless the reader moved on.
+          setActive((current) => (current === selection ? undefined : current));
+          selection.onSubmitted?.();
+        } finally {
+          setSaving(false);
+        }
       },
-      failed: () => commentPublications.fail(alias, requestId),
     });
-    setActive(undefined);
-    active.onSubmitted?.();
   }
 
   /** Save a PR-side note to the same durable local discussion without a GitHub write. */
@@ -212,6 +210,7 @@ export function usePullRequestComposer(options: {
     body,
     bodyKey,
     stale,
+    saving,
     unsent,
     open,
     setBody,
