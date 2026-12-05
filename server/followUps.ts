@@ -2,9 +2,13 @@ import type { Database } from "bun:sqlite";
 import type { FollowUp, ThreadFollowUp } from "../shared/followUps";
 import { hunkIdentity, logicalHunk, reviewHunk, type LogicalHunk } from "./logicalHunks";
 import type { Storage } from "./storage";
-import type { ChangeIdentity } from "../shared/progress";
+import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { ReviewId } from "./reviewStore";
-import { invalidateReconciliations } from "./reconciliation";
+import {
+  currentReconciliation,
+  invalidateReconciliations,
+  type HunkReconciliation,
+} from "./reconciliation";
 import { createGitHubThread, findGitHubThread } from "./discussionThreads";
 
 /**
@@ -106,6 +110,48 @@ export function followUpThread(
     storage.db.transaction(() => {
       flagThread(storage.db, reviewId, thread, enabled);
       return followUps(storage, reviewId, source);
+    })(),
+  );
+}
+
+/**
+ * Drop PR hunk flags whose hunk is missing from the PR's latest complete diff.
+ *
+ * The inbox runs this when GitHub reports a new head before a classified comparison
+ * records it, such as while the review job owns classification. It deliberately writes
+ * no comparison: it leaves `pr_reconciled_head`, `pr_reconciled_base` and unflagged
+ * hunks' `pr_head` alone. `recordLatestHunks` compares the next classified diff against
+ * them to decide whether a push brought new reviewable code.
+ *
+ * A flagged hunk missing from the diff stops showing as a PR follow-up (its `pr_head`
+ * becomes NULL). Its flag clears only when the hunk is also gone from the local review,
+ * as in `recordLatestHunks`. Returns false when a newer write superseded `token`.
+ *
+ * Until the classified comparison lands, `needsFollowUpDiff` stays true, so each inbox
+ * cycle reads the diff again. That lasts only while thread sync skips classification.
+ */
+export function clearAbsentPrFollowUps(
+  storage: Storage,
+  reviewId: ReviewId,
+  blocks: ChangeIdentity[],
+  token: HunkReconciliation,
+): Promise<boolean> {
+  return storage.serialize("review", async () =>
+    storage.db.transaction(() => {
+      const db = storage.db;
+      if (!currentReconciliation(storage, reviewId, "pr", token)) return false;
+      const flagged = db
+        .query<LogicalHunk, [string]>(
+          "SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND pr_head IS NOT NULL",
+        )
+        .all(reviewId);
+      for (const row of flagged) {
+        if (blocks.some((block) => matchesChange(hunkIdentity(row), block))) continue;
+        db.query(
+          "UPDATE logical_hunks SET pr_head=NULL,follow_up=CASE WHEN local_head IS NULL THEN 0 ELSE 1 END WHERE id=?",
+        ).run(row.id);
+      }
+      return true;
     })(),
   );
 }

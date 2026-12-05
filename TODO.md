@@ -53,6 +53,15 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 - Logs lack the review or PR that a background job was working on. A failed write in Activity keeps its Retry closure until a retry succeeds.
 
+## Possible bugs
+
+Found while documenting dense code. Each one needs a failing test before a fix.
+
+- **Next from a file with no change blocks:** `nextUnreviewed` in `src/Viewer.tsx:649-655` finds no current block (`current` is -1) on a file without text changes, such as a mode-only file. Next then starts at the first block of the whole review, even in an earlier file, and Previous finds nothing. Decide whether Next should continue after the current file.
+- **Zero-context hunks split import groups:** in `findImportGroups` (`shared/importGroups.ts:73` and `:118`), a hunk with no lines on one side, such as `@@ -5,0 +6,2 @@` from `-U0`, names the line before. That leaves `previousOldEnd` one line short, so the old and new gaps differ and the unchanged gap rows are never added. Full source could have joined the import group across the gap.
+- **Merging reviews replaces the local draft:** `mergeReviews` (`server/reviewStore.ts:459`) copies the PR review's draft over the local review's draft when both have one. Decide which draft should win, or keep both.
+- **Flagging a hunk raises new changes:** `followUpHunk` (`server/followUps.ts:93`) clears `pr_reconciled_head`. The next classified comparison at the same head then finds no previous units (`server/logicalHunks.ts:312`), counts every reviewable hunk as new, and sets `new_changes` on a PR the reader already reviewed. Repro: publish a review, flag a hunk, record the same head again, and `new_changes` becomes 1.
+
 ## Done
 
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone. The agent-session part continues in C1/B3.
