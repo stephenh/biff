@@ -139,7 +139,6 @@ describe("Storage", () => {
         changes_version: 0,
         changes_viewer: null,
         last_review_id: null,
-        waiting_on_author: 0,
         archived_at_ms: 1799000000000,
       },
     ]);

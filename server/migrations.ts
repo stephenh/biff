@@ -40,6 +40,7 @@ export const schemaMigrations: Migration[] = [
   { version: 44, apply: reviewRequestTimes },
   { version: 45, apply: derivedApprovers },
   { version: 46, apply: separatePrReads },
+  { version: 47, apply: derivedWaiting },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -555,4 +556,13 @@ function separatePrReads(db: Database): void {
           AND (m.body_known=0 OR t.thread_key IS NULL))
       OR EXISTS (SELECT 1 FROM pr_reviews r WHERE r.pr_id=prs.id AND r.has_body IS NULL
         AND r.remote_deleted_at IS NULL);`);
+}
+
+/**
+ * Drop `pr_user_state.waiting_on_author`; Waiting follows from my latest review and new changes.
+ *
+ * See `reviewWaitingStatus`.
+ */
+function derivedWaiting(db: Database): void {
+  db.exec("ALTER TABLE pr_user_state DROP COLUMN waiting_on_author;");
 }

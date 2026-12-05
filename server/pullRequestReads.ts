@@ -148,11 +148,7 @@ export class PullRequestReads {
     const saved = await this.storage.serialize("review", async () => {
       const now = this.now();
       if (metadata.status === "fulfilled")
-        db.transaction(() => {
-          activities.metadata(repo, metadata.value, now);
-          if (metadata.value.state === "closed")
-            db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(alias);
-        })();
+        db.transaction(() => activities.metadata(repo, metadata.value, now))();
       // An invalid URL need not allocate a fake PR; the overview is what first saves the PR.
       if (!db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
       if (status.status === "fulfilled")

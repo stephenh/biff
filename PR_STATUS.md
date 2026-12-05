@@ -24,19 +24,19 @@ Todo is the default. Status is primary; author is secondary.
   Request changes review, with no outstanding review request or new reviewable changes.
 - Approval does not enter Waiting. Standalone comments/replies do not enter it;
   remote empty Comment reviews need the same submission evidence as New changes acknowledgment.
-- New reviewable changes or a re-review request end the waiting cycle and return
-  the PR to Todo, subject to the existing snooze/archive overrides. Unchanged
-  rebases, import-only changes, and auto-reviewed changes do not end Waiting.
-- Approval, dismissal/deletion of the handoff review, or merge/closure also end Waiting.
+- New reviewable changes or a re-review request take the PR out of Waiting and
+  return it to Todo, subject to the existing snooze/archive overrides. Unchanged
+  rebases, import-only changes, and auto-reviewed changes do not.
+- Approval, dismissal/deletion of the handoff review, or merge/closure also take it out of Waiting.
 - Unread replies and follow-up flags can independently include a Waiting PR in
   Todo without ending the handoff. Reading replies does not end Waiting.
 - Snooze and Archive hide Waiting without discarding the handoff. Restore or
   unsnooze can show it again if no intervening event ended the cycle.
 - The row shows when I submitted the handoff review, not the PR's last update time.
-- Only a new qualifying review can start another waiting cycle. Removing a
-  re-review request, marking changes reviewed, refreshing, or replaying the same
-  review receipt cannot resurrect an ended cycle. A stale review covering older
-  pending work cannot establish Waiting over newer changes.
+- Waiting is worked out from the latest review each time, not remembered. So the
+  PR waits again when the reason it stopped goes away: the re-review request is
+  removed, I mark the new changes reviewed, or the PR is reopened. A stale review
+  covering older pending work cannot establish Waiting over newer changes.
 
 ### Follow-ups
 
