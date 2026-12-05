@@ -102,7 +102,7 @@ describe("threadActions", () => {
           ? comments.filter((comment) => !deleted.includes(comment.id))
           : [],
       ]);
-    }, storage);
+    });
     api = createApi(testServices(storage, github, "reader"));
   });
   afterEach(async () => {

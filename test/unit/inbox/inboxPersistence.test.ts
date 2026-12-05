@@ -5,7 +5,7 @@ import { Inbox } from "../../../src/server/inbox/inbox";
 import { updateStatus, storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { reviewChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
 import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
-import { FakeInboxSource } from "../../fakes/FakeInboxSource";
+import { FakeInboxSource, idleThreadSync } from "../../fakes/FakeInboxSource";
 
 describe("inboxPersistence", () => {
   let directory: string;
@@ -78,7 +78,7 @@ describe("inboxPersistence", () => {
 
   test("new-change attention and its previous-review context survive restart", async () => {
     // Given durable attention after my requested-changes review
-    const inbox = new Inbox(storage, "me", source, () => now);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     inbox.recordReview(id, {
       id: 123,
       user: { login: "Me" },
@@ -102,7 +102,7 @@ describe("inboxPersistence", () => {
 
   test("another account does not inherit new-change attention", async () => {
     // Given attention registered for my completed review
-    const inbox = new Inbox(storage, "me", source, () => now);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     inbox.recordReview(id, {
       id: 123,
       user: { login: "me" },
@@ -122,7 +122,7 @@ describe("inboxPersistence", () => {
 
   test("the author handoff and its review timestamp survive a restart", async () => {
     // Given a handoff recorded without needing a diff inventory
-    const inbox = new Inbox(storage, "me", source, () => now);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     inbox.recordReview(id, {
       id: 123,
       user: { login: "Me" },
@@ -143,7 +143,7 @@ describe("inboxPersistence", () => {
 
   test("another account does not inherit Waiting", () => {
     // Given my current author handoff
-    const inbox = new Inbox(storage, "me", source, () => now);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     inbox.recordReview(id, {
       id: 123,
       user: { login: "me" },
@@ -160,7 +160,7 @@ describe("inboxPersistence", () => {
 
   test("saving personal actions does not overwrite an author handoff", () => {
     // Given a handoff recorded since another tab loaded personal state
-    const inbox = new Inbox(storage, "me", source, () => now);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     inbox.recordReview(id, {
       id: 123,
       user: { login: "me" },

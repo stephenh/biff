@@ -22,6 +22,7 @@ import {
   FakeInboxSource,
   type FakeActivity,
   type FakePullRequest,
+  idleThreadSync,
 } from "../../fakes/FakeInboxSource";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
@@ -80,7 +81,7 @@ describe("Inbox", () => {
     // GitHub and the inbox share one clock, so a request after an archive is newer than it.
     source.now = () => now;
     onGitHub = source.add(row, activity);
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
   });
   afterEach(async () => {
     await inbox.drain();
@@ -98,7 +99,7 @@ describe("Inbox", () => {
     const reads = await source.dashboard("authored");
     storage = new Storage(join(directory, "inbox.sqlite"));
     source.dashboard = () => remote.promise;
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the dashboard opens while GitHub is still responding
     const saved = inbox.list("authored");
@@ -128,7 +129,7 @@ describe("Inbox", () => {
     await inbox.drain();
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const pr = inbox.list("authored").prs[0]!;
 
     // Then it remains in history and All, not active work
@@ -251,7 +252,7 @@ describe("Inbox", () => {
     source.dashboard = async () => {
       throw new Error("offline");
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When GitHub cannot refresh it
     await inbox.refresh("authored");
@@ -397,7 +398,7 @@ describe("Inbox", () => {
     // And GitHub no longer requests this review after the user comments
     storage = new Storage(join(directory, "inbox.sqlite"));
     onGitHub.discoverable = false;
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the reopened inbox refreshes
     await inbox.refresh("requested");
@@ -414,7 +415,7 @@ describe("Inbox", () => {
       // And GitHub confirms it closed seven days ago, not just when Biff noticed it
       onGitHub.state = state;
       onGitHub.closedAt = new Date(now - 7 * day).toISOString();
-      inbox = new Inbox(storage, "me", source, () => now);
+      inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
       // When refreshing the queue
       await inbox.refresh("requested");
@@ -437,7 +438,7 @@ describe("Inbox", () => {
     source.trackedPullRequests = async () => {
       throw new Error("GitHub unavailable");
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When refreshing the queue fails
     await inbox.refresh("requested");
@@ -453,7 +454,7 @@ describe("Inbox", () => {
     inbox.act(id, { action: "snooze" });
     // And the PR remains open after its review request clears
     onGitHub.discoverable = false;
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the remembered review is refreshed
     await inbox.refresh("requested");
@@ -468,7 +469,7 @@ describe("Inbox", () => {
   test("a manually submitted URL recovers an open PR absent from discovery", async () => {
     // Given an open PR that has never appeared in any saved queue
     onGitHub.discoverable = false;
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
 
     // When the URL box registers it before opening the review
@@ -493,7 +494,7 @@ describe("Inbox", () => {
       started.resolve();
       return remote.promise;
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const refresh = inbox.refresh("requested");
     await started.promise;
 
@@ -517,7 +518,7 @@ describe("Inbox", () => {
     // And a full page of newly requested reviews
     onGitHub.discoverable = false;
     for (let index = 0; index < 100; index++) source.add({ ...row, number: index + 2 }, activity);
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When discovery and remembered reviews are combined
     await inbox.refresh("requested");
@@ -529,7 +530,7 @@ describe("Inbox", () => {
   test("a recently merged read PR remains active for seven days", async () => {
     // Given a read PR merged six days ago
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 6 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 6 * day), idleThreadSync, () => now);
 
     // When checking its status
     await inbox.refresh("requested");
@@ -545,7 +546,7 @@ describe("Inbox", () => {
   test("unread replies hunk automatic archival beyond seven days", async () => {
     // Given a read PR merged eight days ago
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 8 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 8 * day), idleThreadSync, () => now);
     // And a reply arrives in a thread I started, which moves the PR's updatedAt
     activity.events.push(
       { key: "inline:1", thread: "inline:1", actor: "me", at: "", kind: "reply" },
@@ -569,7 +570,7 @@ describe("Inbox", () => {
       { key: "inline:2", thread: "inline:1", actor: "author", at: "", kind: "reply" },
     ];
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 90 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 90 * day), idleThreadSync, () => now);
 
     // When checking archival eligibility
     await inbox.refresh("requested");
@@ -589,7 +590,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
     const [hunk] = await identifyHunks(parseInput(followUpPatch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, activity.head, true);
-    inbox = new Inbox(storage, "me", merged(now - 90 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 90 * day), idleThreadSync, () => now);
 
     // When the retention policy runs
     await inbox.refresh("requested");
@@ -604,7 +605,7 @@ describe("Inbox", () => {
     // Given an old merged PR retained by a follow-up
     await inbox.refresh("requested");
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", true);
-    inbox = new Inbox(storage, "me", merged(now - 90 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 90 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
 
     // When the user clears that follow-up and the queue refreshes
@@ -622,7 +623,7 @@ describe("Inbox", () => {
 
   test("opening a manual URL does not restore an old merged PR", async () => {
     // Given a PR merged a month ago, absent from all queues
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
 
     // When it is manually opened and refreshed six days later
     await inbox.track("example/repo", "1");
@@ -641,7 +642,7 @@ describe("Inbox", () => {
   test("explicit Restore grants seven days without extending on navigation", async () => {
     // Given an archived month-old review
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
     // And the user explicitly restores it from history
     inbox.act(id, { action: "restore" });
@@ -665,7 +666,7 @@ describe("Inbox", () => {
   test("ordinary refreshes leave manually archived GitHub snapshots untouched", async () => {
     // Given a PR already archived by the retention policy
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
     inbox.act(id, { action: "archive" });
     // And a remote title change after archival
@@ -682,7 +683,7 @@ describe("Inbox", () => {
   test("explicit history refresh updates archived snapshots", async () => {
     // Given an archived PR whose remote title has changed
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
     // And the new remote title
     row.title = "Changed remotely";
@@ -697,7 +698,7 @@ describe("Inbox", () => {
   test("archived records remain searchable after a year and a restart", async () => {
     // Given an archived PR in durable storage
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
     await inbox.drain();
     await storage.close();
@@ -705,7 +706,7 @@ describe("Inbox", () => {
     // When Biff restarts more than a year later
     now += 366 * day;
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // Then history is retained without returning it to the active queue
     expect(
@@ -723,7 +724,7 @@ describe("Inbox", () => {
     merged(now - 30 * day).fetchConversation = async () => {
       throw new Error("offline");
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the metadata refresh succeeds but discussion refresh fails
     await inbox.refresh("requested");
@@ -735,7 +736,7 @@ describe("Inbox", () => {
   test("a new local follow-up reactivates an already archived PR", async () => {
     // Given an archived review linked to local work
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
 
     // When a follow-up is added without opening the PR page
@@ -832,7 +833,7 @@ describe("Inbox", () => {
     // And GitHub no longer requests my review
     activity.reviewRequested = false;
     onGitHub.discoverable = false;
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the retained PR refreshes
     await inbox.refresh("requested");
@@ -863,7 +864,7 @@ describe("Inbox", () => {
     // Given my approval on a PR that just merged without outstanding discussion
     activity.approvers = ["me"];
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now), () => now);
+    inbox = new Inbox(storage, "me", merged(now), idleThreadSync, () => now);
 
     // When its merged status refreshes
     await inbox.refresh("requested");
@@ -876,7 +877,7 @@ describe("Inbox", () => {
     // Given someone else's approval on a newly merged PR
     activity.approvers = ["someone-else"];
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now), () => now);
+    inbox = new Inbox(storage, "me", merged(now), idleThreadSync, () => now);
 
     // When its merged status refreshes
     await inbox.refresh("requested");
@@ -904,7 +905,7 @@ describe("Inbox", () => {
       { key: "inline:2", thread: "inline:1", actor: "author", at: "", kind: "reply" },
     ];
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now), () => now);
+    inbox = new Inbox(storage, "me", merged(now), idleThreadSync, () => now);
     await inbox.refresh("requested");
 
     // When I explicitly read the reply without another GitHub refresh
@@ -919,7 +920,7 @@ describe("Inbox", () => {
     activity.approvers = ["me"];
     activity.events = [{ key: "inline:1", thread: "inline:1", actor: "me", at: "", kind: "reply" }];
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "me", merged(now - 30 * day), () => now);
+    inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
     await inbox.refresh("requested");
     // And a later reply to my comment
     activity.events.push({
@@ -963,7 +964,7 @@ describe("Inbox", () => {
       started.resolve();
       return held.promise;
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const refresh = inbox.refresh("requested");
     await started.promise;
 
@@ -994,7 +995,7 @@ describe("Inbox", () => {
           return held.promise;
         }
         throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-      }, storage);
+      });
       const api = createApi({ ...testServices(storage, github, "me"), inbox });
       const response = apiClient(api, "http://localhost").pr.submitReview.mutate({
         pr: { repo: "example/repo", number: 1 },
@@ -1038,7 +1039,7 @@ describe("Inbox", () => {
       if (args[2] === "repos/example/repo/pulls/1")
         return JSON.stringify({ head: { sha: activity.head } });
       throw new Error("Review rejected");
-    }, storage);
+    });
     const api = createApi({ ...testServices(storage, github, "me"), inbox });
 
     // When the user submits an approval
@@ -1094,7 +1095,7 @@ describe("Inbox", () => {
   });
   test("dashboard refresh persists bot read receipts", async () => {
     // Given automated messages and human feedback on my PR
-    inbox = new Inbox(storage, "author", source, () => now);
+    inbox = new Inbox(storage, "author", source, idleThreadSync, () => now);
     activity.events = [
       { key: "general:1", thread: "general", actor: "linear-code[bot]", at: "", kind: "reply" },
       { key: "inline:2", thread: "inline:2", actor: "homebound-team-bot", at: "", kind: "reply" },
@@ -1124,14 +1125,14 @@ describe("Inbox", () => {
     source.fetchConversation = async () => {
       throw new Error("offline");
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the summary refreshes and the server restarts
     await inbox.refresh("authored");
     await inbox.drain();
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // Then the new summary and the saved status are both available through the inbox API
     expect(inbox.list("authored").prs[0]).toMatchObject({
@@ -1152,7 +1153,7 @@ describe("Inbox", () => {
     // When a new server identity reads that cache without participating in the conversation
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "different-account", source, () => now);
+    inbox = new Inbox(storage, "different-account", source, idleThreadSync, () => now);
     const pr = inbox.list("requested").prs[0];
 
     // Then the old account's participation does not create unread replies for the new account
@@ -1162,7 +1163,7 @@ describe("Inbox", () => {
   test("publication receipts recognize the server identity regardless of login casing", async () => {
     // Given a cached request and an authenticated login with different capitalization
     await inbox.refresh("requested");
-    inbox = new Inbox(storage, "ME", source, () => now);
+    inbox = new Inbox(storage, "ME", source, idleThreadSync, () => now);
 
     // When the authenticated user publishes an approval
     inbox.recordReview(id, {
@@ -1197,7 +1198,7 @@ describe("Inbox", () => {
     await inbox.drain();
 
     // When a different account reads the same saved queue
-    inbox = new Inbox(storage, "different-account", source, () => now);
+    inbox = new Inbox(storage, "different-account", source, idleThreadSync, () => now);
     const pr = inbox.list("requested").prs[0];
 
     // Then the previous account's approval is not presented as personal approval
@@ -1245,7 +1246,7 @@ describe("Inbox", () => {
 
   test("a removed review request remains in archived history after disappearing from discovery", async () => {
     // Given a requested PR whose search membership follows its outstanding request
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.refresh("requested");
 
     // When archiving clears the request and discovery refreshes
@@ -1263,7 +1264,7 @@ describe("Inbox", () => {
 
   test("a new review request unarchives the PR even without an intervening absent-request refresh", async () => {
     // Given an archived and snoozed PR after successful reviewer removal
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.refresh("requested");
     await inbox.save(id, { action: "snooze" });
     await inbox.save(id, { action: "archive" });
@@ -1282,7 +1283,7 @@ describe("Inbox", () => {
 
   test("a review re-request unarchives after a server restart", async () => {
     // Given a durable archive with an acknowledged absent GitHub request
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.refresh("requested");
     await inbox.save(id, { action: "archive" });
     await inbox.drain();
@@ -1291,7 +1292,7 @@ describe("Inbox", () => {
     now += 60_000;
     activity.reviewRequested = true;
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the restarted service discovers the request
     await inbox.refresh("requested");
@@ -1302,7 +1303,7 @@ describe("Inbox", () => {
 
   test("new commits and replies do not wake an archive with a cleared review request", async () => {
     // Given an archived PR with no outstanding request
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.refresh("requested");
     await inbox.save(id, { action: "archive" });
     // And new commits and discussion from the author
@@ -1327,7 +1328,7 @@ describe("Inbox", () => {
       started.resolve();
       return held.promise;
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const refresh = inbox.refresh("requested");
     await started.promise;
 
@@ -1349,7 +1350,7 @@ describe("Inbox", () => {
     source.removeReviewRequest = async () => {
       throw new Error("GitHub denied removal");
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When Archive fails
     await inbox.save(id, { action: "archive" }).catch(() => {});
@@ -1370,7 +1371,7 @@ describe("Inbox", () => {
       if (fail) throw new Error("GitHub unavailable");
       await remove(repo, number);
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.save(id, { action: "archive" }).catch(() => {});
 
     // When Retry succeeds
@@ -1395,7 +1396,7 @@ describe("Inbox", () => {
       await held.promise;
       await remove(repo, number);
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const archive = inbox.save(id, { action: "archive" });
     await started.promise;
 
@@ -1410,7 +1411,7 @@ describe("Inbox", () => {
 
   test("retrying an acknowledged archive does not remove a newly added review request", async () => {
     // Given a completed archive whose response may have been lost
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     await inbox.refresh("requested");
     await inbox.save(id, { action: "archive" });
     // And a new request that has not been discovered by Biff yet
@@ -1432,7 +1433,7 @@ describe("Inbox", () => {
 
     // When the server restarts and reads the cached inbox before another GitHub refresh
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const pr = inbox.list("requested").prs[0];
 
     // Then the cached PR already identifies the pending re-review
@@ -1488,7 +1489,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When a different authenticated account projects the saved PR
-    inbox = new Inbox(storage, "different-account", source, () => now);
+    inbox = new Inbox(storage, "different-account", source, idleThreadSync, () => now);
     const pr = inbox.list("requested").prs[0];
 
     // Then my earlier approval is not treated as that account's re-review
@@ -1512,7 +1513,7 @@ describe("Inbox", () => {
 
     // When the cached PR is read after restart, before fetching GitHub again
     storage = new Storage(join(directory, "inbox.sqlite"));
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     const pr = inbox.list("requested").prs[0];
 
     // Then the list can name the approver and distinguish my requested changes
@@ -1544,7 +1545,7 @@ describe("Inbox", () => {
       discovered.push(view);
       return discover(view);
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     // When its background loop starts
     inbox.start();
     await inbox.stop();
@@ -1565,7 +1566,7 @@ describe("Inbox", () => {
       fetched.push(...ids);
       return lookUp(ids);
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     // When the next routine refresh runs
     await inbox.refresh("authored", false, false);
     // Then history remains local without another remote lookup
@@ -1603,7 +1604,7 @@ describe("Inbox", () => {
       batches.push(ids);
       return lookUp(ids);
     };
-    inbox = new Inbox(storage, "me", source, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
     // When successive routine cycles encounter all history due at once
     await inbox.refresh("authored", false, false);
     await inbox.refresh("authored", false, false);

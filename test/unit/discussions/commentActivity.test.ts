@@ -96,7 +96,7 @@ describe("commentActivity", () => {
           base: { sha: "base", ref: "main" },
         });
       return JSON.stringify([args[2].includes("/issues/") ? discussion().comments : []]);
-    }, storage);
+    });
     const services = testServices(storage, github);
     const caller = createCaller(services);
 

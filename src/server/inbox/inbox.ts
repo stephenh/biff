@@ -80,7 +80,7 @@ export type InboxSource = Pick<
   | "trackedPullRequests"
   | "verifiedPrDiff"
   | "removeReviewRequest"
-> & { threadSync: Pick<ThreadSync, "refresh"> };
+>;
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
 const day = 86_400_000;
@@ -99,6 +99,7 @@ export class Inbox {
     private storage: Storage,
     private viewer: string,
     private source: InboxSource,
+    private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
@@ -408,7 +409,7 @@ export class Inbox {
       await this.importConversation(read);
 
     // Thread attachments follow the head and base this refresh saw.
-    await this.source.threadSync.refresh(
+    await this.threadSync.refresh(
       repo,
       number,
       undefined,
@@ -429,7 +430,7 @@ export class Inbox {
 
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
     if (needsReviewChangesBaseline(this.db, id) && queryTrackedPr(this.db, id)?.state === "OPEN")
-      await this.source.threadSync.refresh(repo, number);
+      await this.threadSync.refresh(repo, number);
   }
 
   /**

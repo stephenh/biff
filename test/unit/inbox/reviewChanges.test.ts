@@ -28,6 +28,7 @@ import {
   FakeInboxSource,
   type FakeActivity,
   type FakePullRequest,
+  idleThreadSync,
 } from "../../fakes/FakeInboxSource";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -48,7 +49,7 @@ describe("reviewChanges", () => {
     reviews = [];
     reviewRequested = false;
     current = comparison(firstHead, "after");
-    inbox = new Inbox(storage, "me", comparisonSource());
+    inbox = new Inbox(storage, "me", comparisonSource(), { refresh: reconcile });
     // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
     await inbox.track("example/repo", "1");
     await inbox.refresh("requested");
@@ -62,7 +63,7 @@ describe("reviewChanges", () => {
    * GitHub as the inbox sees it, answering from the comparison, review request, and reviews each test sets up.
    *
    * Tests replace `current` rather than editing it, so each read first copies the latest state into the fake PR.
-   * Syncing threads classifies the comparison, as the daemon's thread sync does.
+   * The inbox's thread sync is `reconcile`, which classifies the comparison as the daemon's does.
    */
   function comparisonSource(): FakeInboxSource {
     const source = new FakeInboxSource();
@@ -77,7 +78,6 @@ describe("reviewChanges", () => {
       follow(remote);
       return lookUp(ids);
     };
-    source.threadSync = { refresh: reconcile };
     return source;
   }
 
@@ -109,15 +109,17 @@ describe("reviewChanges", () => {
       current.pr.state === "closed",
       current.pr.head.sha,
     );
+    const github = {
+      pullRequest: async () => current.pr,
+      contents: async () => ({
+        oldFile: { name: "example.ts", contents: "before" },
+        newFile: { name: "example.ts", contents: "after" },
+      }),
+    };
     await recordPrHunks(
       storage,
-      {
-        pullRequest: async () => current.pr,
-        contents: async () => ({
-          oldFile: { name: "example.ts", contents: "before" },
-          newFile: { name: "example.ts", contents: "after" },
-        }),
-      },
+      github,
+      github,
       id,
       current,
       beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"),
@@ -493,7 +495,7 @@ describe("reviewChanges", () => {
         commit_id: nextHead,
         html_url: current.pr.html_url,
       });
-    }, storage);
+    });
     const api = createApi({ ...testServices(storage, github, "me"), inbox });
     const submitted = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
@@ -730,7 +732,7 @@ describe("reviewChanges", () => {
       discoverable: false,
       patch: current.patch,
     });
-    const refresher = new Inbox(storage, "me", source);
+    const refresher = new Inbox(storage, "me", source, idleThreadSync);
     await refresher.refresh("requested");
     await refresher.drain();
 

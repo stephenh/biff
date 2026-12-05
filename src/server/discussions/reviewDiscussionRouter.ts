@@ -73,24 +73,13 @@ export const reviewDiscussionRouter = {
         body: input.body,
         submissionId: input.submissionId,
       };
-      return createThread(
-        options.ctx.services.storage,
-        services.workspaces,
-        services.github,
-        await discussionSource(options.ctx, input.review),
-        thread,
-      );
+      return createThread(services, await discussionSource(options.ctx, input.review), thread);
     }),
 
   /** Publish a thread's unsent messages to the linked PR. A failure leaves them saved locally. */
   publishThread: procedure.input(ThreadRef).mutation(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input.review);
-    return publishLocalThread(
-      options.ctx.services.storage,
-      options.ctx.services.github,
-      source.alias,
-      options.input.threadId,
-    );
+    return publishLocalThread(options.ctx.services, source.alias, options.input.threadId);
   }),
 
   /** Reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
@@ -116,8 +105,7 @@ export const reviewDiscussionRouter = {
         throw new Error("Invalid comment text or anchor");
       const source = await discussionSource(options.ctx, input.review);
       return editOrDeleteMessage(
-        options.ctx.services.storage,
-        options.ctx.services.github,
+        options.ctx.services,
         source.alias,
         input.threadId,
         input.messageId,
@@ -132,8 +120,7 @@ export const reviewDiscussionRouter = {
       const input = options.input;
       const source = await discussionSource(options.ctx, input.review);
       return resolveLocalThread(
-        options.ctx.services.storage,
-        options.ctx.services.github,
+        options.ctx.services,
         source.alias,
         input.threadId,
         input.resolved,

@@ -1,7 +1,18 @@
 import type { Database } from "bun:sqlite";
 import type { Conversation, DiscussionComment } from "../../shared/types";
 import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
-import { publicationMarkerIds, withoutPublicationMarker } from "../github/github";
+import {
+  publicationMarkerIds,
+  stripPublicationMarker,
+  withoutPublicationMarker,
+  type GitHub,
+} from "../github/github";
+import type { Storage } from "../database/storage";
+import type { ThreadSync } from "../discussions/threadSync";
+import { notifyDiscussion } from "../discussions/discussionThreads";
+import { invalidateSinceReview } from "../progress/sinceReview";
+import { findOrCreateReview, newReviewId } from "../reviews/reviews";
+import { prAlias } from "../../shared/reviewAlias";
 import {
   updateInlineMessageClaimed,
   insertGitHubThread,
@@ -18,12 +29,15 @@ import {
 } from "../discussions/threadStore";
 import { insertGitHubAnchorIfMissing } from "../discussions/anchorStore";
 import {
+  queryHasPullRequest,
+  updateConversationStale,
   updateMissingReviewsDeleted,
   queryReviewChangedSince,
+  updateConversationViewer,
   upsertReview,
+  storeSummary,
   updateConversationRefreshedAt,
 } from "./pullRequestStore";
-import { newReviewId } from "../reviews/reviews";
 
 /**
  * Import a PR's whole conversation from GitHub: its comments, replies and reviews.
@@ -83,6 +97,73 @@ export function saveCommentReceipt(
 /** Record a review Biff submitted, stamped so an import that started earlier keeps it. */
 export function saveReviewReceipt(db: Database, pr: string, review: DiscussionComment): void {
   writeReview(db, pr, review, Date.now());
+}
+
+/**
+ * Fetch a PR's whole conversation from GitHub, save it, and return it with Biff's attachments.
+ *
+ * It reads every page of comments, reviews and review threads. A PR Biff hasn't saved yet gets its
+ * summary first, so the import has a row to attach to.
+ */
+export async function refreshConversation(
+  storage: Storage,
+  github: Pick<GitHub, "fetchConversation" | "trackedPullRequests">,
+  threadSync: Pick<ThreadSync, "refresh" | "attach">,
+  repo: string,
+  number: string,
+): Promise<Conversation> {
+  const alias = prAlias(repo, number);
+  // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
+  const startedAt = Date.now();
+  const conversation = await github.fetchConversation(repo, number);
+  if (!queryHasPullRequest(storage.db, alias)) {
+    const [tracked] = await github.trackedPullRequests([alias]);
+    storeSummary(storage.db, tracked.pr);
+  }
+  const review = await findOrCreateReview(storage, alias);
+  storage.db.transaction(() => {
+    saveConversation(storage.db, alias, conversation, conversation.viewer!, startedAt);
+    invalidateSinceReview(storage.db, review.id, conversation.viewer!);
+  })();
+  await announceConversation(storage, threadSync, repo, number, conversation);
+  const attached = await threadSync.attach(
+    repo,
+    number,
+    conversation.inline.map(stripPublicationMarker),
+  );
+  return { ...conversation, inline: attached };
+}
+
+/** Save a fetched conversation and the viewer it was read as. Call it inside a transaction. */
+export function saveConversation(
+  db: Database,
+  pr: string,
+  conversation: Conversation,
+  viewer: string,
+  startedAt: number,
+): void {
+  // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
+  if (!importConversation(db, pr, conversation, startedAt)) updateConversationStale(db, pr);
+  updateConversationViewer(db, pr, viewer);
+}
+
+/**
+ * Tell open discussions about a saved conversation, and attach its GitHub threads.
+ *
+ * Only inline comments can publish local messages or add threads, so a conversation without
+ * them changes nothing here.
+ */
+export async function announceConversation(
+  storage: Storage,
+  threadSync: Pick<ThreadSync, "refresh">,
+  repo: string,
+  number: string,
+  conversation: Conversation,
+): Promise<void> {
+  if (!conversation.inline.length) return;
+  // The import may have published local messages and added GitHub threads that need attachments.
+  notifyDiscussion(storage);
+  await threadSync.refresh(repo, number);
 }
 
 /** Import one review from GitHub, unless Biff recorded it after `startedAt`; returns whether it did. */

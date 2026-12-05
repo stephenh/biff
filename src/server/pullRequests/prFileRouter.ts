@@ -20,7 +20,7 @@ export const prFileRouter = {
     )
     .mutation((options): Promise<FileDiffLoadedFiles> => {
       const input = options.input;
-      return options.ctx.services.github.contents(
+      return options.ctx.services.fileSources.contents(
         input.pr.repo,
         input.head,
         input.base,

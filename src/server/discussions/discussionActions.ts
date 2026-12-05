@@ -14,13 +14,8 @@ import {
 import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import {
-  findByMarker,
-  publicationMarker,
-  withoutPublicationMarker,
-  type GitHub,
-} from "../github/github";
-import type { Workspaces } from "../workspaces/workspaces";
+import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/github";
+import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
@@ -48,12 +43,11 @@ export interface NewThread {
  * Anchors include both source versions, so a changed PR base cannot silently move a comment.
  */
 export async function createThread(
-  storage: Storage,
-  workspaces: Workspaces,
-  github: GitHub,
+  services: Services,
   source: DiscussionSource,
   input: NewThread,
 ): Promise<Discussion> {
+  const storage = services.storage;
   const { path, side, line, commitId } = input;
   // Recognize a retry before checking the anchor: the PR may have moved on since the first attempt saved it.
   if (input.submissionId !== undefined) {
@@ -70,9 +64,9 @@ export async function createThread(
   let contents: FileDiffLoadedFiles;
   let hunk: ReviewThread["hunk"];
   if ("workspace" in source)
-    contents = await workspaces.contents(source.workspace, commitId, path, baseCommitId);
+    contents = await services.workspaces.contents(source.workspace, commitId, path, baseCommitId);
   else {
-    const review = await github.review(source.repo, source.number, "all");
+    const review = await services.github.review(source.repo, source.number, "all");
     if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId)
       throw new Error("The PR changed. Refresh before saving this comment.");
     hunk = anchorComment(
@@ -84,7 +78,7 @@ export async function createThread(
       .flatMap((patch) => patch.files)
       .find((entry) => entry.name === path);
     if (!file) throw new Error("File is not in this PR diff");
-    contents = await github.contents(
+    contents = await services.fileSources.contents(
       source.repo,
       commitId,
       baseCommitId,
@@ -128,20 +122,20 @@ export async function createThread(
  * any write fails, nothing is saved; a retry finds what GitHub already accepted by its markers.
  */
 export async function publishLocalThread(
-  storage: Storage,
-  github: GitHub,
+  services: Services,
   alias: string,
   threadId: string,
 ): Promise<Discussion> {
+  const storage = services.storage;
   // Move the thread's attachment to the PR's current comparison first, so it can be published there.
   const identity = await findOrCreateReview(storage, alias);
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
-    await github.threadSync.refresh(repo, number);
+    await services.threadSync.refresh(repo, number);
   }
   return updateThread(storage, alias, threadId, async (thread, discussion) => {
     if (!discussion.identity.pr) throw new Error("Open the matching PR in Biff before publishing.");
-    await publishThread(thread, discussion.identity.pr, github);
+    await publishThread(thread, discussion.identity.pr, services);
   });
 }
 
@@ -173,20 +167,25 @@ export function replyToThread(
  * acknowledges the edit or deletion.
  */
 export function editOrDeleteMessage(
-  storage: Storage,
-  github: GitHub,
+  services: Services,
   alias: string,
   threadId: string,
   messageId: string,
   body: string | undefined,
 ): Promise<Discussion> {
-  return updateThread(storage, alias, threadId, async (thread, discussion) => {
+  return updateThread(services.storage, alias, threadId, async (thread, discussion) => {
     const message = thread.messages.find((entry) => entry.id === messageId);
     if (!message) throw new Error("Comment not found");
     if (message.author !== "user") throw new Error("You can only change your own comments.");
     if (message.published) {
       const { repo, number } = parsePrAlias(message.published.pr);
-      await github.editOrDeleteComment(repo, number, message.published.id, "inline", body);
+      await services.publication.editOrDeleteComment(
+        repo,
+        number,
+        message.published.id,
+        "inline",
+        body,
+      );
     }
     editOrDeleteInDiscussion(discussion, thread, messageId, body);
   });
@@ -223,23 +222,22 @@ export function editOrDeleteInDiscussion(
  * unread. An agent's resolution sends no keys, reads nothing and wakes nobody.
  */
 export function resolveLocalThread(
-  storage: Storage,
-  github: GitHub,
+  services: Services,
   alias: string,
   threadId: string,
   resolved: boolean,
   keys: string[],
   author: "user" | "agent" = "user",
 ): Promise<Discussion> {
-  return updateThread(storage, alias, threadId, async (thread, discussion) => {
+  return updateThread(services.storage, alias, threadId, async (thread, discussion) => {
     const published = thread.messages.find((message) => message.published)?.published;
     if (published) {
       const { repo, number } = parsePrAlias(published.pr);
-      const remote = (await github.reviewThreads(repo, number)).find(
+      const remote = (await services.github.reviewThreads(repo, number)).find(
         (entry) => entry.comments.nodes[0]?.databaseId === published.id,
       );
       if (!remote) throw new Error("Published thread not found on GitHub");
-      await github.resolveThread(repo, number, remote.id, resolved);
+      await services.publication.resolveThread(repo, number, remote.id, resolved);
     }
 
     thread.resolved = resolved;
@@ -342,9 +340,9 @@ function updateThread(
  * They also prevent a retry after partial publication from duplicating earlier messages. A
  * comment counts only if its text matches too, so a message edited since then is posted again.
  */
-async function publishThread(thread: ReviewThread, pr: string, github: GitHub): Promise<void> {
+async function publishThread(thread: ReviewThread, pr: string, services: Services): Promise<void> {
   const { repo, number } = parsePrAlias(pr);
-  const existing = await github.inlineComments(repo, number);
+  const existing = await services.github.inlineComments(repo, number);
   let root = thread.messages[0].published?.id;
   for (const message of thread.messages) {
     if (message.published) continue;
@@ -356,9 +354,9 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
     );
     if (!posted) {
       const body = `${text}\n\n${marker}`;
-      if (root) posted = await github.comment(repo, number, body, root);
+      if (root) posted = await services.publication.comment(repo, number, body, root);
       else {
-        const current = await github.pullRequest(repo, number);
+        const current = await services.github.pullRequest(repo, number);
         if (current.state !== "open") throw new Error("The PR is closed.");
         const attachment = thread.attachment?.matched ? thread.attachment : undefined;
         if (
@@ -368,7 +366,7 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
           throw new Error(
             "This comment needs re-anchoring. It is still saved in Biff; choose its location on the current PR before publishing.",
           );
-        const contents = await github.contents(
+        const contents = await services.fileSources.contents(
           repo,
           current.head.sha,
           current.base.sha,
@@ -381,7 +379,7 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
             "The PR's file diff differs from this comment's snapshot. Keep this comment local and review the current diff.",
           );
         const anchor = attachment ?? thread.anchor;
-        posted = await github.inlineComment(repo, number, anchor.commitId, {
+        posted = await services.publication.inlineComment(repo, number, anchor.commitId, {
           path: anchor.path,
           side: anchor.side,
           line: anchor.endLine,

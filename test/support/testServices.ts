@@ -18,11 +18,7 @@ export function testServices(
   github: GitHub | RunCommand = offlineGitHub,
   viewer = "reviewer",
 ): Services {
-  return createServices(
-    storage,
-    github instanceof GitHub ? github : new GitHub(github, storage),
-    viewer,
-  );
+  return createServices(storage, github instanceof GitHub ? github : new GitHub(github), viewer);
 }
 
 /**

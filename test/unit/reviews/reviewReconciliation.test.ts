@@ -37,10 +37,9 @@ describe("reviewReconciliation", () => {
     // Given a PR with two source-dependent import edits and a slow second file
     const review = fixture(head, base);
     const release = Promise.withResolvers<void>();
-    const github = new GitHub(offlineGitHub, storage);
+    const github = new GitHub(offlineGitHub);
     github.review = async () => review;
     github.pullRequest = async () => review.pr;
-    github.threadSync.refresh = async () => {};
     github.setFileViewed = async () => {};
     github.contents = async (_repo, _head, _base, path) => {
       if (path === "second.ts") await release.promise;
@@ -50,6 +49,7 @@ describe("reviewReconciliation", () => {
       };
     };
     const services = testServices(storage, github);
+    services.threadSync.refresh = async () => {};
     const api = createApi(services);
 
     try {

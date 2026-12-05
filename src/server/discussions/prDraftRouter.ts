@@ -40,7 +40,7 @@ export const prDraftRouter = {
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
       if (reviewReconciliation(storage, alias)?.state !== "running")
-        await options.ctx.services.github.threadSync.refresh(
+        await options.ctx.services.threadSync.refresh(
           options.input.pr.repo,
           String(options.input.pr.number),
         );
@@ -64,7 +64,7 @@ export const prDraftRouter = {
         comments: input.comments,
         version: input.version,
       };
-      return options.ctx.services.github.threadSync.saveDraft(
+      return options.ctx.services.threadSync.saveDraft(
         input.pr.repo,
         String(input.pr.number),
         draft,
@@ -108,7 +108,7 @@ export const prDraftRouter = {
       const changesReceipt = services.inbox.reviewChangesReceipt(alias, submission.commitId);
       let sent: ReviewDraft = submission;
       const receipt = input.submissionId
-        ? await github.submittedReview(repo, number, input.submissionId, submission)
+        ? await services.publication.submittedReview(repo, number, input.submissionId, submission)
         : undefined;
       if (!receipt) await waitForReviewState(storage, alias);
       const reviewed = await findReviewId(options.ctx, input.pr);
@@ -123,7 +123,7 @@ export const prDraftRouter = {
 
       // Admit line comments first and follow them to the current head, so a rejected review keeps them.
       if (!receipt && submission.comments.length) {
-        await github.threadSync.saveDraft(repo, number, submission, true);
+        await services.threadSync.saveDraft(repo, number, submission, true);
         const current = await github.review(repo, number, "all");
         if (
           current.pr.head.sha !== submission.commitId ||
@@ -134,12 +134,13 @@ export const prDraftRouter = {
           );
         submission = {
           ...submission,
-          comments: await github.threadSync.submission(repo, number, submission, current),
+          comments: await services.threadSync.submission(repo, number, submission, current),
         };
         sent = submission;
       }
       const review =
-        receipt ?? (await github.submitReview(repo, number, submission, input.submissionId));
+        receipt ??
+        (await services.publication.submitReview(repo, number, submission, input.submissionId));
 
       // Remove the sent text from the draft and record the review for the inbox and "since review" diffs.
       // GitHub calls came in between, so each step looks the review up again rather than reusing `reviewed`.

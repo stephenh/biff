@@ -40,7 +40,6 @@ describe("failedChecks", () => {
           null,
         ]),
       ]),
-      new Storage(":memory:"),
     );
 
     // When the failed checks are requested
@@ -83,7 +82,6 @@ describe("failedChecks", () => {
           },
         ]),
       ]),
-      new Storage(":memory:"),
     );
 
     // When the failures are requested
@@ -110,7 +108,6 @@ describe("failedChecks", () => {
           },
         ]),
       ]),
-      new Storage(":memory:"),
     );
 
     // When failures are requested
@@ -133,7 +130,6 @@ describe("failedChecks", () => {
           },
         ]),
       ]),
-      new Storage(":memory:"),
     );
 
     // When failures are requested
@@ -149,7 +145,6 @@ describe("failedChecks", () => {
     // Given a later page failed to load
     const github = new GitHub(
       checksFixture([checksPage([]), { errors: [{ message: "Checks unavailable" }] }]),
-      new Storage(":memory:"),
     );
 
     // When failures are requested

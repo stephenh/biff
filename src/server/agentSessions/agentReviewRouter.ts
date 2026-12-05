@@ -169,8 +169,7 @@ export const agentReviewRouter = router({
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
       await resolveLocalThread(
-        options.ctx.services.storage,
-        options.ctx.services.github,
+        options.ctx.services,
         sessions.openAlias(input.id),
         input.threadId,
         input.resolved,

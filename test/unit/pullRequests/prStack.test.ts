@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { stackPosition, type StackPullRequest } from "../../../src/server/pullRequests/prStack";
+import {
+  prStack,
+  stackPosition,
+  type StackPullRequest,
+} from "../../../src/server/pullRequests/prStack";
 import { GitHub } from "../../../src/server/github/github";
 import { Storage } from "../../../src/server/database/storage";
 
@@ -64,9 +68,9 @@ describe("prStack", () => {
       )
         throw new Error("Expected paginated open PRs");
       return JSON.stringify([[pull(10, "main", "first")], [pull(20, "first", "second")]]);
-    }, new Storage(":memory:"));
+    });
     // When the bottom PR's stack is loaded
-    const result = await github.stack("example/project", "10");
+    const result = await prStack(new Storage(":memory:").db, github, "example/project", "10");
     // Then the later page contributes to the total
     expect(result).toEqual({
       position: 1,

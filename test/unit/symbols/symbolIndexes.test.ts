@@ -242,7 +242,7 @@ describe("symbolIndexes", () => {
   it("returns an admission response before its remote source completes", async () => {
     // Given an API whose GitHub source is held
     const held = Promise.withResolvers<ReturnType<typeof contents>>();
-    const github = new GitHub(offlineGitHub, storage);
+    const github = new GitHub(offlineGitHub);
     github.contents = async () => held.promise;
     const api = createApi(testServices(storage, github));
     try {

@@ -22,6 +22,7 @@ import type {
 } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import type { GitHub } from "../github/github";
+import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
 import { recordPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reviewReconciliation";
@@ -34,7 +35,8 @@ export class ThreadSync {
 
   constructor(
     private storage: Storage,
-    private github: Pick<GitHub, "pullRequest" | "contents" | "patch">,
+    private github: Pick<GitHub, "pullRequest" | "patch">,
+    private sources: Pick<FileSources, "contents">,
   ) {}
 
   /**
@@ -277,6 +279,7 @@ export class ThreadSync {
       await recordPrHunks(
         this.storage,
         this.github,
+        this.sources,
         alias,
         { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" },
         reconciliation,

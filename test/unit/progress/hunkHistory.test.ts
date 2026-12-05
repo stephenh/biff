@@ -70,15 +70,17 @@ describe("hunkHistory", () => {
       patch: patch(content, line),
     };
     await recordPullRequest(storage, reviewScope, [sha], false, sha);
+    const github = {
+      pullRequest: async () => review.pr,
+      contents: async () => ({
+        oldFile: { name: "example.ts", contents: "before\n" },
+        newFile: { name: "example.ts", contents: content + "\n" },
+      }),
+    };
     return recordPrHunks(
       storage,
-      {
-        pullRequest: async () => review.pr,
-        contents: async () => ({
-          oldFile: { name: "example.ts", contents: "before\n" },
-          newFile: { name: "example.ts", contents: content + "\n" },
-        }),
-      },
+      github,
+      github,
       reviewScope,
       review,
       beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), "pr"),
@@ -241,7 +243,7 @@ describe("hunkHistory", () => {
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
-    }, storage);
+    });
     const caller = createCaller(testServices(storage, github, "me"));
     // When the file's historical pane loads
     const result = await caller.review.historicalHunks({
@@ -306,7 +308,7 @@ describe("hunkHistory", () => {
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
-    }, storage);
+    });
     const caller = createCaller(testServices(storage, github, "me"));
     // When the historical pane loads
     const history = await caller.review.historicalHunks({

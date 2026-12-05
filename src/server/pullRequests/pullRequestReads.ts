@@ -8,14 +8,12 @@ import type {
 import type { GitHub } from "../github/github";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
-import { importConversation } from "./conversationImport";
+import { announceConversation, saveConversation } from "./conversationImport";
 import { readConversation } from "./conversation";
 import {
   queryHasPullRequest,
-  updateConversationStale,
   queryPullRequestRow,
   queryPullRequestStatus,
-  updateConversationViewer,
   storeMetadata,
   updateRefreshError,
   updateRefreshSuccess,
@@ -34,7 +32,6 @@ import { reconcileFollowUpThreads } from "../progress/followUps";
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
-import { notifyDiscussion } from "../discussions/discussionThreads";
 
 /** Each cached PR read and the type it serves. */
 export interface CachedPrReads {
@@ -53,9 +50,8 @@ export class PullRequestReads {
 
   constructor(
     private storage: Storage,
-    private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation"> & {
-      threadSync: Pick<ThreadSync, "refresh">;
-    },
+    private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation">,
+    private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
 
@@ -158,11 +154,8 @@ export class PullRequestReads {
         db.transaction(() => updateStatus(db, alias, status.value, viewer, now))();
       if (discussion.status === "fulfilled")
         db.transaction(() => {
-          // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
-          if (!importConversation(db, alias, discussion.value, startedAt))
-            updateConversationStale(db, alias);
+          saveConversation(db, alias, discussion.value, viewer, startedAt);
           updateConversationRefreshedAt(db, alias, now);
-          updateConversationViewer(db, alias, viewer);
         })();
       db.transaction(() => {
         updateRefreshSuccess(db, alias, now);
@@ -175,11 +168,7 @@ export class PullRequestReads {
     });
     this.failures.delete(alias);
     if (saved && discussion.status === "fulfilled") {
-      if (discussion.value.inline.length) {
-        // The import may have published local messages and added GitHub threads that need attachments.
-        notifyDiscussion(this.storage);
-        await this.github.threadSync.refresh(repo, number);
-      }
+      await announceConversation(this.storage, this.threadSync, repo, number, discussion.value);
       await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
       const review = queryReviewByAlias(db, alias);
       if (review)

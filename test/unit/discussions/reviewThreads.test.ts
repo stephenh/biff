@@ -18,6 +18,8 @@ import { importConversation } from "../../../src/server/pullRequests/conversatio
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
+import type { Services } from "../../../src/server/daemon/services";
+import type { ThreadSync } from "../../../src/server/discussions/threadSync";
 
 const first = "a".repeat(40);
 const second = "b".repeat(40);
@@ -40,6 +42,8 @@ describe("reviewThreads", () => {
   let directory: string;
   let storage: Storage;
   let github: GitHub;
+  let services: Services;
+  let threadSync: ThreadSync;
   let state: Fixture;
 
   beforeEach(async () => {
@@ -55,7 +59,9 @@ describe("reviewThreads", () => {
       inline: [],
       reviews: [],
     };
-    github = new GitHub((args, options) => runFixture(state, args, options), storage);
+    github = new GitHub((args, options) => runFixture(state, args, options));
+    services = testServices(storage, github);
+    threadSync = services.threadSync;
   });
   afterEach(async () => {
     await storage.close();
@@ -64,7 +70,7 @@ describe("reviewThreads", () => {
 
   test("saved review text survives a storage restart without browser state", async () => {
     // Given a durable review comment and summary
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
 
     // When the daemon's storage is reopened
     await storage.close();
@@ -80,12 +86,12 @@ describe("reviewThreads", () => {
 
   test("a draft follows its logical hunk without replacing original anchor evidence", async () => {
     // Given a saved comment on the first head
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     // And the edit moved on a new head
     state.head = second;
 
     // When PR synchronization follows the hunk
-    await github.threadSync.refresh("example/project", "12");
+    await threadSync.refresh("example/project", "12");
     const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then the current attachment moved without changing the thread identity
@@ -97,14 +103,14 @@ describe("reviewThreads", () => {
   test("published GitHub threads follow in Biff without changing their remote identity", async () => {
     // Given a GitHub thread originally attached to the first head
     state.inline = [comment()];
-    await importInline(storage, github, state.inline);
+    await importInline(storage, threadSync, state.inline);
     // And GitHub now calls it outdated while its unchanged edit moved
     state.head = second;
     state.inline[0] = { ...state.inline[0], line: null };
 
     // When Biff refreshes its attachment
-    await github.threadSync.refresh("example/project", "12");
-    const attached = await github.threadSync!.attach("example/project", "12", state.inline);
+    await threadSync.refresh("example/project", "12");
+    const attached = await threadSync.attach("example/project", "12", state.inline);
 
     // Then the original GitHub link and ID point at the new Biff location
     expect(attached).toMatchObject([
@@ -119,13 +125,13 @@ describe("reviewThreads", () => {
 
   test("a changed edit remains in the review as needing re-anchoring", async () => {
     // Given a saved comment
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     // And its hunk's content changed
     state.head = second;
     state.patches.set(second, patch(40).replace("new second", "different second"));
 
     // When synchronizing the new comparison
-    await github.threadSync.refresh("example/project", "12");
+    await threadSync.refresh("example/project", "12");
     const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then no text is dropped or attached to the changed edit
@@ -136,16 +142,16 @@ describe("reviewThreads", () => {
 
   test("a save that arrives late cannot replace newer text", async () => {
     // Given a draft saved at time 1
-    await github.threadSync!.saveDraft("example/project", "12", { ...draft(), version: 1 });
+    await threadSync.saveDraft("example/project", "12", { ...draft(), version: 1 });
     // And a newer edit saved at time 3
-    await github.threadSync!.saveDraft("example/project", "12", {
+    await threadSync.saveDraft("example/project", "12", {
       ...draft(),
       body: "Newer summary.",
       version: 3,
     });
 
     // When an older save made at time 2 arrives last
-    await github.threadSync!.saveDraft("example/project", "12", {
+    await threadSync.saveDraft("example/project", "12", {
       ...draft(),
       body: "Older summary.",
       version: 2,
@@ -158,10 +164,10 @@ describe("reviewThreads", () => {
 
   test("the newest save wins when two tabs edit one draft", async () => {
     // Given one tab saved a summary at time 1
-    await github.threadSync!.saveDraft("example/project", "12", { ...draft(), version: 1 });
+    await threadSync.saveDraft("example/project", "12", { ...draft(), version: 1 });
 
     // When another tab that read the same draft saves its own summary at time 2
-    await github.threadSync!.saveDraft("example/project", "12", {
+    await threadSync.saveDraft("example/project", "12", {
       ...draft(),
       body: "Other tab's summary.",
       version: 2,
@@ -174,12 +180,12 @@ describe("reviewThreads", () => {
 
   test("manual re-anchoring appends evidence instead of erasing the first location", async () => {
     // Given a comment whose original edit was replaced
-    const saved = await github.threadSync!.saveDraft("example/project", "12", draft());
+    const saved = await threadSync.saveDraft("example/project", "12", draft());
     state.head = second;
     state.patches.set(second, patch(40).replace("new first", "different first"));
 
     // When the reviewer explicitly chooses its new line
-    await github.threadSync!.saveDraft("example/project", "12", {
+    await threadSync.saveDraft("example/project", "12", {
       ...saved,
       commitId: second,
       comments: [
@@ -198,9 +204,9 @@ describe("reviewThreads", () => {
 
   test("publication acknowledgement keeps text another tab changed meanwhile", async () => {
     // Given an immutable review submission
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
     // And another tab saved a newer edit before GitHub acknowledged it
-    await github.threadSync!.saveDraft("example/project", "12", {
+    await threadSync.saveDraft("example/project", "12", {
       ...sent,
       body: "Newer summary.",
       comments: [{ ...sent.comments[0], body: "Newer comment." }],
@@ -220,12 +226,12 @@ describe("reviewThreads", () => {
 
   test("publication translates an old draft into current GitHub coordinates", async () => {
     // Given a draft whose unchanged hunk has moved since composing
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
     state.head = second;
     const current = await github.review("example/project", "12", "all");
 
     // When translating its hunk-relative comments for publication
-    const translated = await github.threadSync!.submission("example/project", "12", sent, current);
+    const translated = await threadSync.submission("example/project", "12", sent, current);
 
     // Then the publication uses the latest exact coordinate
     expect(translated).toMatchObject([
@@ -235,7 +241,7 @@ describe("reviewThreads", () => {
 
   test("a changed head during synchronization cannot install an obsolete attachment", async () => {
     // Given a saved first-head comment and a held second-head diff request
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     state.head = second;
@@ -243,7 +249,7 @@ describe("reviewThreads", () => {
     state.patchStarted = started.resolve;
 
     // When the head changes back before the fetched second-head diff is committed
-    const pending = github.threadSync.refresh("example/project", "12");
+    const pending = threadSync.refresh("example/project", "12");
     await started.promise;
     state.head = first;
     held.resolve();
@@ -256,13 +262,13 @@ describe("reviewThreads", () => {
 
   test("automatic hunk following never replaces original anchor evidence", async () => {
     // Given an original anchor saved on the first head
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     const original = storage.db.query("SELECT * FROM thread_anchors").all();
     // And the edit moves on another head
     state.head = second;
 
     // When synchronization moves its current attachment
-    await github.threadSync.refresh("example/project", "12");
+    await threadSync.refresh("example/project", "12");
 
     // Then its original anchor evidence is byte-for-byte unchanged
     expect(storage.db.query("SELECT * FROM thread_anchors").all()).toEqual(original);
@@ -270,8 +276,8 @@ describe("reviewThreads", () => {
 
   test("review retry recovers remote success even after its hunk changes", async () => {
     // Given a saved draft and a response lost after GitHub accepts the review
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    const api = createApi(testServices(storage, github));
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const api = createApi(services);
     const requestId = "22222222-2222-4222-8222-222222222222";
     state.loseWriteResponse = true;
     await submitReview(api, sent, requestId).catch(() => undefined);
@@ -288,8 +294,8 @@ describe("reviewThreads", () => {
 
   test("inline-comment retry recovers success before requiring its old anchor", async () => {
     // Given a durable line comment and a lost publication response
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    const api = createApi(testServices(storage, github));
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const api = createApi(services);
     const requestId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
     state.loseWriteResponse = true;
@@ -317,8 +323,8 @@ describe("reviewThreads", () => {
 
   test("an imported publication receipt preserves newer unsent text as its own draft", async () => {
     // Given an older submission and a newer saved edit on the same thread
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
-    await github.threadSync!.saveDraft("example/project", "12", {
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", {
       ...sent,
       comments: [{ ...sent.comments[0], body: "Newer, still unsent." }],
     });
@@ -326,7 +332,7 @@ describe("reviewThreads", () => {
     const published = { ...comment(), body: `Keep this comment.\n\n<!-- biff:${id}:${id} -->` };
 
     // When importing the receipt
-    await importInline(storage, github, [published]);
+    await importInline(storage, threadSync, [published]);
     const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
 
     // Then only the newer text remains an unsent comment
@@ -335,11 +341,11 @@ describe("reviewThreads", () => {
 
   test("manual published-thread re-anchoring changes only Biff's evidence", async () => {
     // Given a published thread with a current Biff attachment
-    await importInline(storage, github, [comment()]);
-    const attached = await github.threadSync!.attach("example/project", "12", [comment()]);
+    await importInline(storage, threadSync, [comment()]);
+    const attached = await threadSync.attach("example/project", "12", [comment()]);
 
     // When explicitly choosing another line within that hunk
-    await github.threadSync!.reanchor(
+    await threadSync.reanchor(
       "example/project",
       "12",
       42,
@@ -355,7 +361,7 @@ describe("reviewThreads", () => {
 
   test("discussion message identities and publication receipts survive restart", async () => {
     // Given a review with a published local thread
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads[0].messages[0].published = {
         pr: scope,
@@ -386,7 +392,7 @@ describe("reviewThreads", () => {
     });
 
     // When both comments are durably saved
-    await github.threadSync!.saveDraft("example/project", "12", source);
+    await threadSync.saveDraft("example/project", "12", source);
 
     // Then both anchors reference one logical hunk, not duplicate per-comment hunk records
     expect(
@@ -407,7 +413,7 @@ describe("reviewThreads", () => {
     });
 
     // When storing their hunk-relative anchors
-    await github.threadSync!.saveDraft("example/project", "12", source);
+    await threadSync.saveDraft("example/project", "12", source);
 
     // Then each thread retains its own offset rather than sharing an absolute coordinate
     expect(storage.db.query("SELECT line_offset FROM thread_anchors ORDER BY id").all()).toEqual([
@@ -418,10 +424,10 @@ describe("reviewThreads", () => {
 
   test("replaying an acknowledged review cannot consume another identical summary", async () => {
     // Given an acknowledged review and another deliberately typed identical summary
-    const sent = await github.threadSync!.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.saveDraft("example/project", "12", draft());
     await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
     const empty = await readReviewDraft(storage, reviewIdFor(storage, scope));
-    await github.threadSync!.saveDraft("example/project", "12", { ...empty, body: sent.body });
+    await threadSync.saveDraft("example/project", "12", { ...empty, body: sent.body });
 
     // When recovering the original review receipt again
     await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
@@ -433,21 +439,21 @@ describe("reviewThreads", () => {
 
   test("separate publications originating from one draft retain independent GitHub attachments", async () => {
     // Given two GitHub roots which originated from successive immutable submissions of one draft
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
     const original = { ...comment(), body: `Keep this comment.\n\n<!-- biff:${id}:${id} -->` };
     const later = {
       ...comment(),
       id: 43,
       body: `A later submitted edit.\n\n<!-- biff:${id}:${id} -->`,
     };
-    await importInline(storage, github, [original, later]);
+    await importInline(storage, threadSync, [original, later]);
     // And their unchanged hunk moves
     state.head = second;
 
     // When synchronizing and reading both published roots again
-    await github.threadSync.refresh("example/project", "12");
-    await importInline(storage, github, [original, later]);
-    const attached = await github.threadSync!.attach("example/project", "12", [original, later]);
+    await threadSync.refresh("example/project", "12");
+    await importInline(storage, threadSync, [original, later]);
+    const attached = await threadSync.attach("example/project", "12", [original, later]);
 
     // Then neither publication overwrites the other's stable remote identity or Biff location
     expect(attached).toMatchObject([
@@ -465,7 +471,7 @@ describe("reviewThreads", () => {
     state.changedFiles = 1;
 
     // When the full current PR comparison is refreshed
-    await github.threadSync.refresh("example/project", "12");
+    await threadSync.refresh("example/project", "12");
 
     // Then the PR list can expose the same flagged edit
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([
@@ -482,7 +488,7 @@ describe("reviewThreads", () => {
     state.patches.set(second, patch(40).replaceAll("new", "different"));
 
     // When attachment sync receives that truncated comparison
-    await github.threadSync.refresh("example/project", "12");
+    await threadSync.refresh("example/project", "12");
 
     // Then the flag and observation remain pending a complete comparison
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([{ head: first }]);
@@ -506,7 +512,7 @@ describe("reviewThreads", () => {
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_threads").get()!;
 
     // When GitHub supplies the actual root and the attachment is refreshed
-    await importInline(storage, github, [comment()]);
+    await importInline(storage, threadSync, [comment()]);
 
     // Then the same thread owns the flag and the current message label
     expect(storage.db.query("SELECT id,follow_up FROM review_threads").all()).toEqual([
@@ -526,7 +532,7 @@ describe("reviewThreads", () => {
 
     // When the full review is loaded and processed
     const review = await github.review("example/project", "12", "all");
-    await github.threadSync.refresh("example/project", "12", review);
+    await threadSync.refresh("example/project", "12", review);
 
     // Then both kinds of review unit are present and unapproved
     expect(
@@ -544,7 +550,7 @@ describe("reviewThreads", () => {
     state.patches.delete(first);
 
     // When saving its comment
-    await github.threadSync!.saveDraft("example/project", "12", draft());
+    await threadSync.saveDraft("example/project", "12", draft());
 
     // Then its text remains recoverable from the backend
     expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
@@ -556,7 +562,7 @@ describe("reviewThreads", () => {
     // Given a new comment composed before its selected code changed
     state.head = second;
     state.patches.set(second, patch(40).replace("new second", "different second"));
-    const api = createApi(testServices(storage, github));
+    const api = createApi(services);
 
     // When publication cannot locate the original code
     await apiClient(api, "http://127.0.0.1")
@@ -580,7 +586,7 @@ describe("reviewThreads", () => {
     state.patchStarted = started.resolve;
 
     // When draft admission starts refreshing its anchor
-    const saving = github.threadSync!.saveDraft("example/project", "12", draft());
+    const saving = threadSync.saveDraft("example/project", "12", draft());
     await started.promise;
     try {
       // Then an independent backend read already contains the comment
@@ -600,7 +606,7 @@ describe("reviewThreads", () => {
     const started = Promise.withResolvers<void>();
     state.holdPatch = held.promise;
     state.patchStarted = started.resolve;
-    const syncing = github.threadSync.refresh("example/project", "12");
+    const syncing = threadSync.refresh("example/project", "12");
     await started.promise;
 
     // When the same commit links a local review before GitHub responds
@@ -723,9 +729,9 @@ function patch(line: number): string {
 }
 
 /** Import inline comments the way a conversation refresh does, then refresh their attachments. */
-async function importInline(storage: Storage, github: GitHub, inline: DiscussionComment[]) {
+async function importInline(storage: Storage, threadSync: ThreadSync, inline: DiscussionComment[]) {
   importConversation(storage.db, scope, { comments: [], inline, reviews: [] }, Date.now());
-  await github.threadSync.refresh("example/project", "12");
+  await threadSync.refresh("example/project", "12");
 }
 
 /** Submit a retryable review through the HTTP boundary, never against real GitHub. */

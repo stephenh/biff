@@ -93,10 +93,10 @@ export const reviewFileRouter = {
       const base = input.base;
       if (!base || !/^[a-f0-9]{40}$/.test(input.head) || !/^[a-f0-9]{40}$/.test(base))
         throw new Error("Invalid PR symbol comparison");
-      const github = options.ctx.services.github;
+      const fileSources = options.ctx.services.fileSources;
       return symbols.read(
         symbolSource(alias, input, (file) =>
-          github.contents(
+          fileSources.contents(
             review.repo,
             input.head,
             base,
