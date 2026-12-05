@@ -49,7 +49,7 @@ export function followUps(
       [string]
     >(`SELECT t.id,t.kind,t.thread_key,
     (SELECT github_id FROM review_messages WHERE thread_id=t.id AND github_kind='inline_comment' ORDER BY sequence,rowid LIMIT 1) AS github_id,
-    COALESCE((SELECT body FROM review_messages WHERE thread_id=t.id AND body_known=1 ORDER BY sequence,rowid LIMIT 1),a.excerpt) AS label,
+    COALESCE((SELECT body FROM review_messages WHERE thread_id=t.id AND body_known=1 AND remote_deleted_at IS NULL ORDER BY sequence,rowid LIMIT 1),a.excerpt) AS label,
     COALESCE(p.path,a.path) AS path,COALESCE(p.side,a.side) AS side,COALESCE(p.line,a.line) AS line
     FROM review_threads t JOIN thread_anchors a ON a.id=(SELECT max(id) FROM thread_anchors WHERE thread_id=t.id)
     LEFT JOIN thread_attachments p ON p.thread_id=t.id WHERE t.review_id=? AND t.follow_up=1 ORDER BY t.rowid`)
@@ -160,17 +160,32 @@ export function clearAbsentPrFollowUps(
   );
 }
 
-/** Clear a PR's absent threads only after a complete remote fetch; resolution alone keeps flags. */
+/**
+ * Clear a PR's absent threads only after a complete remote fetch; resolution alone keeps flags.
+ *
+ * `startedAt` is when that fetch began. A thread whose root Biff published or changed at or after
+ * then may be missing only because GitHub accepted it after the fetch read that page, so it keeps its flag.
+ */
 export async function reconcileFollowUpThreads(
   storage: Storage,
   reviewId: ReviewId,
   existingIds: number[],
+  startedAt: number,
 ): Promise<void> {
   const ids = new Set(existingIds.map((id) => `github:${id}`));
   await storage.serialize("review", async () =>
     storage.db.transaction(() => {
+      const stamp = storage.db.query<{ biff_changed_at_ms: number | null }, [string, number]>(
+        `SELECT m.biff_changed_at_ms FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+        WHERE t.review_id=? AND m.github_kind='inline_comment' AND m.github_id=?`,
+      );
       for (const flag of followUps(storage, reviewId, "pr"))
-        if (flag.type === "thread" && flag.id.startsWith("github:") && !ids.has(flag.id)) {
+        if (
+          flag.type === "thread" &&
+          flag.id.startsWith("github:") &&
+          !ids.has(flag.id) &&
+          (stamp.get(reviewId, Number(flag.id.slice(7)))?.biff_changed_at_ms ?? -1) < startedAt
+        ) {
           flagThread(storage.db, reviewId, flag, false);
         }
     })(),

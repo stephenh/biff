@@ -240,6 +240,7 @@ export class GitHub {
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
     const discussionVersion = activities.version(alias);
+    const startedAt = Date.now();
     const metadata = this.dashboardMetadata.get(prAlias(repo, number));
     if (!metadata) throw new Error("Load the PR queue before its activity");
     let events = previous?.events;
@@ -274,6 +275,7 @@ export class GitHub {
       events,
       ...(conversation ? { conversation } : { reuseDiscussion: true }),
       ...(discussionVersion === undefined ? {} : { discussionVersion }),
+      startedAt,
     };
   }
 
@@ -575,27 +577,23 @@ export class GitHub {
   async conversation(repo: string, number: string): Promise<Conversation> {
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
-    const version = activities.version(alias);
+    // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
+    const startedAt = Date.now();
     const conversation = await this.fetchConversation(repo, number);
     const { comments, inline, reviews, viewer } = conversation;
-    let imported = false;
-    // Skip the import if a comment, edit or resolution was acknowledged during the fetch, which may predate it.
-    if (version === activities.version(alias)) {
-      if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) {
-        const [tracked] = await this.trackedPullRequests([alias]);
-        activities.summary(tracked.pr);
-      }
-      const review = await findOrCreateReview(this.storage, alias);
-      if (version === activities.version(alias)) {
-        activities.conversation(alias, { comments, inline, reviews });
-        this.storage.db
-          .query("UPDATE prs SET conversation_viewer=? WHERE id=?")
-          .run(viewer!, alias);
-        invalidateSinceReview(this.storage.db, review.id, viewer!);
-        imported = true;
-      }
+    if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) {
+      const [tracked] = await this.trackedPullRequests([alias]);
+      activities.summary(tracked.pr);
     }
-    if (imported && inline.length) {
+    const review = await findOrCreateReview(this.storage, alias);
+    this.storage.db.transaction(() => {
+      // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
+      if (!activities.conversation(alias, { comments, inline, reviews }, startedAt))
+        this.storage.db.query("UPDATE prs SET activity_updated=NULL WHERE id=?").run(alias);
+      this.storage.db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer!, alias);
+      invalidateSinceReview(this.storage.db, review.id, viewer!);
+    })();
+    if (inline.length) {
       // The import may have published local messages and added GitHub threads that need attachments.
       notifyDiscussion(this.storage);
       await this.threadSync.refresh(repo, number);
@@ -928,7 +926,7 @@ export class GitHub {
   }
 
   /** Restrict edits to the author even when GitHub grants broader repository permissions. */
-  async changeComment(
+  async editOrDeleteComment(
     repo: string,
     number: string,
     id: number,
@@ -944,7 +942,7 @@ export class GitHub {
     if (!comment) {
       // A retry after GitHub accepted a deletion should still remove the saved local copy.
       if (body === undefined) {
-        new PrActivity(this.storage.db).changeComment(prAlias(repo, number), id, kind);
+        new PrActivity(this.storage.db).editOrDeleteComment(prAlias(repo, number), id, kind);
         return;
       }
       throw new Error("Comment not found in this PR");
@@ -960,7 +958,7 @@ export class GitHub {
         input: JSON.stringify({ body: body + marker }),
       });
     }
-    new PrActivity(this.storage.db).changeComment(prAlias(repo, number), id, kind, body);
+    new PrActivity(this.storage.db).editOrDeleteComment(prAlias(repo, number), id, kind, body);
   }
 
   /** Share head, checks, and current approvals between discovered requests and retained reviews. */

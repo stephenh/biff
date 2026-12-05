@@ -32,7 +32,7 @@ describe("prCommentResolutions", () => {
       isDraft: false,
       updatedAt: "today",
     });
-    activities.conversation("example/repo/1", { comments, inline: [], reviews: [] });
+    activities.conversation("example/repo/1", { comments, inline: [], reviews: [] }, Date.now());
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "graphql")
@@ -67,11 +67,11 @@ describe("prCommentResolutions", () => {
       id: 1,
       resolved: false,
     });
-    new PrActivity(storage.db).conversation("example/repo/1", {
-      comments,
-      inline: [],
-      reviews: [],
-    });
+    new PrActivity(storage.db).conversation(
+      "example/repo/1",
+      { comments, inline: [], reviews: [] },
+      Date.now(),
+    );
     const conversation = (await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } }))
       .data!;
 

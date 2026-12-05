@@ -555,6 +555,7 @@ export class Inbox {
         activity.events
           .filter((event) => event.key.startsWith("inline:"))
           .map((event) => Number(event.key.slice(7))),
+        activity.startedAt ?? Date.now(),
       );
     if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion) {
       this.db.transaction(() => {

@@ -681,7 +681,7 @@ describe("discussion", () => {
     });
 
     // When deleting it through the GitHub discussion endpoint
-    await apiClient(api).pr.changeComment.mutate({
+    await apiClient(api).pr.editOrDeleteComment.mutate({
       pr: { repo: "example/project", number: 12 },
       id: published[0].id,
       kind: "inline",

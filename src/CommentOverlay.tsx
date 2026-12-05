@@ -126,7 +126,7 @@ export function CommentOverlay(props: Props) {
                     header={<strong>{comment.user.login}</strong>}
                     body={comment.body}
                     onEdit={async (body) => {
-                      await trpc.pr.changeComment.mutate({
+                      await trpc.pr.editOrDeleteComment.mutate({
                         pr: props.pr,
                         id: comment.id,
                         kind: kind ?? "inline",
@@ -136,7 +136,7 @@ export function CommentOverlay(props: Props) {
                       props.onCommentChanged();
                     }}
                     onDelete={async () => {
-                      await trpc.pr.changeComment.mutate({
+                      await trpc.pr.editOrDeleteComment.mutate({
                         pr: props.pr,
                         id: comment.id,
                         kind: kind ?? "inline",

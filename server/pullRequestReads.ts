@@ -137,6 +137,8 @@ export class PullRequestReads {
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
     const version = activities.version(alias);
+    // Rows Biff changes from now on are newer than this fetch; see `PrActivity.conversation`.
+    const startedAt = Date.now();
     const viewer = await this.github.viewerLogin();
     const [metadata, status, discussion] = await Promise.allSettled([
       this.github.pullRequest(repo, number),
@@ -145,12 +147,11 @@ export class PullRequestReads {
     ]);
     const saved = await this.storage.serialize("review", async () =>
       this.storage.db.transaction(() => {
-        // A comment, edit or resolution acknowledged during the fetch is newer than what GitHub sent.
-        if (activities.version(alias) !== version) return false;
         const now = this.now();
         if (metadata.status === "fulfilled") {
           activities.metadata(repo, metadata.value, now);
-          if (status.status === "fulfilled") {
+          // A review recorded or a request removed during the fetch is newer than this status.
+          if (status.status === "fulfilled" && activities.version(alias) === version) {
             activities.save(alias, {
               ...status.value,
               head: metadata.value.head.sha,
@@ -165,7 +166,9 @@ export class PullRequestReads {
         }
         if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
         if (discussion.status === "fulfilled") {
-          activities.conversation(alias, discussion.value);
+          // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
+          if (!activities.conversation(alias, discussion.value, startedAt))
+            this.storage.db.query("UPDATE prs SET activity_updated=NULL WHERE id=?").run(alias);
           this.storage.db
             .query("UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?")
             .run(now, viewer, alias);
@@ -199,6 +202,7 @@ export class PullRequestReads {
           this.storage,
           review.id,
           discussion.value.inline.map((comment) => comment.id),
+          startedAt,
         );
     }
     for (const result of [metadata, status, discussion])

@@ -230,7 +230,7 @@ test.describe("integration", () => {
           commentReads: [],
         };
       },
-      "pr.changeComment": (input) => {
+      "pr.editOrDeleteComment": (input) => {
         if (state.rejectInline) throw new Error("GitHub rejected this comment change");
         if (input.action === "delete")
           state.inline = state.inline.filter((entry) => entry.id !== input.id);
