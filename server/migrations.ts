@@ -28,6 +28,7 @@ export function migrate(
     { version: 34, apply: unreviewedHunks },
     { version: 35, apply: columnNames },
     { version: 36, apply: reviewWideSequences },
+    { version: 37, apply: unforkedThreads },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -367,4 +368,15 @@ function workspaceSnapshots(db: Database): void {
 function columnNames(db: Database): void {
   db.exec(`ALTER TABLE agent_sessions DROP COLUMN discussion_scope;
     ALTER TABLE local_reviews RENAME COLUMN scope TO workspace_bookmark;`);
+}
+
+/**
+ * Drop `review_threads.forked_from`.
+ *
+ * GitHub import used to copy a thread when a review published older text while its author kept
+ * editing, and this column named the original. Publishing now locks the draft, and the import keeps
+ * an edited message unsent instead of copying its thread, so nothing writes or reads the column.
+ */
+function unforkedThreads(db: Database): void {
+  db.exec("ALTER TABLE review_threads DROP COLUMN forked_from;");
 }

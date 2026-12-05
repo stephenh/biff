@@ -8,7 +8,7 @@ import type {
   ReviewSubmission,
 } from "../../shared/types";
 import { changeMessage } from "../discussionActions";
-import { markRead, updateDiscussion } from "../discussionThreads";
+import { markRead, notifyDiscussion, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { procedure } from "./init";
 import { PullRequestRef } from "./refs";
@@ -176,7 +176,21 @@ export const prCommentProcedures = {
 
       const posted =
         receipt ?? (await github.inlineComment(repo, number, head, comment, input.submissionId));
-      await github.threadSync.observe(repo, number, [posted], comment.id);
+
+      // Save GitHub's receipt on the draft comment's message, which carries the submission's marker rather than its own.
+      const storage = options.ctx.services.storage;
+      await storage.serialize("review", async () =>
+        storage.db.transaction(() =>
+          new PrActivity(storage.db).comment(
+            reviewAlias(input.pr),
+            posted,
+            "inline_comment",
+            comment.id,
+          ),
+        )(),
+      );
+      notifyDiscussion(storage);
+      await github.threadSync.refresh(repo, number);
       return posted;
     }),
 

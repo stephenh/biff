@@ -8,6 +8,8 @@ import type { Conversation, PullRequest, PullRequestStatus } from "../../shared/
 import { reviewWaitingStatus } from "../../server/reviewChanges";
 import { createCaller } from "../../server/trpc/router";
 import { testServices } from "./testServices";
+import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
+import type { ReviewThread } from "../../shared/discussion";
 
 describe("pullRequestReads", () => {
   let storage: Storage;
@@ -365,7 +367,97 @@ describe("pullRequestReads", () => {
     // Then the old review cannot resurrect its completed handoff
     expect(reviewWaitingStatus(storage.db, scope, "me").waitingOnAuthor ?? false).toEqual(false);
   });
+
+  it("a refresh links a published comment to the local message whose publish response was lost", async () => {
+    // Given a local thread whose message Biff published
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(localThread());
+    });
+    // And GitHub accepted it, but Biff never saved the response
+    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    // When the PR refreshes
+    await reads.refresh("example/repo", "1");
+    // Then the local message carries GitHub's receipt
+    expect((await readDiscussion(storage, scope)).threads).toMatchObject([
+      { id: threadId, messages: [{ id: messageId, published: { id: 2 } }] },
+    ]);
+  });
+
+  it("repeated refreshes keep one message for a recovered publication", async () => {
+    // Given a local thread whose lost publication a refresh already recovered
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(localThread());
+    });
+    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    await reads.refresh("example/repo", "1");
+    // When the PR refreshes again
+    await reads.refresh("example/repo", "1");
+    // Then the local message is the only copy of the inline comment
+    expect(
+      storage.db.query("SELECT id FROM review_messages WHERE github_kind='inline_comment'").all(),
+    ).toEqual([{ id: messageId }]);
+  });
+
+  it("a refresh leaves a message edited after its publication unsent", async () => {
+    // Given a local message edited after GitHub accepted its earlier text
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(localThread());
+    });
+    source.fetchConversation = async () => published(`Earlier note\n\n${marker}`);
+    // When the PR refreshes
+    await reads.refresh("example/repo", "1");
+    // Then the edited text stays local, beside the GitHub thread holding the earlier text
+    expect((await readDiscussion(storage, scope)).threads).toMatchObject([
+      { id: threadId, messages: [{ body: "Local note" }] },
+      { kind: "github", messages: [{ body: "Earlier note", published: { id: 2 } }] },
+    ]);
+  });
+
+  it("a refresh anchors a new GitHub thread at its original coordinates", async () => {
+    // Given a GitHub thread Biff has not seen
+    // When the PR refreshes
+    await reads.refresh("example/repo", "1");
+    // Then the thread is part of the review's discussion, anchored where GitHub placed it
+    expect((await readDiscussion(storage, scope)).threads).toMatchObject([
+      {
+        kind: "github",
+        anchor: { path: "src/file.ts", side: "RIGHT", line: 2, commitId: "head" },
+        messages: [{ body: "Inline feedback", published: { id: 2 } }],
+      },
+    ]);
+  });
 });
+
+const threadId = "11111111-1111-4111-8111-111111111111";
+const messageId = "22222222-2222-4222-8222-222222222222";
+const marker = `<!-- biff:${threadId}:${messageId} -->`;
+
+/** A local thread on the line that `conversation()`'s inline comment is on. */
+function localThread(): ReviewThread {
+  return {
+    id: threadId,
+    resolved: false,
+    humanSequence: 1,
+    anchor: {
+      path: "src/file.ts",
+      side: "RIGHT",
+      line: 2,
+      endLine: 2,
+      commitId: "head",
+      excerpt: "code",
+    },
+    messages: [
+      { id: messageId, author: "user", body: "Local note", createdAt: "today", sequence: 1 },
+    ],
+  };
+}
+
+/** The fixture conversation, with its inline comment's body as GitHub stores it. */
+function published(body: string): Conversation {
+  const discussion = conversation();
+  discussion.inline[0].body = body;
+  return discussion;
+}
 
 /** Keep the external boundary controllable while all persistence and API reads are real. */
 function fixture() {
@@ -389,8 +481,8 @@ function fixture() {
       reviewRequested: false,
     }),
     fetchConversation: async (): Promise<Conversation> => conversation(),
-    // These tests cover cached reads; importing threads from the conversation has its own tests.
-    threadSync: { observe: async () => {} },
+    // Attachments need diffs, which these tests don't cover.
+    threadSync: { refresh: async () => {} },
   };
 }
 

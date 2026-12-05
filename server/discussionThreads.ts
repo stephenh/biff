@@ -31,7 +31,6 @@ interface ThreadRow {
   discarded: number;
   resolved: number;
   human_sequence: number;
-  forked_from: string | null;
 }
 interface AnchorRow {
   id: number;
@@ -110,8 +109,8 @@ export class DiscussionThreads {
    */
   save(review: ReviewId, thread: ReviewThread) {
     this.db
-      .query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_sequence,forked_from) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_sequence=excluded.human_sequence,forked_from=excluded.forked_from`)
+      .query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_sequence) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_sequence=excluded.human_sequence`)
       .run(
         thread.id,
         review,
@@ -119,7 +118,6 @@ export class DiscussionThreads {
         Number(Boolean(thread.discarded)),
         Number(thread.resolved),
         thread.humanSequence,
-        thread.forkedFrom ?? null,
       );
     const latest = this.db
       .query<AnchorRow, [string]>(
@@ -245,7 +243,6 @@ export async function updateDiscussion(
   storage: Storage,
   alias: string,
   change: (discussion: StoredDiscussion) => void | Promise<void>,
-  importing = false,
 ): Promise<StoredDiscussion> {
   let changed = false;
   const result = await storage.serialize("review", async () => {
@@ -301,11 +298,6 @@ export async function updateDiscussion(
         db.query(
           "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",
         ).run(discussion.humanSequence, identity.id);
-        // Remote imports/attachment reconciliation must not invalidate their own captured fetch.
-        if (!importing)
-          db.query(
-            "UPDATE prs SET discussion_version=discussion_version+1 WHERE id=(SELECT pr FROM reviews WHERE id=?)",
-          ).run(identity.id);
         discussion.version++;
       }
     })();
@@ -519,7 +511,6 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
     ...(row.discarded ? { discarded: true } : {}),
     resolved: Boolean(row.resolved),
     humanSequence: row.human_sequence,
-    ...(row.forked_from ? { forkedFrom: row.forked_from } : {}),
     anchor: {
       path: anchor.path,
       side: anchor.side,

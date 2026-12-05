@@ -1,5 +1,5 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
-import { findGitHubThread, updateDiscussion, readDiscussion } from "./discussionThreads";
+import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "./logicalHunks";
 import { findReview, recordPullRequest, reviewIdentity } from "./reviewStore";
 import {
@@ -17,7 +17,7 @@ import type {
   ReviewLine,
 } from "../shared/types";
 import type { ReviewThread } from "../shared/discussion";
-import { withoutPublicationMarker, type GitHub } from "./github";
+import type { GitHub } from "./github";
 import type { Storage } from "./storage";
 import { recordPrHunks } from "./recordPrHunks";
 import { reviewReconciliation } from "./reviewReconciliation";
@@ -115,141 +115,6 @@ export class ThreadSync {
       })
       .catch(() => {});
     return task;
-  }
-
-  /**
-   * Import GitHub roots/replies by their remote IDs without changing existing local thread identity.
-   *
-   * Publication markers reconnect a lost acknowledgement. A newer local edit becomes a separate unsent draft, not published text.
-   */
-  async observe(
-    repo: string,
-    number: string,
-    comments: DiscussionComment[],
-    localThreadId?: string,
-    expectedVersion?: number,
-  ): Promise<void> {
-    if (!comments.length) return;
-    const alias = prAlias(repo, number);
-    await updateDiscussion(
-      this.storage,
-      alias,
-      (discussion) => {
-        if (
-          expectedVersion !== undefined &&
-          this.storage.db
-            .query<{ discussion_version: number }, [string]>(
-              "SELECT discussion_version FROM prs WHERE id=?",
-            )
-            .get(alias)?.discussion_version !== expectedVersion
-        )
-          return;
-        for (const root of comments.filter((entry) => !entry.in_reply_to_id && entry.path)) {
-          const marker = root.body.match(/<!-- biff:([a-f0-9-]+):([a-f0-9-]+) -->\s*$/);
-          let thread = discussion.threads.find(
-            (entry) => entry.messages[0]?.published?.id === root.id,
-          );
-          if (!thread) {
-            const source = discussion.threads.find(
-              (entry) => marker?.[1] === entry.id || localThreadId === entry.id,
-            );
-            if (source?.messages[0]?.published) {
-              // Two immutable submissions can originate from one edited draft. Each
-              // GitHub root keeps its own receipt and attachment instead of replacing the first.
-              thread = {
-                ...source,
-                id: crypto.randomUUID(),
-                kind: "github",
-                discarded: false,
-                forkedFrom: source.id,
-                messages: [],
-              };
-              discussion.threads.push(thread);
-            } else thread = source;
-          }
-          if (!thread) {
-            const saved = findGitHubThread(this.storage.db, discussion.identity.id, root.id);
-            thread = discussion.threads.find((entry) => entry.id === saved);
-            const anchor = {
-              path: root.path!,
-              side: root.side ?? ("RIGHT" as const),
-              line: root.original_line ?? root.line ?? 1,
-              endLine: root.original_line ?? root.line ?? 1,
-              commitId: root.original_commit_id ?? root.commit_id ?? "",
-              excerpt: root.diff_hunk ?? root.body,
-            };
-            if (thread) thread.anchor = anchor;
-            else {
-              thread = {
-                id: saved ?? crypto.randomUUID(),
-                kind: "github",
-                resolved: root.reviewThread?.resolved ?? false,
-                humanSequence: 0,
-                anchor,
-                messages: [],
-              };
-              discussion.threads.push(thread);
-            }
-          }
-          if (root.reviewThread) thread.resolved = root.reviewThread.resolved;
-          for (const comment of [
-            root,
-            ...comments.filter((entry) => entry.in_reply_to_id === root.id),
-          ]) {
-            const publishedBody = withoutPublicationMarker(comment.body);
-            let message = thread.messages.find(
-              (entry) =>
-                entry.published?.id === comment.id ||
-                (comment.id === root.id &&
-                  (marker?.[2] === entry.id || localThreadId === entry.id)),
-            );
-            const body =
-              message?.author === "agent" && publishedBody.startsWith("**Agent:**\n\n")
-                ? publishedBody.slice("**Agent:**\n\n".length)
-                : publishedBody;
-            if (message && !thread.discarded && !message.published && message.body !== body) {
-              // A review published the earlier text while the author was editing. Keep
-              // the newer text as its own unsent thread rather than acknowledging it too.
-              const id = crypto.randomUUID();
-              discussion.threads.push({
-                ...thread,
-                id,
-                forkedFrom: thread.id,
-                kind: "review",
-                discarded: false,
-                messages: [{ ...message, id, publicationPending: undefined }],
-              });
-            }
-            if (!message) {
-              const saved = this.storage.db
-                .query<{ id: string }, [string, number]>(
-                  "SELECT id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?",
-                )
-                .get(alias, comment.id);
-              message = {
-                id: saved?.id ?? crypto.randomUUID(),
-                author: "user",
-                body,
-                createdAt: comment.created_at ?? new Date().toISOString(),
-                sequence: Math.max(0, ...thread.messages.map((entry) => entry.sequence)) + 1,
-              };
-              thread.messages.push(message);
-            }
-            message.body = body;
-            message.login = comment.user.login;
-            message.published = {
-              pr: alias,
-              id: comment.id,
-              url: comment.html_url,
-              publishedAt: comment.created_at ?? new Date().toISOString(),
-            };
-            delete message.publicationPending;
-          }
-        }
-      },
-      true,
-    );
-    await this.refresh(repo, number);
   }
 
   /** Return Biff's attachment alongside GitHub's unchanged IDs, permissions, and original coordinates. */
@@ -467,19 +332,14 @@ export class ThreadSync {
         "The PR kept changing during attachment sync. Your comments are saved; refresh to retry.",
       );
     }
-    await updateDiscussion(
-      this.storage,
-      alias,
-      (value) => {
-        for (const change of changes) {
-          const thread = value.threads.find((entry) => entry.id === change.id);
-          if (!thread || JSON.stringify(thread.anchor) !== change.original) continue;
-          thread.hunk ??= change.hunk;
-          thread.attachment = change.attachment;
-        }
-      },
-      true,
-    );
+    await updateDiscussion(this.storage, alias, (value) => {
+      for (const change of changes) {
+        const thread = value.threads.find((entry) => entry.id === change.id);
+        if (!thread || JSON.stringify(thread.anchor) !== change.original) continue;
+        thread.hunk ??= change.hunk;
+        thread.attachment = change.attachment;
+      }
+    });
     await this.storage.serialize("review", async () => {
       // Local linking can retire the captured identity while GitHub reads are pending.
       // Resolve the alias inside the write queue so the cursor follows the surviving review.
