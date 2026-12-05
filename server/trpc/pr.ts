@@ -46,7 +46,7 @@ export const prRouter = router({
   /**
    * The PR and its patch, for all changes or one `commit`, and the start of shared reconciliation.
    *
-   * Loading also records the PR for review history and schedules discovery of local working copies.
+   * Loading also records the PR's commits and head, which links a local review whose bookmark tip is that head.
    * For all changes, thread sync and hunk classification run in the background reconciliation,
    * and the answer says so with `reconciliation: true`.
    */
@@ -65,7 +65,6 @@ export const prRouter = router({
         review.pr.state === "closed",
         review.pr.head.sha,
       );
-      if (review.pr.state !== "closed") services.localPrLinks.schedule(alias, review.pr.head.sha);
       if (review.commit !== "all") return review;
 
       const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) =>

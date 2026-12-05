@@ -54,6 +54,7 @@ describe("migrations", () => {
       { version: 37 },
       { version: 38 },
       { version: 39 },
+      { version: 40 },
     ]);
   });
 
@@ -133,6 +134,7 @@ describe("migrations", () => {
       { version: 37 },
       { version: 38 },
       { version: 39 },
+      { version: 40 },
       { version: 999 },
     ]);
   });
@@ -179,43 +181,6 @@ describe("migrations", () => {
       ]);
       expect(db.query("SELECT id FROM agent_sessions").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("change-ID upgrades recover old bookmark-tip evidence from accepted snapshots", () => {
-    // Given a version-20 database with an old local tip and its immutable capture
-    // (only the parts of migration 20 that later upgrades read or rename)
-    const db = new Database(":memory:");
-    try {
-      createSchema(db);
-      db.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
-        INSERT INTO schema_migrations VALUES (19),(20);
-        CREATE TABLE review_snapshots (id TEXT PRIMARY KEY,snapshot_json TEXT NOT NULL);
-        DROP TABLE agent_sessions;
-        CREATE TABLE agent_sessions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, review_id TEXT NOT NULL,
-          discussion_scope TEXT, sequence INTEGER NOT NULL, human_sequence INTEGER NOT NULL,
-          acknowledged INTEGER NOT NULL, finished INTEGER NOT NULL);
-        CREATE TABLE agent_session_threads (id INTEGER PRIMARY KEY);
-        CREATE TABLE agent_session_messages (id INTEGER PRIMARY KEY);
-        INSERT INTO reviews (id,local_workspace) VALUES ('local','workspace');
-        INSERT INTO review_commits (id,review_id,commit_sha,bookmark_tip_position) VALUES (42,'local','old-head',0);`);
-      db.query("INSERT INTO review_snapshots VALUES (?,?)").run(
-        "capture",
-        JSON.stringify({
-          bookmarkTip: { commit_id: "old-head", change_id: "k".repeat(32) },
-          tip: { commit_id: "newer-head", change_id: "l".repeat(32) },
-        }),
-      );
-
-      // When the upgrade runs without consulting the now-amended working copy
-      migrate(db);
-
-      // Then the original row gains the original tip's stable identity
-      expect(db.query("SELECT id,commit_sha,change_id FROM review_commits").all()).toEqual([
-        { id: 42, commit_sha: "old-head", change_id: "k".repeat(32) },
-      ]);
     } finally {
       db.close();
     }

@@ -90,7 +90,7 @@ Domain operations read and write targeted rows inside short SQLite transactions.
 **Review IDs and aliases.** A request names a review by an alias: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review. `review_aliases` maps each alias to a `reviews.id`, which server code types as `ReviewId` so an alias cannot be passed in its place.
 
 - Procedures look the ID up once and pass it to storage functions. `findOrCreateReviewId` (writes) and `findReviewId` (reads, which never allocate a review) live in `server/trpc/refs.ts`.
-- Linking a PR to a local bookmark merges the PR's review into the bookmark's and deletes the PR's row. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving review.
+- Opening either side links a PR to a local bookmark when the PR's head is exactly a bookmark tip Biff has recorded. Linking merges the PR's review into the bookmark's and deletes the PR's row, so the link is permanent. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving review.
 - Some work spans GitHub calls, or must not allocate a review until it commits. It stays keyed by alias and looks the ID up inside each transaction:
   - discussion edits and publication (`updateDiscussion`)
   - PR attention (`reviewChanges`, keyed by `pr`)
