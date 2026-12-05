@@ -8,7 +8,6 @@ import type {
   ReviewSubmission,
 } from "../../shared/types";
 import { changeMessage } from "../discussionActions";
-import { receiptSnapshot } from "../discussionActions";
 import { markRead, updateDiscussion } from "../discussionThreads";
 import { PrActivity } from "../prActivity";
 import { procedure } from "./init";
@@ -48,7 +47,7 @@ export const prCommentProcedures = {
    * Resolve or reopen a GitHub review thread, or "complete" it after reading.
    *
    * Completing resolves only a thread the reader started and may resolve, then marks its displayed
-   * messages read. Answers the conversation with the thread's new state for optimistic reconciliation.
+   * messages, `keys`, read. A reply the reader hadn't loaded stays unread. Answers the conversation with the thread's new state for optimistic reconciliation.
    */
   resolveThread: procedure
     .input(
@@ -57,7 +56,7 @@ export const prCommentProcedures = {
         id: CommentText,
         "resolved?": "boolean",
         "complete?": "boolean",
-        "keys?": ReadKeys,
+        keys: ReadKeys,
       }),
     )
     .mutation(async (options): Promise<ResolvedThread> => {
@@ -73,7 +72,7 @@ export const prCommentProcedures = {
       // conversation, may call GitHub, then updates the local discussion; two tabs toggling one thread must not interleave.
       const queue = `github-thread:${alias}:${input.id}`;
       return options.ctx.services.storage.serialize(queue, async () => {
-        // Find the thread and the messages the reader saw in it.
+        // Find the thread and its messages.
         const conversation = await github.conversation(repo, number);
         const root = conversation.inline.find(
           (comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id,
@@ -82,10 +81,6 @@ export const prCommentProcedures = {
           throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found in this PR" });
         const comments = conversation.inline.filter(
           (comment) => comment.id === root.id || comment.in_reply_to_id === root.id,
-        );
-        const keys = receiptSnapshot(
-          input.keys,
-          comments.map((comment) => `github:${comment.id}`),
         );
 
         // Completing never reopens a thread, and only resolves one the reader started.
@@ -107,7 +102,7 @@ export const prCommentProcedures = {
           for (const thread of discussion.threads)
             if (thread.messages.some((message) => message.published?.id === root.id))
               thread.resolved = resolution.resolved;
-          if (input.complete || resolution.resolved) markRead(discussion, keys);
+          if (input.complete || resolution.resolved) markRead(discussion, input.keys);
         });
         for (const comment of comments) comment.reviewThread = resolution;
         return {

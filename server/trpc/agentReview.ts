@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { replyToThread, resolveLocalThread } from "../discussionActions";
 import { prepareLocalReview } from "../prepareLocalReview";
-import { CommentText, SubmissionId } from "./schemas";
+import { CommentText, RequiredSubmissionId } from "./schemas";
 import { procedure, router } from "./init";
 import type { ReviewSession } from "../../shared/reviewSession";
 
@@ -147,7 +147,7 @@ export const agentReviewRouter = router({
    * It doesn't wake the agent. A retried `submissionId` adds nothing.
    */
   reply: procedure
-    .input(ThreadRef.and({ body: CommentText, ...SubmissionId }))
+    .input(ThreadRef.and({ body: CommentText, ...RequiredSubmissionId }))
     .mutation(async (options): Promise<ReviewSession> => {
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
@@ -174,7 +174,7 @@ export const agentReviewRouter = router({
         sessions.openAlias(input.id),
         input.threadId,
         input.resolved,
-        undefined,
+        [],
         "agent",
       );
       return sessions.get(input.id);

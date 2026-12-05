@@ -115,6 +115,18 @@ describe("localReviews", () => {
     return biff.agentReview.get.query({ id: review.id });
   }
 
+  /** Reply as the agent does, by running `biff review reply`. */
+  async function cliReply(threadId: string, body: string): Promise<void> {
+    const cli = new URL("../../bin/biff.ts", import.meta.url).pathname;
+    const child = Bun.spawn(["bun", cli, "review", "reply", review.id, threadId, "--body", body], {
+      env: { ...process.env, BIFF_PORT: String(server.port) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await new Response(child.stdout).text();
+    if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+  }
+
   /** Reply as the reader, as the collaboration page does. */
   function userReply(threadId: string, body: string) {
     return biff.review.replyToThread.mutate({
@@ -149,7 +161,12 @@ describe("localReviews", () => {
     // When two clients reply concurrently
     await Promise.all(
       ["One", "Two"].map((body) =>
-        biff.agentReview.reply.mutate({ id: review.id, threadId: posted.threads[0].id, body }),
+        biff.agentReview.reply.mutate({
+          id: review.id,
+          threadId: posted.threads[0].id,
+          body,
+          submissionId: crypto.randomUUID(),
+        }),
       ),
     );
     // Then both messages are persisted
@@ -194,6 +211,7 @@ describe("localReviews", () => {
     await biff.agentReview.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
     // When the agent replies
     const replied = await biff.agentReview.reply.mutate({
+      submissionId: crypto.randomUUID(),
       id: review.id,
       threadId: first.threads[0].id,
       body: "Fixed",
@@ -261,22 +279,7 @@ describe("localReviews", () => {
       await browserExpect(page.getByRole("dialog")).toHaveCount(0);
       const posted = await biff.agentReview.get.query({ id: review.id });
       await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 1$/ }).click();
-      const cli = new URL("../../bin/biff.ts", import.meta.url).pathname;
-      const child = Bun.spawn(
-        [
-          "bun",
-          cli,
-          "review",
-          "reply",
-          review.id,
-          posted.threads[0].id,
-          "--body",
-          "It is the new default",
-        ],
-        { env: { ...process.env, BIFF_PORT: String(server.port) }, stdout: "pipe", stderr: "pipe" },
-      );
-      await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+      await cliReply(posted.threads[0].id, "It is the new default");
       // Then the reply appears through the live event stream without a page reload
       await browserExpect(page.getByText("It is the new default", { exact: true })).toBeVisible();
     } finally {
@@ -711,5 +714,21 @@ describe("localReviews", () => {
       release.resolve();
       await page.close();
     }
+  });
+
+  test("rerunning the same CLI reply posts it once", async () => {
+    // Given an agent's CLI reply whose response was lost
+    const posted = await comment();
+    await cliReply(posted.threads[0].id, "Fixed the boundary");
+
+    // When the agent runs the same command again
+    await cliReply(posted.threads[0].id, "Fixed the boundary");
+
+    // Then the thread holds the comment and one reply
+    expect(
+      (await biff.agentReview.get.query({ id: review.id })).threads[0].messages.map(
+        (message) => message.body,
+      ),
+    ).toEqual(["Please explain this value", "Fixed the boundary"]);
   });
 });

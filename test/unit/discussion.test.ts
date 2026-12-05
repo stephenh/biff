@@ -442,6 +442,7 @@ describe("discussion", () => {
 
     // When the agent replies through its existing protocol
     await client().agentReview.reply.mutate({
+      submissionId: crypto.randomUUID(),
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "These values cover the boundary.",
@@ -492,6 +493,7 @@ describe("discussion", () => {
 
     // When the agent replies to the published root
     await client().agentReview.reply.mutate({
+      submissionId: crypto.randomUUID(),
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Fixed locally.",
@@ -745,6 +747,7 @@ describe("discussion", () => {
       review: local,
       threadId: thread.id,
       resolved: true,
+      keys: thread.messages.map((message) => `local:${message.id}`),
     });
 
     // Then GitHub's actual thread is resolved
@@ -765,6 +768,7 @@ describe("discussion", () => {
       pr: { repo: "example/project", number: 12 },
       id: "THREAD_1",
       resolved: true,
+      keys: [],
     });
     const saved = await client().review.discussion.query({ review: local });
 
@@ -780,6 +784,7 @@ describe("discussion", () => {
       agentSession: "agent-session",
     });
     await client().agentReview.reply.mutate({
+      submissionId: crypto.randomUUID(),
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Agent answer",
@@ -808,6 +813,7 @@ describe("discussion", () => {
       agentSession: "agent-session",
     });
     await client().agentReview.reply.mutate({
+      submissionId: crypto.randomUUID(),
       id: session.id,
       threadId: discussion.threads[0].id,
       body: "Agent answer",
@@ -880,6 +886,7 @@ describe("discussion", () => {
         review: local,
         threadId,
         resolved: true,
+        keys: [],
       });
 
       // When either the reader or the agent reopens that thread
@@ -888,6 +895,7 @@ describe("discussion", () => {
           review: local,
           threadId,
           resolved: false,
+          keys: [],
         });
       else await client().agentReview.resolve.mutate({ id: session.id, threadId, resolved: false });
 
@@ -943,6 +951,7 @@ describe("discussion", () => {
         review: local,
         threadId: session.threads[0].id,
         resolved: true,
+        keys: session.threads[0].messages.map((message) => `local:${message.id}`),
       })
       .catch(() => {});
 
@@ -1131,6 +1140,37 @@ describe("discussion", () => {
 
     // Then the session is unchanged, including its delivery sequence
     expect(retried).toEqual(first);
+  });
+
+  test("an agent reply that arrives after the reader loaded a thread stays unread when they resolve it", async () => {
+    // Given the reader has loaded a thread with one message
+    const loaded = await comment();
+    const thread = loaded.threads[0];
+    const session = await client().agentReview.start.mutate({
+      path: directory,
+      bookmark: "feature",
+      agentSession: "agent-session",
+    });
+    // And the agent replies before the reader acts
+    await client().agentReview.reply.mutate({
+      id: session.id,
+      threadId: thread.id,
+      body: "Is this what you meant?",
+      submissionId: "20000000-0000-4000-8000-000000000007",
+    });
+
+    // When the reader resolves the thread as they loaded it
+    await client().review.resolveLocalThread.mutate({
+      review: local,
+      threadId: thread.id,
+      resolved: true,
+      keys: thread.messages.map((message) => `local:${message.id}`),
+    });
+
+    // Then only the message they saw is read
+    expect((await client().review.discussion.query({ review: local })).commentReads).toEqual([
+      `local:${thread.messages[0].id}`,
+    ]);
   });
 
   /** Set up a real shared discussion and publication before exercising either route. */
