@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewLine } from "../shared/types";
-import { fileSearchMatches, type FileSearchMatch } from "./fileSearchMatches";
+import { fileSearchMatches, paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { ShortcutStrip } from "./shortcuts";
 import { ActivityStatus } from "./ActivityStatus";
 
@@ -152,4 +152,59 @@ export function FileSearch(props: FileSearchProps) {
       )}
     </section>
   );
+}
+
+/**
+ * Hold the slash-search of the reading file: its query, and the highlights it paints into the diff.
+ *
+ * The search belongs to the file it opened in, so moving to another file hides it and its
+ * highlights. Pressing / again selects the query, starting from selected code on one line when
+ * there is some.
+ */
+export function useFileSearch(file: FileDiffMetadata, container: () => HTMLElement | undefined) {
+  const [search, setSearch] = useState<{
+    file: FileDiffMetadata;
+    query: string;
+    request: number;
+  }>();
+  const open = search?.file === file;
+  const query = open ? search.query : "";
+
+  useLayoutEffect(() => {
+    const element = container();
+    if (element) paintFileSearch(element, query);
+  }, [file, query]);
+  useEffect(
+    () => () => {
+      CSS.highlights.delete("biff-file-search");
+    },
+    [],
+  );
+
+  /** Seed slash-search from selected code without changing the cross-file query. */
+  function start() {
+    const root = container()?.shadowRoot;
+    const selection = window.getSelection();
+    const text =
+      selection?.anchorNode && root?.contains(selection.anchorNode)
+        ? selection.toString().trim()
+        : "";
+    setSearch({
+      file,
+      query: text && !text.includes("\n") ? text : query,
+      request: (search?.request ?? 0) + 1,
+    });
+  }
+
+  /** Close the search and clear its highlights. */
+  function close() {
+    setSearch(undefined);
+  }
+
+  /** Keep the reader's query as they type. */
+  function setQuery(next: string) {
+    setSearch((current) => current && { ...current, query: next });
+  }
+
+  return { open, query, request: search?.request ?? 0, start, close, setQuery };
 }
