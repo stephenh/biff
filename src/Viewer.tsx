@@ -71,7 +71,7 @@ import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
 import { findDiffLine, revealDiffLine } from "./diffViewport";
-import { readReviewPosition, saveReviewPosition } from "./reviewPosition";
+import { initialReviewStop, readReviewPosition, saveReviewPosition } from "./reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "./useHunkHistory";
 import { useSinceReview } from "./useSinceReview";
@@ -1032,24 +1032,23 @@ export function Viewer(props: ViewerProps) {
     if (navigationVersion.current > 0 || props.focus) return;
 
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
-    const pendingFiles = files.map(
-      (entry, fileIndex) =>
-        (initialRoute.current?.file === undefined || fileIndex === index) &&
-        !isFileReviewed(fileIndex) &&
-        props.viewedFiles?.[entry.name] !== "VIEWED",
-    );
-    const block = progress.blocks.find(
-      (entry) =>
-        pendingFiles[entry.fileIndex] &&
+    const stop = initialReviewStop({
+      reviewed: files.map(
+        (entry, fileIndex) =>
+          isFileReviewed(fileIndex) || props.viewedFiles?.[entry.name] === "VIEWED",
+      ),
+      blocks: progress.blocks,
+      routeFile: initialRoute.current?.file === undefined ? undefined : index,
+      needsReview: (entry) =>
         !progress.reviewed(entry) &&
         !isImportOnly(
           entry,
           importGroups(files[entry.fileIndex], sources.contentsOf(files[entry.fileIndex])),
         ),
-    );
-    // Binary and metadata-only files still need review when no unreviewed text hunks remain.
-    const fileIndex = block?.fileIndex ?? pendingFiles.findIndex(Boolean);
-    if (fileIndex < 0) return;
+    });
+    if (!stop) return;
+    const fileIndex = stop.fileIndex;
+    const block = stop.block;
     if (fileIndex === index && (!block || cursorLineIndex() === block.selected)) return;
     if (fileIndex !== index) selectFile(fileIndex, false);
     if (block) {
