@@ -216,11 +216,6 @@ export const prCommentProcedures = {
       const storage = options.ctx.services.storage;
       if (input.kind === "inline") {
         await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
-          const linked = discussion.threads.find((thread) =>
-            thread.messages.some((entry) => entry.published?.id === input.id),
-          );
-          if (linked?.messages.some((entry) => entry.publicationPending))
-            throw new Error("Finish the pending publication before changing this thread.");
           await github.changeComment(repo, number, input.id, "inline", value);
           // changeMessage can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {

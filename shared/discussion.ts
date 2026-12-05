@@ -5,7 +5,6 @@ export interface Discussion {
   identity: ReviewIdentity;
   version: number;
   threads: ReviewThread[];
-  publicationError?: string;
   commentReads?: string[];
 }
 
@@ -16,7 +15,6 @@ export interface ReviewMessage {
   createdAt: string;
   sequence: number;
   published?: { pr: string; id: number; url: string; publishedAt: string };
-  publicationPending?: boolean;
   login?: string;
 }
 

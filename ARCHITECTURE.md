@@ -99,7 +99,7 @@ Domain operations read and write targeted rows inside short SQLite transactions.
   - PR attention (`reviewChanges`, keyed by `pr`)
   - reconciliation jobs
 
-Other coordination is separate: starting a session serializes per workspace; publication and Viewed synchronization use their own maps. These locks do not form one canonical per-thread command boundary. Everything using one `Storage` shares its discussion listeners (`perStorage`), so inbox synchronization wakes attached browsers and agents.
+Other coordination is separate: starting a session serializes per workspace; Viewed synchronization uses its own map. Publishing a local thread is one `updateDiscussion` change, like a GitHub edit or resolution: it posts and saves the receipts together, and a failure saves nothing. These locks do not form one canonical per-thread command boundary. Everything using one `Storage` shares its discussion listeners (`perStorage`), so inbox synchronization wakes attached browsers and agents.
 
 Agent sessions don't copy threads. Every human change to a discussion stamps `reviews.human_sequence` with the discussion version it commits, in the same transaction. A session reads its review's threads and that stamp, and stores only its snapshot, review, and the stamp its agent acknowledged.
 

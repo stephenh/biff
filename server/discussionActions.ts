@@ -8,14 +8,13 @@ import {
   newMessage,
   readDiscussion,
   updateDiscussion,
-  publishDiscussion,
   subscribeDiscussion,
   type StoredDiscussion,
 } from "./discussionThreads";
 import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import { findByMarker, publicationMarker, type GitHub } from "./github";
+import { findByMarker, publicationMarker, withoutPublicationMarker, type GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
 import { anchorComment, commentHunks } from "../shared/commentHunks";
 import { parsePrAlias } from "../shared/reviewAlias";
@@ -117,21 +116,28 @@ export async function createThread(
   });
 }
 
-/** Publish a local thread's unsent messages to the PR this review is linked to. */
+/**
+ * Publish a local thread's unsent messages to the PR this review is linked to.
+ *
+ * It publishes and saves the receipts in one thread change, like a GitHub edit or resolution. If
+ * any write fails, nothing is saved; a retry finds what GitHub already accepted by its markers.
+ */
 export async function publishLocalThread(
   storage: Storage,
   github: GitHub,
   alias: string,
   threadId: string,
 ): Promise<Discussion> {
+  // Move the thread's attachment to the PR's current comparison first, so it can be published there.
   const identity = await reviewIdentity(storage, alias);
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
     await github.threadSync.refresh(repo, number);
   }
-  return publishDiscussion(storage, alias, threadId, (thread, pr) =>
-    publishThread(thread, pr, github),
-  );
+  return updateThread(storage, alias, threadId, async (thread, discussion) => {
+    if (!discussion.identity.pr) throw new Error("Open the matching PR in Biff before publishing.");
+    await publishThread(thread, discussion.identity.pr, github);
+  });
 }
 
 /**
@@ -173,8 +179,6 @@ export function changeThreadMessage(
     const message = thread.messages.find((entry) => entry.id === messageId);
     if (!message) throw new Error("Comment not found");
     if (message.author !== "user") throw new Error("You can only change your own comments.");
-    if (thread.messages.some((entry) => entry.publicationPending))
-      throw new Error("Finish the pending publication before changing this thread.");
     if (message.published) {
       const { repo, number } = parsePrAlias(message.published.pr);
       await github.changeComment(repo, number, message.published.id, "inline", body);
@@ -330,7 +334,8 @@ function updateThread(
  * Publish only unsent messages, retaining a per-message receipt for honest mixed thread status.
  *
  * Stable hidden markers recover a successful GitHub write whose response or local save was lost.
- * They also prevent a retry after partial publication from duplicating earlier messages.
+ * They also prevent a retry after partial publication from duplicating earlier messages. A
+ * comment counts only if its text matches too, so a message edited since then is posted again.
  */
 async function publishThread(thread: ReviewThread, pr: string, github: GitHub): Promise<void> {
   const { repo, number } = parsePrAlias(pr);
@@ -339,20 +344,23 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
   for (const message of thread.messages) {
     if (message.published) continue;
     const marker = publicationMarker(thread.id, message.id);
-    let posted = findByMarker(existing, marker);
+    const text = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}`;
+    let posted = findByMarker(
+      existing.filter((comment) => withoutPublicationMarker(comment.body ?? "") === text),
+      marker,
+    );
     if (!posted) {
-      const body = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}\n\n${marker}`;
+      const body = `${text}\n\n${marker}`;
       if (root) posted = await github.comment(repo, number, body, root);
       else {
         const current = await github.pullRequest(repo, number);
-        if (current.state !== "open") rejectPublication(thread, "The PR is closed.");
+        if (current.state !== "open") throw new Error("The PR is closed.");
         const attachment = thread.attachment?.matched ? thread.attachment : undefined;
         if (
           current.head.sha !== (attachment?.commitId ?? thread.anchor.commitId) ||
           (attachment && current.base.sha !== attachment.baseCommitId)
         )
-          rejectPublication(
-            thread,
+          throw new Error(
             "This comment needs re-anchoring. It is still saved in Biff; choose its location on the current PR before publishing.",
           );
         const contents = await github.contents(
@@ -364,8 +372,7 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
           false,
         );
         if (!attachment && fileHash(contents) !== thread.anchor.fileHash)
-          rejectPublication(
-            thread,
+          throw new Error(
             "The PR's file diff differs from this comment's snapshot. Keep this comment local and review the current diff.",
           );
         const anchor = attachment ?? thread.anchor;
@@ -391,12 +398,5 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
       url: posted.html_url,
       publishedAt: new Date().toISOString(),
     };
-    delete message.publicationPending;
   }
-}
-
-/** A failed preflight made no external write, so these remaining messages are definitely local. */
-function rejectPublication(thread: ReviewThread, reason: string): never {
-  for (const message of thread.messages) if (!message.published) delete message.publicationPending;
-  throw new Error(reason);
 }

@@ -3715,6 +3715,29 @@ test.describe("integration", () => {
       ).length,
     ).toEqual(1);
   });
+
+  test("a local message can't be edited while its thread is publishing", async () => {
+    // Given a PR with an unpublished local note
+    localDiscussionFixture(api);
+    // And GitHub holds the publication
+    const held = Promise.withResolvers<void>();
+    holdUntil(api, "review.publishThread", held.promise);
+    await page.goto(`${url}/pr/example/project/12`);
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+
+    // When the reader publishes the thread
+    await page.getByRole("button", { name: "Publish to PR", exact: true }).click();
+
+    // Then its message can't be edited until the publication finishes
+    try {
+      await expect(
+        page.getByRole("dialog").getByRole("button", { name: "Edit", exact: true }),
+      ).toBeDisabled();
+    } finally {
+      held.resolve();
+    }
+  });
 });
 
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */

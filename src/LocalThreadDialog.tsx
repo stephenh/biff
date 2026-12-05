@@ -137,6 +137,7 @@ export function LocalThreadDialog(props: {
                   </>
                 }
                 body={message.body}
+                locked={busy}
                 onEdit={(body) => props.onEdit(message.id, body)}
                 onDelete={() => props.onDelete(message.id)}
               />
@@ -235,10 +236,7 @@ function submissionFor(draftKey: string, body: string): string {
 
 /** Summarize mixed threads without presenting unpublished replies as already sent. */
 export function ThreadPublication(props: { thread: ReviewThread }) {
-  const pending = props.thread.messages.filter(
-    (message) => !message.published && !message.publicationPending,
-  ).length;
-  const uncertain = props.thread.messages.some((message) => message.publicationPending);
+  const pending = props.thread.messages.filter((message) => !message.published).length;
   const published = props.thread.messages.find((message) => message.published)?.published;
   return (
     <div>
@@ -254,11 +252,6 @@ export function ThreadPublication(props: { thread: ReviewThread }) {
           {" "}
           <span className="comment-visibility local">Local</span>
         </>
-      )}
-      {uncertain && (
-        <p className="comment-visibility local">
-          Publication unconfirmed · Retry Publish to PR to check GitHub.
-        </p>
       )}
     </div>
   );
@@ -278,9 +271,7 @@ function MessagePublication(props: { message: ReviewMessage }) {
   ) : (
     <>
       {" "}
-      <span className="comment-visibility local">
-        {props.message.publicationPending ? "Publication unconfirmed" : "Local"}
-      </span>
+      <span className="comment-visibility local">Local</span>
     </>
   );
 }

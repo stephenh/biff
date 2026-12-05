@@ -9,12 +9,15 @@ export function EditableComment(props: {
   header: ReactNode;
   body: string;
   own: boolean;
+  /** Another write to this comment is in flight, such as publishing its thread, so it can't change yet. */
+  locked?: boolean;
   onEdit(body: string): Promise<void>;
   onDelete(): Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(props.body);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const busy = saving || Boolean(props.locked);
   const scope = `comment-edit:${props.scope}`;
 
   /** Server errors leave the original comment and unsaved text available; Activity offers Retry. */
@@ -25,13 +28,13 @@ export function EditableComment(props: {
       scope,
       label: remove ? "Delete comment" : "Edit comment",
       send: async () => {
-        setBusy(true);
+        setSaving(true);
         try {
           if (remove) await props.onDelete();
           else await props.onEdit(text);
           setEditing(false);
         } finally {
-          setBusy(false);
+          setSaving(false);
         }
       },
     });
