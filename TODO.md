@@ -112,7 +112,8 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 
 - [ ] Construct each domain service once and inject its dependencies at the composition root.
 - **Completed slice:** `createServices` builds every service once, for the daemon and for tests (`testServices`). `GitHub` requires storage, and `Services` has no optional members. `stopServices` stops polling, drains admitted work for up to ten seconds, and closes SQLite on SIGTERM/SIGINT.
-- **Remaining evidence:** Inbox's `Source` port has optional methods (`trackedPullRequests`, `followUpSnapshot`, `removeReviewRequest`, `threadSync`) that its tests omit. Streams are not drained at shutdown.
+- **Completed slice:** Every `InboxSource` method is required. Inbox tests share one stateful fake GitHub (`test/unit/FakeInboxSource.ts`) and replace a single method only to hold or fail a request.
+- **Remaining evidence:** Streams are not drained at shutdown.
 - **Change:** Make production dependencies required and give tests explicit fixtures/capabilities. Share event ownership. Add stop/drain hooks for workers, external operations, streams, and storage, wired to daemon termination.
 - **Done when:** A missing production service fails at startup, notifications have one owner, and graceful restart drains admitted local writes without hanging indefinitely on external work.
 

@@ -8,6 +8,7 @@ import {
   reviewChangesStatus,
   reviewWaitingStatus,
 } from "../../server/reviewChanges";
+import { FakeInboxSource } from "./FakeInboxSource";
 
 describe("inboxPersistence", () => {
   let directory: string;
@@ -31,7 +32,9 @@ describe("inboxPersistence", () => {
     checks: "Passing",
     events: [],
   };
-  const source = { dashboard: async () => [], dashboardActivity: async () => activity };
+  // GitHub still has the PR, but its queue searches no longer find it.
+  const source = new FakeInboxSource();
+  source.add(summary, activity, { discoverable: false });
 
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-inbox-persistence-");

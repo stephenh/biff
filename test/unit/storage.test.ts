@@ -8,6 +8,7 @@ import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Inbox } from "../../server/inbox";
 import type { LocalReview } from "../../shared/types";
+import { FakeInboxSource } from "./FakeInboxSource";
 
 describe("Storage", () => {
   let directory: string;
@@ -131,12 +132,7 @@ describe("Storage", () => {
 
   test("repository preference updates survive a restart", async () => {
     // Given an inbox on a fresh database
-    const source = {
-      dashboard: async () => [],
-      dashboardActivity: async () => {
-        throw new Error("Unexpected GitHub call");
-      },
-    };
+    const source = new FakeInboxSource();
     const inbox = new Inbox(storage, "me", source);
     inbox.preferences("authored", { repository: "example/old" });
 
@@ -152,12 +148,7 @@ describe("Storage", () => {
 
   test("unsaved repository preferences default to all repositories", () => {
     // Given an inbox without saved preferences
-    const inbox = new Inbox(storage, "me", {
-      dashboard: async () => [],
-      dashboardActivity: async () => {
-        throw new Error("Unexpected GitHub call");
-      },
-    });
+    const inbox = new Inbox(storage, "me", new FakeInboxSource());
 
     // When the filter is read for the first time
     const preferences = inbox.preferences("requested");

@@ -1,0 +1,111 @@
+import type { InboxSource } from "../../server/inbox";
+import type { ActivitySnapshot } from "../../server/prActivity";
+import type { PullActivity, QueueView, TrackedPullRequest } from "../../shared/inbox";
+import { prAlias } from "../../shared/reviewAlias";
+import type { PullRequestSummary } from "../../shared/types";
+
+/** One PR as the fake GitHub knows it. */
+export interface FakePullRequest {
+  /** Held by reference, so a test can edit the PR between refreshes, as someone would on GitHub. */
+  summary: PullRequestSummary;
+  activity: PullActivity;
+  state: TrackedPullRequest["state"];
+  closedAt?: string | null;
+  /** Whether GitHub's queue searches find this PR while it is open. A PR opened only by URL is not. */
+  discoverable: boolean;
+  /** The queue a tracked-PR lookup reports for this PR. */
+  view: QueueView;
+  /** The PR's diff, which follow-up refreshes read. */
+  patch: string;
+}
+
+/**
+ * GitHub as the inbox sees it, for inbox tests.
+ *
+ * It keeps PRs as state and answers every `InboxSource` method from that state, so no test gets
+ * different inbox behavior by leaving a method out. A test that needs a held or failing request
+ * replaces that one method on its instance.
+ */
+export class FakeInboxSource implements InboxSource {
+  readonly pullRequests: FakePullRequest[] = [];
+  threadSync: InboxSource["threadSync"] = { refresh: async () => {} };
+
+  /**
+   * Add a PR. By default it is open, discoverable, and reported as a requested review.
+   *
+   * I.e. `source.add(row, activity, { state: "MERGED", discoverable: false })` is a merged PR that only tracking finds.
+   */
+  add(
+    summary: PullRequestSummary,
+    activity: PullActivity,
+    options: Partial<Omit<FakePullRequest, "summary" | "activity">> = {},
+  ): FakePullRequest {
+    const pr: FakePullRequest = {
+      summary,
+      activity,
+      state: "OPEN",
+      discoverable: true,
+      view: "requested",
+      patch: "",
+      ...options,
+    };
+    this.pullRequests.push(pr);
+    return pr;
+  }
+
+  /** Open, discoverable PRs; the requested queue finds only PRs that still request the viewer's review. */
+  async dashboard(view: string): Promise<PullRequestSummary[]> {
+    return this.pullRequests
+      .filter(
+        (pr) =>
+          pr.state === "OPEN" &&
+          pr.discoverable &&
+          (view !== "requested" || pr.activity.reviewRequested),
+      )
+      .map((pr) => structuredClone(pr.summary));
+  }
+
+  /** The PR's current status and discussion. */
+  async dashboardActivity(repo: string, number: string): Promise<ActivitySnapshot> {
+    return structuredClone(this.find(prAlias(repo, number)).activity);
+  }
+
+  /** Known PRs by alias; like GitHub, a missing PR fails the whole batch. */
+  async trackedPullRequests(ids: string[]): Promise<TrackedPullRequest[]> {
+    return ids.map((id) => {
+      const pr = this.find(id);
+      return {
+        pr: structuredClone(pr.summary),
+        state: pr.state,
+        ...(pr.closedAt === undefined ? {} : { closedAt: pr.closedAt }),
+        view: pr.view,
+      };
+    });
+  }
+
+  /** The PR's diff at `head`, which fails if the PR has moved on, as `GitHub.followUpSnapshot` does. */
+  async followUpSnapshot(
+    repo: string,
+    number: string,
+    head: string,
+  ): Promise<{ patch: string; commits: string[] }> {
+    const pr = this.find(prAlias(repo, number));
+    if (pr.activity.head !== head)
+      throw new Error("PR changed while refreshing follow-ups; retrying on the next refresh");
+    return { patch: pr.patch, commits: [head] };
+  }
+
+  /** Clear the viewer's review request, so the requested queue's discovery no longer finds the PR. */
+  async removeReviewRequest(repo: string, number: string): Promise<void> {
+    this.find(prAlias(repo, number)).activity.reviewRequested = false;
+  }
+
+  /** The PR an alias names, such as `example/repo/1`. */
+  private find(alias: string): FakePullRequest {
+    const pr = this.pullRequests.find(
+      (entry) => prAlias(entry.summary.repository.nameWithOwner, entry.summary.number) === alias,
+    );
+    if (!pr) throw new Error(`Could not refresh tracked PR ${alias}`);
+    return pr;
+  }
+}
