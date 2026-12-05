@@ -855,10 +855,7 @@ export class GitHub {
       this.storage.db.transaction(() =>
         new PrActivity(this.storage.db).comment(prAlias(repo, number), comment, "issue_comment"),
       )();
-    } else
-      this.storage.db
-        .query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?")
-        .run(prAlias(repo, number));
+    } else new PrActivity(this.storage.db).markDiscussionChanged(prAlias(repo, number));
     return comment;
   }
 
@@ -895,9 +892,7 @@ export class GitHub {
         });
       },
     );
-    this.storage.db
-      .query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?")
-      .run(prAlias(repo, number));
+    new PrActivity(this.storage.db).markDiscussionChanged(prAlias(repo, number));
     return published;
   }
 

@@ -440,6 +440,39 @@ export function publishDiscussion(
 }
 
 /**
+ * The local thread holding a GitHub inline thread in this review, found by its root comment's ID.
+ *
+ * An imported thread is found by its root message. A thread created before its messages arrived, such as
+ * one a follow-up flag created, has only its `inline:<root ID>` key.
+ */
+export function findGitHubThread(
+  db: Database,
+  review: ReviewId,
+  rootId: number,
+): string | undefined {
+  return db
+    .query<{ id: string }, [string, number, string]>(
+      `SELECT t.id FROM review_threads t WHERE t.review_id=? AND
+      (EXISTS (SELECT 1 FROM review_messages m WHERE m.thread_id=t.id AND m.github_kind='inline_comment' AND m.github_id=?) OR t.thread_key=?) LIMIT 1`,
+    )
+    .get(review, rootId, `inline:${rootId}`)?.id;
+}
+
+/** Create an empty local thread for a GitHub discussion; `key` is `inline:<root ID>`, `general`, or null. */
+export function createGitHubThread(
+  db: Database,
+  review: ReviewId,
+  kind: "inline" | "general",
+  key: string | null,
+): string {
+  const id = crypto.randomUUID();
+  db.query(
+    "INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind,thread_key) VALUES (?,?,'github',0,0,?,?)",
+  ).run(id, review, kind, key);
+  return id;
+}
+
+/**
  * Project stable thread/message identity together with the latest chosen anchor and current attachment.
  *
  * Anchor evidence keeps its own duplicate coordinates even when another thread shares the logical hunk.

@@ -401,7 +401,7 @@ export class Inbox {
     // A refresh started before or during removal still contains the old request.
     this.archiving.add(id);
     this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(id);
+    this.activities.markDiscussionChanged(id);
     try {
       const { repo, number } = parsePrAlias(id);
       await this.source.removeReviewRequest(repo, number);
@@ -413,7 +413,7 @@ export class Inbox {
     } finally {
       this.archiving.delete(id);
       this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
-      this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(id);
+      this.activities.markDiscussionChanged(id);
     }
   }
 

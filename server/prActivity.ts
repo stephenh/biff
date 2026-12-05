@@ -13,6 +13,7 @@ import { findReview } from "./reviewStore";
 import type { Storage } from "./storage";
 import { prAlias } from "../shared/reviewAlias";
 import { withoutPublicationMarker } from "./github";
+import { createGitHubThread } from "./discussionThreads";
 
 export interface ActivitySnapshot extends PullActivity {
   conversation?: Conversation;
@@ -47,6 +48,11 @@ export class PrActivity {
         )
         .get(pr)?.discussion_version ?? 0
     );
+  }
+
+  /** Advance the PR's discussion version, so a remote read that started earlier cannot overwrite this change. */
+  markDiscussionChanged(pr: string): void {
+    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
   }
 
   /** Discover a PR without replacing independently cached status or discussion. */
@@ -217,7 +223,7 @@ export class PrActivity {
         "UPDATE review_threads SET resolved=?,github_thread=? WHERE id IN (SELECT thread_id FROM review_messages WHERE github_pr=?) AND json_extract(github_thread,'$.id')=?",
       )
       .run(Number(thread.resolved), JSON.stringify(thread), pr, thread.id);
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+    this.markDiscussionChanged(pr);
   }
 
   /** Reconstruct the API snapshot without persisting another copy of its events. */
@@ -324,7 +330,7 @@ export class PrActivity {
       }
       if (fresh && snapshot.conversation) this.conversation(pr, snapshot.conversation);
       else if (fresh && !snapshot.reuseDiscussion) this.events(pr, snapshot.events);
-      this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+      this.markDiscussionChanged(pr);
       return fresh;
     })();
   }
@@ -343,7 +349,7 @@ export class PrActivity {
           ...conversation.reviews.map((review) => `review:${review.id}`),
         ]),
       );
-      this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+      this.markDiscussionChanged(pr);
       this.db.query("UPDATE prs SET conversation_refreshed_at_ms=? WHERE id=?").run(Date.now(), pr);
     })();
   }
@@ -367,7 +373,7 @@ export class PrActivity {
         review.commit_id ?? null,
         review.html_url,
       );
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+    this.markDiscussionChanged(pr);
   }
 
   /**
@@ -464,12 +470,7 @@ export class PrActivity {
           .get(review.id, key)
       : null;
     if (same) return same.id;
-    const id = crypto.randomUUID();
-    this.db
-      .query(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind,thread_key)
-      VALUES (?,?,'github',0,0,?,?)`)
-      .run(id, review.id, kind, key);
-    return id;
+    return createGitHubThread(this.db, review.id, kind, key);
   }
 
   /** Fill canonical comment rows without changing their local publication identities. */
@@ -498,7 +499,7 @@ export class PrActivity {
         comment.html_url,
         comment.created_at ?? "",
       );
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+    this.markDiscussionChanged(pr);
     // Bodies and publication identity stay relational; only GitHub-only coordinates need JSON.
     const {
       id,
@@ -534,7 +535,7 @@ export class PrActivity {
       WHERE github_pr=? AND github_kind='issue_comment' AND github_id=? AND remote_deleted_at IS NULL`)
       .run(Number(resolved), pr, id);
     if (!result.changes) throw new Error("Comment not found in this PR");
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+    this.markDiscussionChanged(pr);
   }
 
   /** Reflect an acknowledged remote edit or deletion without waiting for another full fetch. */
@@ -552,7 +553,7 @@ export class PrActivity {
           "UPDATE review_messages SET body=?,body_known=1 WHERE github_pr=? AND github_kind=? AND github_id=?",
         )
         .run(body, pr, githubKind, id);
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
+    this.markDiscussionChanged(pr);
   }
 
   /** Only complete snapshots may mark remote comments absent; local drafts and history remain stored. */

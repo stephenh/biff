@@ -1,5 +1,5 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
-import { updateDiscussion, readDiscussion } from "./discussionThreads";
+import { findGitHubThread, updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "./logicalHunks";
 import { findReview, recordPullRequest, reviewIdentity } from "./reviewStore";
 import {
@@ -168,18 +168,8 @@ export class ThreadSync {
             } else thread = source;
           }
           if (!thread) {
-            const saved =
-              this.storage.db
-                .query<{ thread_id: string }, [string, number]>(
-                  "SELECT thread_id FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?",
-                )
-                .get(alias, root.id) ??
-              this.storage.db
-                .query<{ thread_id: string }, [string, string]>(
-                  "SELECT id AS thread_id FROM review_threads WHERE review_id=? AND thread_key=?",
-                )
-                .get(discussion.identity.id, `inline:${root.id}`);
-            thread = discussion.threads.find((entry) => entry.id === saved?.thread_id);
+            const saved = findGitHubThread(this.storage.db, discussion.identity.id, root.id);
+            thread = discussion.threads.find((entry) => entry.id === saved);
             const anchor = {
               path: root.path!,
               side: root.side ?? ("RIGHT" as const),
@@ -191,7 +181,7 @@ export class ThreadSync {
             if (thread) thread.anchor = anchor;
             else {
               thread = {
-                id: saved?.thread_id ?? crypto.randomUUID(),
+                id: saved ?? crypto.randomUUID(),
                 kind: "github",
                 resolved: root.reviewThread?.resolved ?? false,
                 humanSequence: 0,
