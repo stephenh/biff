@@ -17,7 +17,8 @@ import type {
   ReviewSubmission,
 } from "../../shared/types";
 import type { Discussion } from "../../shared/discussion";
-import type { InboxList, PullTimeline } from "../../shared/inbox";
+import type { InboxList } from "../../shared/inbox";
+import type { PullRequestStatus } from "../../shared/types";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../src/diffMetrics";
@@ -53,7 +54,7 @@ interface FixtureState {
   lineWrites: { commitId: string; comment: DraftComment }[];
   replies: { body: string; replyTo?: number }[];
   rejectInline: boolean;
-  approvalActivity?: PullTimeline;
+  approvalStatus?: PullRequestStatus;
   prHead?: string;
   draft?: ReviewDraft;
   discarded?: Set<string>;
@@ -2301,12 +2302,10 @@ test.describe("integration", () => {
 
   test("the PR list names approvers without annotating the reader's username", async () => {
     // Given an approved PR with approvals from the reader and another reviewer
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Passing",
-      events: [],
       approvers: ["alice", "me"],
     };
 
@@ -2321,12 +2320,10 @@ test.describe("integration", () => {
 
   test("another reviewer's approval is not presented as the reader's own", async () => {
     // Given a PR approved only by someone else
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Passing",
-      events: [],
       approvers: ["alice"],
     };
 
@@ -2341,12 +2338,10 @@ test.describe("integration", () => {
 
   test("personal approval remains visible while the PR awaits other required reviews", async () => {
     // Given the reader has approved but GitHub still requires another review
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "REVIEW_REQUIRED",
       checks: "Passing",
-      events: [],
       approvers: ["me"],
     };
 
@@ -2361,12 +2356,10 @@ test.describe("integration", () => {
 
   test("cached approval badges still render before approver names have refreshed", async () => {
     // Given an approved snapshot saved before Biff recorded approver names
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Passing",
-      events: [],
     };
 
     // When opening the PR list from that cache
@@ -2380,12 +2373,10 @@ test.describe("integration", () => {
 
   test("approved PRs have a green check beside their title", async () => {
     // Given a PR whose overall review decision is approved
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Passing",
-      events: [],
       approvers: ["alice"],
     };
 
@@ -2401,12 +2392,10 @@ test.describe("integration", () => {
 
   test("partial approval does not show an overall approval check", async () => {
     // Given an individual approval while GitHub still requires other reviews
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "REVIEW_REQUIRED",
       checks: "Passing",
-      events: [],
       approvers: ["me"],
     };
     await page.goto(`${url}/prs`);
@@ -2422,12 +2411,10 @@ test.describe("integration", () => {
 
   test("failing CI has a small coral-red cross after the PR title and approval check", async () => {
     // Given an approved PR whose CI checks are failing
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Failing",
-      events: [],
       approvers: ["alice"],
     };
 
@@ -2443,12 +2430,10 @@ test.describe("integration", () => {
 
   test("the failing CI icon replaces the old error-styled status label", async () => {
     // Given a PR with failing CI
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "REVIEW_REQUIRED",
       checks: "Failing",
-      events: [],
       approvers: [],
     };
     await page.goto(`${url}/prs`);
@@ -2462,12 +2447,10 @@ test.describe("integration", () => {
 
   test("PR status icons explain approvals and CI failures in hover tooltips", async () => {
     // Given an approved PR with failing CI
-    state.approvalActivity = {
+    state.approvalStatus = {
       head,
-      headAuthor: "author",
       reviewDecision: "APPROVED",
       checks: "Failing",
-      events: [],
       approvers: ["alice"],
     };
     await page.goto(`${url}/prs`);
@@ -4005,7 +3988,7 @@ function inboxList(state: FixtureState): InboxList {
         unread: false,
         needsReview: true,
         followUpCount: 0,
-        activity: state.approvalActivity,
+        status: state.approvalStatus,
       },
     ],
   };

@@ -84,7 +84,9 @@ export interface GitHubReview {
   patch: string;
   commit: string;
 }
+/** A PR's review and CI status for its current head, as Biff saved it from GitHub. */
 export interface PullRequestStatus {
+  head: string;
   reviewDecision: string;
   /** Older saved snapshots do not include current approvers until their next refresh. */
   approvers?: string[];

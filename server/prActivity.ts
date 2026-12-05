@@ -1,11 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { findOrCreateReviewInTransaction } from "./reviewStore";
-import type { PullEvent, PullTimeline } from "../shared/inbox";
+import type { PullEvent } from "../shared/inbox";
 import type {
   CommentAttachment,
   Conversation,
   DiscussionComment,
   PullRequest,
+  PullRequestStatus,
   PullRequestSummary,
 } from "../shared/types";
 import { commentReadsByAlias } from "./reviewStore";
@@ -15,20 +16,8 @@ import { prAlias } from "../shared/reviewAlias";
 import { publicationMarkerIds, withoutPublicationMarker } from "./github";
 import { createGitHubThread } from "./discussionThreads";
 
-export interface ActivitySnapshot extends PullTimeline {
-  conversation?: Conversation;
-  reuseDiscussion?: boolean;
-  discussionVersion?: number;
-  /**
-   * When the fetch started reading GitHub, in epoch ms; rows Biff changed since then are newer.
-   *
-   * Only `conversation` and `events` use it. Without it, they import as of the save.
-   */
-  startedAt?: number;
-}
 interface StatusRow {
   head_sha: string | null;
-  head_author: string | null;
   review_decision: string | null;
   checks: string | null;
 }
@@ -43,22 +32,6 @@ interface MessageRow {
 /** Store PR status and project inbox activity from the canonical published discussion rows. */
 export class PrActivity {
   constructor(private db: Database) {}
-
-  /** A completed remote read must not overwrite a newer acknowledged comment or review. */
-  version(pr: string): number {
-    return (
-      this.db
-        .query<{ discussion_version: number }, [string]>(
-          "SELECT discussion_version FROM prs WHERE id=?",
-        )
-        .get(pr)?.discussion_version ?? 0
-    );
-  }
-
-  /** Advance the PR's discussion version, so a remote read that started earlier cannot overwrite this change. */
-  markDiscussionChanged(pr: string): void {
-    this.db.query("UPDATE prs SET discussion_version=discussion_version+1 WHERE id=?").run(pr);
-  }
 
   /** Discover a PR without replacing independently cached status or discussion. */
   summary(pr: PullRequestSummary) {
@@ -227,13 +200,10 @@ export class PrActivity {
         "UPDATE review_threads SET resolved=?,github_thread=?,biff_changed_at_ms=? WHERE id IN (SELECT thread_id FROM review_messages WHERE github_pr=?) AND json_extract(github_thread,'$.id')=?",
       )
       .run(Number(thread.resolved), JSON.stringify(thread), Date.now(), pr, thread.id);
-    this.markDiscussionChanged(pr);
   }
 
-  /** Reconstruct the API snapshot without persisting another copy of its events. */
-  get(pr: string, viewer: string): PullTimeline | undefined {
-    const status = this.status(pr, viewer);
-    if (!status) return;
+  /** The PR's published replies and submitted reviews, which unread counts and bot receipts read. */
+  events(pr: string): PullEvent[] {
     const events: PullEvent[] = this.db
       .query<
         MessageRow,
@@ -264,15 +234,17 @@ export class PrActivity {
         ...(review.has_body === null ? {} : { hasBody: Boolean(review.has_body) }),
       });
     }
-    return { ...status, events };
+    return events;
   }
 
-  /** Status polling does not need to scan, serialize, or send the complete discussion event list. */
-  status(pr: string, viewer: string): Omit<PullTimeline, "events"> | undefined {
+  /**
+   * The PR's saved status, with approvers from its reviews and the viewer's outstanding request.
+   *
+   * Missing until Biff first saves a status from GitHub. Callers add the viewer's other personal fields.
+   */
+  status(pr: string, viewer: string): PullRequestStatus | undefined {
     const row = this.db
-      .query<StatusRow, [string]>(
-        "SELECT head_sha,head_author,review_decision,checks FROM prs WHERE id=?",
-      )
+      .query<StatusRow, [string]>("SELECT head_sha,review_decision,checks FROM prs WHERE id=?")
       .get(pr);
     if (row?.head_sha == null) return;
     // Each reviewer's latest decision. Comments keep an earlier decision, and a later approval or
@@ -291,7 +263,6 @@ export class PrActivity {
       .map((entry) => entry.login);
     return {
       head: row.head_sha,
-      headAuthor: row.head_author ?? "",
       reviewDecision: row.review_decision ?? "",
       checks: row.checks ?? "",
       approvers,
@@ -301,36 +272,24 @@ export class PrActivity {
   }
 
   /**
-   * Replace a complete activity snapshot atomically, retaining stable message and review IDs.
+   * Save a status GitHub reported, overwriting the last one; only GitHub changes these columns.
    *
-   * Returns whether the saved discussion is complete. A conversation import is incomplete when it
-   * skipped a row Biff changed after the import started. Reused or metadata-only events are
-   * incomplete when the discussion version moved during the fetch.
+   * The request time is kept only while the request is outstanding. `viewer` is the account the
+   * status was read as, and `at` the time it was saved.
    */
-  save(pr: string, snapshot: ActivitySnapshot): boolean {
-    return this.db.transaction(() => {
-      const fresh =
-        snapshot.discussionVersion === undefined || snapshot.discussionVersion === this.version(pr);
-      this.db
-        .query(
-          "UPDATE prs SET head_sha=?,head_author=?,review_decision=?,review_requested_at_ms=?,checks=? WHERE id=?",
-        )
-        .run(
-          snapshot.head,
-          snapshot.headAuthor,
-          snapshot.reviewDecision,
-          snapshot.reviewRequested ? (snapshot.reviewRequestedAt ?? null) : null,
-          snapshot.checks,
-          pr,
-        );
-      // A conversation import guards Biff's own rows with their stamps, whatever the version.
-      let complete = fresh;
-      const startedAt = snapshot.startedAt ?? Date.now();
-      if (snapshot.conversation) complete = this.conversation(pr, snapshot.conversation, startedAt);
-      else if (fresh && !snapshot.reuseDiscussion) this.events(pr, snapshot.events, startedAt);
-      this.markDiscussionChanged(pr);
-      return complete;
-    })();
+  saveStatus(pr: string, status: PullRequestStatus, viewer: string, at: number): void {
+    this.db
+      .query(`UPDATE prs SET head_sha=?,review_decision=?,review_requested_at_ms=?,checks=?,
+      status_refreshed_at_ms=?,status_viewer=? WHERE id=?`)
+      .run(
+        status.head,
+        status.reviewDecision,
+        status.reviewRequested ? (status.reviewRequestedAt ?? null) : null,
+        status.checks,
+        at,
+        viewer,
+        pr,
+      );
   }
 
   /**
@@ -356,7 +315,6 @@ export class PrActivity {
         ...conversation.reviews.map((review) => `review:${review.id}`),
       ]);
       if (!this.markMissing(pr, keys, startedAt)) skipped = true;
-      this.markDiscussionChanged(pr);
       this.db.query("UPDATE prs SET conversation_refreshed_at_ms=? WHERE id=?").run(Date.now(), pr);
       return !skipped;
     })();
@@ -395,7 +353,6 @@ export class PrActivity {
         review.html_url,
         stamp,
       );
-    this.markDiscussionChanged(pr);
   }
 
   /** Whether Biff recorded this review at or after `startedAt`. */
@@ -406,61 +363,6 @@ export class PrActivity {
       )
       .get(pr, githubId);
     return (row?.biff_changed_at_ms ?? -1) >= startedAt;
-  }
-
-  /**
-   * Metadata-only events preserve unread state until a complete discussion fetch fills in text.
-   *
-   * Known messages may be newer than the old inbox cache; retain their author and publication date.
-   */
-  private events(pr: string, events: PullEvent[], startedAt: number) {
-    for (const event of events) {
-      const id = Number(event.key.slice(event.key.indexOf(":") + 1));
-      if (event.kind === "review") {
-        this.db
-          .query(`INSERT INTO pr_reviews (pr_id,github_id,login,submitted_at,has_body) VALUES (?,?,?,?,?)
-          ON CONFLICT(pr_id,github_id) DO UPDATE SET
-          login=CASE WHEN pr_reviews.body IS NULL THEN excluded.login ELSE pr_reviews.login END,
-          submitted_at=CASE WHEN pr_reviews.body IS NULL THEN excluded.submitted_at ELSE pr_reviews.submitted_at END,
-          has_body=CASE WHEN pr_reviews.body IS NULL THEN excluded.has_body ELSE pr_reviews.has_body END,remote_deleted_at=NULL`)
-          .run(
-            pr,
-            id,
-            event.actor,
-            event.at,
-            event.hasBody === undefined ? null : Number(event.hasBody),
-          );
-      } else {
-        const kind = event.key.startsWith("general:") ? "issue_comment" : "inline_comment";
-        const existing = this.db
-          .query<{ id: string }, [string, string, number]>(
-            "SELECT id FROM review_messages WHERE github_pr=? AND github_kind=? AND github_id=?",
-          )
-          .get(pr, kind, id);
-        const thread = this.thread(
-          pr,
-          kind === "issue_comment" ? "general" : (event.thread ?? null),
-          kind === "issue_comment" ? "general" : "inline",
-          id,
-        );
-        this.db
-          .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,published_at,body_known)
-          VALUES (?,?,'user',?,'',?,0,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET
-          login=CASE WHEN review_messages.body_known=0 THEN excluded.login ELSE review_messages.login END,
-          published_at=CASE WHEN review_messages.body_known=0 THEN excluded.published_at ELSE review_messages.published_at END,remote_deleted_at=NULL`)
-          .run(
-            existing?.id ?? crypto.randomUUID(),
-            thread,
-            event.actor,
-            event.at,
-            pr,
-            kind,
-            id,
-            event.at,
-          );
-      }
-    }
-    this.markMissing(pr, new Set(events.map((event) => event.key)), startedAt);
   }
 
   /**
@@ -609,7 +511,6 @@ export class PrActivity {
           thread,
         );
     }
-    this.markDiscussionChanged(pr);
     // Bodies and publication identity stay relational; only GitHub-only coordinates need JSON.
     const {
       id,
@@ -716,7 +617,6 @@ export class PrActivity {
           "UPDATE review_messages SET body=?,body_known=1,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
         )
         .run(body, Date.now(), pr, githubKind, id);
-    this.markDiscussionChanged(pr);
   }
 
   /**

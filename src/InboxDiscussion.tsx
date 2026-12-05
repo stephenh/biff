@@ -64,7 +64,7 @@ export function InboxDiscussion(props: {
     <InboxOverview
       pr={pr}
       pullRequest={metadata.data}
-      status={props.item.activity}
+      status={props.item.status}
       onMarkReviewed={props.onMarkReviewed}
       onClose={props.onClose}
     />

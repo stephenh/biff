@@ -9,6 +9,7 @@ import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
 import { stopServices } from "../../server/services";
 import { testServices } from "./testServices";
+import { conversationActivity } from "../../shared/commentActivity";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -473,16 +474,15 @@ describe("github", () => {
       newFile: { name: "file.ts", contents: "" },
     });
   });
-  test("dashboard activity combines paginated replies with published reviews", async () => {
+  test("the inbox's conversation combines paginated replies with published reviews", async () => {
     // Given paginated discussion and a pending draft review
     const service = new GitHub(dashboardFixture, new Storage(":memory:"));
-    await service.dashboard("authored");
 
-    // When activity is fetched for the dashboard
-    const activity = await service.dashboardActivity("example/project", "12");
+    // When the inbox fetches the conversation
+    const conversation = await service.fetchConversation("example/project", "12");
 
     // Then distinct comment types retain their identities and draft reviews stay private
-    expect(activity.events.map((event) => event.key)).toEqual([
+    expect(conversationActivity(conversation).map((event) => event.key)).toEqual([
       "general:1",
       "general:2",
       "inline:1",
@@ -493,13 +493,12 @@ describe("github", () => {
   test("dashboard check failures use GitHub's combined check status", async () => {
     // Given GitHub reports a failed check rollup
     const service = new GitHub(dashboardFixture, new Storage(":memory:"));
-    await service.dashboard("authored");
 
     // When the dashboard loads status
-    const activity = await service.dashboardActivity("example/project", "12");
+    const [read] = await service.dashboard("authored");
 
     // Then the PR is shown as failing
-    expect(activity.checks).toEqual("Failing");
+    expect(read.status.checks).toEqual("Failing");
   });
 
   test("legacy Dependabot discovery links search the unified review queue", async () => {
@@ -528,36 +527,6 @@ describe("github", () => {
     expect(searches).toEqual(["search=is:pr is:open review-requested:me sort:updated-desc"]);
   });
 
-  test("saved activity without thread membership reloads GitHub's reply relationships", async () => {
-    // Given a saved snapshot from before activity included thread membership
-    const service = new GitHub(async (args) => {
-      if (args[2].includes("/pulls/12/comments?"))
-        return JSON.stringify([
-          [{ id: 1, user: { login: "me" }, created_at: "2026-10-18" }],
-          [{ id: 2, in_reply_to_id: 1, user: { login: "author" }, created_at: "2026-10-19" }],
-        ]);
-      return dashboardFixture(args);
-    }, new Storage(":memory:"));
-    await service.dashboard("authored");
-    const previous = {
-      head,
-      headAuthor: "author",
-      reviewDecision: "APPROVED",
-      checks: "Failing",
-      events: [{ key: "inline:1", actor: "me", at: "2026-10-18", kind: "reply" as const }],
-    };
-
-    // When unchanged activity is refreshed from the old cache
-    const activity = await service.dashboardActivity("example/project", "12", previous);
-
-    // Then paginated root comments and replies share the root's identity
-    expect(
-      activity.events.filter((event) => event.key.startsWith("inline:") && event.thread),
-    ).toEqual([
-      { key: "inline:1", thread: "inline:1", actor: "me", at: "2026-10-18", kind: "reply" },
-      { key: "inline:2", thread: "inline:1", actor: "author", at: "2026-10-19", kind: "reply" },
-    ]);
-  });
   test("tracked reviews are fetched in batches of at most 25", async () => {
     // Given 51 known PRs whose requests have disappeared
     const batches: number[] = [];
@@ -591,16 +560,15 @@ describe("github", () => {
     await expect(result).rejects.toThrow("Could not refresh tracked PR example/project/12");
   });
 
-  test("tracked PRs supply the same cached activity metadata as discovery", async () => {
+  test("tracked PRs supply the same status as discovery", async () => {
     // Given a known PR loaded without a discovery search
     const service = new GitHub(trackedFixture, new Storage(":memory:"));
-    await service.trackedPullRequests(["example/project/12"]);
 
-    // When the inbox refreshes its activity
-    const activity = await service.dashboardActivity("example/project", "12");
+    // When the inbox refreshes the PR by its identity
+    const [tracked] = await service.trackedPullRequests(["example/project/12"]);
 
     // Then the retained review has its current head and checks
-    expect(activity).toMatchObject({ head, checks: "Failing" });
+    expect(tracked.status).toMatchObject({ head, checks: "Failing" });
   });
 
   test("manual recovery routes GraphQL's Dependabot author to review requests", async () => {
@@ -766,7 +734,7 @@ describe("github", () => {
     expect(metadata).toMatchObject({ head: { sha: head } });
   });
 
-  test("current review requests are refreshed even when discussion is unchanged", async () => {
+  test("a tracked PR whose request moved to someone else is not requested of me", async () => {
     // Given a retained PR whose review request has been cleared on GitHub
     const service = new GitHub(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
@@ -782,20 +750,12 @@ describe("github", () => {
       };
       return JSON.stringify(response);
     }, new Storage(":memory:"));
-    await service.trackedPullRequests(["example/project/12"]);
 
-    // When old conversation events are reused alongside fresh request metadata
-    const activity = await service.dashboardActivity("example/project", "12", {
-      head,
-      headAuthor: "author",
-      reviewDecision: "APPROVED",
-      checks: "Passing",
-      events: [],
-      reviewRequested: true,
-    });
+    // When the inbox refreshes the PR by its identity
+    const [tracked] = await service.trackedPullRequests(["example/project/12"]);
 
     // Then an old request cannot keep the PR in Todo
-    expect(activity.reviewRequested).toEqual(false);
+    expect(tracked.status.reviewRequested).toEqual(false);
   });
 
   test("a requested review is recognized independently of existing approval", async () => {
@@ -814,13 +774,12 @@ describe("github", () => {
       };
       return JSON.stringify(response);
     }, new Storage(":memory:"));
-    await service.trackedPullRequests(["example/project/12"]);
 
-    // When activity is assembled from the current GitHub state
-    const activity = await service.dashboardActivity("example/project", "12");
+    // When the inbox refreshes the PR by its identity
+    const [tracked] = await service.trackedPullRequests(["example/project/12"]);
 
     // Then approval does not cancel a newer outstanding request
-    expect(activity.reviewRequested).toEqual(true);
+    expect(tracked.status.reviewRequested).toEqual(true);
   });
   test("editing another author's comment is rejected before GitHub mutation", async () => {
     // Given another author's comment in this PR
@@ -1151,12 +1110,10 @@ describe("github", () => {
 
     // Then it exposes the normalized summary
     expect(status).toEqual({
+      head,
       reviewDecision: "REVIEW_REQUIRED",
       checks: "Failing",
       reviewRequested: false,
-      viewerHasApproved: false,
-      viewerRequestedChanges: false,
-      viewerReReviewRequested: false,
     });
   });
 
@@ -1283,7 +1240,7 @@ describe("github", () => {
     // When the queue is discovered
     const prs = await service.dashboard("authored");
     // Then all four pages are represented, but older matching PRs are not scanned
-    expect(prs.map((pr) => pr.number)).toEqual(
+    expect(prs.map((read) => read.pr.number)).toEqual(
       Array.from({ length: 100 }, (_, index) => index + 1),
     );
   });
@@ -1308,7 +1265,7 @@ describe("github", () => {
     // When both pages load
     const prs = await service.dashboard("authored");
     // Then the same PR appears only once
-    expect(prs.map((pr) => pr.number)).toEqual([12]);
+    expect(prs.map((read) => read.pr.number)).toEqual([12]);
   });
 
   test("a transient gateway failure retries a safe read before returning an error", async () => {
@@ -1453,16 +1410,20 @@ describe("github", () => {
       };
       return JSON.stringify(response);
     }, new Storage(":memory:"));
-    await service.trackedPullRequests(["example/project/12"]);
-    // When the inbox loads its status
-    const activity = await service.dashboardActivity("example/project", "12");
+    // When the inbox refreshes the PR by its identity
+    const [tracked] = await service.trackedPullRequests(["example/project/12"]);
     // Then the request is dated by my latest request
-    expect(activity.reviewRequestedAt).toEqual(Date.parse("2026-11-06T12:00:00Z"));
+    expect(tracked.status.reviewRequestedAt).toEqual(Date.parse("2026-11-06T12:00:00Z"));
   });
 });
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */
 async function dashboardFixture(args: string[]): Promise<string> {
+  // The conversation's thread resolutions; this PR has none.
+  if (args[2] === "graphql" && args.some((arg) => arg.includes("reviewThreads(")))
+    return JSON.stringify([
+      { data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } },
+    ]);
   if (args[2] === "graphql")
     return JSON.stringify({
       data: {
@@ -1521,6 +1482,7 @@ function statusFixture(checks: string) {
       data: {
         repository: {
           pullRequest: {
+            headRefOid: head,
             reviewDecision: "REVIEW_REQUIRED",
             reviewRequests: { nodes: [] },
             commits: {

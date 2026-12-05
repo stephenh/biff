@@ -25,13 +25,7 @@ describe("inboxPersistence", () => {
     updatedAt: "2026-10-26T00:00:00Z",
     createdAt: "2026-10-25T00:00:00Z",
   };
-  const activity = {
-    head: "abc",
-    headAuthor: "author",
-    reviewDecision: "",
-    checks: "Passing",
-    events: [],
-  };
+  const activity = { head: "abc", reviewDecision: "", checks: "Passing", events: [] };
   // GitHub still has the PR, but its queue searches no longer find it.
   const source = new FakeInboxSource();
   source.add(summary, activity, { discoverable: false });
@@ -41,9 +35,9 @@ describe("inboxPersistence", () => {
     storage = new Storage(`${directory}/inbox.sqlite`);
     const activities = new PrActivity(storage.db);
     activities.summary(summary);
-    activities.save(id, activity);
+    activities.saveStatus(id, activity, "me", 0);
     storage.db
-      .query("UPDATE prs SET activity_updated=?,activity_error='offline' WHERE id=?")
+      .query("UPDATE prs SET conversation_pr_updated_at=?,refresh_error='offline' WHERE id=?")
       .run(summary.updatedAt, id);
   });
   afterEach(async () => {
@@ -70,20 +64,17 @@ describe("inboxPersistence", () => {
         updated_at: summary.updatedAt,
         created_at: summary.createdAt,
         head_sha: "abc",
-        head_author: "author",
         review_decision: "",
         checks: "Passing",
-        discussion_version: 1,
-        activity_updated: summary.updatedAt,
-        activity_error: "offline",
+        conversation_pr_updated_at: summary.updatedAt,
         metadata_json: null,
         metadata_refreshed_at_ms: null,
-        status_refreshed_at_ms: null,
+        status_refreshed_at_ms: 0,
         conversation_refreshed_at_ms: null,
-        status_viewer: null,
+        status_viewer: "me",
         conversation_viewer: null,
         refresh_attempted_at_ms: null,
-        refresh_error: null,
+        refresh_error: "offline",
         review_requested_at_ms: null,
       },
     ]);

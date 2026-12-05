@@ -128,16 +128,16 @@ export class PullRequestReads {
   }
 
   /**
-   * Commit complete resources independently, without replacing an acknowledgment made during the read.
+   * Save each resource GitHub returned in its own transaction, so one failure can't withhold another.
    *
    * A failed status request must not withhold a successful overview; a failed discussion page must
-   * never turn the last complete conversation into an empty or partially fetched conversation.
+   * never turn the last complete conversation into an empty or partially fetched conversation. The
+   * conversation import keeps rows Biff changed after the fetch started; see `PrActivity.conversation`.
    */
   private async fetch(repo: string, number: string): Promise<void> {
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
-    const version = activities.version(alias);
-    // Rows Biff changes from now on are newer than this fetch; see `PrActivity.conversation`.
+    const db = this.storage.db;
     const startedAt = Date.now();
     const viewer = await this.github.viewerLogin();
     const [metadata, status, discussion] = await Promise.allSettled([
@@ -145,49 +145,39 @@ export class PullRequestReads {
       this.github.status(repo, number),
       this.github.fetchConversation(repo, number),
     ]);
-    const saved = await this.storage.serialize("review", async () =>
-      this.storage.db.transaction(() => {
-        const now = this.now();
-        if (metadata.status === "fulfilled") {
+    const saved = await this.storage.serialize("review", async () => {
+      const now = this.now();
+      if (metadata.status === "fulfilled")
+        db.transaction(() => {
           activities.metadata(repo, metadata.value, now);
-          // A review recorded or a request removed during the fetch is newer than this status.
-          if (status.status === "fulfilled" && activities.version(alias) === version) {
-            activities.save(alias, {
-              ...status.value,
-              head: metadata.value.head.sha,
-              headAuthor: activities.status(alias, viewer)?.headAuthor ?? "",
-              events: [],
-              reuseDiscussion: true,
-            });
-            this.storage.db
-              .query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?")
-              .run(now, viewer, alias);
-          }
-        }
-        if (!this.storage.db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
-        if (discussion.status === "fulfilled") {
+          if (metadata.value.state === "closed")
+            db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(alias);
+        })();
+      // An invalid URL need not allocate a fake PR; the overview is what first saves the PR.
+      if (!db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
+      if (status.status === "fulfilled")
+        db.transaction(() => activities.saveStatus(alias, status.value, viewer, now))();
+      if (discussion.status === "fulfilled")
+        db.transaction(() => {
           // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
           if (!activities.conversation(alias, discussion.value, startedAt))
-            this.storage.db.query("UPDATE prs SET activity_updated=NULL WHERE id=?").run(alias);
-          this.storage.db
-            .query("UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?")
-            .run(now, viewer, alias);
-        }
-        this.storage.db
-          .query("UPDATE prs SET refresh_attempted_at_ms=?,refresh_error=NULL WHERE id=?")
-          .run(now, alias);
-        registerReviewChanges(this.storage.db, alias, viewer);
-        observeReviewChanges(this.storage.db, alias, viewer);
-        if (metadata.status === "fulfilled" && metadata.value.state === "closed") {
-          this.storage.db
-            .query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?")
-            .run(alias);
-        }
-        const review = findReview(this.storage.db, alias);
-        if (review) invalidateSinceReview(this.storage.db, review.id, viewer);
-        return true;
-      })(),
-    );
+            db.query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?").run(alias);
+          db.query(
+            "UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?",
+          ).run(now, viewer, alias);
+        })();
+      db.transaction(() => {
+        db.query("UPDATE prs SET refresh_attempted_at_ms=?,refresh_error=NULL WHERE id=?").run(
+          now,
+          alias,
+        );
+        registerReviewChanges(db, alias, viewer);
+        observeReviewChanges(db, alias, viewer);
+        const review = findReview(db, alias);
+        if (review) invalidateSinceReview(db, review.id, viewer);
+      })();
+      return true;
+    });
     this.failures.delete(alias);
     if (saved && discussion.status === "fulfilled") {
       if (discussion.value.inline.length) {
@@ -196,7 +186,7 @@ export class PullRequestReads {
         await this.github.threadSync.refresh(repo, number);
       }
       await autoReadComments(this.storage, alias, conversationActivity(discussion.value));
-      const review = findReview(this.storage.db, alias);
+      const review = findReview(db, alias);
       if (review)
         await reconcileFollowUpThreads(
           this.storage,

@@ -7,38 +7,43 @@ interface Migration {
   apply: (db: Database) => void;
 }
 
+/**
+ * Every upgrade after the version-19 baseline that schema.ts creates on fresh databases.
+ *
+ * Tests can migrate a database part way, such as `migrate(db, schemaMigrations.filter((m) => m.version < 44))`.
+ */
+export const schemaMigrations: Migration[] = [
+  { version: 20, apply: workspaceSnapshots },
+  { version: 21, apply: reviewChangeIds },
+  { version: 22, apply: reviewChanges },
+  { version: 23, apply: viewedSyncErrors },
+  { version: 24, apply: prCommentResolutions },
+  { version: 25, apply: sinceReview },
+  { version: 26, apply: hunkHistory },
+  { version: 27, apply: cachedPullRequests },
+  { version: 28, apply: waitingOnAuthor },
+  { version: 29, apply: seenHunks },
+  { version: 30, apply: symbolIndexes },
+  { version: 31, apply: indentationInsensitiveHunks },
+  { version: 32, apply: activeTime },
+  { version: 33, apply: timestampUnits },
+  { version: 34, apply: unreviewedHunks },
+  { version: 35, apply: columnNames },
+  { version: 36, apply: reviewWideSequences },
+  { version: 37, apply: unforkedThreads },
+  { version: 38, apply: unpendingMessages },
+  { version: 39, apply: pushOnlyViewed },
+  { version: 40, apply: exactCommitLinks },
+  { version: 41, apply: threadAttachmentHeads },
+  { version: 42, apply: hunkAnchors },
+  { version: 43, apply: biffChangeStamps },
+  { version: 44, apply: reviewRequestTimes },
+  { version: 45, apply: derivedApprovers },
+  { version: 46, apply: separatePrReads },
+];
+
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
-export function migrate(
-  db: Database,
-  migrations: Migration[] = [
-    { version: 20, apply: workspaceSnapshots },
-    { version: 21, apply: reviewChangeIds },
-    { version: 22, apply: reviewChanges },
-    { version: 23, apply: viewedSyncErrors },
-    { version: 24, apply: prCommentResolutions },
-    { version: 25, apply: sinceReview },
-    { version: 26, apply: hunkHistory },
-    { version: 27, apply: cachedPullRequests },
-    { version: 28, apply: waitingOnAuthor },
-    { version: 29, apply: seenHunks },
-    { version: 30, apply: symbolIndexes },
-    { version: 31, apply: indentationInsensitiveHunks },
-    { version: 32, apply: activeTime },
-    { version: 33, apply: timestampUnits },
-    { version: 34, apply: unreviewedHunks },
-    { version: 35, apply: columnNames },
-    { version: 36, apply: reviewWideSequences },
-    { version: 37, apply: unforkedThreads },
-    { version: 38, apply: unpendingMessages },
-    { version: 39, apply: pushOnlyViewed },
-    { version: 40, apply: exactCommitLinks },
-    { version: 41, apply: threadAttachmentHeads },
-    { version: 42, apply: hunkAnchors },
-    { version: 43, apply: biffChangeStamps },
-    { version: 44, apply: reviewRequestTimes },
-    { version: 45, apply: derivedApprovers },
-  ],
-): void {
+export function migrate(db: Database, migrations: Migration[] = schemaMigrations): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
     INSERT OR IGNORE INTO schema_migrations (version) VALUES (19);`);
   for (const migration of migrations)
@@ -523,4 +528,31 @@ function derivedApprovers(db: Database): void {
         SELECT 1 FROM pr_reviews r WHERE r.pr_id=a.pr_id AND r.login=a.login COLLATE NOCASE
           AND r.state='APPROVED' AND r.remote_deleted_at IS NULL));
     DROP TABLE pr_approvers;`);
+}
+
+/**
+ * Name the conversation's cache key, keep one refresh error per PR, and drop the discussion version.
+ *
+ * - `prs.activity_updated` becomes `conversation_pr_updated_at`: GitHub's `updatedAt` when the
+ *   conversation was last imported completely.
+ * - `activity_error` held the inbox's failures and `refresh_error` the PR page's. A PR keeps one
+ *   error, preferring the PR page's.
+ * - `discussion_version` guarded whole imports; change stamps on rows replaced it.
+ * - Nothing reads `head_author`, the head commit's author.
+ * - Older imports saved some messages without their text (`body_known=0`), some replies without their
+ *   thread, and some reviews without knowing whether they had a body. Those PRs forget their cache
+ *   key, so the next inbox refresh reads every page again.
+ */
+function separatePrReads(db: Database): void {
+  db.exec(`ALTER TABLE prs RENAME COLUMN activity_updated TO conversation_pr_updated_at;
+    UPDATE prs SET refresh_error=COALESCE(refresh_error,activity_error);
+    ALTER TABLE prs DROP COLUMN activity_error;
+    ALTER TABLE prs DROP COLUMN discussion_version;
+    ALTER TABLE prs DROP COLUMN head_author;
+    UPDATE prs SET conversation_pr_updated_at=NULL WHERE EXISTS (
+        SELECT 1 FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+        WHERE m.github_pr=prs.id AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL
+          AND (m.body_known=0 OR t.thread_key IS NULL))
+      OR EXISTS (SELECT 1 FROM pr_reviews r WHERE r.pr_id=prs.id AND r.has_body IS NULL
+        AND r.remote_deleted_at IS NULL);`);
 }
