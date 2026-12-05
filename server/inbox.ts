@@ -1,11 +1,6 @@
 import { reviewIdentity, commentReadSnapshot, findReview } from "./reviewStore";
-import {
-  needsFollowUpDiff,
-  beginHunkReconciliation,
-  parsePatchHunks,
-  recordLatestHunks,
-} from "./logicalHunks";
-import { reconcileFollowUpThreads, followUps } from "./followUps";
+import { needsFollowUpDiff, beginHunkReconciliation, parsePatchHunks } from "./logicalHunks";
+import { clearAbsentPrFollowUps, reconcileFollowUpThreads, followUps } from "./followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "./storage";
 import type { ThreadSync } from "./threadSync";
@@ -533,9 +528,10 @@ export class Inbox {
         String(row.number),
         activity.head,
       );
-      // Follow-ups only need presence, so this skips import-only classification.
+      // Follow-ups only need presence, so this skips import-only classification. It must not
+      // record an unclassified comparison, or the next classified one would miss new changes.
       const hunks = await parsePatchHunks(snapshot.patch, activity.head);
-      await recordLatestHunks(this.storage, review.id, hunks, activity.head, "pr", token);
+      await clearAbsentPrFollowUps(this.storage, review.id, hunks, token);
     }
     // Look again after the GitHub request above, in case a merge moved the PR to another review.
     const current = findReview(this.db, id);

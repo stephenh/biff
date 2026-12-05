@@ -18,6 +18,9 @@ import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
 import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
 import type { ActivitySnapshot } from "../../server/prActivity";
+import { followUpHunk } from "../../server/followUps";
+import { identifyChanges } from "../../shared/changeProgress";
+import { parseInput } from "../../src/patches";
 
 describe("reviewChanges", () => {
   let storage: Storage;
@@ -748,6 +751,32 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
     // Then the review ID staying the same cannot preserve its old handoff
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
+  });
+
+  test("a follow-up refresh before classification keeps the push's new changes", async () => {
+    // Given a follow-up flag on the first head's hunk
+    const [block] = await identifyChanges(parseInput(current.patch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, firstHead, true);
+    // And the first head classified again, because flagging asks for a fresh comparison
+    await reconcile();
+    // And my completed review of that comparison
+    publish();
+    // And a push that changes reviewable code
+    current = comparison(nextHead, "changed");
+    // And an inbox refresh that skips classification, as thread sync does while the review job owns it
+    const source = new FakeInboxSource();
+    source.add(summary(current), activityOf(), { discoverable: false, patch: current.patch });
+    const refresher = new Inbox(storage, "me", source);
+    await refresher.refresh("requested");
+    await refresher.drain();
+
+    // When the review job records the new head's classified comparison
+    await reconcile();
+
+    // Then the push is new work
+    expect(storage.db.query("SELECT new_changes FROM pr_user_state WHERE id=?").get(id)).toEqual({
+      new_changes: 1,
+    });
   });
 });
 
