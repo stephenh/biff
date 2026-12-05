@@ -409,23 +409,23 @@ function PullRequestContent(props: {
             patch={props.review.patch}
             source={props.source}
             focus={focus}
-            inlineThreads={visibleThreads}
-            commentThreads={commentThreads}
-            commentContent={
-              active?.embedded
+            comments={{
+              inlineThreads: visibleThreads,
+              threads: commentThreads,
+              content: active?.embedded
                 ? composerContent
-                : local.activeThreadId && <LocalThreadComposer local={local} />
-            }
-            activeCommentId={active?.embedded ? active.threadId : local.activeThreadId}
-            onReadComment={(thread) => {
-              if (thread.id.startsWith("local:")) local.markRead(thread);
-              else reads.markRead(thread);
+                : local.activeThreadId && <LocalThreadComposer local={local} />,
+              activeId: active?.embedded ? active.threadId : local.activeThreadId,
+              onRead: (thread) => {
+                if (thread.id.startsWith("local:")) local.markRead(thread);
+                else reads.markRead(thread);
+              },
+              onResolve: resolveComment,
+              scopes: [conversation.activity, local.scope],
+              onOpen: openComments,
+              onOpenFollowUpThread: openFollowUpThread,
+              followUpThreadsReady: Boolean(conversation.data) && local.ready,
             }}
-            onResolveComment={resolveComment}
-            commentScopes={[conversation.activity, local.scope]}
-            onOpenComments={openComments}
-            onOpenFollowUpThread={openFollowUpThread}
-            followUpThreadsReady={Boolean(conversation.data) && local.ready}
             loadDiffFiles={loadDiffFiles}
             whitespaceHidden
           />
