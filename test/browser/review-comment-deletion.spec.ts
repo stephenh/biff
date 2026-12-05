@@ -132,7 +132,7 @@ test.describe("Staged review comment deletion", () => {
     });
   });
 
-  test("failed deletion restores the comment after the modal closes", async () => {
+  test("failed deletion stays in the browser draft until it is saved", async () => {
     // Given a staged deletion rejected by the server
     await openDraft(page);
     fail = true;
@@ -141,11 +141,10 @@ test.describe("Staged review comment deletion", () => {
     await activity(page, /Activity: .*attention/).waitFor();
     // When the comments browser opens again
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
-    // Then the acknowledged comment is restored rather than silently lost
-    await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText([
-      "Delete this staged comment",
+    // Then the draft still shows the reader's deletion, which Retry will save
+    await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText(
       "Keep this staged comment",
-    ]);
+    );
   });
 
   test("Retry completes a failed deletion after leaving the review", async () => {

@@ -2,7 +2,7 @@ import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { useDiscussionDraft } from "./discussionDraft";
-import { backgroundSaves } from "./optimisticSave";
+import { backgroundWrite } from "./backgroundWrite";
 import { commentPublications, publicationPending } from "./commentPublications";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
@@ -33,21 +33,22 @@ export function GitHubCommentThread(props: {
     )
       return;
     const id = crypto.randomUUID();
-    commentPublications.add(alias, id, replyTo ? "inline" : "comments", {
-      body: draft.comment,
-      user: { login: "You" },
-      html_url: "",
-      ...(replyTo ? { in_reply_to_id: replyTo } : {}),
-    });
-    void backgroundSaves.submit(
-      `github-comments:${alias}`,
-      replyTo ? `thread:${replyTo}` : "general",
-      id,
-      `Comment ${props.thread.location.path}`,
-      async () => {
+    const body = draft.comment;
+    const kind = replyTo ? "inline" : "comments";
+    backgroundWrite({
+      id: `github-comments:${alias}:${id}`,
+      scope: `github-comments:${alias}`,
+      label: `Comment ${props.thread.location.path}`,
+      send: async () => {
+        commentPublications.add(alias, id, kind, {
+          body,
+          user: { login: "You" },
+          html_url: "",
+          ...(replyTo ? { in_reply_to_id: replyTo } : {}),
+        });
         const comment = await trpc.pr.postComment.mutate({
           pr: props.pr,
-          body: draft.comment,
+          body,
           replyTo,
           submissionId: id,
         });
@@ -57,7 +58,8 @@ export function GitHubCommentThread(props: {
         draft.acknowledge();
         props.onChanged();
       },
-    );
+      failed: () => commentPublications.fail(alias, id),
+    });
     props.onClose();
     props.selection.onSubmitted?.();
   }

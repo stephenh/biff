@@ -3,7 +3,7 @@ import type { DraftComment, ReviewDraft } from "../shared/types";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
-import { useOptimisticSave } from "./useOptimisticSave";
+import { backgroundWrite } from "./backgroundWrite";
 import { subscribeDiscussion } from "./resourceEvents";
 
 export type { ReviewDraft } from "../shared/types";
@@ -20,6 +20,8 @@ interface DraftStore {
   snapshot: Snapshot;
   listeners: Set<() => void>;
   loading?: Promise<void>;
+  /** The running save. The server checks versions, so each draft sends one save at a time. */
+  saving?: Promise<void>;
   serverVersion: number;
   comparison?: string;
 }
@@ -28,7 +30,10 @@ const stores = new Map<string, DraftStore>();
 /**
  * Share one durable PR draft across the inbox, diff viewer, modal dismissal, and head changes.
  *
- * Browser text survives failed writes. The shared queue owns background retries, while server versions reject stale tabs.
+ * Browser text survives failed writes, and server versions reject stale tabs.
+ *
+ * The summary saves as the reader types, and each save must carry the version the last one
+ * returned. So unlike other writes, a draft sends one save at a time, then the latest text.
  */
 export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitId?: string) {
   const alias = reviewAlias(pr);
@@ -42,9 +47,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     },
     () => store.snapshot,
   );
-  const saved = useMemo(() => new Map([["draft", snapshot.confirmed]]), [snapshot.confirmed]);
   const scope = `review-draft:${alias}`;
-  const queue = useOptimisticSave<ReviewDraft>(scope, saved);
   const draft = useMemo(
     () => ({
       ...snapshot.draft,
@@ -63,14 +66,14 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
 
   useEffect(() => {
     void loadDraft(pr, store, commitId, baseCommitId).then(() => {
-      if (store.snapshot.loaded && store.snapshot.dirty) save(store.snapshot.draft);
+      if (store.snapshot.loaded && store.snapshot.dirty) save();
     });
   }, [alias, commitId, baseCommitId]);
 
   useEffect(() => {
     /** A sync or another tab can move attachments without changing this view's mounted draft hook. */
     function refreshSavedDraft() {
-      if (!store.snapshot.dirty && !queue.pending("draft"))
+      if (!store.snapshot.dirty && !store.saving)
         void loadDraft(pr, store, commitId, baseCommitId, true);
     }
     // Thread sync and other tabs change the discussion, which is how this draft learns its comments moved.
@@ -87,7 +90,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
       window.removeEventListener("focus", refreshSavedDraft);
       window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
     };
-  }, [alias, commitId, baseCommitId, queue]);
+  }, [alias, commitId, baseCommitId]);
 
   /** Keep the text immediately and persist in the background; failed saves never erase a draft. */
   function setDraft(update: SetStateAction<ReviewDraft>) {
@@ -104,76 +107,56 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     store.snapshot = { ...store.snapshot, draft: next, dirty: true };
     persistBrowser(alias, store);
     notify(store);
-    if (store.snapshot.loaded) save(next);
+    if (store.snapshot.loaded) save();
   }
 
   /**
-   * Serialize edits to this PR draft and use the last acknowledged version for conflict checks.
+   * Save the browser draft in the background, keeping it if the save fails.
    *
-   * Failed removals restore saved comments; the queue retains the deletion for Retry.
-   * Unsaved text stays in the browser draft, even when that save also removed a comment.
+   * A failure stays in Activity until a later save succeeds; typing or Retry starts that save.
    */
-  function save(value: ReviewDraft) {
-    let rolledBack: ReviewDraft | undefined;
-    queue.save(
-      "draft",
-      value,
-      store.snapshot.confirmed,
-      async (value) => {
-        // Retry a failed removal optimistically, but never replace an intervening draft edit.
-        if (rolledBack && sameDraftIntent(store.snapshot.draft, rolledBack)) {
-          store.snapshot = { ...store.snapshot, draft: value, dirty: true };
-          persistBrowser(alias, store);
-          notify(store);
-        }
-        let result: ReviewDraft;
-        try {
-          result = await trpc.pr.saveReviewDraft.mutate({
-            pr,
-            ...value,
-            version: store.serverVersion,
-          });
-        } catch (cause) {
-          const confirmed = store.snapshot.confirmed;
-          const removed = confirmed.comments.filter(
-            (comment) => !value.comments.some((entry) => entry.id === comment.id),
-          );
-          if (removed.length && sameDraftIntent(store.snapshot.draft, value)) {
-            // Restore acknowledged comments without erasing unsaved summary or comment text.
-            rolledBack = {
-              ...value,
-              comments: [
-                ...confirmed.comments.map(
-                  (comment) => value.comments.find((entry) => entry.id === comment.id) ?? comment,
-                ),
-                ...value.comments.filter(
-                  (comment) => !confirmed.comments.some((entry) => entry.id === comment.id),
-                ),
-              ],
-            };
-            store.snapshot = {
-              ...store.snapshot,
-              draft: rolledBack,
-              dirty: !sameDraftIntent(rolledBack, confirmed),
-            };
-            persistBrowser(alias, store);
-            notify(store);
-          }
-          throw cause;
-        }
-        const unchanged = sameDraftIntent(store.snapshot.draft, value);
-        store.serverVersion = Math.max(store.serverVersion, result.version ?? 0);
-        store.snapshot = {
-          ...store.snapshot,
-          confirmed: result,
-          draft: unchanged ? result : mergeAttachments(store.snapshot.draft, result),
-          dirty: !unchanged,
-        };
-        persistBrowser(alias, store);
-        notify(store);
-      },
-      `Review draft · ${pr.repo} #${pr.number}`,
-    );
+  function save() {
+    if (store.saving || !store.snapshot.loaded || !store.snapshot.dirty) return;
+    backgroundWrite({
+      id: scope,
+      scope,
+      label: `Review draft · ${pr.repo} #${pr.number}`,
+      send: () => (store.saving ??= sendLatest().finally(() => (store.saving = undefined))),
+    });
+  }
+
+  /**
+   * Send the draft until the server holds its latest text, using the last acknowledged version.
+   *
+   * If the reader changed the draft while a save was failing, send the newer text anyway. I.e. a
+   * review published during an edit's save advances the version, so that save fails, but the edit
+   * still needs saving with the new version.
+   */
+  async function sendLatest(): Promise<void> {
+    while (store.snapshot.loaded && store.snapshot.dirty) {
+      const value = store.snapshot.draft;
+      let result: ReviewDraft;
+      try {
+        result = await trpc.pr.saveReviewDraft.mutate({
+          pr,
+          ...value,
+          version: store.serverVersion,
+        });
+      } catch (cause) {
+        if (sameDraftIntent(store.snapshot.draft, value)) throw cause;
+        continue;
+      }
+      const unchanged = sameDraftIntent(store.snapshot.draft, value);
+      store.serverVersion = Math.max(store.serverVersion, result.version ?? 0);
+      store.snapshot = {
+        ...store.snapshot,
+        confirmed: result,
+        draft: unchanged ? result : mergeAttachments(store.snapshot.draft, result),
+        dirty: !unchanged,
+      };
+      persistBrowser(alias, store);
+      notify(store);
+    }
   }
 
   /** Publication must wait for durable draft admission, not for unrelated background saves. */
@@ -183,13 +166,17 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
       throw new Error(
         "Your review draft has not reached Biff yet. Retry loading it before publishing; your browser copy is kept.",
       );
-    if (store.snapshot.dirty) save(store.snapshot.draft);
-    await queue.settled("draft");
+    save();
+    while (store.saving) await store.saving.catch(() => undefined);
+    if (store.snapshot.dirty)
+      throw new Error(
+        "Save the review draft before publishing. Your text is kept; retry the failed save.",
+      );
   }
 
   /** Preserve conflicting browser text as recovery before accepting another tab's saved draft. */
   async function reload(): Promise<void> {
-    if (queue.pending("draft")) return;
+    if (store.saving) return;
     const recovery = store.snapshot.draft;
     if (recovery.body.trim() || recovery.comments.length) {
       store.snapshot = {
@@ -207,13 +194,13 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     }
     store.snapshot = { ...store.snapshot, dirty: false, loaded: false };
     await loadDraft(pr, store, commitId, baseCommitId, true);
-    if (store.snapshot.loaded) save(store.snapshot.draft);
+    save();
   }
 
   /** Retry initial loading without replacing an unsaved browser draft. */
   async function retryLoad(): Promise<void> {
     await loadDraft(pr, store, commitId, baseCommitId, true);
-    if (store.snapshot.loaded && store.snapshot.dirty) save(store.snapshot.draft);
+    save();
   }
 
   /** Remove only the immutable submission; typing done during its request remains in the draft. */
@@ -263,7 +250,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     };
     persistBrowser(alias, store);
     notify(store);
-    if (store.snapshot.dirty) save(next);
+    save();
   }
 
   return {
