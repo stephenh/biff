@@ -5,7 +5,7 @@ import { migrate } from "../../server/migrations";
 import { Database } from "bun:sqlite";
 import { createSchema } from "../../server/schema";
 import { createHash } from "node:crypto";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { hunkApprovals, findOrCreateLogicalHunk } from "../../server/logicalHunks";
@@ -55,6 +55,7 @@ describe("migrations", () => {
       { version: 38 },
       { version: 39 },
       { version: 40 },
+      { version: 41 },
     ]);
   });
 
@@ -135,6 +136,7 @@ describe("migrations", () => {
       { version: 38 },
       { version: 39 },
       { version: 40 },
+      { version: 41 },
       { version: 999 },
     ]);
   });
@@ -235,7 +237,7 @@ describe("migrations", () => {
       .run(review.id, oldHash, "-  before();\n+  after();\n");
     // When the upgrade runs and the same edit is subsequently re-indented
     rerunIndentationMigration(storage.db);
-    const [current] = await identifyChanges(parseInput(migrationPatch("\t")));
+    const [current] = await identifyHunks(parseInput(migrationPatch("\t")));
     const id = findOrCreateLogicalHunk(storage.db, review.id, current);
     // Then the existing entity and all its review evidence survive
     expect(
@@ -292,8 +294,8 @@ describe("migrations", () => {
     // When normalization makes both occurrences share a fingerprint
     rerunIndentationMigration(storage.db);
     const patch = migrationPatch("") + "@@ -20 +20 @@\n-    before();\n+    after();\n";
-    const blocks = await identifyChanges(parseInput(patch));
-    const ids = blocks.map((block) => findOrCreateLogicalHunk(storage.db, review.id, block));
+    const hunks = await identifyHunks(parseInput(patch));
+    const ids = hunks.map((hunk) => findOrCreateLogicalHunk(storage.db, review.id, hunk));
     // Then each occurrence still has its own entity and approval
     expect(
       storage.db
@@ -364,8 +366,8 @@ describe("migrations", () => {
         .replace("-  before();\n", "-  before();\n\\ No newline at end of file\n")
         .replace("+  after();\n", "+  after();\n\\ No newline at end of file\n"),
     );
-    const blocks = await identifyChanges(files);
-    const text = captureHunkTexts(files, blocks).get(blocks[0])!;
+    const hunks = await identifyHunks(files);
+    const text = captureHunkTexts(files, hunks).get(hunks[0])!;
     storage.db.exec("INSERT INTO reviews (id) VALUES ('review')");
     storage.db
       .query(`INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
@@ -375,7 +377,7 @@ describe("migrations", () => {
     rerunIndentationMigration(storage.db);
     // Then migration and live hashing agree on the EOF evidence
     expect(storage.db.query("SELECT hash FROM logical_hunks").get()).toEqual({
-      hash: blocks[0].hash,
+      hash: hunks[0].hash,
     });
   });
 
@@ -384,7 +386,7 @@ describe("migrations", () => {
     storage.db.exec(`INSERT INTO reviews
       (id,local_reconciled_head,pr_reconciled_head,pr_reconciled_base)
       VALUES ('review','local','head','base');
-      INSERT INTO thread_comparisons VALUES ('review','head','base');`);
+      INSERT INTO thread_attachment_heads VALUES ('review','head','base');`);
     // When fingerprint classification changes without a new PR head
     rerunIndentationMigration(storage.db);
     // Then historical PRs need no refetch
@@ -397,7 +399,7 @@ describe("migrations", () => {
       pr_reconciled_head: "head",
       pr_reconciled_base: "base",
     });
-    expect(storage.db.query("SELECT * FROM thread_comparisons").all()).toEqual([
+    expect(storage.db.query("SELECT * FROM thread_attachment_heads").all()).toEqual([
       { review_id: "review", head: "head", base: "base" },
     ]);
   });
@@ -500,6 +502,29 @@ describe("migrations", () => {
           .query("SELECT review_id FROM review_aliases WHERE alias=?")
           .get(`jj/ws1/${"a".repeat(64)}`),
       ).toEqual({ review_id: "a".repeat(64) });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the attachment-head upgrade keeps each review's last attached head and base", () => {
+    // Given a version-40 database, where the table is still named thread_comparisons
+    const db = new Database(":memory:");
+    const id = "a".repeat(64);
+    try {
+      createSchema(db);
+      migrate(db);
+      db.exec(`ALTER TABLE thread_attachment_heads RENAME TO thread_comparisons;
+        DELETE FROM schema_migrations WHERE version=41;`);
+      // And a review whose threads were last attached at head and base
+      findOrCreateReviewInTransaction(db, "owner/repo/1", id);
+      db.query("INSERT INTO thread_comparisons VALUES (?,'head','base')").run(id);
+      // When the upgrade runs
+      migrate(db);
+      // Then the head and base are kept under the new table name
+      expect(db.query("SELECT review_id,head,base FROM thread_attachment_heads").all()).toEqual([
+        { review_id: id, head: "head", base: "base" },
+      ]);
     } finally {
       db.close();
     }

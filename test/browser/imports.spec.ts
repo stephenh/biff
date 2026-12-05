@@ -262,7 +262,7 @@ test.describe("Import folding", () => {
   });
 
   test("initial selection finds business code inside an edit that also changes imports", async () => {
-    // Given imports and business code replaced in the same change block
+    // Given imports and business code replaced in the same hunk
     patch =
       'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-import Old from "old";\n-const body = 1;\n+import New from "new";\n+const body = 2;\n';
     oldContents = 'import Old from "old";\nconst body = 1;\n';
@@ -275,8 +275,8 @@ test.describe("Import folding", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const body = 2;");
   });
 
-  test("change navigation retains business edits inside partially folded change blocks", async () => {
-    // Given a later change block contains both imports and business code
+  test("hunk navigation retains business edits inside partially folded hunks", async () => {
+    // Given a later hunk contains both imports and business code
     patch =
       'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,4 +1,4 @@\n-const first = 1;\n+const first = 2;\n \n-import Old from "old";\n-const second = 1;\n+import New from "new";\n+const second = 2;\n';
     oldContents = 'const first = 1;\n\nimport Old from "old";\nconst second = 1;\n';
@@ -287,7 +287,7 @@ test.describe("Import folding", () => {
     // When the reader advances to that change
     await page.keyboard.press("n");
 
-    // Then its business code is selected rather than skipping the entire block
+    // Then its business code is selected rather than skipping the entire hunk
     await expect(page.locator("[data-biff-focused]")).toHaveText("const second = 2;");
   });
 

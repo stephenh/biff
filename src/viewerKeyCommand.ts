@@ -15,7 +15,7 @@ export type ViewerKeyCommand =
   | "flagFollowUp"
   | "nextFollowUp"
   | "previousFollowUp"
-  | "completeChange"
+  | "completeHunk"
   | "completeMatching"
   | "openFileComments"
   | "openLineComments"
@@ -24,8 +24,8 @@ export type ViewerKeyCommand =
   | "unmodifiedUnavailable"
   | "toggleUnmodified"
   | "peekUnmodified"
-  | "nextChange"
-  | "previousChange"
+  | "nextHunk"
+  | "previousHunk"
   | "nextLine"
   | "previousLine"
   | "openHistorical"
@@ -117,7 +117,7 @@ export function viewerKeyCommand(
   if (key === "P" && context.review) return "previousFollowUp";
   if (key === " " && context.review) {
     if (context.fromButton) return undefined;
-    return press.shiftKey ? "completeMatching" : "completeChange";
+    return press.shiftKey ? "completeMatching" : "completeHunk";
   }
   if (key === "C" && context.comments) return "openFileComments";
   if (key === "c" && context.comments) return "openLineComments";
@@ -126,8 +126,8 @@ export function viewerKeyCommand(
     if (!context.canExpandUnmodified) return "unmodifiedUnavailable";
     return press.shiftKey ? "peekUnmodified" : "toggleUnmodified";
   }
-  if (key === "n") return "nextChange";
-  if (key === "p") return "previousChange";
+  if (key === "n") return "nextHunk";
+  if (key === "p") return "previousHunk";
   if (key === "j") return "nextLine";
   if (key === "k") return "previousLine";
   if (key === "H" && context.historicalHunks) return "openHistorical";

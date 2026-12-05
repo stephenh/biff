@@ -1,4 +1,5 @@
-import type { ChangeIdentity, ReviewIdentity } from "./progress";
+import type { ReviewIdentity } from "./hunkProgress";
+import type { HunkIdentity } from "./hunkIdentity";
 
 export interface WorkingCopy {
   id: string;
@@ -164,7 +165,7 @@ export interface CommentAttachment extends ReviewLine {
   matched: boolean;
 }
 export interface CommentHunkAnchor {
-  change: ChangeIdentity;
+  change: HunkIdentity;
   offset: number;
   text: string;
   lineCount?: number;

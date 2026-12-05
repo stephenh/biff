@@ -12,7 +12,7 @@ import { GitHub } from "../../server/github";
 import type { GitHubReview } from "../../shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../shared/hunkText";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { createCaller } from "../../server/trpc/router";
 import { testServices } from "./testServices";
 
@@ -106,7 +106,7 @@ describe("hunkHistory", () => {
 
   test("moving unchanged content retains both observed positions", async () => {
     // Given the same logical edit observed at two positions
-    const [unit] = await identifyChanges(
+    const [unit] = await identifyHunks(
       parsePatchFiles(patch("first")).flatMap((entry) => entry.files),
     );
     await seeHunk(storage, reviewIdFor(storage, scope), unit, { head, base });
@@ -271,8 +271,8 @@ describe("hunkHistory", () => {
       undefined,
       true,
     )[0].files;
-    const blocks = await identifyChanges(files);
-    const captured = captureHunkTexts(files, blocks).get(blocks[0])!;
+    const hunks = await identifyHunks(files);
+    const captured = captureHunkTexts(files, hunks).get(hunks[0])!;
     // When the retained hunk is reconstructed
     const rendered = parsePatchFiles(renderHunkTexts("example.ts", [captured]), undefined, true)[0]
       .files[0];
@@ -290,7 +290,7 @@ describe("hunkHistory", () => {
     submit();
     await reconcile("b".repeat(40), "second");
     // And the intermediate hunk was encountered before it disappeared
-    const [unit] = await identifyChanges(
+    const [unit] = await identifyHunks(
       parsePatchFiles(patch("second")).flatMap((entry) => entry.files),
     );
     await seeHunk(storage, reviewIdFor(storage, scope), unit, { head: "b".repeat(40), base });

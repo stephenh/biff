@@ -63,17 +63,17 @@ export function selectedSourceText(
  */
 export function textPointIndex(file: FileDiffMetadata, point: TextPoint): number {
   const old = point.side === "LEFT";
-  for (const hunk of file.hunks) {
+  for (const section of file.hunks) {
     // `index` is the unified row and `line` is the same row's line on the point's side.
-    let index = hunk.unifiedLineStart;
-    let line = old ? hunk.deletionStart : hunk.additionStart;
+    let index = section.unifiedLineStart;
+    let line = old ? section.deletionStart : section.additionStart;
 
-    // The point is in the collapsed unchanged lines just above this hunk.
-    // I.e. a hunk starting at line 10 and row 9: line 7 is 3 rows up, at row 6.
-    if (!file.isPartial && point.line >= line - hunk.collapsedBefore && point.line < line)
+    // The point is in the collapsed unchanged lines just above this @@ section.
+    // I.e. an @@ section starting at line 10 and row 9: line 7 is 3 rows up, at row 6.
+    if (!file.isPartial && point.line >= line - section.collapsedBefore && point.line < line)
       return index - (line - point.line);
 
-    for (const content of hunk.hunkContent) {
+    for (const content of section.hunkContent) {
       // How many lines this block holds on the point's side.
       const count =
         content.type === "context" ? content.lines : old ? content.deletions : content.additions;
@@ -87,9 +87,9 @@ export function textPointIndex(file: FileDiffMetadata, point: TextPoint): number
       line += count;
     }
 
-    // The point is in the unchanged lines after the last hunk. Here `index` and
-    // `line` both point just past the hunk, so count forward from there.
-    if (!file.isPartial && hunk === file.hunks.at(-1) && point.line >= line)
+    // The point is in the unchanged lines after the last @@ section. Here `index` and
+    // `line` both point just past the section, so count forward from there.
+    if (!file.isPartial && section === file.hunks.at(-1) && point.line >= line)
       return index + point.line - line;
   }
   throw new Error("That word is no longer in this diff.");

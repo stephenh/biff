@@ -11,10 +11,9 @@ import {
 } from "../../server/reviewReconciliation";
 import { hunkApprovals } from "../../server/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks, matchesHunk } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 import { splitSemanticChanges } from "../../shared/semanticChanges";
-import { matchesChange } from "../../shared/progress";
 import type { GitHubReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./testServices";
@@ -71,15 +70,15 @@ describe("reviewReconciliation", () => {
         state: "running",
         files: { "first.ts": "ready", "second.ts": "running" },
       });
-      const block = (await identifyChanges(splitSemanticChanges(parseInput(review.patch))))
+      const hunk = (await identifyHunks(splitSemanticChanges(parseInput(review.patch))))
         .filter((entry) => entry.path === "first.ts")
         .at(-1)!;
-      await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, head);
+      await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
       release.resolve();
       await settleReviewReconciliations(storage);
       expect(
         (await hunkApprovals(storage, reviewIdFor(storage, scope))).some((entry) =>
-          matchesChange(entry, block),
+          matchesHunk(entry, hunk),
         ),
       ).toEqual(true);
       expect(reviewReconciliation(storage, scope)?.state).toEqual("ready");

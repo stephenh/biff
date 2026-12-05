@@ -15,13 +15,13 @@ import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 
 const day = 86_400_000;
 const followUpPatch =
   "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
-const flaggedBlock = {
+const flaggedHunk = {
   path: "file.ts",
   hash: "a".repeat(64),
   oldLine: 1,
@@ -545,7 +545,7 @@ describe("Inbox", () => {
     });
   });
 
-  test("unread replies block automatic archival beyond seven days", async () => {
+  test("unread replies hunk automatic archival beyond seven days", async () => {
     // Given a read PR merged eight days ago
     await inbox.refresh("requested");
     inbox = new Inbox(storage, "me", merged(now - 8 * day), () => now);
@@ -589,8 +589,8 @@ describe("Inbox", () => {
     // Given a ninety-day-old merged PR with a deliberate follow-up on a hunk in its diff
     onGitHub.patch = followUpPatch;
     await inbox.refresh("requested");
-    const [block] = await identifyChanges(parseInput(followUpPatch));
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", block, activity.head, true);
+    const [hunk] = await identifyHunks(parseInput(followUpPatch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, activity.head, true);
     inbox = new Inbox(storage, "me", merged(now - 90 * day), () => now);
 
     // When the retention policy runs
@@ -605,12 +605,12 @@ describe("Inbox", () => {
   test("clearing the last follow-up allows an old merged review to archive", async () => {
     // Given an old merged PR retained by a follow-up
     await inbox.refresh("requested");
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", true);
     inbox = new Inbox(storage, "me", merged(now - 90 * day), () => now);
     await inbox.refresh("requested");
 
     // When the user clears that follow-up and the queue refreshes
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", false);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", false);
     await inbox.refresh("requested");
 
     // Then the completed work moves to Archived
@@ -740,7 +740,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When a follow-up is added without opening the PR page
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", true);
 
     // Then local queue polling restores its active follow-up visibility
     expect(
@@ -853,7 +853,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When I flag a follow-up
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", true);
 
     // Then the remembered work belongs in Todo
     expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
@@ -944,7 +944,7 @@ describe("Inbox", () => {
     inbox.act(id, { action: "archive" });
 
     // When a follow-up is added from linked local work
-    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedHunk, "head", true);
 
     // Then manual intent still hides it from Todo
     expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(false);

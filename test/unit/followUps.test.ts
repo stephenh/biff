@@ -20,9 +20,8 @@ import {
 import { updateDiscussion } from "../../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks, type HunkIdentity } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
-import type { ChangeIdentity } from "../../shared/progress";
 import type { LocalReview } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussion";
 import { createCaller } from "../../server/trpc/router";
@@ -39,20 +38,20 @@ describe("followUps", () => {
     const services = testServices(storage);
     try {
       const caller = createCaller(services);
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       // When the user flags the hunk
       await caller.review.setFollowUp({
         review: { repo: "example/project", number: 12 },
         enabled: true,
-        target: { type: "hunk", identity: block, head: "a".repeat(40) },
+        target: { type: "hunk", identity: hunk, head: "a".repeat(40) },
       });
       // Then both personal state and reviewed progress are durable
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([
-        { type: "hunk", hash: block.hash },
+        { type: "hunk", hash: hunk.hash },
       ]);
       expect(
         await hunkApprovals(storage, reviewIdFor(storage, "example/project/12")),
-      ).toMatchObject([{ hash: block.hash, head: "a".repeat(40) }]);
+      ).toMatchObject([{ hash: hunk.hash, head: "a".repeat(40) }]);
     } finally {
       await stopServices(services);
     }
@@ -62,12 +61,12 @@ describe("followUps", () => {
     // Given a flagged and reviewed hunk
     const storage = new Storage(":memory:");
     try {
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "head",
         true,
       );
@@ -76,7 +75,7 @@ describe("followUps", () => {
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "head",
         false,
       );
@@ -84,7 +83,7 @@ describe("followUps", () => {
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
       expect(
         await hunkApprovals(storage, reviewIdFor(storage, "example/project/12")),
-      ).toMatchObject([{ hash: block.hash }]);
+      ).toMatchObject([{ hash: hunk.hash }]);
     } finally {
       await storage.close();
     }
@@ -94,12 +93,12 @@ describe("followUps", () => {
     // Given a flagged hunk
     const storage = new Storage(":memory:");
     try {
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "old",
         true,
       );
@@ -113,7 +112,7 @@ describe("followUps", () => {
       );
       // Then the flag follows its exact content
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([
-        { hash: block.hash },
+        { hash: hunk.hash },
       ]);
     } finally {
       await storage.close();
@@ -124,12 +123,12 @@ describe("followUps", () => {
     // Given a flagged hunk
     const storage = new Storage(":memory:");
     try {
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "old",
         true,
       );
@@ -156,12 +155,12 @@ describe("followUps", () => {
       storage.db
         .query("INSERT INTO review_aliases VALUES (?, ?)")
         .run("jj/workspace/local", identity.id);
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "jj/workspace/local"),
         "local",
-        block,
+        hunk,
         "unpublished",
         true,
       );
@@ -169,7 +168,7 @@ describe("followUps", () => {
       await recordPatch(storage, "example/project/12", "", "remote", "pr");
       // Then unpublished work stays flagged
       expect(followUps(storage, reviewIdFor(storage, "jj/workspace/local"), "local")).toMatchObject(
-        [{ hash: block.hash, source: "local" }],
+        [{ hash: hunk.hash, source: "local" }],
       );
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
     } finally {
@@ -211,12 +210,12 @@ describe("followUps", () => {
     // Given the candidates captured before a remote fetch
     const storage = new Storage(":memory:");
     try {
-      const [block] = await identifyChanges(parseInput(patch));
+      const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "old",
         true,
       );
@@ -230,7 +229,7 @@ describe("followUps", () => {
         storage,
         reviewIdFor(storage, "example/project/12"),
         "pr",
-        block,
+        hunk,
         "newer",
         true,
       );
@@ -248,14 +247,14 @@ describe("followUps", () => {
 
 describe("relational followUps", () => {
   let storage: Storage;
-  let block: ChangeIdentity;
+  let hunk: HunkIdentity;
   const pr = "example/project/12";
   const local = "jj/workspace/local";
 
   beforeEach(async () => {
     storage = new Storage(":memory:");
-    const [change] = await identifyChanges(parseInput(patch));
-    block = {
+    const [change] = await identifyHunks(parseInput(patch));
+    hunk = {
       path: change.path,
       hash: change.hash,
       oldLine: change.oldLine,
@@ -272,9 +271,9 @@ describe("relational followUps", () => {
   test("JJ rewrites update presence without replacing the commented logical hunk", async () => {
     // Given a flagged hunk shared with a comment anchor
     await updateDiscussion(storage, local, (discussion) => {
-      discussion.threads.push(thread("thread", block));
+      discussion.threads.push(thread("thread", hunk));
     });
-    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "old-sha", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, "old-sha", true);
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
 
     // When JJ rewrites the commit and the edit moves to a later line
@@ -291,7 +290,7 @@ describe("relational followUps", () => {
 
   test("PR disappearance hides a flag there while preserving its local presence", async () => {
     // Given one flagged edit observed in both sources
-    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "local-head", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, "local-head", true);
     await recordPatch(storage, pr, patch, "pr-head", "pr");
 
     // When only the PR loses the edit
@@ -300,13 +299,13 @@ describe("relational followUps", () => {
     // Then PR counts and lists exclude it while local review can still act on it
     expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toEqual([]);
     expect(followUps(storage, reviewIdFor(storage, local), "local")).toEqual([
-      { ...block, type: "hunk", head: "local-head", source: "local" },
+      { ...hunk, type: "hunk", head: "local-head", source: "local" },
     ]);
   });
 
   test("disappearance from both sources clears the flag without deleting the entity", async () => {
     // Given a flagged edit present locally and on the PR
-    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, "local-head", true);
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, "local-head", true);
     await recordPatch(storage, pr, patch, "pr-head", "pr");
     // And the local edit has disappeared
     await recordPatch(storage, local, "", "next-local", "local");
@@ -325,7 +324,7 @@ describe("relational followUps", () => {
 
   test("an automatically cleared flag does not return when its hunk reappears", async () => {
     // Given an edit whose last presence disappeared
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "old", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "old", true);
     await recordPatch(storage, pr, "", "gone", "pr");
 
     // When its exact content returns in another commit
@@ -339,7 +338,7 @@ describe("relational followUps", () => {
 
   test("a held older fetch cannot undo a newer completed comparison", async () => {
     // Given two independent source fetches started in order
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "initial", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "initial", true);
     const older = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
     const newer = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
     const held = Promise.withResolvers<void>();
@@ -358,11 +357,11 @@ describe("relational followUps", () => {
 
   test("same-head flag reversals invalidate a pending empty snapshot", async () => {
     // Given a pending fetch at the same head as the original flag
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", true);
     const pending = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
     // And the user clears then restores that flag before it completes
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", false);
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", false);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", true);
 
     // When the older response arrives
     await recordPatch(storage, pr, "", "head", "pr", pending);
@@ -374,7 +373,7 @@ describe("relational followUps", () => {
 
   test("duplicate edits do not borrow each other's presence", async () => {
     // Given two identical edits distinguished by their coordinates
-    const first = { ...block, duplicate: true };
+    const first = { ...hunk, duplicate: true };
     const second = { ...first, oldLine: 20, newLine: 20 };
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", first, "old", true);
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", second, "old", true);
@@ -400,13 +399,13 @@ describe("relational followUps", () => {
     const localIdentity = await findOrCreateLocalReview(storage, snapshot());
     const localScope = `jj/workspace/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => {
-      discussion.threads.push(thread("local-thread", block));
+      discussion.threads.push(thread("local-thread", hunk));
     });
     await followUpHunk(
       storage,
       reviewIdFor(storage, localScope),
       "local",
-      block,
+      hunk,
       "local-head",
       true,
     );
@@ -414,9 +413,9 @@ describe("relational followUps", () => {
       .query<{ id: string }, [string]>("SELECT id FROM logical_hunks WHERE review_id=?")
       .get(localIdentity.id)!;
     await updateDiscussion(storage, pr, (discussion) => {
-      discussion.threads.push(thread("pr-thread", block));
+      discussion.threads.push(thread("pr-thread", hunk));
     });
-    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", block, "shared", true);
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "shared", true);
 
     // When the PR head links it to the local bookmark
     await recordPullRequest(storage, pr, ["shared"], false, "shared");
@@ -438,7 +437,7 @@ describe("relational followUps", () => {
       { hunk_id: target.id },
     ]);
     expect(await hunkApprovals(storage, reviewIdFor(storage, pr))).toMatchObject([
-      { hash: block.hash, head: "local-head" },
+      { hash: hunk.hash, head: "local-head" },
     ]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
@@ -446,7 +445,7 @@ describe("relational followUps", () => {
   test("thread follow-up labels are derived from the current canonical message", async () => {
     // Given a flagged local conversation
     await updateDiscussion(storage, local, (discussion) => {
-      discussion.threads.push(thread("thread", block));
+      discussion.threads.push(thread("thread", hunk));
     });
     await followUpThread(
       storage,
@@ -475,7 +474,7 @@ describe("relational followUps", () => {
   test("a published review comment's follow-up keeps its GitHub ID", async () => {
     // Given a review comment that GitHub published as comment 42
     await updateDiscussion(storage, pr, (discussion) => {
-      const comment: ReviewThread = { ...thread("comment", block), kind: "review" };
+      const comment: ReviewThread = { ...thread("comment", hunk), kind: "review" };
       comment.messages[0].published = {
         pr,
         id: 42,
@@ -507,20 +506,20 @@ describe("relational followUps", () => {
 });
 
 /** Supply an anchored discussion that shares the flagged edit's identity. */
-function thread(id: string, block: ChangeIdentity): ReviewThread {
+function thread(id: string, hunk: HunkIdentity): ReviewThread {
   return {
     id,
     resolved: false,
     humanSequence: 0,
     anchor: {
-      path: block.path,
+      path: hunk.path,
       side: "RIGHT",
-      line: block.newLine,
-      endLine: block.newLine,
+      line: hunk.newLine,
+      endLine: hunk.newLine,
       commitId: "head",
       excerpt: "after();",
     },
-    hunk: { change: block, offset: 0, text: "after();" },
+    hunk: { change: hunk, offset: 0, text: "after();" },
     messages: [
       { id: `${id}-message`, body: "Question", author: "user", createdAt: "today", sequence: 1 },
     ],

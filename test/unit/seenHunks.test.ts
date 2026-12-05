@@ -1,7 +1,7 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { captureHunkTexts } from "../../shared/hunkText";
 import { Storage } from "../../server/storage";
 import { findOrCreateReviewInTransaction } from "../../server/reviewStore";
@@ -16,7 +16,7 @@ import {
   settleReviewReconciliations,
   startReviewReconciliation,
 } from "../../server/reviewReconciliation";
-import type { HunkComparison } from "../../shared/hunkHistory";
+import type { Comparison } from "../../shared/hunkHistory";
 import { createCaller } from "../../server/trpc/router";
 import { testServices } from "./testServices";
 
@@ -168,7 +168,7 @@ describe("seenHunks", () => {
   test("an early focus request waits for complete comparison evidence without blocking reads", async () => {
     // Given a ready file whose PR-wide inventory is still being finalized
     const files = parsePatchFiles(patch("first")).flatMap((entry) => entry.files);
-    const [unit] = await identifyChanges(files);
+    const [unit] = await identifyHunks(files);
     const held = Promise.withResolvers<void>();
     startReviewReconciliation(storage, scope, comparison, ["example.ts"], async (reporter) => {
       reporter.sharedReady();
@@ -263,7 +263,7 @@ describe("seenHunks", () => {
   /** Keep classification real while controlling source/comparison ordering independently. */
   async function reconcile(
     content: string,
-    version: HunkComparison,
+    version: Comparison,
     source: "pr" | "local" = "pr",
     reviewScope = scope,
     duplicate = false,
@@ -279,23 +279,23 @@ describe("seenHunks", () => {
   /** Run production identity and text capture together so header offsets remain realistic. */
   async function reconcilePatch(
     patch: string,
-    version: HunkComparison,
+    version: Comparison,
     source: "pr" | "local" = "pr",
     reviewScope = scope,
   ) {
     const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-    const blocks = await identifyChanges(files);
-    const texts = captureHunkTexts(files, blocks);
+    const hunks = await identifyHunks(files);
+    const texts = captureHunkTexts(files, hunks);
     await recordLatestHunks(
       storage,
       reviewIdFor(storage, reviewScope),
-      blocks.map((block) => ({ ...block, text: texts.get(block) })),
+      hunks.map((hunk) => ({ ...hunk, text: texts.get(hunk) })),
       version.head,
       source,
       beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), source),
       version.base,
     );
-    return blocks;
+    return hunks;
   }
 });
 

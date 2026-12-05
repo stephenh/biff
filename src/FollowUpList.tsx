@@ -1,8 +1,7 @@
 import { followUpKey, type FollowUp } from "../shared/followUps";
 import { ModalHeader } from "./ModalHeader";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ChangeBlock } from "../shared/changeProgress";
-import { matchesChange } from "../shared/progress";
+import { type RenderedHunk, matchesHunk } from "../shared/hunkIdentity";
 import { lineLocation } from "./navigation";
 
 /** List a review's follow-ups so the reader can open or clear each one. */
@@ -51,7 +50,7 @@ export function FollowUpList(props: {
 export interface FollowUpTarget {
   item: FollowUp;
   /** The current hunk a hunk follow-up flags. */
-  block?: ChangeBlock;
+  hunk?: RenderedHunk;
   /** A thread on a file outside this diff sorts after every file. */
   fileIndex: number;
   line: number;
@@ -65,20 +64,20 @@ export interface FollowUpTarget {
  */
 export function placeFollowUps(
   items: FollowUp[],
-  blocks: ChangeBlock[],
+  hunks: RenderedHunk[],
   files: FileDiffMetadata[],
 ): FollowUpTarget[] {
   return items
     .flatMap<FollowUpTarget>((item) => {
       if (item.type === "hunk") {
-        const block = blocks.find((entry) => matchesChange(item, entry));
-        return block
+        const hunk = hunks.find((entry) => matchesHunk(item, entry));
+        return hunk
           ? [
               {
                 item,
-                block,
-                fileIndex: block.fileIndex,
-                line: lineLocation(files[block.fileIndex], block.selected)?.line ?? block.newLine,
+                hunk,
+                fileIndex: hunk.fileIndex,
+                line: lineLocation(files[hunk.fileIndex], hunk.selected)?.line ?? hunk.newLine,
               },
             ]
           : [];
@@ -89,7 +88,7 @@ export function placeFollowUps(
       return [
         {
           item,
-          block: undefined,
+          hunk: undefined,
           fileIndex: fileIndex < 0 ? files.length : fileIndex,
           line: item.location.line,
         },

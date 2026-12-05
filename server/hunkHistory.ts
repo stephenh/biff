@@ -1,32 +1,27 @@
 import type { Database } from "bun:sqlite";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyChanges, identifyMetadata } from "../shared/changeProgress";
+import {
+  identifyHunks,
+  identifyMetadata,
+  matchesHunk,
+  type HunkIdentity,
+} from "../shared/hunkIdentity";
 import { captureHunkTexts, hunkLineCounts, type HunkText } from "../shared/hunkText";
-import type {
-  HunkComparison,
-  HunkHistory,
-  HunkObservation,
-  SeenHunks,
-} from "../shared/hunkHistory";
-import { matchesChange, type ChangeIdentity } from "../shared/progress";
+import type { Comparison, HunkHistory, HunkObservation, SeenHunks } from "../shared/hunkHistory";
 import { splitSemanticChanges } from "../shared/semanticChanges";
 import type { ReviewId } from "./reviewStore";
-import { hunkIdentity, type LogicalHunk } from "./logicalHunks";
+import { toHunkIdentity, type LogicalHunkRow } from "./logicalHunks";
 import type { Storage } from "./storage";
 
 type SeenHunkRow = Pick<
-  LogicalHunk,
+  LogicalHunkRow,
   "id" | "path" | "hash" | "old_line" | "new_line" | "duplicate" | "kind" | "seen_at"
 >;
 type ObservedHunkRow = SeenHunkRow &
-  Pick<LogicalHunk, "diff_text"> & { observed_old: number; observed_new: number };
+  Pick<LogicalHunkRow, "diff_text"> & { observed_old: number; observed_new: number };
 
 /** Presence belongs to the displayed comparison, not whichever linked source refreshed last. */
-export function readSeenHunks(
-  db: Database,
-  reviewId: ReviewId,
-  comparison: HunkComparison,
-): SeenHunks {
+export function readSeenHunks(db: Database, reviewId: ReviewId, comparison: Comparison): SeenHunks {
   // Summary polling must not load every retained hunk body in a large review.
   const rows = db
     .query<
@@ -40,7 +35,7 @@ export function readSeenHunks(
   return {
     ...comparison,
     hunks: rows.map((row) => ({
-      ...hunkIdentity(row),
+      ...toHunkIdentity(row),
       seenAt: row.seen_at!,
       present: Boolean(row.present),
     })),
@@ -51,8 +46,8 @@ export function readSeenHunks(
 export function seeHunk(
   storage: Storage,
   reviewId: ReviewId,
-  identity: ChangeIdentity,
-  comparison: HunkComparison,
+  identity: HunkIdentity,
+  comparison: Comparison,
 ): Promise<{ seenAt: string }> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
@@ -121,7 +116,7 @@ export function readHunkHistory(
   db: Database,
   reviewId: ReviewId,
   path: string,
-  comparison?: HunkComparison,
+  comparison?: Comparison,
 ): HunkHistory {
   // Coordinates group nearby edits for browsing; they never establish hunk ancestry.
   const absent = comparison
@@ -163,25 +158,25 @@ export async function backfillHunkHistory(
   const files = splitSemanticChanges(
     parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files),
   );
-  const blocks = await identifyChanges(files);
+  const hunks = await identifyHunks(files);
   const metadata = await identifyMetadata(files, head);
-  const texts = captureHunkTexts(files, blocks, metadata);
+  const texts = captureHunkTexts(files, hunks, metadata);
   db.transaction(() => {
     for (const [unit, text] of texts) {
       const candidates = db
-        .query<LogicalHunk, [string, string, string]>(
+        .query<LogicalHunkRow, [string, string, string]>(
           "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
         )
         .all(reviewId, unit.path, unit.hash);
-      const row = candidates.find((candidate) => matchesChange(hunkIdentity(candidate), unit));
+      const row = candidates.find((candidate) => matchesHunk(toHunkIdentity(candidate), unit));
       if (row) observeHunk(db, row.id, head, base, text, submittedAt);
     }
   })();
 }
 
 /** Match duplicate hunks by added or deleted line coordinates, not the side with no changed lines. */
-function matchesHunkObservation(row: ObservedHunkRow, identity: ChangeIdentity): boolean {
-  const observed = { ...hunkIdentity(row), oldLine: row.observed_old, newLine: row.observed_new };
+function matchesHunkObservation(row: ObservedHunkRow, identity: HunkIdentity): boolean {
+  const observed = { ...toHunkIdentity(row), oldLine: row.observed_old, newLine: row.observed_new };
   const counts = hunkLineCounts(row.diff_text ?? "");
 
   // Addition-only and deletion-only hunks use insertion-point coordinates on
@@ -190,5 +185,5 @@ function matchesHunkObservation(row: ObservedHunkRow, identity: ChangeIdentity):
   // I.e. +text at new line 92 can have @@ -90,0 +92,1 @@.
   if (counts.old === 0 && counts.new > 0) observed.oldLine = identity.oldLine;
   if (counts.new === 0 && counts.old > 0) observed.newLine = identity.newLine;
-  return matchesChange(observed, identity);
+  return matchesHunk(observed, identity);
 }

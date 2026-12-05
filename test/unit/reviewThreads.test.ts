@@ -494,8 +494,8 @@ describe("reviewThreads", () => {
     const identity = await findOrCreateReview(storage, scope);
     const local = `jj/workspace/${identity.id}`;
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(local, identity.id);
-    const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, reviewIdFor(storage, local), "local", block, first, true);
+    const [hunk] = (await commentHunks(patch(10))).hunks;
+    await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, first, true);
     state.changedFiles = 1;
 
     // When the full current PR comparison is refreshed
@@ -503,14 +503,14 @@ describe("reviewThreads", () => {
 
     // Then the PR list can expose the same flagged edit
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([
-      { type: "hunk", source: "pr", head: first, hash: block.hash },
+      { type: "hunk", source: "pr", head: first, hash: hunk.hash },
     ]);
   });
 
   test("an incomplete PR comparison cannot clear a flagged hunk", async () => {
     // Given a flagged edit and a remote response missing one advertised file
-    const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, first, true);
+    const [hunk] = (await commentHunks(patch(10))).hunks;
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, first, true);
     state.head = second;
     state.changedFiles = 2;
     state.patches.set(second, patch(40).replaceAll("new", "different"));
@@ -628,8 +628,8 @@ describe("reviewThreads", () => {
   });
   test("linking a local review during attachment sync saves the comparison on the surviving identity", async () => {
     // Given a PR synchronization paused while fetching its comparison
-    const [block] = (await commentHunks(patch(10))).blocks;
-    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, first, true);
+    const [hunk] = (await commentHunks(patch(10))).hunks;
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, first, true);
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     state.holdPatch = held.promise;
@@ -659,9 +659,9 @@ describe("reviewThreads", () => {
     await syncing;
 
     // Then the synchronization cursor references the surviving review, not its deleted predecessor
-    expect(storage.db.query("SELECT review_id,head,base FROM thread_comparisons").all()).toEqual([
-      { review_id: local.id, head: first, base },
-    ]);
+    expect(
+      storage.db.query("SELECT review_id,head,base FROM thread_attachment_heads").all(),
+    ).toEqual([{ review_id: local.id, head: first, base }]);
   });
 });
 

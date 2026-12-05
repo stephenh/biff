@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer } from "@pierre/diffs";
 import { parseInput } from "../../src/patches";
-import { firstNonImportChange, importGroups } from "../../src/importFolds";
+import { firstNonImportHunk, importGroups } from "../../src/importFolds";
 import { deletionFolds } from "../../src/deletionFolds";
 
 const patch =
@@ -126,7 +126,7 @@ describe("hostFolds", () => {
     const file = parseInput(patch)[0];
 
     // When collapsed imports are skipped using metadata alone
-    const target = firstNonImportChange(file, importGroups(file), new Set(), 0);
+    const target = firstNonImportHunk(file, importGroups(file), new Set(), 0);
 
     // Then navigation points to the business addition
     expect(target).toEqual({ index: 4, hunkIndex: 1 });
@@ -139,7 +139,7 @@ describe("hostFolds", () => {
     )[0];
 
     // When collapsed imports are skipped using metadata alone
-    const target = firstNonImportChange(file, importGroups(file), new Set(), 0);
+    const target = firstNonImportHunk(file, importGroups(file), new Set(), 0);
 
     // Then navigation lands on the function's documentation, not an import separator
     expect(target).toEqual({ index: 3, hunkIndex: 1 });
@@ -203,7 +203,7 @@ describe("hostFolds", () => {
     )[0];
 
     // When progress navigation finds the first visible change
-    const target = firstNonImportChange(file, importGroups(file), new Set(), 0);
+    const target = firstNonImportHunk(file, importGroups(file), new Set(), 0);
 
     // Then it uses the first non-blank addition
     expect(target).toEqual({ index: 2, hunkIndex: 0 });

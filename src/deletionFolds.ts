@@ -25,12 +25,12 @@ export function deletionFolds(
   imports: readonly { start: number; end: number }[],
 ): DeletionFold[] {
   const folds: DeletionFold[] = [];
-  for (const hunk of file.hunks) {
+  for (const section of file.hunks) {
     // Walk unified row, old line and new line together.
-    let index = hunk.unifiedLineStart;
-    let oldLine = hunk.deletionStart;
-    let newLine = hunk.additionStart;
-    for (const content of hunk.hunkContent) {
+    let index = section.unifiedLineStart;
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         index += content.lines;
         oldLine += content.lines;

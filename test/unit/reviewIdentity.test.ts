@@ -15,7 +15,7 @@ import { runCommand } from "../../server/commands";
 import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import type { LocalReview } from "../../shared/types";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
@@ -119,11 +119,11 @@ describe("reviewIdentity", () => {
   test("opening a PR discovers local marks by exact commit ID", async () => {
     // Given a locally reviewed edit before the PR is linked
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
 
     // When its exact pushed commit is opened as a PR
@@ -131,17 +131,17 @@ describe("reviewIdentity", () => {
     const records = await caller().review.approvals({ review: pullRequest });
 
     // Then the PR sees the local approval
-    expect(records.map((record) => record.hash)).toEqual([block.hash]);
+    expect(records.map((record) => record.hash)).toEqual([hunk.hash]);
   });
 
   test("an unmark through the PR stays removed locally after restart and rediscovery", async () => {
     // Given shared progress
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
@@ -149,7 +149,7 @@ describe("reviewIdentity", () => {
     await caller().review.saveApprovals({
       review: pullRequest,
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: false }],
+      changes: [{ identity: hunk, reviewed: false }],
     });
     await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
@@ -165,11 +165,11 @@ describe("reviewIdentity", () => {
   test("patch equality cannot establish a link without an exact commit ID", async () => {
     // Given a recorded local snapshot with identical content but a different commit version
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
     remote = {
       ...remote,
@@ -201,11 +201,11 @@ describe("reviewIdentity", () => {
   test("closed PRs end the review even when the bookmark still points to the same commit", async () => {
     // Given a linked and reviewed bookmark
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     // And its PR has closed
@@ -221,11 +221,11 @@ describe("reviewIdentity", () => {
   test("starting a new review keeps the previous PR's records intact", async () => {
     // Given a linked review with an approved edit
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
@@ -236,23 +236,23 @@ describe("reviewIdentity", () => {
     await caller().review.saveApprovals({
       review: localRef(next),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: false }],
+      changes: [{ identity: hunk, reviewed: false }],
     });
 
     // Then the old PR still has its own approval
     expect(
       (await caller().review.approvals({ review: pullRequest })).map((record) => record.hash),
-    ).toEqual([block.hash]);
+    ).toEqual([hunk.hash]);
   });
 
   test("reusing a bookmark for unrelated JJ changes starts fresh without a PR", async () => {
     // Given a reviewed bookmark
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
 
     // When the same bookmark name moves to unrelated work with identical content
@@ -265,18 +265,18 @@ describe("reviewIdentity", () => {
     expect(await caller().review.approvals({ review: localRef(next) })).toEqual([]);
   });
 
-  test("file review through the PR approves its local blocks in the same transaction", async () => {
+  test("file review through the PR approves its local hunks in the same transaction", async () => {
     // Given a linked local and PR review
     const snapshot = await local();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const files = parseInput(snapshot.patch);
-    const blocks = await identifyChanges(files);
+    const hunks = await identifyHunks(files);
 
     // When marking the entire file reviewed in the PR
     await caller().review.saveApprovals({
       review: pullRequest,
       head: snapshot.selected.commit_id,
-      changes: blocks.map((identity) => ({ identity, reviewed: true })),
+      changes: hunks.map((identity) => ({ identity, reviewed: true })),
     });
 
     // Then the local view sees only the file's hunk approvals
@@ -284,17 +284,17 @@ describe("reviewIdentity", () => {
       (await caller().review.approvals({ review: localRef(snapshot) })).map(
         (record) => record.hash,
       ),
-    ).toEqual(blocks.map((block) => block.hash));
+    ).toEqual(hunks.map((hunk) => hunk.hash));
   });
 
   test("multiple matching local reviews are left independent", async () => {
     // Given a local approval whose exact commit is already in the PR
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
 
     // And another bookmark review contains the same exact commit
@@ -311,11 +311,11 @@ describe("reviewIdentity", () => {
   test("linking retains approvals already saved in the PR", async () => {
     // Given PR progress saved before its local view is linked
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: pullRequest,
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
 
     // When opening the PR with an existing local review
@@ -326,17 +326,17 @@ describe("reviewIdentity", () => {
       (await caller().review.approvals({ review: localRef(snapshot) })).map(
         (record) => record.hash,
       ),
-    ).toEqual([block.hash]);
+    ).toEqual([hunk.hash]);
   });
 
   test("opening the local review after the PR also discovers shared progress", async () => {
     // Given a reviewed PR before Biff has recorded its local snapshot
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
-    const [block] = await identifyChanges(parseInput(remote.patch));
+    const [hunk] = await identifyHunks(parseInput(remote.patch));
     await caller().review.saveApprovals({
       review: pullRequest,
       head: remote.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
 
     // When its local bookmark is opened
@@ -347,7 +347,7 @@ describe("reviewIdentity", () => {
       (await caller().review.approvals({ review: localRef(snapshot) })).map(
         (record) => record.hash,
       ),
-    ).toEqual([block.hash]);
+    ).toEqual([hunk.hash]);
   });
 
   test("multiple recorded PRs matching one new local review stay independent", async () => {
@@ -377,11 +377,11 @@ describe("reviewIdentity", () => {
   test("opening a closed PR cannot attach it to a fresh local review", async () => {
     // Given a reviewed local snapshot and a closed PR with the same commit
     const snapshot = await local();
-    const [block] = await identifyChanges(parseInput(snapshot.patch));
+    const [hunk] = await identifyHunks(parseInput(snapshot.patch));
     await caller().review.saveApprovals({
       review: localRef(snapshot),
       head: snapshot.selected.commit_id,
-      changes: [{ identity: block, reviewed: true }],
+      changes: [{ identity: hunk, reviewed: true }],
     });
     state = "closed";
 
@@ -589,7 +589,7 @@ describe("reviewIdentity", () => {
   test("local JJ history survives working-commit rewrites without a GitHub review", async () => {
     // Given a locally encountered hunk in the current working commit
     const first = await local();
-    const [identity] = await identifyChanges(parseInput(first.patch));
+    const [identity] = await identifyHunks(parseInput(first.patch));
     await caller().review.seeHunk({
       review: localRef(first),
       identity,

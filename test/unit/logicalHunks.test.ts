@@ -12,15 +12,14 @@ import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
-import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
+import { identifyHunks, identifyMetadata, type HunkIdentity } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
-import type { ChangeIdentity } from "../../shared/progress";
 import type { ReviewThread } from "../../shared/discussion";
 
 describe("logicalHunks", () => {
   let directory: string;
   let storage: Storage;
-  let block: ChangeIdentity;
+  let hunk: HunkIdentity;
   const scope = "example/project/12";
   const patch =
     "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
@@ -28,8 +27,8 @@ describe("logicalHunks", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-logical-hunks-");
     storage = new Storage(`${directory}/state.sqlite`);
-    const [change] = await identifyChanges(parseInput(patch));
-    block = {
+    const [change] = await identifyHunks(parseInput(patch));
+    hunk = {
       path: change.path,
       hash: change.hash,
       oldLine: change.oldLine,
@@ -46,14 +45,14 @@ describe("logicalHunks", () => {
   test("comments, flags, and approval share one durable identity", async () => {
     // Given an anchored comment on an unapproved edit
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(block));
+      discussion.threads.push(thread(hunk));
     });
     const before = storage.db
       .query<{ hunk_id: string }, []>("SELECT hunk_id FROM thread_anchors")
       .get()!;
 
     // When the edit is flagged and approved, then the database reopens
-    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, "head", true);
     await reopen();
 
     // Then one canonical entity owns all three features
@@ -74,18 +73,18 @@ describe("logicalHunks", () => {
   test("unapproving a hunk preserves its follow-up and comment anchor", async () => {
     // Given a flagged, approved, commented edit
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(block));
+      discussion.threads.push(thread(hunk));
     });
-    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, "head", true);
     const before = await readDiscussion(storage, scope);
 
     // When the approval is cleared
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, false, "head");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, false, "head");
 
     // Then only approval state is removed
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
     expect(followUps(storage, reviewIdFor(storage, scope), "pr")).toMatchObject([
-      { hash: block.hash },
+      { hash: hunk.hash },
     ]);
     expect(await readDiscussion(storage, scope)).toEqual(before);
   });
@@ -142,7 +141,7 @@ describe("logicalHunks", () => {
 
   test("a duplicate occurrence cannot inherit another occurrence's approval", async () => {
     // Given a formerly unique edit approved at line one
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, "old");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, "old");
 
     // When the new comparison contains the same edit twice
     await recordPatch(
@@ -169,12 +168,12 @@ describe("logicalHunks", () => {
   test("commented hunk identity and text/metadata approvals survive restart", async () => {
     // Given a commented, flagged hunk and text/metadata approvals
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(block));
+      discussion.threads.push(thread(hunk));
     });
-    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", block, "head", true);
+    await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, "head", true);
     const original = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
     const metadata = {
-      ...block,
+      ...hunk,
       kind: "metadata" as const,
       hash: "metadata-hash",
       oldLine: 0,
@@ -198,7 +197,7 @@ describe("logicalHunks", () => {
       { id: original.id, follow_up: 1, reviewed_head: "head", reviewed_at: "2026-01-01T00:00:00Z" },
     ]);
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([
-      { ...block, head: "head", reviewedAt: "2026-01-01T00:00:00Z" },
+      { ...hunk, head: "head", reviewedAt: "2026-01-01T00:00:00Z" },
       { ...metadata, head: "head", reviewedAt: "2026-01-01T00:00:00Z" },
     ]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -206,7 +205,7 @@ describe("logicalHunks", () => {
 
   test("a disappearing duplicate leaves one current unit without borrowing its sibling's approval", async () => {
     // Given an approved first occurrence followed by a second identical occurrence
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), block, true, "old");
+    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, "old");
     await recordPatch(
       storage,
       scope,
@@ -234,7 +233,7 @@ describe("logicalHunks", () => {
 });
 
 /** Give the edit a real anchor before approval state is attached to it. */
-function thread(change: ChangeIdentity): ReviewThread {
+function thread(change: HunkIdentity): ReviewThread {
   return {
     id: "thread",
     resolved: false,

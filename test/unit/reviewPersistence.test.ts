@@ -1,4 +1,4 @@
-import type { ReviewIdentity } from "../../shared/progress";
+import type { ReviewIdentity } from "../../shared/hunkProgress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { recordPullRequest, findOrCreateReview, type ReviewId } from "../../server/reviewStore";

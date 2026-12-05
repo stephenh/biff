@@ -29,8 +29,8 @@ import { useImportFolds } from "./useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readLineAnchor } from "./lineAnchor";
 import {
-  changeStarts,
-  closestChangeLine,
+  hunkStarts,
+  closestHunkLine,
   closestDiffLine,
   lineLocation,
   lineText,
@@ -49,10 +49,10 @@ import { highlightMovedLines } from "./movedLines";
 import { semanticDividerCSS } from "./DiffSurface";
 import { createSmoothScroll, type SmoothScroll } from "./smoothScroll";
 import { useStableCallback } from "./reactHooks";
-import { foldedImportAt, firstNonImportChange, importGroups, importGroupId } from "./importFolds";
-import { useChangeProgress } from "./useChangeProgress";
+import { foldedImportAt, firstNonImportHunk, importGroups, importGroupId } from "./importFolds";
+import { useHunkProgress } from "./useHunkProgress";
 import { useReconciliation } from "./useReconciliation";
-import { isImportOnly, type ChangeBlock } from "../shared/changeProgress";
+import { isImportOnly, type RenderedHunk, matchesHunk } from "../shared/hunkIdentity";
 import { SearchOverlay } from "./SearchOverlay";
 import { FilePicker } from "./FilePicker";
 import { FileSearch, useFileSearch } from "./FileSearch";
@@ -61,7 +61,7 @@ import { useFollowUps } from "./useFollowUps";
 import { followUpKey, type FollowUp } from "../shared/followUps";
 import { placeFollowUps } from "./FollowUpList";
 import { FollowUpList } from "./FollowUpList";
-import { fileReviewed, isAutoReviewedFile, matchesChange } from "../shared/progress";
+import { fileReviewed, isAutoReviewedFile } from "../shared/hunkProgress";
 import { ActivityScope, ActivityStatus } from "./ActivityStatus";
 import { ReviewProgress, ReviewProgressTarget } from "./ReviewProgress";
 import { ProgressRing } from "./ProgressRing";
@@ -182,7 +182,7 @@ export function Viewer(props: ViewerProps) {
     props.comparisonBase ?? null,
     files[index]?.name ?? "",
   );
-  const progress = useChangeProgress(files, props.review, props.progressHead);
+  const progress = useHunkProgress(files, props.review, props.progressHead);
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{
@@ -302,9 +302,9 @@ export function Viewer(props: ViewerProps) {
   const needsImportSource = sources.needsImportSource;
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
-  const hunks = changeStarts(file);
-  const currentBlock = progress.blocks.find(
-    (block) => block.fileIndex === index && block.hunkIndex === position.hunkIndex,
+  const hunkStartRows = hunkStarts(file);
+  const currentHunk = progress.hunks.find(
+    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === position.hunkIndex,
   );
   const historicalHunkCount = (history.data?.hunks ?? []).filter(
     (unit) => unit.path === file.name && !unit.present,
@@ -318,26 +318,26 @@ export function Viewer(props: ViewerProps) {
     nearbyOpen || deletionPeek ? selectedLocation : undefined,
     selectedLocation,
   );
-  const reviewableBlocks = useMemo(() => {
+  const reviewableHunks = useMemo(() => {
     const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
-    return progress.blocks.filter(
-      (block) => !isAutoReviewedFile(block.path) && !isImportOnly(block, groups[block.fileIndex]),
+    return progress.hunks.filter(
+      (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
     );
-  }, [files, progress.blocks, sources.version]);
-  const fileBlocks = reviewableBlocks.filter((block) => block.fileIndex === index);
-  const reviewedBlockCount = fileBlocks.filter(progress.reviewed).length;
-  const totalReviewedBlocks = reviewableBlocks.filter(progress.reviewed).length;
+  }, [files, progress.hunks, sources.version]);
+  const fileHunks = reviewableHunks.filter((hunk) => hunk.fileIndex === index);
+  const reviewedHunkCount = fileHunks.filter(progress.reviewed).length;
+  const totalReviewedHunks = reviewableHunks.filter(progress.reviewed).length;
   const fileHunkProgress = useMemo(() => {
     const counts = files.map(() => ({ reviewed: 0, total: 0 }));
-    for (const block of reviewableBlocks) {
-      counts[block.fileIndex].total++;
-      if (progress.reviewed(block)) counts[block.fileIndex].reviewed++;
+    for (const hunk of reviewableHunks) {
+      counts[hunk.fileIndex].total++;
+      if (progress.reviewed(hunk)) counts[hunk.fileIndex].reviewed++;
     }
     return counts;
-  }, [files, reviewableBlocks, progress.reviewed]);
+  }, [files, reviewableHunks, progress.reviewed]);
   const followUpTargets = useMemo(
-    () => placeFollowUps(followUps.items, progress.blocks, files),
-    [followUps.items, progress.blocks, files],
+    () => placeFollowUps(followUps.items, progress.hunks, files),
+    [followUps.items, progress.hunks, files],
   );
   const followUpIndex = followUpTargets.findIndex(
     (target) => followUpKey(target.item) === selectedFollowUp,
@@ -353,17 +353,17 @@ export function Viewer(props: ViewerProps) {
             ]),
           )
         : {},
-    [files, index, sources.version, progress.blocks, progress.metadata, progress.reviewed, alias],
+    [files, index, sources.version, progress.hunks, progress.metadata, progress.reviewed, alias],
   );
   const reviewedFileCount = files.filter((entry) => reviewedFiles[entry.name] === "VIEWED").length;
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
   const reviewedCSS = useMemo(() => {
     const rules: string[] = [];
-    for (const block of progress.blocks.filter(
+    for (const hunk of progress.hunks.filter(
       (entry) => entry.fileIndex === index && progress.reviewed(entry),
     )) {
       // Source line numbers remain stable when Pierre hydrates omitted context.
-      for (let row = block.start; row <= block.end; row++) {
+      for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
         if (location)
           rules.push(
@@ -372,14 +372,14 @@ export function Viewer(props: ViewerProps) {
       }
     }
     const accents: string[] = [];
-    for (const block of progress.blocks.filter(
+    for (const hunk of progress.hunks.filter(
       (entry) =>
         entry.fileIndex === index &&
         historicalHunks.some(
-          (unit) => unit.present && unit.sinceReview === "new" && matchesChange(unit, entry),
+          (unit) => unit.present && unit.sinceReview === "new" && matchesHunk(unit, entry),
         ),
     )) {
-      for (let row = block.start; row <= block.end; row++) {
+      for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
         if (location)
           accents.push(
@@ -388,7 +388,7 @@ export function Viewer(props: ViewerProps) {
       }
     }
     return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; }` : ""}`;
-  }, [progress.blocks, progress.reviewed, index, file, historicalHunks]);
+  }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
   const sourceReady =
@@ -522,11 +522,11 @@ export function Viewer(props: ViewerProps) {
     if (style.textContent !== reviewedCSS) style.textContent = reviewedCSS;
     root.querySelectorAll("[data-follow-up-hunk]").forEach((marker) => marker.remove());
     const flaggedLines = new Set<string>();
-    for (const block of progress.blocks.filter(
+    for (const hunk of progress.hunks.filter(
       (entry) => entry.fileIndex === index && followUps.hasHunk(entry),
     )) {
       // Source coordinates keep every changed row flagged after context expansion.
-      for (let row = block.start; row <= block.end; row++) {
+      for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
         if (location)
           flaggedLines.add(
@@ -598,8 +598,8 @@ export function Viewer(props: ViewerProps) {
       measureFileTiming(file, "file slide animation setup", () => fileSlide.current!.slide.play());
   }
 
-  /** Change navigation skips folded import stanzas instead of stopping inside them. */
-  function moveChange(direction: 1 | -1) {
+  /** Hunk navigation skips folded import stanzas instead of stopping inside them. */
+  function moveToHunk(direction: 1 | -1) {
     if (props.review && progress.ready) {
       nextUnreviewed(direction);
       return;
@@ -607,9 +607,9 @@ export function Viewer(props: ViewerProps) {
     let next = nextHunk(files, position, direction);
     if (
       next.fileIndex === index &&
-      foldedImportAt(folds.currentImportGroups(), expanded, hunks[next.hunkIndex])
+      foldedImportAt(folds.currentImportGroups(), expanded, hunkStartRows[next.hunkIndex])
     ) {
-      const target = firstNonImportChange(
+      const target = firstNonImportHunk(
         file,
         folds.currentImportGroups(),
         expanded,
@@ -623,7 +623,7 @@ export function Viewer(props: ViewerProps) {
       // Import-only stops at this file's edge must not trap cross-file navigation.
       next = nextHunk(
         files,
-        { fileIndex: index, hunkIndex: direction === 1 ? hunks.length - 1 : 0 },
+        { fileIndex: index, hunkIndex: direction === 1 ? hunkStartRows.length - 1 : 0 },
         direction,
       );
       if (next.fileIndex === index) return;
@@ -632,37 +632,37 @@ export function Viewer(props: ViewerProps) {
   }
 
   /**
-   * Navigate pending blocks, finishing the completed file before moving to later files.
+   * Navigate pending hunks, finishing the completed file before moving to later files.
    *
    * Next/previous navigation wraps around the review, so unreviewed work anywhere is reachable.
    *
-   * `progress.blocks` is in review order: by file, then by row. Completing a block passes it
-   * in `exclude`, which also turns on the reorder in `unreviewedCandidates`. I.e. with blocks
+   * `progress.hunks` is in review order: by file, then by row. Completing a hunk passes it
+   * in `exclude`, which also turns on the reorder in `unreviewedCandidates`. I.e. with hunks
    * A1 A2 A3 B1 in files A and B, completing A2 tries A3, then A1, then B1.
    */
-  function nextUnreviewed(direction: 1 | -1, exclude: ChangeBlock[] = []) {
-    // Count from the cursor's place in the file order, even on a file without blocks.
+  function nextUnreviewed(direction: 1 | -1, exclude: RenderedHunk[] = []) {
+    // Count from the cursor's place in the file order, even on a file without hunks.
     const candidates = unreviewedCandidates(
-      progress.blocks,
+      progress.hunks,
       { fileIndex: index, hunkIndex: position.hunkIndex },
       direction,
       exclude.length > 0,
     );
-    for (const block of candidates) {
-      // Skip blocks just completed, already reviewed, or made only of imports.
-      if (exclude.includes(block) || progress.reviewed(block)) continue;
-      const targetFile = files[block.fileIndex];
+    for (const hunk of candidates) {
+      // Skip hunks just completed, already reviewed, or made only of imports.
+      if (exclude.includes(hunk) || progress.reviewed(hunk)) continue;
+      const targetFile = files[hunk.fileIndex];
       const definitions = importGroups(targetFile, sources.contentsOf(targetFile));
-      if (isImportOnly(block, definitions)) continue;
-      // `visible` is this block's first row outside a folded import group. The check
+      if (isImportOnly(hunk, definitions)) continue;
+      // `visible` is this hunk's first row outside a folded import group. The check
       // above leaves a row outside every group, so `visible` should land in this
-      // block; the hunkIndex comparison only guards against a later block.
+      // hunk; the hunkIndex comparison only guards against a later hunk.
       const keys = folds.expandedIn(targetFile.name);
-      const visible = firstNonImportChange(targetFile, definitions, keys, block.hunkIndex);
-      if (!visible || visible.hunkIndex !== block.hunkIndex) continue;
+      const visible = firstNonImportHunk(targetFile, definitions, keys, hunk.hunkIndex);
+      if (!visible || visible.hunkIndex !== hunk.hunkIndex) continue;
       navigateTo({
-        fileIndex: block.fileIndex,
-        hunkIndex: block.hunkIndex,
+        fileIndex: hunk.fileIndex,
+        hunkIndex: hunk.hunkIndex,
         lineIndex: visible.index,
       });
       return;
@@ -670,26 +670,26 @@ export function Viewer(props: ViewerProps) {
   }
 
   /** Space previews completion and advances without waiting for persistence. */
-  function completeChange(matching = false) {
-    if (!currentBlock || !progress.ready || !sourceReady) return;
-    if (isImportOnly(currentBlock, fileImportGroups)) {
+  function completeHunk(matching = false) {
+    if (!currentHunk || !progress.ready || !sourceReady) return;
+    if (isImportOnly(currentHunk, fileImportGroups)) {
       nextUnreviewed(1);
       return;
     }
     if (matching) {
-      const completed = progress.saveMatching(currentBlock);
+      const completed = progress.saveMatching(currentHunk);
       if (completed.length) nextUnreviewed(1, completed);
-    } else if (progress.save(currentBlock, true)) nextUnreviewed(1, [currentBlock]);
+    } else if (progress.save(currentHunk, true)) nextUnreviewed(1, [currentHunk]);
   }
 
   /** Flagging also completes the hunk on the server, so advance past it now; clearing a flag leaves completion alone. */
-  function followUpChange() {
-    if (!currentBlock || !props.progressHead || !followUps.ready || !progress.ready || !sourceReady)
+  function followUpHunk() {
+    if (!currentHunk || !props.progressHead || !followUps.ready || !progress.ready || !sourceReady)
       return;
-    if (isImportOnly(currentBlock, fileImportGroups)) return;
-    const enabled = !followUps.hasHunk(currentBlock);
-    followUps.hunk(currentBlock, props.progressHead, enabled);
-    if (enabled) nextUnreviewed(1, [currentBlock]);
+    if (isImportOnly(currentHunk, fileImportGroups)) return;
+    const enabled = !followUps.hasHunk(currentHunk);
+    followUps.hunk(currentHunk, props.progressHead, enabled);
+    if (enabled) nextUnreviewed(1, [currentHunk]);
   }
 
   /** Open thread discussions even when their original diff coordinates are now outdated. */
@@ -705,12 +705,12 @@ export function Viewer(props: ViewerProps) {
       else setError("Open this thread from the discussion panel.");
       return;
     }
-    const block = progress.blocks.find((entry) => matchesChange(item, entry));
-    if (block) {
+    const hunk = progress.hunks.find((entry) => matchesHunk(item, entry));
+    if (hunk) {
       navigateTo({
-        fileIndex: block.fileIndex,
-        hunkIndex: block.hunkIndex,
-        lineIndex: block.selected,
+        fileIndex: hunk.fileIndex,
+        hunkIndex: hunk.hunkIndex,
+        lineIndex: hunk.selected,
       });
       setSelectedFollowUp(followUpKey(item));
     }
@@ -799,7 +799,7 @@ export function Viewer(props: ViewerProps) {
     scrolling.current?.cancel();
     const lineIndex = cursorLineIndex();
     // An import-only file has no visible cursor. Expanding context must not turn
-    // its folded first change into an explicit request to reveal imports.
+    // its folded first hunk into an explicit request to reveal imports.
     if (!foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
       focusRequest.current ??= lineLocation(activeDiff.current, lineIndex);
     }
@@ -839,10 +839,10 @@ export function Viewer(props: ViewerProps) {
     };
   }
 
-  /** A file checkpoint identifies its normal first readable change when one exists. */
+  /** A file checkpoint identifies its normal first readable hunk when one exists. */
   function fileNavigationTarget(fileIndex: number): ReviewNavigationTarget {
     const target = files[fileIndex];
-    const first = firstNonImportChange(
+    const first = firstNonImportHunk(
       target,
       importGroups(target, sources.contentsOf(target)),
       new Set(),
@@ -850,7 +850,7 @@ export function Viewer(props: ViewerProps) {
     );
     return {
       path: target.name,
-      line: lineLocation(target, first?.index ?? changeStarts(target)[0]),
+      line: lineLocation(target, first?.index ?? hunkStarts(target)[0]),
     };
   }
 
@@ -965,7 +965,7 @@ export function Viewer(props: ViewerProps) {
   function selectHistoricalHunk(line: ReviewLine) {
     const fileIndex = files.findIndex((entry) => entry.name === historical?.path);
     if (fileIndex < 0) return;
-    const closest = closestChangeLine(files[fileIndex], line);
+    const closest = closestHunkLine(files[fileIndex], line);
     if (!closest) return;
     navigation.jump({ path: files[fileIndex].name, line: closest }, currentNavigationTarget());
     selectSearchResult(fileIndex, closest);
@@ -1012,7 +1012,7 @@ export function Viewer(props: ViewerProps) {
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
     const stop = initialReviewStop({
       reviewed: files.map((_entry, fileIndex) => isFileReviewed(fileIndex)),
-      blocks: progress.blocks,
+      hunks: progress.hunks,
       routeFile: initialRoute.current?.file === undefined ? undefined : index,
       needsReview: (entry) =>
         !progress.reviewed(entry) &&
@@ -1023,13 +1023,13 @@ export function Viewer(props: ViewerProps) {
     });
     if (!stop) return;
     const fileIndex = stop.fileIndex;
-    const block = stop.block;
-    if (fileIndex === index && (!block || cursorLineIndex() === block.selected)) return;
+    const hunk = stop.hunk;
+    if (fileIndex === index && (!hunk || cursorLineIndex() === hunk.selected)) return;
     if (fileIndex !== index) selectFile(fileIndex, false);
-    if (block) {
+    if (hunk) {
       openAtFileStart.current = false;
       pendingScroll.current = true;
-      setPosition({ fileIndex, hunkIndex: block.hunkIndex, lineIndex: block.selected });
+      setPosition({ fileIndex, hunkIndex: hunk.hunkIndex, lineIndex: hunk.selected });
     }
   }, [files, progress, alias, props.focus]);
 
@@ -1046,12 +1046,12 @@ export function Viewer(props: ViewerProps) {
   function isFileReviewed(fileIndex: number): boolean {
     const entry = files[fileIndex];
     const groups = importGroups(entry, sources.contentsOf(entry));
-    const blocks = progress.blocks.filter(
-      (block) => block.fileIndex === fileIndex && !isImportOnly(block, groups),
+    const hunks = progress.hunks.filter(
+      (hunk) => hunk.fileIndex === fileIndex && !isImportOnly(hunk, groups),
     );
     return fileReviewed(
       entry.name,
-      [...blocks, ...progress.metadata.filter((unit) => unit.path === entry.name)],
+      [...hunks, ...progress.metadata.filter((unit) => unit.path === entry.name)],
       progress.reviewed,
     );
   }
@@ -1117,14 +1117,14 @@ export function Viewer(props: ViewerProps) {
     followLine.current = follow;
     if (!center) scrolling.current?.cancel();
 
-    // Deleted rows belong to their replacement's block even though its preferred
+    // Deleted rows belong to their replacement's hunk even though its preferred
     // navigation stop is the first addition, several rows further down.
-    // The line belongs to the last block that starts at or above it. `following` is
-    // the first block starting below the line, or -1 when none does, which means
-    // the last block. The max puts lines above the first block, and files with no
-    // blocks, in block 0. I.e. with starts [3, 10, 17], row 12 is block 1, row 1
-    // is block 0 and row 20 is block 2.
-    const starts = changeStarts(file, false);
+    // The line belongs to the last hunk that starts at or above it. `following` is
+    // the first hunk starting below the line, or -1 when none does, which means
+    // the last hunk. The max puts lines above the first hunk, and files with no
+    // hunks, in hunk 0. I.e. with starts [3, 10, 17], row 12 is hunk 1, row 1
+    // is hunk 0 and row 20 is hunk 2.
+    const starts = hunkStarts(file, false);
     const following = starts.findIndex((start) => start > lineIndex);
     const hunkIndex = Math.max(0, (following < 0 ? starts.length : following) - 1);
     pendingScroll.current = center;
@@ -1167,7 +1167,7 @@ export function Viewer(props: ViewerProps) {
     // Wait for full source while it may still fold imports and move rows.
     // A failed lookup stops waiting and shows the patch as it is.
     if (needsImportSource && !sources.contentsOf(file) && !sources.failed(file)) return;
-    // The file has no change stops, such as a mode-only change: show its top.
+    // The file has no hunks, such as a mode-only change: show its top.
     const lineIndex = cursorLineIndex();
     if (lineIndex === undefined) {
       scrolling.current?.cancel();
@@ -1180,7 +1180,7 @@ export function Viewer(props: ViewerProps) {
     if (!root) return;
     // Explicit comment/search targets win over resuming at an unreviewed hunk.
     // On the first scroll of a newly opened file in a review, move the cursor to
-    // the first unreviewed block that is not inside a folded import group. The
+    // the first unreviewed hunk that is not inside a folded import group. The
     // position change renders again and lands back here with the new cursor.
     if (
       !focusRequest.current &&
@@ -1189,11 +1189,11 @@ export function Viewer(props: ViewerProps) {
       openAtFileStart.current &&
       lastScrolledFile.current !== file
     ) {
-      const candidates = progress.blocks.filter(
-        (block) => block.fileIndex === index && !progress.reviewed(block),
+      const candidates = progress.hunks.filter(
+        (hunk) => hunk.fileIndex === index && !progress.reviewed(hunk),
       );
       const target = candidates.find(
-        (block) => !foldedImportAt(folds.currentImportGroups(), expanded, block.selected),
+        (hunk) => !foldedImportAt(folds.currentImportGroups(), expanded, hunk.selected),
       );
       if (target && position.lineIndex !== target.selected) {
         setPosition({ fileIndex: index, hunkIndex: target.hunkIndex, lineIndex: target.selected });
@@ -1230,9 +1230,9 @@ export function Viewer(props: ViewerProps) {
       }
     }
     // The cursor sits inside a folded import group. Move it to the next visible
-    // change, or with none left, clear the highlight and show the top of the diff.
+    // hunk, or with none left, clear the highlight and show the top of the diff.
     if (foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
-      const next = firstNonImportChange(
+      const next = firstNonImportHunk(
         file,
         folds.currentImportGroups(),
         expanded,
@@ -1273,8 +1273,8 @@ export function Viewer(props: ViewerProps) {
     if (location) {
       saveReviewPosition(positionScope, location);
       if (!searchOpen) navigation.remember({ path: file.name, line: location });
-      const block = focusedChange(file, progress.blocks, location);
-      if (block) history.see(block);
+      const hunk = focusedHunk(file, progress.hunks, location);
+      if (hunk) history.see(hunk);
     }
     // The row is marked and remembered. Only scroll when a caller asked to.
     if (!pendingScroll.current) return;
@@ -1403,9 +1403,9 @@ export function Viewer(props: ViewerProps) {
     selectFile(fileIndex);
     if (line) {
       // GitHub can attach current comments to unchanged lines outside the patch's context.
-      const included = target.hunks.some((hunk) => {
-        const start = line.side === "LEFT" ? hunk.deletionStart : hunk.additionStart;
-        const count = line.side === "LEFT" ? hunk.deletionCount : hunk.additionCount;
+      const included = target.hunks.some((section) => {
+        const start = line.side === "LEFT" ? section.deletionStart : section.additionStart;
+        const count = line.side === "LEFT" ? section.deletionCount : section.additionCount;
         return line.line >= start && line.line < start + count;
       });
       requestLine(line, !included);
@@ -1468,11 +1468,11 @@ export function Viewer(props: ViewerProps) {
     closeReference: always(closeFrozen),
     freezeLine: once(freezeLine),
     copyLine: once(() => void yankLine()),
-    flagFollowUp: once(followUpChange),
+    flagFollowUp: once(followUpHunk),
     nextFollowUp: once(() => moveFollowUp(1)),
     previousFollowUp: once(() => moveFollowUp(-1)),
-    completeChange: once(() => completeChange(false)),
-    completeMatching: once(() => completeChange(true)),
+    completeHunk: once(() => completeHunk(false)),
+    completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
     openLineComments: commentOnFocusedLine,
     toggleDeletions: once(() => setNearbyOpen((open) => !open)),
@@ -1494,8 +1494,8 @@ export function Viewer(props: ViewerProps) {
       unmodifiedPress.current = true;
       setUnmodifiedPeek(true);
     }),
-    nextChange: always(() => moveChange(1)),
-    previousChange: always(() => moveChange(-1)),
+    nextHunk: always(() => moveToHunk(1)),
+    previousHunk: always(() => moveToHunk(-1)),
     nextLine: always(() => moveLine(1)),
     previousLine: always(() => moveLine(-1)),
     openHistorical: once(openHistorical),
@@ -1602,8 +1602,8 @@ export function Viewer(props: ViewerProps) {
             reviewProgressTarget &&
             createPortal(
               <ReviewProgress
-                reviewed={totalReviewedBlocks}
-                total={reviewableBlocks.length}
+                reviewed={totalReviewedHunks}
+                total={reviewableHunks.length}
                 ready={progress.ready && reconciliation.complete}
               />,
               reviewProgressTarget,
@@ -1636,9 +1636,7 @@ export function Viewer(props: ViewerProps) {
                       reviewed={sourceReady && isFileReviewed(index)}
                       ready={progress.ready && sourceReady}
                       loading={!sourceReady}
-                      fraction={
-                        fileBlocks.length ? reviewedBlockCount / fileBlocks.length : undefined
-                      }
+                      fraction={fileHunks.length ? reviewedHunkCount / fileHunks.length : undefined}
                       onToggle={() => progress.saveFile(index, !isFileReviewed(index))}
                     />
                   )
@@ -1647,8 +1645,8 @@ export function Viewer(props: ViewerProps) {
                   props.review && (
                     <FileHunkProgress
                       path={file.name}
-                      reviewed={reviewedBlockCount}
-                      total={fileBlocks.length}
+                      reviewed={reviewedHunkCount}
+                      total={fileHunks.length}
                       ready={progress.ready}
                     />
                   )
@@ -1956,9 +1954,9 @@ export function Viewer(props: ViewerProps) {
     </SymbolNavigationContext.Provider>
   );
 
-  /** The unified row the cursor is on: its explicit line, or the first change of its hunk. */
+  /** The unified row the cursor is on: its explicit line, or the first changed row of its hunk. */
   function cursorLineIndex(): number {
-    return position.lineIndex ?? hunks[position.hunkIndex];
+    return position.lineIndex ?? hunkStartRows[position.hunkIndex];
   }
 
   /** Pierre's custom element for the mounted file, whose shadow root holds the diff rows. */
@@ -2011,16 +2009,16 @@ export function Viewer(props: ViewerProps) {
 }
 
 /** Source coordinates survive hydration; unchanged context must not mark a nearby hunk seen. */
-function focusedChange(
+function focusedHunk(
   file: FileDiffMetadata,
-  blocks: ChangeBlock[],
+  hunks: RenderedHunk[],
   location: ReviewLine,
-): ChangeBlock | undefined {
+): RenderedHunk | undefined {
   let hunkIndex = 0;
-  for (const hunk of file.hunks) {
-    let oldLine = hunk.deletionStart;
-    let newLine = hunk.additionStart;
-    for (const content of hunk.hunkContent) {
+  for (const section of file.hunks) {
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         oldLine += content.lines;
         newLine += content.lines;
@@ -2029,7 +2027,7 @@ function focusedChange(
       const start = location.side === "LEFT" ? oldLine : newLine;
       const count = location.side === "LEFT" ? content.deletions : content.additions;
       if (location.line >= start && location.line < start + count)
-        return blocks.find((block) => block.path === file.name && block.hunkIndex === hunkIndex);
+        return hunks.find((hunk) => hunk.path === file.name && hunk.hunkIndex === hunkIndex);
       hunkIndex++;
       oldLine += content.deletions;
       newLine += content.additions;
@@ -2100,13 +2098,13 @@ function FileHunkProgress(props: {
   // Generated files have no reviewable hunks; "0/0" would read like an unfinished file.
   if (isAutoReviewedFile(props.path))
     return (
-      <span className="change-progress" title="Excluded from hunk totals">
+      <span className="hunk-progress" title="Excluded from hunk totals">
         Auto-reviewed
       </span>
     );
   return (
     <span
-      className="change-progress"
+      className="hunk-progress"
       role="progressbar"
       aria-label="Change review progress"
       aria-valuemin={0}

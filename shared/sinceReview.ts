@@ -1,8 +1,8 @@
-import type { ChangeIdentity } from "./progress";
+import type { HunkIdentity } from "./hunkIdentity";
 
 export interface SinceReview {
   review?: { id: number; head: string; base: string; submittedAt: string | null };
   head: string | null;
   base: string | null;
-  hunks: (ChangeIdentity & { sinceReview: "existing" | "new"; present: boolean })[];
+  hunks: (HunkIdentity & { sinceReview: "existing" | "new"; present: boolean })[];
 }

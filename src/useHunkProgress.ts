@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
+import { isAutoReviewedFile, type ReviewedHunk } from "../shared/hunkProgress";
 import {
-  isAutoReviewedFile,
-  matchesChange,
-  type ChangeIdentity,
-  type ReviewedChange,
-} from "../shared/progress";
-import { identifyChanges, identifyMetadata, type ChangeBlock } from "../shared/changeProgress";
+  identifyHunks,
+  identifyMetadata,
+  type RenderedHunk,
+  matchesHunk,
+  type HunkIdentity,
+} from "../shared/hunkIdentity";
 import { useResource, resourceLabel } from "./api";
 import { notifyResource, useResourceEvents } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
@@ -14,9 +15,9 @@ import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
 /** Show approvals immediately; saves run in the background and never hold up navigation. */
-export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef, head?: string) {
+export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, head?: string) {
   const alias = review && reviewAlias(review);
-  const resource = useResource<ReviewedChange[]>(
+  const resource = useResource<ReviewedHunk[]>(
     review
       ? {
           key: `${alias}/progress`,
@@ -25,23 +26,23 @@ export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef,
         }
       : null,
   );
-  const [blocks, setBlocks] = useState<ChangeBlock[]>([]);
-  const [metadata, setMetadata] = useState<ChangeIdentity[]>([]);
+  const [hunks, setHunks] = useState<RenderedHunk[]>([]);
+  const [metadata, setMetadata] = useState<HunkIdentity[]>([]);
   const [identified, setIdentified] = useState(false);
   const saved = resource.data;
   const [error, setError] = useState("");
-  const [undo, setUndo] = useState<{ block: ChangeBlock; reviewed: boolean }>();
-  const units = useMemo(() => [...blocks, ...metadata], [blocks, metadata]);
+  const [undo, setUndo] = useState<{ hunk: RenderedHunk; reviewed: boolean }>();
+  const units = useMemo(() => [...hunks, ...metadata], [hunks, metadata]);
 
   useEffect(() => {
     let active = true;
     setIdentified(false);
     if (review)
-      void identifyChanges(files)
+      void identifyHunks(files)
         .then(async (result) => {
           const extra = await identifyMetadata(files, head);
           if (active) {
-            setBlocks(result);
+            setHunks(result);
             setMetadata(extra);
             setIdentified(true);
           }
@@ -58,28 +59,28 @@ export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef,
 
   const reviewed = useMemo(() => {
     /** Carry unique approvals across line shifts while respecting duplicate coordinates. */
-    function isReviewed(unit: ChangeIdentity) {
+    function isReviewed(unit: HunkIdentity) {
       return (
-        isAutoReviewedFile(unit.path) || (saved ?? []).some((record) => matchesChange(record, unit))
+        isAutoReviewedFile(unit.path) || (saved ?? []).some((record) => matchesHunk(record, unit))
       );
     }
     return isReviewed;
   }, [saved]);
 
   /** Space can advance in the same event; persistence never controls navigation. */
-  function save(block: ChangeBlock, value: boolean, remember = true): boolean {
-    const previous = reviewed(block);
-    if (!persist([block], value, `Review ${block.path}`)) return false;
-    setUndo(remember ? { block, reviewed: previous } : undefined);
+  function save(hunk: RenderedHunk, value: boolean, remember = true): boolean {
+    const previous = reviewed(hunk);
+    if (!persist([hunk], value, `Review ${hunk.path}`)) return false;
+    setUndo(remember ? { hunk, reviewed: previous } : undefined);
     return true;
   }
 
   /** Exact fingerprints ignore context and coordinates but preserve whitespace and edit direction. */
-  function saveMatching(block: ChangeBlock): ChangeBlock[] {
-    const matching = blocks.filter(
-      (candidate) => candidate.path === block.path && candidate.hash === block.hash,
+  function saveMatching(hunk: RenderedHunk): RenderedHunk[] {
+    const matching = hunks.filter(
+      (candidate) => candidate.path === hunk.path && candidate.hash === hunk.hash,
     );
-    if (!persist(matching, true, `Review ${matching.length} matching hunks in ${block.path}`))
+    if (!persist(matching, true, `Review ${matching.length} matching hunks in ${hunk.path}`))
       return [];
     setUndo(undefined);
     return matching;
@@ -102,7 +103,7 @@ export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef,
   }
 
   /** Show the approvals now and save them as one batch. */
-  function persist(changed: ChangeIdentity[], value: boolean, label: string): boolean {
+  function persist(changed: HunkIdentity[], value: boolean, label: string): boolean {
     if (!review || !head || !saved || !identified) return false;
     const changes = changed.map((identity) => ({
       identity: unitIdentity(identity),
@@ -121,7 +122,7 @@ export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef,
   }
 
   return {
-    blocks,
+    hunks,
     metadata,
     reviewed,
     save,
@@ -135,8 +136,8 @@ export function useChangeProgress(files: FileDiffMetadata[], review?: ReviewRef,
   };
 }
 
-/** Only the fields the server stores, not a rendered block's navigation coordinates. */
-function unitIdentity(unit: ChangeIdentity): ChangeIdentity {
+/** Only the fields the server stores, not a rendered hunk's navigation coordinates. */
+function unitIdentity(unit: HunkIdentity): HunkIdentity {
   return {
     path: unit.path,
     hash: unit.hash,
@@ -149,15 +150,13 @@ function unitIdentity(unit: ChangeIdentity): ChangeIdentity {
 
 /** The approvals after a batch, as the server will record them. */
 function approve(
-  records: ReviewedChange[],
-  changes: { identity: ChangeIdentity; reviewed: boolean }[],
+  records: ReviewedHunk[],
+  changes: { identity: HunkIdentity; reviewed: boolean }[],
   head: string,
-): ReviewedChange[] {
+): ReviewedHunk[] {
   const reviewedAt = new Date().toISOString();
   return [
-    ...records.filter(
-      (record) => !changes.some((change) => matchesChange(record, change.identity)),
-    ),
+    ...records.filter((record) => !changes.some((change) => matchesHunk(record, change.identity))),
     ...changes
       .filter((change) => change.reviewed)
       .map((change) => ({ ...change.identity, head, reviewedAt })),

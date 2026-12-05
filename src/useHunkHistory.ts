@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { changeKey, matchesChange, type ChangeIdentity } from "../shared/progress";
+import { hunkKey, matchesHunk, type HunkIdentity } from "../shared/hunkIdentity";
 import type { SeenHunks } from "../shared/hunkHistory";
 import { useResource, resourceLabel } from "./api";
 import type { ReviewRef } from "../server/trpc/refs";
@@ -46,11 +46,11 @@ export function useHunkHistory(
   }, [alias, resource.refresh, resource.refreshQuiet]);
 
   /** Record the first encounter of each hunk; polling picks up what the server stored. */
-  function see(identity: ChangeIdentity) {
+  function see(identity: HunkIdentity) {
     if (!review || !head) return;
-    const key = `${head}:${base}:${changeKey(identity)}`;
+    const key = `${head}:${base}:${hunkKey(identity)}`;
     if (sent.current.has(key)) return;
-    if ((resource.data?.hunks ?? []).some((unit) => matchesChange(unit, identity))) return;
+    if ((resource.data?.hunks ?? []).some((unit) => matchesHunk(unit, identity))) return;
     sent.current.add(key);
     resource.mutate(
       `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`,

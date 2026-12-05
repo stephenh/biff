@@ -1,8 +1,23 @@
-import type { ChangeIdentity } from "./progress";
 import type { ImportGroup } from "./importGroups";
 import type { ChangeContent, FileDiffMetadata } from "@pierre/diffs";
 
-export interface ChangeBlock extends ChangeIdentity {
+/**
+ * A review unit's content identity: one text hunk, or a file's non-text `metadata` unit.
+ *
+ * A text hunk is one run of deleted and added lines between context lines, or a piece of a
+ * long run that `splitSemanticChanges` cuts at blank lines. So it can be smaller than a Git @@ section.
+ */
+export interface HunkIdentity {
+  path: string;
+  hash: string;
+  oldLine: number;
+  newLine: number;
+  duplicate: boolean;
+  kind?: "metadata";
+}
+
+/** A hunk in the displayed diff, plus where the viewer renders it. */
+export interface RenderedHunk extends HunkIdentity {
   fileIndex: number;
   hunkIndex: number;
   start: number;
@@ -10,9 +25,9 @@ export interface ChangeBlock extends ChangeIdentity {
   selected: number;
 }
 
-/** Mixed edits still count: every changed row must belong to an import region to exclude the block. */
-export function isImportOnly(block: ChangeBlock, groups: ImportGroup[]): boolean {
-  for (let row = block.start; row <= block.end; row++) {
+/** Mixed edits still count: every changed row must belong to an import region to exclude the hunk. */
+export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean {
+  for (let row = hunk.start; row <= hunk.end; row++) {
     if (!groups.some((group) => row >= group.start && row <= group.end)) return false;
   }
   return true;
@@ -21,22 +36,22 @@ export function isImportOnly(block: ChangeBlock, groups: ImportGroup[]): boolean
 /**
  * Hash changed text without indentation, context, or coordinates; duplicates retain both coordinates.
  *
- * Each change block becomes one `ChangeBlock`. `start` and `end` are its first and
+ * Each hunk becomes one `RenderedHunk`. `start` and `end` are its first and
  * last 0-based unified rows; `oldLine` and `newLine` are the old and new line
- * numbers at its first row. `hunkIndex` counts change blocks across the whole
- * file, not Git's @@ hunks. I.e. a block at row 8 with 2 deletions and 1
+ * numbers at its first row. `hunkIndex` counts hunks across the whole
+ * file, not within Git's @@ sections. I.e. a hunk at row 8 with 2 deletions and 1
  * addition has `start` 8 and `end` 10.
  */
-export async function identifyChanges(files: FileDiffMetadata[]): Promise<ChangeBlock[]> {
-  const pending: Promise<ChangeBlock>[] = [];
+export async function identifyHunks(files: FileDiffMetadata[]): Promise<RenderedHunk[]> {
+  const pending: Promise<RenderedHunk>[] = [];
   files.forEach((file, fileIndex) => {
     let hunkIndex = 0;
-    for (const hunk of file.hunks) {
+    for (const section of file.hunks) {
       // Three cursors move together: old line, new line and unified row.
-      let oldLine = hunk.deletionStart;
-      let newLine = hunk.additionStart;
-      let start = hunk.unifiedLineStart;
-      for (const content of hunk.hunkContent) {
+      let oldLine = section.deletionStart;
+      let newLine = section.additionStart;
+      let start = section.unifiedLineStart;
+      for (const content of section.hunkContent) {
         if (content.type === "context") {
           oldLine += content.lines;
           newLine += content.lines;
@@ -51,24 +66,24 @@ export async function identifyChanges(files: FileDiffMetadata[]): Promise<Change
           content.additionLineIndex,
           content.additionLineIndex + content.additions,
         );
-        const block = {
+        const hunk = {
           path: file.name,
           oldLine,
           newLine,
           fileIndex,
           hunkIndex: hunkIndex++,
           start,
-          // Inclusive: the block's deletions and additions fill this many rows from `start`.
+          // Inclusive: the hunk's deletions and additions fill this many rows from `start`.
           end: start + content.deletions + content.additions - 1,
-          // Every block has at least one row, so a first change line always exists.
-          selected: firstChangeLine(file, content, start)!,
+          // Every hunk has at least one row, so a first hunk line always exists.
+          selected: firstHunkLine(file, content, start)!,
           duplicate: false,
         };
         pending.push(
           crypto.subtle
-            .digest("SHA-256", new TextEncoder().encode(changeHashInput(deleted, added)))
+            .digest("SHA-256", new TextEncoder().encode(hunkHashInput(deleted, added)))
             .then((hash) => ({
-              ...block,
+              ...hunk,
               hash: Array.from(new Uint8Array(hash), (byte) =>
                 byte.toString(16).padStart(2, "0"),
               ).join(""),
@@ -80,17 +95,17 @@ export async function identifyChanges(files: FileDiffMetadata[]): Promise<Change
       }
     }
   });
-  const blocks = await Promise.all(pending);
-  // Count blocks by file and hash. When the same normalized edit appears twice in
+  const hunks = await Promise.all(pending);
+  // Count hunks by file and hash. When the same normalized edit appears twice in
   // one file, the hash alone cannot tell them apart, so both are marked `duplicate`
   // and matching also compares their line numbers. I.e. two identical
   // `+console.log(x);` lines in a.ts are both duplicates; one in b.ts is not.
   const counts = new Map<string, number>();
-  for (const block of blocks)
-    counts.set(`${block.path}:${block.hash}`, (counts.get(`${block.path}:${block.hash}`) ?? 0) + 1);
-  return blocks.map((block) => ({
-    ...block,
-    duplicate: counts.get(`${block.path}:${block.hash}`)! > 1,
+  for (const hunk of hunks)
+    counts.set(`${hunk.path}:${hunk.hash}`, (counts.get(`${hunk.path}:${hunk.hash}`) ?? 0) + 1);
+  return hunks.map((hunk) => ({
+    ...hunk,
+    duplicate: counts.get(`${hunk.path}:${hunk.hash}`)! > 1,
   }));
 }
 
@@ -98,7 +113,7 @@ export async function identifyChanges(files: FileDiffMetadata[]): Promise<Change
 export async function identifyMetadata(
   files: FileDiffMetadata[],
   head?: string,
-): Promise<ChangeIdentity[]> {
+): Promise<HunkIdentity[]> {
   const selected = files.filter((file) => {
     return Boolean(
       file.prevName ||
@@ -140,12 +155,12 @@ export async function identifyMetadata(
 /**
  * Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable.
  *
- * `start` is the block's first unified row. Deletions fill rows `start` onward and
+ * `start` is the hunk's first unified row. Deletions fill rows `start` onward and
  * additions follow them, so the additions start at `start + deletions`. Returns
- * undefined only when neither side has a visible row. I.e. a block at row 8 with
+ * undefined only when neither side has a visible row. I.e. a hunk at row 8 with
  * 2 deletions and additions ["", "x"] returns row 11.
  */
-export function firstChangeLine(
+export function firstHunkLine(
   file: FileDiffMetadata,
   content: ChangeContent,
   start: number,
@@ -186,6 +201,29 @@ export function normalizeIndentation(text: string): string {
 }
 
 /** Share the exact fingerprint input between live comparisons and stored-text migrations. */
-export function changeHashInput(deleted: string[], added: string[]): string {
+export function hunkHashInput(deleted: string[], added: string[]): string {
   return JSON.stringify([deleted.map(normalizeIndentation), added.map(normalizeIndentation)]);
+}
+
+/** Stable queue identity retains coordinates even for currently unique edits. */
+export function hunkKey(hunk: HunkIdentity): string {
+  return JSON.stringify([
+    hunk.path,
+    hunk.kind ?? "",
+    hunk.hash,
+    hunk.oldLine,
+    hunk.newLine,
+    hunk.duplicate,
+  ]);
+}
+
+/** Duplicate identities remain position-dependent even if a later revision is unique. */
+export function matchesHunk(saved: HunkIdentity, current: HunkIdentity): boolean {
+  return (
+    saved.kind === current.kind &&
+    saved.path === current.path &&
+    saved.hash === current.hash &&
+    (!(saved.duplicate || current.duplicate) ||
+      (saved.oldLine === current.oldLine && saved.newLine === current.newLine))
+  );
 }

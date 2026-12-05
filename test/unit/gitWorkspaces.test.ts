@@ -7,7 +7,7 @@ import { runCommand } from "../../server/commands";
 import { parseInput } from "../../src/patches";
 import { findOrCreateLocalReview } from "../../server/reviewStore";
 import { createApi } from "../../server/api";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import { createCaller } from "../../server/trpc/router";
 import { apiClient } from "./apiClient";
 import { stopServices, type Services } from "../../server/services";
@@ -662,7 +662,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
     const caller = createCaller(services);
     const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
-    const [identity] = await identifyChanges(parseInput(first.snapshot.patch));
+    const [identity] = await identifyHunks(parseInput(first.snapshot.patch));
     const review = { workspace: first.snapshot.workspace.id, id: first.snapshot.progressScope! };
     await caller.review.seeHunk({
       review,

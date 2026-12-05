@@ -1,4 +1,4 @@
-import type { ChangeBlock } from "../shared/changeProgress";
+import type { RenderedHunk } from "../shared/hunkIdentity";
 import type { ReviewLine } from "../shared/types";
 
 /** Restore only the explicit file URL, never a different file or comparison. */
@@ -39,7 +39,7 @@ export function saveReviewPosition(scope: string | undefined, line: ReviewLine) 
 }
 
 /**
- * Choose where a review opens: its first change that still needs review, in reading order.
+ * Choose where a review opens: its first hunk that still needs review, in reading order.
  *
  * Reviewed files, and files GitHub marks Viewed, are skipped. When the URL names a file, the review
  * stays in that file but can still resume at one of its hunks. A file whose remaining work has no
@@ -50,19 +50,19 @@ export function saveReviewPosition(scope: string | undefined, line: ReviewLine) 
 export function initialReviewStop(options: {
   /** Whether each file, in reading order, is already reviewed or Viewed. */
   reviewed: boolean[];
-  blocks: ChangeBlock[];
+  hunks: RenderedHunk[];
   /** The file the URL names, which is the only one the review may open. */
   routeFile?: number;
-  /** Whether a change still needs review; import-only changes do not. */
-  needsReview(block: ChangeBlock): boolean;
-}): { fileIndex: number; block?: ChangeBlock } | undefined {
+  /** Whether a hunk still needs review; import-only hunks do not. */
+  needsReview(hunk: RenderedHunk): boolean;
+}): { fileIndex: number; hunk?: RenderedHunk } | undefined {
   const pendingFiles = options.reviewed.map(
     (reviewed, fileIndex) =>
       (options.routeFile === undefined || fileIndex === options.routeFile) && !reviewed,
   );
-  const block = options.blocks.find(
+  const hunk = options.hunks.find(
     (entry) => pendingFiles[entry.fileIndex] && options.needsReview(entry),
   );
-  const fileIndex = block?.fileIndex ?? pendingFiles.findIndex(Boolean);
-  return fileIndex < 0 ? undefined : { fileIndex, block };
+  const fileIndex = hunk?.fileIndex ?? pendingFiles.findIndex(Boolean);
+  return fileIndex < 0 ? undefined : { fileIndex, hunk };
 }

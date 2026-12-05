@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { identifyChanges } from "../../shared/changeProgress";
+import { identifyHunks } from "../../shared/hunkIdentity";
 import type { FollowUp } from "../../shared/followUps";
 import { parseInput } from "../../src/patches";
 import { placeFollowUps } from "../../src/FollowUpList";
@@ -24,13 +24,13 @@ describe("placeFollowUps", () => {
   it("orders follow-ups by file, then line", async () => {
     // Given a thread on line 9 of b.ts and a thread on line 5 of a.ts
     const files = parseInput(patch);
-    const blocks = await identifyChanges(files);
+    const hunks = await identifyHunks(files);
     const items = [thread("t1", "b.ts", 9), thread("t2", "a.ts", 5)];
     // And a flagged hunk on line 1 of b.ts
-    items.push({ type: "hunk", head: "head", source: "pr", ...blocks[1] });
+    items.push({ type: "hunk", head: "head", source: "pr", ...hunks[1] });
 
     // When they are placed in the diff
-    const targets = placeFollowUps(items, blocks, files);
+    const targets = placeFollowUps(items, hunks, files);
 
     // Then a.ts comes first, and b.ts's hunk comes before its later thread
     expect(targets.map((target) => [target.fileIndex, target.line])).toEqual([
@@ -43,13 +43,13 @@ describe("placeFollowUps", () => {
   it("leaves out a flagged hunk that is no longer in the diff", async () => {
     // Given a flagged hunk whose text changed since it was flagged
     const files = parseInput(patch);
-    const blocks = await identifyChanges(files);
+    const hunks = await identifyHunks(files);
     const items: FollowUp[] = [
-      { type: "hunk", head: "old", source: "pr", ...blocks[0], hash: "gone" },
+      { type: "hunk", head: "old", source: "pr", ...hunks[0], hash: "gone" },
     ];
 
     // When it is placed in the diff
-    const targets = placeFollowUps(items, blocks, files);
+    const targets = placeFollowUps(items, hunks, files);
 
     // Then there is nothing to visit
     expect(targets).toEqual([]);
@@ -58,11 +58,11 @@ describe("placeFollowUps", () => {
   it("puts a thread on a file outside the diff after every file", async () => {
     // Given a thread on a file this diff does not change, and one on b.ts
     const files = parseInput(patch);
-    const blocks = await identifyChanges(files);
+    const hunks = await identifyHunks(files);
     const items = [thread("t1", "removed.ts", 1), thread("t2", "b.ts", 3)];
 
     // When they are placed in the diff
-    const targets = placeFollowUps(items, blocks, files);
+    const targets = placeFollowUps(items, hunks, files);
 
     // Then the outside thread comes last, past the final file index
     expect(targets.map((target) => target.fileIndex)).toEqual([1, 2]);

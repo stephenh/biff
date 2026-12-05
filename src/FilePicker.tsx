@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { FileViewedState } from "../shared/types";
 import { FileChangeTag } from "./FileChangeTag";
-import { changeStarts } from "./navigation";
-import { isAutoReviewedFile } from "../shared/progress";
+import { hunkStarts } from "./navigation";
+import { isAutoReviewedFile } from "../shared/hunkProgress";
 import { ModalHeader } from "./ModalHeader";
 import { ProgressRing } from "./ProgressRing";
 import { pickerShortcuts } from "./shortcutDefinitions";
@@ -37,7 +37,7 @@ export function FilePicker(props: {
         !isAutoReviewedFile(file.name) &&
         (progress
           ? progress.total > progress.reviewed
-          : props.viewedFiles?.[file.name] !== "VIEWED" && changeStarts(file).length > 0);
+          : props.viewedFiles?.[file.name] !== "VIEWED" && hunkStarts(file).length > 0);
       return { file, index, unreviewed };
     })
     .filter((entry) => words.every((word) => entry.file.name.toLowerCase().includes(word)))
@@ -196,7 +196,7 @@ function HunkProgress(props: {
   viewed: boolean;
 }) {
   const automatic = isAutoReviewedFile(props.file.name);
-  const total = props.progress?.total ?? changeStarts(props.file).length;
+  const total = props.progress?.total ?? hunkStarts(props.file).length;
   const reviewed = props.progress?.reviewed ?? (props.viewed ? total : 0);
   // Raw patches have totals but no reviewed marks, so "0 of N reviewed" would claim state Biff never saved.
   const unsaved = !props.progress && !props.viewed;

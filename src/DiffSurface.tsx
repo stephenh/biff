@@ -55,18 +55,18 @@ export function DiffSurface(props: DiffSurfaceProps) {
 }
 
 /**
- * Paint a hairline between adjacent semantic blocks without changing row heights.
+ * Paint a hairline between adjacent hunks without changing row heights.
  *
- * Native change blocks have context between them; only semantic splits produce
- * adjacent addition-only or deletion-only blocks. Source coordinates survive full-source hydration.
+ * Pierre's own change runs have context between them; only semantic splits produce
+ * adjacent addition-only or deletion-only hunks. Source coordinates survive full-source hydration.
  */
 export function semanticDividerCSS(file: FileDiffMetadata): string {
   const selectors: string[] = [];
-  for (const hunk of file.hunks) {
-    let oldLine = hunk.deletionStart;
-    let newLine = hunk.additionStart;
+  for (const section of file.hunks) {
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
     let previousSide: string | undefined;
-    for (const content of hunk.hunkContent) {
+    for (const content of section.hunkContent) {
       if (content.type === "context") {
         oldLine += content.lines;
         newLine += content.lines;

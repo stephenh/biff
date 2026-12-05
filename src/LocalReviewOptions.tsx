@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ReviewIdentity } from "../shared/progress";
+import type { ReviewIdentity } from "../shared/hunkProgress";
 import type { LocalReview } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";

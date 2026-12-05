@@ -1,6 +1,6 @@
 import type { ChangeContent, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { findImportGroups, type ImportGroup } from "../shared/importGroups";
-import { firstChangeLine } from "../shared/changeProgress";
+import { firstHunkLine } from "../shared/hunkIdentity";
 import { recordFileTiming } from "./diffMetrics";
 
 interface CachedGroups {
@@ -45,35 +45,35 @@ export function foldedImportAt(
   );
 }
 
-/** Locate business changes in source metadata, including mixed import/business edits. */
-export function firstNonImportChange(
+/** Locate the first hunk with business code, including mixed import/business edits. */
+export function firstNonImportHunk(
   file: FileDiffMetadata,
   groups: ImportGroup[],
   expanded: ReadonlySet<string>,
   fromHunk: number,
   direction: 1 | -1 = 1,
 ): { index: number; hunkIndex: number } | undefined {
-  const blocks: { start: number; content: ChangeContent }[] = [];
-  for (const hunk of file.hunks) {
-    let index = hunk.unifiedLineStart;
-    for (const content of hunk.hunkContent) {
+  const hunks: { start: number; content: ChangeContent }[] = [];
+  for (const section of file.hunks) {
+    let index = section.unifiedLineStart;
+    for (const content of section.hunkContent) {
       if (content.type === "context") index += content.lines;
       else {
-        blocks.push({ start: index, content });
+        hunks.push({ start: index, content });
         index += content.deletions + content.additions;
       }
     }
   }
   for (
     let hunkIndex = fromHunk;
-    hunkIndex >= 0 && hunkIndex < blocks.length;
+    hunkIndex >= 0 && hunkIndex < hunks.length;
     hunkIndex += direction
   ) {
-    const block = blocks[hunkIndex];
-    const index = firstChangeLine(
+    const hunk = hunks[hunkIndex];
+    const index = firstHunkLine(
       file,
-      block.content,
-      block.start,
+      hunk.content,
+      hunk.start,
       (index) => !foldedImportAt(groups, expanded, index),
     );
     if (index !== undefined) return { index, hunkIndex };

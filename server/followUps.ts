@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import type { FollowUp, ThreadFollowUp } from "../shared/followUps";
 import {
-  hunkIdentity,
+  toHunkIdentity,
   findOrCreateLogicalHunk,
   reviewHunk,
-  type LogicalHunk,
+  type LogicalHunkRow,
 } from "./logicalHunks";
 import type { Storage } from "./storage";
-import { matchesChange, type ChangeIdentity } from "../shared/progress";
+import { matchesHunk, type HunkIdentity } from "../shared/hunkIdentity";
 import type { ReviewId } from "./reviewStore";
 import {
   currentReconciliation,
@@ -29,11 +29,11 @@ export function followUps(
   const db = storage.db;
   const head = source === "local" ? "local_head" : "pr_head";
   const hunks: FollowUp[] = db
-    .query<LogicalHunk, [string]>(
+    .query<LogicalHunkRow, [string]>(
       `SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND ${head} IS NOT NULL ORDER BY rowid`,
     )
     .all(reviewId)
-    .map((row) => ({ ...hunkIdentity(row), type: "hunk", source, head: row[head]! }));
+    .map((row) => ({ ...toHunkIdentity(row), type: "hunk", source, head: row[head]! }));
   const threads = db
     .query<
       {
@@ -78,21 +78,21 @@ export function followUpHunk(
   storage: Storage,
   reviewId: ReviewId,
   source: "local" | "pr",
-  block: ChangeIdentity,
+  hunk: HunkIdentity,
   head: string,
   enabled: boolean,
 ): Promise<FollowUp[]> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const id = findOrCreateLogicalHunk(db, reviewId, block);
+      const id = findOrCreateLogicalHunk(db, reviewId, hunk);
       const column = source === "local" ? "local_head" : "pr_head";
       db.query(`UPDATE logical_hunks SET follow_up=?,${column}=? WHERE id=?`).run(
         Number(enabled),
         head,
         id,
       );
-      if (enabled) reviewHunk(db, reviewId, block, head, new Date().toISOString());
+      if (enabled) reviewHunk(db, reviewId, hunk, head, new Date().toISOString());
       // A comparison fetched before this flag must not clear it, so bump the generations.
       // Leave the reconciled heads alone: they are the last classified comparison, and
       // clearing them makes the next one count every hunk as new changes.
@@ -137,7 +137,7 @@ export function followUpThread(
 export function clearAbsentPrFollowUps(
   storage: Storage,
   reviewId: ReviewId,
-  blocks: ChangeIdentity[],
+  hunks: HunkIdentity[],
   token: HunkReconciliation,
 ): Promise<boolean> {
   return storage.serialize("review", async () =>
@@ -145,12 +145,12 @@ export function clearAbsentPrFollowUps(
       const db = storage.db;
       if (!currentReconciliation(storage, reviewId, "pr", token)) return false;
       const flagged = db
-        .query<LogicalHunk, [string]>(
+        .query<LogicalHunkRow, [string]>(
           "SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND pr_head IS NOT NULL",
         )
         .all(reviewId);
       for (const row of flagged) {
-        if (blocks.some((block) => matchesChange(hunkIdentity(row), block))) continue;
+        if (hunks.some((hunk) => matchesHunk(toHunkIdentity(row), hunk))) continue;
         db.query(
           "UPDATE logical_hunks SET pr_head=NULL,follow_up=CASE WHEN local_head IS NULL THEN 0 ELSE 1 END WHERE id=?",
         ).run(row.id);

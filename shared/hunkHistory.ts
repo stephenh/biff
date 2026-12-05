@@ -1,15 +1,15 @@
 import { hunkLineCounts, type HunkText } from "./hunkText";
-import type { ChangeIdentity } from "./progress";
+import type { HunkIdentity } from "./hunkIdentity";
 
-export interface HunkComparison {
+export interface Comparison {
   head: string;
   base: string;
 }
-export interface SeenHunk extends ChangeIdentity {
+export interface SeenHunk extends HunkIdentity {
   seenAt: string;
   present: boolean;
 }
-export interface SeenHunks extends HunkComparison {
+export interface SeenHunks extends Comparison {
   hunks: SeenHunk[];
 }
 
