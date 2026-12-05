@@ -41,7 +41,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 Found while documenting dense code. Each one needs a failing test before a fix.
 
-- **Next from a file with no change blocks:** `nextUnreviewed` in `src/Viewer.tsx:649-655` finds no current block (`current` is -1) on a file without text changes, such as a mode-only file. Next then starts at the first block of the whole review, even in an earlier file, and Previous finds nothing. Decide whether Next should continue after the current file.
 - **Zero-context hunks split import groups:** in `findImportGroups` (`shared/importGroups.ts:73` and `:118`), a hunk with no lines on one side, such as `@@ -5,0 +6,2 @@` from `-U0`, names the line before. That leaves `previousOldEnd` one line short, so the old and new gaps differ and the unchanged gap rows are never added. Full source could have joined the import group across the gap.
 - **Flagging from a stale view:** `followUpHunk` (`server/followUps.ts:86`) sets the hunk's `pr_head` to the head the reader saw. If the PR has moved on since then, that head is older than `pr_reconciled_head`. A flagged hunk missing from the latest diff then stays listed until the next push's comparison clears it. A flagged hunk still present drops out of the next comparison's previous units, so that push can count it as new.
 - **Merging reviews replaces the local draft:** `mergeReviews` (`server/reviewStore.ts:459`) copies the PR review's draft over the local review's draft when both have one. Decide which draft should win, or keep both.

@@ -37,6 +37,45 @@ export function nextHunk(
 }
 
 /**
+ * Order the change blocks that next/previous unreviewed navigation tries, nearest first.
+ *
+ * Blocks are compared with the cursor's position in review order: file index, then
+ * block index. The cursor doesn't need to be on a block, so a file without change
+ * blocks (such as a mode-only change) still counts from its place in the file order.
+ * Navigation wraps: after the nearest blocks in the chosen direction, it continues from
+ * the other end of the review, so unreviewed work anywhere is reachable.
+ *
+ * After a completion (`completed` is true, going forward), this file's earlier blocks
+ * are tried before later files, so finishing a block doesn't strand earlier work.
+ *
+ * I.e. on file 8 with blocks in files 2 and 10, forward tries file 10 then file 2, and
+ * backward tries file 2 then file 10. With blocks A1 A2 A3 B1, completing A2 tries A3,
+ * A1, then B1.
+ */
+export function unreviewedCandidates<T extends { fileIndex: number; hunkIndex: number }>(
+  blocks: readonly T[],
+  position: { fileIndex: number; hunkIndex: number },
+  direction: 1 | -1,
+  completed = false,
+): T[] {
+  // `blocks` is in review order, so filtering keeps that order.
+  const after = blocks.filter((block) => compareToPosition(block, position) > 0);
+  const before = blocks.filter((block) => compareToPosition(block, position) < 0);
+  // Backward: the nearest earlier block first, then wrap to the end of the review.
+  if (direction === -1) return [...before.reverse(), ...after.reverse()];
+  // Forward: the next block first, then wrap to the start of the review.
+  if (!completed) return [...after, ...before];
+  // After a completion: the rest of this file, this file's earlier blocks, later files,
+  // then wrap to earlier files.
+  return [
+    ...after.filter((block) => block.fileIndex === position.fileIndex),
+    ...before.filter((block) => block.fileIndex === position.fileIndex),
+    ...after.filter((block) => block.fileIndex !== position.fileIndex),
+    ...before.filter((block) => block.fileIndex !== position.fileIndex),
+  ];
+}
+
+/**
  * Locate each change block's first non-blank new line, or deletion for removal-only blocks.
  *
  * Git can put several edits inside one @@ hunk. Context separates navigation stops.
@@ -250,4 +289,16 @@ export function lineText(file: FileDiffMetadata, location: ReviewLine): string |
       (old ? hunk.deletionStart : hunk.additionStart);
   }
   return lines[index]?.replace(/\r?\n$/, "");
+}
+
+/**
+ * Compare a block with a review position: negative before it, 0 on it, positive after it.
+ *
+ * I.e. block 3 of file 2 is after file 2, block 1, and before file 4, block 0.
+ */
+function compareToPosition(
+  block: { fileIndex: number; hunkIndex: number },
+  position: { fileIndex: number; hunkIndex: number },
+): number {
+  return block.fileIndex - position.fileIndex || block.hunkIndex - position.hunkIndex;
 }

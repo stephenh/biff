@@ -35,6 +35,7 @@ import {
   lineLocation,
   lineText,
   nextHunk,
+  unreviewedCandidates,
   type CodeLocation,
   type HunkPosition,
 } from "./navigation";
@@ -633,38 +634,20 @@ export function Viewer(props: ViewerProps) {
   /**
    * Navigate pending blocks, finishing the completed file before moving to later files.
    *
-   * Explicit next/previous navigation stays directional and does not wrap.
+   * Next/previous navigation wraps around the review, so unreviewed work anywhere is reachable.
    *
-   * `progress.blocks` is in review order: by file, then by row. Completing a block
-   * passes it in `exclude`, which also turns on the reorder below. I.e. with blocks
+   * `progress.blocks` is in review order: by file, then by row. Completing a block passes it
+   * in `exclude`, which also turns on the reorder in `unreviewedCandidates`. I.e. with blocks
    * A1 A2 A3 B1 in files A and B, completing A2 tries A3, then A1, then B1.
    */
   function nextUnreviewed(direction: 1 | -1, exclude: ChangeBlock[] = []) {
-    // The cursor's block in review order, or -1 when the cursor is on no block,
-    // such as a file without text changes.
-    const current = progress.blocks.findIndex(
-      (block) => block.fileIndex === index && block.hunkIndex === position.hunkIndex,
+    // Count from the cursor's place in the file order, even on a file without blocks.
+    const candidates = unreviewedCandidates(
+      progress.blocks,
+      { fileIndex: index, hunkIndex: position.hunkIndex },
+      direction,
+      exclude.length > 0,
     );
-    // Forward: every block after the cursor. With `current` -1, slice(0) is the
-    // whole review, so Next starts at the first block.
-    // Backward: every block before the cursor, nearest first. The max turns -1
-    // into slice(0, 0), so Previous from no block finds nothing.
-    const following =
-      direction === 1
-        ? progress.blocks.slice(current + 1)
-        : progress.blocks.slice(0, Math.max(0, current)).reverse();
-    // A completed hunk must not strand earlier pending work in this file.
-    // After a completion, try the rest of this file, then this file's earlier blocks,
-    // then later files. Completion needs a current block, so `current` is at least 0.
-    // Plain navigation keeps strict direction.
-    const candidates =
-      exclude.length && direction === 1
-        ? [
-            ...following.filter((block) => block.fileIndex === index),
-            ...progress.blocks.slice(0, current).filter((block) => block.fileIndex === index),
-            ...following.filter((block) => block.fileIndex !== index),
-          ]
-        : following;
     for (const block of candidates) {
       // Skip blocks just completed, already reviewed, or made only of imports.
       if (exclude.includes(block) || progress.reviewed(block)) continue;
