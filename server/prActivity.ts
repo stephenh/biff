@@ -275,19 +275,19 @@ export class PrActivity {
       )
       .get(pr);
     if (row?.head_sha == null) return;
-    const approvers = this.db
-      .query<{ login: string }, [string]>(
-        "SELECT login FROM pr_approvers WHERE pr_id=? ORDER BY login",
-      )
-      .all(pr)
-      .map((entry) => entry.login);
-    // Comments retain an earlier decision; a later approval or dismissal replaces requested changes.
-    const changeRequesters = this.db
-      .query<{ login: string }, [string]>(`SELECT login FROM (
+    // Each reviewer's latest decision. Comments keep an earlier decision, and a later approval or
+    // dismissal replaces it. I.e. alice approved, then commented: alice is still an approver.
+    const decisions = this.db
+      .query<{ login: string; state: string }, [string]>(`SELECT login,state FROM (
       SELECT login,state,ROW_NUMBER() OVER (PARTITION BY lower(login) ORDER BY submitted_at DESC,github_id DESC) AS latest
       FROM pr_reviews WHERE pr_id=? AND state IN ('APPROVED','CHANGES_REQUESTED','DISMISSED') AND remote_deleted_at IS NULL
-    ) WHERE latest=1 AND state='CHANGES_REQUESTED' ORDER BY login`)
-      .all(pr)
+    ) WHERE latest=1 ORDER BY login`)
+      .all(pr);
+    const approvers = decisions
+      .filter((entry) => entry.state === "APPROVED")
+      .map((entry) => entry.login);
+    const changeRequesters = decisions
+      .filter((entry) => entry.state === "CHANGES_REQUESTED")
       .map((entry) => entry.login);
     return {
       head: row.head_sha,
@@ -323,21 +323,6 @@ export class PrActivity {
           snapshot.checks,
           pr,
         );
-      const approvers = new Set((snapshot.approvers ?? []).map((login) => login.toLowerCase()));
-      for (const login of snapshot.approvers ?? [])
-        this.db
-          .query(
-            "INSERT INTO pr_approvers (pr_id,login) VALUES (?,?) ON CONFLICT(pr_id,login) DO UPDATE SET login=excluded.login",
-          )
-          .run(pr, login);
-      for (const row of this.db
-        .query<{ id: number; login: string }, [string]>(
-          "SELECT id,login FROM pr_approvers WHERE pr_id=?",
-        )
-        .all(pr)) {
-        if (!approvers.has(row.login.toLowerCase()))
-          this.db.query("DELETE FROM pr_approvers WHERE id=?").run(row.id);
-      }
       // A conversation import guards Biff's own rows with their stamps, whatever the version.
       let complete = fresh;
       const startedAt = snapshot.startedAt ?? Date.now();

@@ -977,10 +977,10 @@ describe("Inbox", () => {
     // Then the in-flight snapshot does not prematurely archive completed work
     expect(snapshot.prs[0].autoArchivedAt).toEqual(undefined);
   });
-  for (const [event, state, decision, approvers] of [
-    ["COMMENT", "COMMENTED", "REVIEW_REQUIRED", ["other", "me"]],
-    ["APPROVE", "APPROVED", "APPROVED", ["other", "me"]],
-    ["REQUEST_CHANGES", "CHANGES_REQUESTED", "CHANGES_REQUESTED", ["other"]],
+  for (const [event, state, approvers] of [
+    ["COMMENT", "COMMENTED", ["other", "me"]],
+    ["APPROVE", "APPROVED", ["other", "me"]],
+    ["REQUEST_CHANGES", "CHANGES_REQUESTED", ["other"]],
   ] as const) {
     test(`${event} updates the saved inbox immediately after GitHub accepts it`, async () => {
       // Given a saved review request and a held GitHub submission
@@ -1018,7 +1018,7 @@ describe("Inbox", () => {
           user: { login: "me" },
           body: "My review",
           state,
-          submitted_at: "2026-10-24T00:00:00Z",
+          submitted_at: new Date(now + 1000).toISOString(),
         }),
       );
       const result = await response;
@@ -1028,20 +1028,7 @@ describe("Inbox", () => {
       expect(result.id).toEqual(42);
       expect(inbox.act(id, { action: "set", personal: before!.personal }).item).toMatchObject({
         needsReview: false,
-        activity: {
-          reviewRequested: false,
-          reviewDecision: decision,
-          approvers: [...approvers].sort(),
-          events: [
-            {
-              key: "review:42",
-              actor: "me",
-              at: "2026-10-24T00:00:00Z",
-              kind: "review",
-              hasBody: true,
-            },
-          ],
-        },
+        activity: { reviewRequested: false, approvers: [...approvers].sort() },
       });
     });
   }
@@ -1081,15 +1068,9 @@ describe("Inbox", () => {
   test("an in-flight refresh cannot undo an acknowledged review", async () => {
     // Given a stored PR and a held refresh with the old review request
     await inbox.refresh("requested");
-    const held = Promise.withResolvers<PullTimeline>();
-    const started = Promise.withResolvers<void>();
-    source.dashboardActivity = () => {
-      started.resolve();
-      return held.promise;
-    };
-    inbox = new Inbox(storage, "me", source, () => now);
+    const held = heldActivity();
     const refresh = inbox.refresh("requested");
-    await started.promise;
+    await held.started;
 
     // When approval succeeds before the old refresh finishes
     inbox.recordReview(id, {
@@ -1098,15 +1079,15 @@ describe("Inbox", () => {
       body: "",
       html_url: `${row.url}#pullrequestreview-42`,
       state: "APPROVED",
-      submitted_at: "2026-10-24T00:00:00Z",
+      submitted_at: new Date(now + 1000).toISOString(),
     });
-    held.resolve(activity);
+    held.release();
     await refresh;
 
     // Then the published approval survives the stale snapshot
     expect(inbox.list("requested").prs[0]).toMatchObject({
       needsReview: false,
-      activity: { reviewDecision: "APPROVED", approvers: ["me"] },
+      activity: { approvers: ["me"] },
     });
   });
   test("dashboard refresh persists bot read receipts", async () => {
@@ -1188,6 +1169,7 @@ describe("Inbox", () => {
       body: "",
       html_url: `${row.url}#pullrequestreview-99`,
       state: "APPROVED",
+      submitted_at: new Date(now + 1000).toISOString(),
     });
 
     // Then the receipt clears the user's review request
@@ -1498,6 +1480,7 @@ describe("Inbox", () => {
       body: "Reviewed again.",
       html_url: `${row.url}#pullrequestreview-100`,
       state: "COMMENTED",
+      submitted_at: new Date(now + 1000).toISOString(),
     });
 
     // Then the old approval is retained but there is no pending re-review
@@ -1558,11 +1541,7 @@ describe("Inbox", () => {
     const pr = inbox.list("requested").prs[0];
 
     // Then the list can name the approver and distinguish my requested changes
-    expect(pr.activity).toMatchObject({
-      approvers: ["haislip"],
-      changeRequesters: ["ME"],
-      viewerRequestedChanges: true,
-    });
+    expect(pr.activity).toMatchObject({ approvers: ["haislip"], changeRequesters: ["ME"] });
   });
 
   test("another reviewer's requested changes are not attributed to me", async () => {

@@ -59,6 +59,7 @@ describe("migrations", () => {
       { version: 42 },
       { version: 43 },
       { version: 44 },
+      { version: 45 },
     ]);
   });
 
@@ -143,6 +144,7 @@ describe("migrations", () => {
       { version: 42 },
       { version: 43 },
       { version: 44 },
+      { version: 45 },
       { version: 999 },
     ]);
   });
@@ -596,6 +598,25 @@ describe("migrations", () => {
     // Then the archive keeps that refresh as its time
     expect(storage.db.query("SELECT archived_at_ms FROM pr_user_state").get()).toEqual({
       archived_at_ms: 500,
+    });
+  });
+
+  test("the approver upgrade rereads a conversation missing an approver's approval", () => {
+    // Given a database from before derived approvers
+    storage.db.exec(`CREATE TABLE pr_approvers (
+        id INTEGER PRIMARY KEY, pr_id TEXT NOT NULL REFERENCES prs(id) ON DELETE CASCADE,
+        login TEXT NOT NULL COLLATE NOCASE, UNIQUE(pr_id,login));
+      DELETE FROM schema_migrations WHERE version=45;`);
+    // And a PR imported at 'today' whose approver has no saved approval
+    storage.db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
+      INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
+        VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
+      INSERT INTO pr_approvers (pr_id,login) VALUES ('example/repo/1','alice');`);
+    // When the approver migration runs
+    migrate(storage.db);
+    // Then the next inbox refresh reads the PR's whole conversation again
+    expect(storage.db.query("SELECT activity_updated FROM prs").get()).toEqual({
+      activity_updated: null,
     });
   });
 });

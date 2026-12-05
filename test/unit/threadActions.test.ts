@@ -46,7 +46,6 @@ describe("threadActions", () => {
                   headRefOid: "a".repeat(40),
                   reviewDecision: "REVIEW_REQUIRED",
                   reviewRequests: { nodes: [] },
-                  latestOpinionatedReviews: { nodes: [] },
                   commits: { nodes: [] },
                 },
               },

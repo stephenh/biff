@@ -272,7 +272,28 @@ describe("PrActivity", () => {
     // Then its former author is not listed as currently requesting changes
     expect(activities.get(pr, "me")?.changeRequesters).toEqual([]);
   });
+
+  test("approvers are reviewers whose latest decision approved, ignoring later comments", () => {
+    // Given alice approved and then only commented
+    activities.save(pr, { ...status, events: [], reuseDiscussion: true });
+    activities.review(pr, review(1, "alice", "APPROVED", "2026-10-27T01:00:00Z"));
+    activities.review(pr, review(2, "alice", "COMMENTED", "2026-10-27T02:00:00Z"));
+    // And bob approved and then requested changes
+    activities.review(pr, review(3, "bob", "APPROVED", "2026-10-27T01:00:00Z"));
+    activities.review(pr, review(4, "bob", "CHANGES_REQUESTED", "2026-10-27T02:00:00Z"));
+
+    // When the PR's status is read
+    const approvers = activities.get(pr, "me")?.approvers;
+
+    // Then only alice approves
+    expect(approvers).toEqual(["alice"]);
+  });
 });
+
+/** A submitted review by `login` with the given decision. */
+function review(id: number, login: string, state: string, submittedAt: string): DiscussionComment {
+  return { ...comment(id, "Review"), user: { login }, state, submitted_at: submittedAt };
+}
 
 /** Supply a GitHub comment without depending on network access. */
 function comment(id: number, body: string): DiscussionComment {
