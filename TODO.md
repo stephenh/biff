@@ -11,7 +11,7 @@ Keep each change feature-sized. Preserve immutable snapshots, review identity, d
 - [x] Move progress saves to shared optimistic queues with immediate navigation, per-file ordering, independent other-file saves, rollback, and retained Retry across SPA navigation.
 - [x] Share completion policy and move fingerprint/import classification out of `src/` for backend callers.
 
-The wider tickets remain open: F1 still includes follow-ups; B2 still includes the broad registry lock; F3/F4 still cover canonical cross-route queues and unified resource freshness. Progress accepts client-calculated hunk identities; server-side diff reconstruction and review-version records are not required.
+The wider tickets remain open: B2 still includes the broad registry lock; F4 still covers unified resource freshness. The shared optimistic queues mentioned above were later replaced by plain optimistic mutations (see F1–F3). Progress accepts client-calculated hunk identities; server-side diff reconstruction and review-version records are not required.
 
 ## Recommended sequence
 
@@ -129,25 +129,19 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 
 ### F1 — Optimistic progress and follow-ups
 
-- [ ] Replace `useChangeProgress` and `useFollowUps` component-local write machinery with shared keyed intent queues.
-- **Remaining evidence:** Progress now previews and saves in shared queues, including real mutation retries. Follow-up saves still drop input while `writing.current` and wait before advancing.
-- **Change:** Preview coupled flag/completion effects immediately, navigate immediately, preserve latest intent per entity, and keep failures/retry after route or modal changes. A retry must replay the failed command, not merely reload state.
-- **Done when:** Held writes do not block navigation or other entities. Rapid reversal, cross-file actions, route changes, server rejection, and real Retry are browser-tested. Undo uses the acknowledged state and cannot overwrite newer intent.
-- **Dependency:** C3's authoritative contract; use current optimistic primitives rather than building another queue.
+- [x] Progress, seen hunks, and follow-ups send plain optimistic mutations through `useResource().mutate` (#34).
+- **Outcome:** Each change shows immediately and navigation never waits. A failure reloads the server's state and stays in Activity with Retry. The browser no longer orders or coalesces writes; see AGENTS.md.
 
 ### F2 — Finish local/session/comment mutation adoption
 
-- [ ] Audit and migrate foreground reversible mutations in `ThreadResolution`, `LocalThreadDialog`, `WorkspaceCollaboration`, and comment edit/delete surfaces.
-- **Change:** Use shared save feedback and stable domain scopes. For append operations, use unique non-coalesced submissions only after C5 makes retries safe. Preserve appropriate destructive confirmation and honest publication status. Review submission may retain an explicit foreground interaction if that is the chosen product behavior; it still needs recovery.
-- **Done when:** Closing a surface does not lose reversible pending intent or failure feedback, reopening preserves drafts, later drafts survive earlier acknowledgements, and every Retry has defined semantics.
+- [x] Thread resolution, re-anchoring, review drafts, comment and review publication, and the remaining composers no longer use the keyed queues or `useSaveFeedback`.
+- **Outcome:** Reversible changes (resolution, re-anchoring, forgetting a working copy) are optimistic mutations on their owning resource. Composers that must stay open until the server answers, such as editing a comment or saving a local reply, keep their text and report through `backgroundWrite`, whose Retry resends the failed write. Publication keeps its submission IDs and `commentPublications`. The review draft sends one save at a time because the server checks its version.
+- **Remaining:** Local comment creation, local replies, and session messages still lack submission IDs (C5), so Retry after a lost response can post twice, as before.
 
 ### F3 — Canonical queue identity and typed thread intents
 
-- [ ] Replace endpoint-derived identity and serialized command strings with canonical entity keys and typed intents.
-- **Completed slice:** `useThreadResolutions` is gone. Each thread's owner (conversation, local discussion, or agent session) saves its resolution with a plain optimistic mutation, so there is no command preview separate from the acknowledged value. The browser no longer orders a thread's resolution writes.
-- **Remaining evidence:** Local/PR/session views still use different aliases for shared entities, and thread command previews are separate from acknowledged resolution values.
-- **Change:** Distinguish value setters from commands in the save abstraction only where needed. Keep acknowledged entity state separate from pending command preview. Resolve local/published/session aliases consistently.
-- **Done when:** Two mounted surfaces for one thread share pending state, ordering, and Retry. Acknowledgement after the originating component unmounts reaches the active resource; an older failed resolve cannot undo an acknowledged reopen.
+- [x] Removed rather than unified: there are no browser queues left to share.
+- **Outcome:** `useThreadResolutions` is gone. Each thread's owner (conversation, local discussion, or agent session) saves its resolution, so there is no command preview separate from the acknowledged value. Two surfaces for one thread agree because they read the same resource; linked views under different aliases converge on their next read (F4).
 
 ### F4 — One resource freshness/reconciliation convention
 
@@ -190,7 +184,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### Q3 — Background job visibility and bounded in-memory registries
 
 - [ ] Add operation/entity context to logs and bound long-lived in-memory registries where safe.
-- **Evidence:** Viewed polling and multiple promise maps own detached work; `BackgroundSaveRegistry.clearSaved` clears receipts but completed submissions/queues can remain retained. `index.ts` exposes only basic health.
+- **Evidence:** Viewed polling and multiple promise maps own detached work; `writeReceipts.clearSaved` clears saved receipts, and a failed receipt keeps its Retry closure until a retry succeeds. `index.ts` exposes only basic health.
 - **Change:** Provide inspectable sync state/last attempt and useful errors without adding a generic jobs dashboard. Release settled registry entries only after active consumers and retries no longer need them. Add bounded job concurrency/backoff as needed by C4.
 - **Done when:** A failed worker can be diagnosed without opening a specific screen, a long browser session does not retain unlimited completed submission closures, and failures remain retryable after cleanup.
 

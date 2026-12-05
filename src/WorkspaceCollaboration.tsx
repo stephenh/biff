@@ -15,7 +15,6 @@ import { CommentFrame } from "./CommentFrame";
 import { CommentMessages } from "./CommentMessages";
 import { useActivity } from "./activity";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
 import { subscribeAgentReview } from "./resourceEvents";
 import { backgroundWrite } from "./backgroundWrite";
 import { trpc } from "./trpc";
@@ -207,16 +206,9 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
             }),
           );
       }}
-      onResolve={async () => {
-        if (thread)
-          await accept(
-            trpc.agentReview.resolve.mutate({
-              id: props.id,
-              threadId: thread.id,
-              resolved: !thread.resolved,
-              keys: thread.messages.map((message) => `local:${message.id}`),
-            }),
-          );
+      onResolve={() => {
+        const target = reads.threads.find((entry) => entry.id === thread?.id);
+        if (target) resolveThread(target, !target.resolved);
       }}
       reads={reads}
       onEdit={(messageId, body) => changeMessage(thread?.id, messageId, body)}
@@ -334,7 +326,8 @@ function LocalCommentDialog(props: {
   finished: boolean;
   onClose(): void;
   onPost(body: string): Promise<void>;
-  onResolve(): Promise<void>;
+  /** Resolve or reopen the thread in the background. */
+  onResolve(): void;
   onEdit(messageId: string, body: string): Promise<void>;
   onDelete(messageId: string): Promise<void>;
 }) {
@@ -348,22 +341,23 @@ function LocalCommentDialog(props: {
     }
   });
   const [draftError, setDraftError] = useState("");
-  const lastResolve = useRef(false);
-  const { busy, setBusy, setError } = useSaveFeedback(
-    key,
-    `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
-    () => void save(lastResolve.current),
-  );
-  /** Keep text in place on write failures so the user can retry. */
-  async function save(resolve = false) {
+  const [busy, setBusy] = useState(false);
+
+  /** Keep text in place on write failures so the user can retry from Activity. */
+  function save() {
     const thread = props.reads.threads.find((entry) => entry.id === props.thread?.id);
-    lastResolve.current = resolve;
-    setBusy(true);
-    setError("");
-    try {
-      if (resolve) await props.onResolve();
-      else {
-        await props.onPost(body);
+    const text = body;
+    backgroundWrite({
+      id: key,
+      scope: key,
+      label: `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
+      send: async () => {
+        setBusy(true);
+        try {
+          await props.onPost(text);
+        } finally {
+          setBusy(false);
+        }
         // Keep receipts separate from the reply so a receipt retry cannot post it twice.
         if (thread) props.reads.markRead(thread);
         setBody("");
@@ -373,13 +367,9 @@ function LocalCommentDialog(props: {
           /* Posting already succeeded. */
         }
         props.selection.onSubmitted?.();
-      }
-      props.onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save comment");
-    } finally {
-      setBusy(false);
-    }
+        props.onClose();
+      },
+    });
   }
 
   return (
@@ -471,12 +461,17 @@ function LocalCommentDialog(props: {
               <button
                 className="primary"
                 disabled={busy || !body.trim() || (!props.thread && props.outdated)}
-                onClick={() => void save()}
+                onClick={save}
               >
                 Save locally
               </button>
               {props.thread && !props.selection.embedded && (
-                <button disabled={busy} onClick={() => void save(true)}>
+                <button
+                  onClick={() => {
+                    props.onResolve();
+                    props.onClose();
+                  }}
+                >
                   {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
                 </button>
               )}

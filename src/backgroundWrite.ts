@@ -1,5 +1,3 @@
-import { backgroundSaves } from "./optimisticSave";
-
 /** One write a feature sends without making the reader wait for it. */
 export interface BackgroundWrite {
   /**
@@ -30,13 +28,13 @@ export function backgroundWrite(write: BackgroundWrite): void {
   /** Each attempt replaces this write's one Activity entry. */
   async function attempt() {
     const entry = { id, scope: write.scope, label: write.label, retry: () => void attempt() };
-    backgroundSaves.update({ ...entry, status: "saving" });
+    writeReceipts.update({ ...entry, status: "saving" });
     try {
       await write.send();
-      backgroundSaves.update({ ...entry, status: "saved", savedAt: Date.now() });
+      writeReceipts.update({ ...entry, status: "saved", savedAt: Date.now() });
     } catch (cause) {
       write.failed?.();
-      backgroundSaves.update({
+      writeReceipts.update({
         ...entry,
         status: "error",
         error: cause instanceof Error ? cause.message : String(cause),
@@ -44,3 +42,66 @@ export function backgroundWrite(write: BackgroundWrite): void {
     }
   }
 }
+
+/** One write's entry in Activity. */
+export interface WriteReceipt {
+  id: string;
+  scope: string;
+  label: string;
+  status: "saving" | "saved" | "error";
+  error?: string;
+  savedAt?: number;
+  retry(): void;
+}
+
+/** Keep write receipts alive across modal dismissal and SPA navigation. */
+class WriteReceipts {
+  private receipts = new Map<string, WriteReceipt>();
+  private listeners = new Set<() => void>();
+  private snapshot: WriteReceipt[] = [];
+
+  /** Subscribe without tying background work to the view that started it. */
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** React requires a stable snapshot until a receipt changes. */
+  getSnapshot() {
+    return this.snapshot;
+  }
+
+  /** Replace only this entity's receipt; other saves and failures remain visible. */
+  update(receipt: WriteReceipt) {
+    this.receipts.set(receipt.id, receipt);
+    this.notify();
+  }
+
+  /** Retire a failed append only when a later acknowledged operation fulfilled that exact intent. */
+  acknowledgeFailed(id: string) {
+    const receipt = this.receipts.get(id);
+    if (receipt?.status !== "error") return;
+    this.update({ ...receipt, status: "saved", error: undefined, savedAt: Date.now() });
+  }
+
+  /** Successful feedback expires; errors remain until a new attempt succeeds. */
+  clearSaved(before: number) {
+    for (const receipt of this.receipts.values()) {
+      if (receipt.status === "saved" && receipt.savedAt! <= before)
+        this.receipts.delete(receipt.id);
+    }
+    if (this.receipts.size === this.snapshot.length) return;
+    this.notify();
+  }
+
+  /** Publish a stable snapshot when receipts change. */
+  private notify() {
+    this.snapshot = [...this.receipts.values()];
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+/** Every background write's receipt, for Activity and the unsaved-work warning. */
+export const writeReceipts = new WriteReceipts();

@@ -58,7 +58,6 @@ import { paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { useFollowUps } from "./useFollowUps";
 import { followUpKey, type FollowUp } from "../shared/followUps";
 import { fileReviewed, isAutoReviewedFile, matchesChange } from "../shared/progress";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityScope, ActivityStatus } from "./ActivityStatus";
 import { ReviewProgress, ReviewProgressTarget } from "./ReviewProgress";
 import { FileComments } from "./FileComments";
@@ -2122,8 +2121,8 @@ export function Viewer(props: ViewerProps) {
               retry={progress.retry}
             />
           )}
-          {props.review && <BackgroundSaveStatus scope={progress.scope} />}
-          {props.historical && <BackgroundSaveStatus scope={history.scope} />}
+          {props.review && <ActivityScope scope={progress.scope} />}
+          {props.historical && <ActivityScope scope={history.scope} />}
           <ActivityScope scope={followUps.scope} />
           {followUpsOpen && (
             <aside

@@ -13,8 +13,7 @@ import { authorShortcuts, inboxShortcuts } from "./shortcutDefinitions";
 import { UnreadThreadBadge } from "./UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
 import { backgroundWrite } from "./backgroundWrite";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
-import { ActivityStatus } from "./ActivityStatus";
+import { ActivityStatus, ActivityScope } from "./ActivityStatus";
 import { PullRequestStatusIndicators, reviewLabel } from "./PullRequestStatusIndicators";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { trpc } from "./trpc";
@@ -484,7 +483,7 @@ function InboxView() {
           ))}
         </nav>
       )}
-      <BackgroundSaveStatus scope={inboxSaveScope} />
+      <ActivityScope scope={inboxSaveScope} />
       {undo && (
         <div key={undo.token} className="inbox-notice" role="status">
           {undo.label}{" "}

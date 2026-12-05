@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link } from "wouter";
 import type { WorkingCopy } from "../shared/types";
 import { useResource } from "./api";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
+import { backgroundWrite } from "./backgroundWrite";
 import { trpc } from "./trpc";
 
 /** Persistent entry points to stable local repository directories. */
@@ -14,25 +14,38 @@ export function WorkingCopies() {
     load: () => trpc.workspaces.list.query(),
   });
   const [path, setPath] = useState("");
-  const lastAction = useRef<() => void>(() => {});
+  const [busy, setBusy] = useState(false);
   const scope = "working-copies:update";
-  const { busy, setBusy, setError } = useSaveFeedback(scope, "Update working copies", () =>
-    lastAction.current(),
-  );
 
-  async function add(discover: boolean) {
-    lastAction.current = () => void add(discover);
-    setBusy(true);
-    setError("");
-    try {
-      await (discover ? trpc.workspaces.discover : trpc.workspaces.add).mutate({ path });
-      setPath("");
-      resource.refresh();
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  /** Keep the path in the form until the server registers it; Activity retries a failure. */
+  function add(discover: boolean) {
+    const requested = path;
+    backgroundWrite({
+      id: scope,
+      scope,
+      label: "Update working copies",
+      send: async () => {
+        setBusy(true);
+        try {
+          await (discover ? trpc.workspaces.discover : trpc.workspaces.add).mutate({
+            path: requested,
+          });
+          setPath("");
+          resource.refresh();
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  }
+
+  /** Remove the card now; a failure reloads the list, which shows it again. */
+  function forget(entry: WorkingCopy) {
+    resource.mutate(
+      `Forget working copy · ${entry.path}`,
+      (current) => current?.filter((item) => item.id !== entry.id),
+      () => trpc.workspaces.remove.mutate({ id: entry.id }),
+    );
   }
 
   return (
@@ -48,7 +61,7 @@ export function WorkingCopies() {
         className="register-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void add(false);
+          add(false);
         }}
       >
         <input
@@ -60,7 +73,7 @@ export function WorkingCopies() {
         <button className="primary" disabled={busy || !path.trim()}>
           Add working copy
         </button>
-        <button type="button" disabled={busy || !path.trim()} onClick={() => void add(true)}>
+        <button type="button" disabled={busy || !path.trim()} onClick={() => add(true)}>
           Discover in folder
         </button>
       </form>
@@ -76,7 +89,7 @@ export function WorkingCopies() {
       )}
       <div className="workspace-grid">
         {resource.data?.map((entry) => (
-          <WorkingCopyCard key={entry.id} entry={entry} onChanged={resource.refresh} />
+          <WorkingCopyCard key={entry.id} entry={entry} onForget={() => forget(entry)} />
         ))}
       </div>
       {resource.data?.length === 0 && (
@@ -86,28 +99,9 @@ export function WorkingCopies() {
   );
 }
 
-/** Each forgotten repository retains its own failure and retry across navigation. */
-function WorkingCopyCard(props: { entry: WorkingCopy; onChanged(): void }) {
+/** One registered repository and its entry points. */
+function WorkingCopyCard(props: { entry: WorkingCopy; onForget(): void }) {
   const entry = props.entry;
-  const scope = `forget-workspace:${entry.id}`;
-  const { busy, setBusy, setError } = useSaveFeedback(
-    scope,
-    `Forget working copy · ${entry.path}`,
-    () => void remove(),
-  );
-
-  /** Keep the repository visible until removal is acknowledged. */
-  async function remove() {
-    setBusy(true);
-    try {
-      await trpc.workspaces.remove.mutate({ id: entry.id });
-      props.onChanged();
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <article className="workspace-card">
@@ -115,10 +109,9 @@ function WorkingCopyCard(props: { entry: WorkingCopy; onChanged(): void }) {
         {entry.name}
       </Link>
       <p className="muted">{entry.path}</p>
-      <ActivityScope scope={scope} />
       <div className="card-actions">
         <Link href={`/workspaces/${entry.id}`}>All changes</Link>
-        <button className="text-button" disabled={busy} onClick={() => void remove()}>
+        <button className="text-button" onClick={props.onForget}>
           Forget
         </button>
       </div>

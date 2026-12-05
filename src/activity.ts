@@ -17,7 +17,7 @@ export interface ActivityState {
   retry?: () => void;
 }
 
-/** Read activity is ephemeral; durable writes continue to belong to backgroundSaves. */
+/** Read activity is ephemeral; durable writes belong to `writeReceipts` in backgroundWrite.ts. */
 class ActivityRegistry {
   private entries = new Map<string, Activity>();
   private bindings = new Map<symbol, { scope: string; element: HTMLElement }>();

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Markdown } from "./Markdown";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
+import { backgroundWrite } from "./backgroundWrite";
 
 /** Keep failed edits in the composer; remove a comment only after its save succeeds. */
 export function EditableComment(props: {
@@ -14,28 +14,27 @@ export function EditableComment(props: {
 }) {
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(props.body);
-  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const scope = `comment-edit:${props.scope}`;
-  const { busy, setBusy, setError } = useSaveFeedback(
-    scope,
-    removing ? "Delete comment" : "Edit comment",
-    () => void save(removing),
-  );
 
-  /** Server errors leave the original comment and unsaved text available. */
-  async function save(remove = false) {
-    setBusy(true);
-    setError("");
-    setRemoving(remove);
-    try {
-      if (remove) await props.onDelete();
-      else await props.onEdit(body);
-      setEditing(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+  /** Server errors leave the original comment and unsaved text available; Activity offers Retry. */
+  function save(remove = false) {
+    const text = body;
+    backgroundWrite({
+      id: scope,
+      scope,
+      label: remove ? "Delete comment" : "Edit comment",
+      send: async () => {
+        setBusy(true);
+        try {
+          if (remove) await props.onDelete();
+          else await props.onEdit(text);
+          setEditing(false);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   }
 
   return (
@@ -45,7 +44,7 @@ export function EditableComment(props: {
         <div className="card-actions comment-edit-actions">
           {editing ? (
             <>
-              <button disabled={busy || !body.trim()} onClick={() => void save()}>
+              <button disabled={busy || !body.trim()} onClick={() => save()}>
                 Save changes
               </button>
               <button disabled={busy} onClick={() => setEditing(false)}>
@@ -59,13 +58,12 @@ export function EditableComment(props: {
                   disabled={busy}
                   onClick={() => {
                     setBody(props.body);
-                    setError("");
                     setEditing(true);
                   }}
                 >
                   Edit
                 </button>
-                <button disabled={busy} onClick={() => void save(true)}>
+                <button disabled={busy} onClick={() => save(true)}>
                   Delete
                 </button>
               </>

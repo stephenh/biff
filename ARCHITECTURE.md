@@ -132,7 +132,7 @@ Review/session mutations can update the durable discussion and then save the ses
 
 ### Composition
 
-`src/main.tsx` provides Wouter routes, reading settings, global background-save feedback, and an error boundary. `Reviews.tsx` loads workspace/PR data and wires feature adapters into `Viewer.tsx`. `WorkspaceCollaboration.tsx` attaches agent sessions to the same viewer.
+`src/main.tsx` provides Wouter routes, reading settings, global Activity feedback for loads and writes, and an error boundary. `Reviews.tsx` loads workspace/PR data and wires feature adapters into `Viewer.tsx`. `WorkspaceCollaboration.tsx` attaches agent sessions to the same viewer.
 
 `Viewer.tsx` is the major integration point: patch parsing, progress, follow-ups, file and line navigation, URL state, source hydration, comment jumps, search, import/deletion expansion, animation, and rendering. Pierre Diffs supplies the diff rendering/highlighting substrate. Modules such as `DiffSurface`, `diffViewport`, `importGroups`, and `navigation` encapsulate parts of the renderer, but the viewer still coordinates many independent lifecycles.
 
@@ -160,7 +160,7 @@ The source diff is immutable input. A hydrated renderer object is not a new auth
 - Progress, seen hunks, comment reads, follow-ups, inbox triage, thread resolution, and thread re-anchoring use this convention. Each thread's owner saves its resolution: the conversation for GitHub threads and PR comments, the local discussion for local threads, and the agent session for its threads.
 - Publishing a comment or review is an append. `commentPublications` shows a submitted comment as saving, then failed or published, and bridges cached reads that do not include it yet. Each submission carries an ID the server deduplicates, so Retry cannot post twice. A later published review retires an older failed submission it covers, whose Retry would otherwise publish its comments again.
 - The review draft is the one write that is not sent independently. The summary saves as the reader types and the server checks each save's version, so `reviewDraft.ts` sends one save at a time and then the latest text. A failed save keeps the browser draft, including removed comments, and Retry or the next edit sends it again.
-- Some foreground composers still report saves through `useSaveFeedback`, which is being removed.
+- Composers that must stay open until the server answers, such as editing a comment or saving a local reply, keep their text and report through `backgroundWrite`. Their Retry resends the failed write. `writeReceipts` in `backgroundWrite.ts` holds every write's Activity entry and drives the unsaved-work warning.
 - Resource keys and Activity scopes use the review's alias (`shared/reviewAlias.ts`), such as `acme/app/12/progress`. A local review, its linked PR, and an agent session can share one durable entity but have different aliases.
 
 Keep navigation and selection in React, recoverable text in draft stores, and server state in the resource that loaded it. Do not add a second server snapshot to a feature hook to compensate for read races.
@@ -304,9 +304,8 @@ These are observed code paths or design limitations, not hypothetical reasons to
 | Split session/discussion ownership                          | `AgentSessions.update()` merges copied threads, saves discussion, then saves session; rules and commits span two owners                                    | B3            |
 | Shared classification still carries render coordinates      | Fingerprinting/import classification now live under `shared/`; `ChangeBlock` still combines domain identities and renderer coordinates                     | B4            |
 | Progress intentionally accepts client-calculated identities | Backend validates payload shape and review scope, then atomically persists approvals; diff membership verification is not required                         | C3 (complete) |
-| Plain-mutation convention partially adopted                 | Some foreground composers still report saves through `useSaveFeedback`                                                                                     | F2            |
 | Multiple caches and invalidation conventions                | `useResource`, `useConversation`, `useLocalDiscussion`, receipts, inbox, broadcasts, and SSE each handle freshness differently                             | F4            |
-| Queue identity follows aliases                              | Alias-scoped pending state can split one linked review/thread across local, PR, and session views                                                          | F3            |
+| Resource identity follows aliases                           | Alias-keyed resources can show one linked review or thread differently in local, PR, and session views until each reloads                                  | F4            |
 | Viewed worker is an initial implementation                  | Cached acknowledgements, awaited preparation, bypassing `/viewed` POST, fixed polling, and incomplete snapshot/conflict policy                             | C4            |
 | Append retry guarantees vary                                | Local create/reply procedures accept a submission ID, but browser composers do not send one yet; whole-review submission needs explicit uncertain outcomes | C5            |
 | Shutdown does not drain streams                             | Services are required and built once, with shutdown wiring; open live streams are cut off rather than drained                                              | B5            |

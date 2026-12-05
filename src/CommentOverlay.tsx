@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Markdown } from "./Markdown";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MentionTextarea } from "./MentionTextarea";
@@ -6,11 +6,10 @@ import { EditableComment } from "./EditableComment";
 import { CommentHeader } from "./CommentHeader";
 import { FollowUpButton } from "./FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { CommentMessages } from "./CommentMessages";
 import type { useCommentReads } from "./useCommentReads";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
+import { backgroundWrite } from "./backgroundWrite";
 import { commentPublications, publicationPending } from "./commentPublications";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
@@ -46,28 +45,30 @@ export function CommentOverlay(props: Props) {
   const composer = useRef<HTMLTextAreaElement>(null);
   const alias = reviewAlias(props.pr);
   const scope = `local-comment:${alias}:${JSON.stringify(props.selection.line)}`;
-  const { busy, setBusy, setError } = useSaveFeedback(
-    scope,
-    `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
-    () => void saveLocalComment(),
-  );
+  const [busy, setBusy] = useState(false);
   const published = props.thread && props.thread.draftIndex === undefined;
   const kind = props.thread?.kind;
   const pending = Boolean(
     props.thread?.comments[0] && publicationPending(props.thread.comments[0]),
   );
 
-  /** Keep the local composer available on failure; GitHub submissions have persistent background feedback. */
-  async function saveLocalComment() {
-    setBusy(true);
-    setError("");
-    try {
-      await props.onSaveLocalComment?.();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save comment.");
-    } finally {
-      setBusy(false);
-    }
+  /** Keep the local composer open until the comment saves; a failure stays in Activity with Retry. */
+  function saveLocalComment() {
+    const save = props.onSaveLocalComment;
+    if (!save) return;
+    backgroundWrite({
+      id: scope,
+      scope,
+      label: `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
+      send: async () => {
+        setBusy(true);
+        try {
+          await save();
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   }
 
   return (
@@ -159,8 +160,8 @@ export function CommentOverlay(props: Props) {
             kept; choose a new line to place it.
           </p>
         )}
-        <BackgroundSaveStatus scope={`github-comments:${alias}`} />
-        <BackgroundSaveStatus scope={`review-draft:${alias}`} />
+        <ActivityScope scope={`github-comments:${alias}`} />
+        <ActivityScope scope={`review-draft:${alias}`} />
         {props.stale && !published && (
           <p className="error" role="alert">
             This review draft belongs to an older PR head. Start a fresh draft in PR overview before
@@ -188,7 +189,7 @@ export function CommentOverlay(props: Props) {
             <button onClick={props.onReanchor}>Choose new line</button>
           )}
           {!published && props.onSaveLocalComment && (
-            <button disabled={busy || !props.body.trim()} onClick={() => void saveLocalComment()}>
+            <button disabled={busy || !props.body.trim()} onClick={saveLocalComment}>
               Save locally
             </button>
           )}

@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DiscussionComment } from "../shared/types";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "./navigation";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
-import { ActivityStatus } from "./ActivityStatus";
+import { ActivityStatus, ActivityScope } from "./ActivityStatus";
 import { ModalBusyContext, ModalHeader } from "./ModalHeader";
 import { commentShortcuts, messageShortcuts } from "./shortcutDefinitions";
 import { EmbeddedThreadActions } from "./CommentFrame";
@@ -363,9 +362,9 @@ export function FileComments(props: {
           <button onClick={() => props.onGoToCode?.(codeLocation!)}>Go to code</button>
         )}
         {props.saveScopes?.map((scope) => (
-          <BackgroundSaveStatus key={scope} scope={scope} />
+          <ActivityScope key={scope} scope={scope} />
         ))}
-        <BackgroundSaveStatus scope={props.publicationScope} />
+        <ActivityScope scope={props.publicationScope} />
       </div>
       <div className="file-comments-body" hidden={inThread}>
         <ActivityStatus

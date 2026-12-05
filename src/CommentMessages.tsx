@@ -1,7 +1,6 @@
 import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
 import { ActivityScope } from "./ActivityStatus";
 import { isTyping } from "./shortcuts";
 import { CommentPublicationStatus } from "./CommentPublicationStatus";
@@ -156,7 +155,7 @@ export function CommentMessages(props: {
         })}
       </div>
       <ActivityScope scope={props.reads.activity} />
-      <BackgroundSaveStatus scope={props.reads.scope} />
+      <ActivityScope scope={props.reads.scope} />
     </>
   );
 }

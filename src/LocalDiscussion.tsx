@@ -4,7 +4,7 @@ import type { Discussion, ReviewMessage, ReviewThread } from "../shared/discussi
 import type { CommentSelection, LineThread } from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
+import { backgroundWrite } from "./backgroundWrite";
 import { EditableComment } from "./EditableComment";
 import { useCommentReads } from "./useCommentReads";
 import { CommentHeader } from "./CommentHeader";
@@ -231,16 +231,10 @@ export function useLocalDiscussion(
             )
           : create(active, body)
       }
-      onResolve={() =>
-        mutate((ref) =>
-          trpc.review.resolveLocalThread.mutate({
-            review: ref,
-            threadId: openThread().id,
-            resolved: !openThread().resolved,
-            keys: openThread().messages.map((message) => `local:${message.id}`),
-          }),
-        )
-      }
+      onResolve={() => {
+        const target = threads.find((entry) => entry.id === `local:${openThread().id}`);
+        if (target) resolveThread(target, !target.resolved);
+      }}
       onEdit={(messageId, body) =>
         mutate((ref) =>
           trpc.review.changeThreadMessage.mutate({
@@ -331,7 +325,8 @@ function LocalThreadDialog(props: {
   pr?: string;
   onClose(): void;
   onSave(body: string): Promise<void>;
-  onResolve(): Promise<void>;
+  /** Resolve or reopen the thread in the background. */
+  onResolve(): void;
   onPublish(): Promise<void>;
   onEdit(messageId: string, body: string): Promise<void>;
   onDelete(messageId: string): Promise<void>;
@@ -346,45 +341,42 @@ function LocalThreadDialog(props: {
     }
   });
   const [draftError, setDraftError] = useState("");
-  const [lastAction, setLastAction] = useState<"save" | "resolve" | "publish">();
-  const { busy, setBusy, setError } = useSaveFeedback(
-    key,
-    `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
-    () => {
-      if (lastAction) void act(lastAction);
-    },
-  );
+  const [busy, setBusy] = useState(false);
   const pending = props.thread?.messages.filter((message) => !message.published).length ?? 0;
 
-  /** Failed saves/publications keep the local thread and draft available for retry. */
-  async function act(action: "save" | "resolve" | "publish") {
+  /** Failed saves/publications keep the local thread and draft available; Activity offers Retry. */
+  function act(action: "save" | "publish") {
     const thread = props.reads.threads.find((entry) => entry.id === `local:${props.thread?.id}`);
-    setBusy(true);
-    setError("");
-    setLastAction(action);
-    try {
-      if (action === "publish") await props.onPublish();
-      else if (action === "resolve") {
-        await props.onResolve();
-        props.onClose();
-      } else {
-        await props.onSave(body);
-        // A failed reply acknowledges nothing; a successful reply reads only its displayed snapshot.
-        if (thread) props.reads.markRead(thread);
-        setBody("");
+    const text = body;
+    backgroundWrite({
+      id: key,
+      scope: key,
+      label:
+        action === "publish"
+          ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
+          : `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
+      send: async () => {
+        setBusy(true);
         try {
-          localStorage.removeItem(key);
-        } catch {
-          /* The durable save already succeeded. */
+          if (action === "publish") await props.onPublish();
+          else {
+            await props.onSave(text);
+            // A failed reply acknowledges nothing; a successful reply reads only its displayed snapshot.
+            if (thread) props.reads.markRead(thread);
+            setBody("");
+            try {
+              localStorage.removeItem(key);
+            } catch {
+              /* The durable save already succeeded. */
+            }
+            props.onClose();
+            props.selection.onSubmitted?.();
+          }
+        } finally {
+          setBusy(false);
         }
-        props.onClose();
-        props.selection.onSubmitted?.();
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+      },
+    });
   }
 
   return (
@@ -462,15 +454,16 @@ function LocalThreadDialog(props: {
         </label>
         {draftError && <p role="alert">{draftError}</p>}
         <div className="comment-actions">
-          <button
-            className="primary"
-            disabled={busy || !body.trim()}
-            onClick={() => void act("save")}
-          >
+          <button className="primary" disabled={busy || !body.trim()} onClick={() => act("save")}>
             Save locally
           </button>
           {props.thread && !props.selection.embedded && (
-            <button disabled={busy} onClick={() => void act("resolve")}>
+            <button
+              onClick={() => {
+                props.onResolve();
+                props.onClose();
+              }}
+            >
               {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
             </button>
           )}
@@ -486,7 +479,7 @@ function LocalThreadDialog(props: {
                   Publish {pending} saved local {pending === 1 ? "message" : "messages"} to{" "}
                   <strong>{props.pr}</strong>.
                 </p>
-                <button disabled={busy} onClick={() => void act("publish")}>
+                <button disabled={busy} onClick={() => act("publish")}>
                   Publish to PR
                 </button>
               </>

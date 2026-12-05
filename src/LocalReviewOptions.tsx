@@ -1,9 +1,9 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewIdentity } from "../shared/progress";
 import type { LocalReview } from "../shared/types";
 import { useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
-import { useSaveFeedback } from "./useSaveFeedback";
+import { backgroundWrite } from "./backgroundWrite";
 import type { PullRequestRef, ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
@@ -16,30 +16,30 @@ import { trpc } from "./trpc";
 export function LocalReviewOptions(props: { snapshot: LocalReview; review: ReviewRef }) {
   const resource = useReviewIdentity(props.review);
   const scope = `new-review:${reviewAlias(props.review)}`;
-  const { busy, setBusy, setError } = useSaveFeedback(
-    scope,
-    "Start new review",
-    () => void startNew(),
-  );
+  const [busy, setBusy] = useState(false);
   const identity = resource.data ?? props.snapshot.identity;
   const [owner, repo, number] = identity?.pr?.split("/") ?? [];
 
   /** A reused bookmark can start fresh even before its previous PR closes. */
-  async function startNew() {
-    setBusy(true);
-    setError("");
-    try {
-      await trpc.workspaces.startReview.mutate({
-        id: props.snapshot.workspace.id,
-        bookmark: props.snapshot.bookmark || "",
-      });
-      setBusy(false);
-      window.location.reload();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+  function startNew() {
+    backgroundWrite({
+      id: scope,
+      scope,
+      label: "Start new review",
+      send: async () => {
+        setBusy(true);
+        try {
+          await trpc.workspaces.startReview.mutate({
+            id: props.snapshot.workspace.id,
+            bookmark: props.snapshot.bookmark || "",
+          });
+        } finally {
+          setBusy(false);
+        }
+        // Reload once Activity records the save, so the unsaved-work warning does not stop it.
+        setTimeout(() => window.location.reload());
+      },
+    });
   }
 
   return (
@@ -60,7 +60,7 @@ export function LocalReviewOptions(props: { snapshot: LocalReview; review: Revie
             Open linked PR ↗
           </a>
         )}
-        <button disabled={busy} onClick={() => void startNew()}>
+        <button disabled={busy} onClick={startNew}>
           Start new review
         </button>
         <ActivityScope scope={scope} />

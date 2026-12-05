@@ -7,11 +7,9 @@ import { trpc } from "./trpc";
 import { MentionTextarea } from "./MentionTextarea";
 import { OverviewDialog } from "./OverviewDialog";
 import { Markdown } from "./Markdown";
-import { BackgroundSaveStatus } from "./BackgroundSaveStatus";
-import { backgroundSaves } from "./optimisticSave";
-import { backgroundWrite } from "./backgroundWrite";
+import { backgroundWrite, writeReceipts } from "./backgroundWrite";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
-import { ActivityStatus } from "./ActivityStatus";
+import { ActivityStatus, ActivityScope } from "./ActivityStatus";
 import { reviewDraftChanged, reviewCommentPublished } from "../shared/reviewDraftErrors";
 
 interface ReviewIntent {
@@ -43,8 +41,8 @@ export function PullRequestOverview(props: {
   const alias = reviewAlias(props.pr);
   const scope = `github-review:${alias}`;
   const receipts = useSyncExternalStore(
-    (listener) => backgroundSaves.subscribe(listener),
-    () => backgroundSaves.getSnapshot(),
+    (listener) => writeReceipts.subscribe(listener),
+    () => writeReceipts.getSnapshot(),
   );
   const busy =
     starting || receipts.some((entry) => entry.scope === scope && entry.status === "saving");
@@ -129,9 +127,9 @@ export function PullRequestOverview(props: {
         loading={starting}
         error={error}
       />
-      <BackgroundSaveStatus scope={props.draftState.scope} />
-      <BackgroundSaveStatus scope={scope} />
-      <BackgroundSaveStatus scope="review-changes" />
+      <ActivityScope scope={props.draftState.scope} />
+      <ActivityScope scope={scope} />
+      <ActivityScope scope="review-changes" />
       <section className="review-compose">
         <h3>Your review</h3>
         {olderDrafts.length > 0 && (
@@ -296,7 +294,7 @@ function acknowledgeCoveredReviews(published: ReviewIntent) {
       )
     )
       continue;
-    backgroundSaves.acknowledgeFailed(prior.id);
+    writeReceipts.acknowledgeFailed(prior.id);
     reviewIntents.delete(key);
   }
 }
