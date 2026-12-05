@@ -10,7 +10,7 @@ import type { GitHubReview } from "../../shared/types";
 import type { GitHub } from "../github/github";
 import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
 import { captureHunkTexts } from "../../shared/diffs/hunkText";
-import { needsHunkHistory } from "./hunkHistory";
+import { queryNeedsHunkHistory } from "./hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
@@ -35,7 +35,7 @@ export async function recordPrHunks(
   if (!reviewId) return false;
   if (
     !needsPrComparison(storage, reviewId, head, base) &&
-    !needsHunkHistory(storage.db, reviewId, head, base)
+    !queryNeedsHunkHistory(storage.db, reviewId, head, base)
   )
     return true;
   const hunks = await classifyPrHunks(github, pr, review, reporter);

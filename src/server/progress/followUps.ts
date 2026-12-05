@@ -1,13 +1,14 @@
 import type { Database } from "bun:sqlite";
 import type { FollowUp, ThreadFollowUp } from "../../shared/progress/followUps";
 import {
-  toHunkIdentity,
-  findOrCreateLogicalHunk,
-  reviewHunk,
-  type LogicalHunkRow,
-} from "./logicalHunks";
+  updatePrFollowUpGone,
+  upsertLogicalHunk,
+  queryFlaggedHunks,
+  storeHunkApproval,
+  updateFollowUp,
+} from "./hunkStore";
 import type { Storage } from "../database/storage";
-import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import { toHunkIdentity, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/types";
 import {
   currentReconciliation,
@@ -28,12 +29,12 @@ export function followUps(
 ): FollowUp[] {
   const db = storage.db;
   const head = source === "local" ? "local_head" : "pr_head";
-  const hunks: FollowUp[] = db
-    .query<LogicalHunkRow, [string]>(
-      `SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND ${head} IS NOT NULL ORDER BY rowid`,
-    )
-    .all(reviewId)
-    .map((row) => ({ ...toHunkIdentity(row), type: "hunk", source, head: row[head]! }));
+  const hunks: FollowUp[] = queryFlaggedHunks(db, reviewId, source).map((row) => ({
+    ...toHunkIdentity(row),
+    type: "hunk",
+    source,
+    head: row[head]!,
+  }));
   const threads = db
     .query<
       {
@@ -85,14 +86,9 @@ export function followUpHunk(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const id = findOrCreateLogicalHunk(db, reviewId, hunk);
-      const column = source === "local" ? "local_head" : "pr_head";
-      db.query(`UPDATE logical_hunks SET follow_up=?,${column}=? WHERE id=?`).run(
-        Number(enabled),
-        head,
-        id,
-      );
-      if (enabled) reviewHunk(db, reviewId, hunk, head, new Date().toISOString());
+      const id = upsertLogicalHunk(db, reviewId, hunk);
+      updateFollowUp(db, id, source, head, enabled);
+      if (enabled) storeHunkApproval(db, reviewId, hunk, head, new Date().toISOString());
       // A comparison fetched before this flag must not clear it, so bump the generations.
       // Leave the reconciled heads alone: they are the last classified comparison, and
       // clearing them makes the next one count every hunk as new changes.
@@ -144,16 +140,9 @@ export function clearAbsentPrFollowUps(
     storage.db.transaction(() => {
       const db = storage.db;
       if (!currentReconciliation(storage, reviewId, "pr", token)) return false;
-      const flagged = db
-        .query<LogicalHunkRow, [string]>(
-          "SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND pr_head IS NOT NULL",
-        )
-        .all(reviewId);
-      for (const row of flagged) {
+      for (const row of queryFlaggedHunks(db, reviewId, "pr")) {
         if (hunks.some((hunk) => matchesHunk(toHunkIdentity(row), hunk))) continue;
-        db.query(
-          "UPDATE logical_hunks SET pr_head=NULL,follow_up=CASE WHEN local_head IS NULL THEN 0 ELSE 1 END WHERE id=?",
-        ).run(row.id);
+        updatePrFollowUpGone(db, row.id);
       }
       return true;
     })(),

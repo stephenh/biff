@@ -1,6 +1,7 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
+import { queryHasHunks } from "../progress/hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {
@@ -237,12 +238,7 @@ export class ThreadSync {
     if (
       !supplied &&
       !discussion.threads.length &&
-      !(
-        review &&
-        this.storage.db
-          .query("SELECT id FROM logical_hunks WHERE review_id=? LIMIT 1")
-          .get(review.id)
-      ) &&
+      !(review && queryHasHunks(this.storage.db, review.id)) &&
       !this.storage.db
         .query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL")
         .get(alias)

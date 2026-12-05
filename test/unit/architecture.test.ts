@@ -53,13 +53,12 @@ const owners: Record<string, string> = {
 const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
   "src/server/discussions/discussionThreads.ts": {
     write: ["review_messages", "review_threads", "thread_anchors", "thread_attachments"],
-    read: ["logical_hunks"],
   },
   "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
   "src/server/discussions/reviewDrafts.ts": { read: ["review_threads", "thread_attachment_heads"] },
   "src/server/discussions/threadSync.ts": {
     write: ["thread_attachment_heads"],
-    read: ["logical_hunks", "pr_user_state"],
+    read: ["pr_user_state"],
   },
   "src/server/github/github.ts": { write: ["prs"] },
   "src/server/inbox/inbox.ts": {
@@ -72,17 +71,13 @@ const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
       "prs",
     ],
   },
-  "src/server/inbox/reviewChanges.ts": { write: ["logical_hunks", "pr_reviews", "pr_user_state"] },
+  "src/server/inbox/reviewChanges.ts": { write: ["pr_reviews", "pr_user_state"] },
   "src/server/progress/followUps.ts": {
-    write: ["logical_hunks", "review_threads", "thread_anchors"],
+    write: ["review_threads", "thread_anchors"],
     read: ["review_messages", "thread_attachments"],
   },
-  "src/server/progress/hunkHistory.ts": { write: ["logical_hunk_observations", "logical_hunks"] },
-  "src/server/progress/logicalHunks.ts": {
-    write: ["logical_hunk_observations", "logical_hunks", "thread_anchors"],
-    read: ["pr_user_state"],
-  },
-  "src/server/progress/sinceReview.ts": { write: ["logical_hunks", "pr_reviews"] },
+  "src/server/progress/logicalHunks.ts": { read: ["pr_user_state"] },
+  "src/server/progress/sinceReview.ts": { write: ["pr_reviews"] },
   "src/server/pullRequests/prActivity.ts": {
     write: [
       "pr_reviews",
