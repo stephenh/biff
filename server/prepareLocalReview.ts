@@ -5,9 +5,7 @@ import type { LocalReview } from "../shared/types";
 import { localReview, closeReview } from "./reviewStore";
 import { beginHunkReconciliation, parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { acceptSnapshot } from "./reviewSnapshots";
-import { startReviewReconciliation } from "./reviewReconciliation";
-import { parsePatchFiles } from "@pierre/diffs";
-import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
+import { parsePrAlias } from "../shared/reviewAlias";
 
 /** Attach the shared logical review and PR comparison to a local or agent snapshot. */
 export async function prepareLocalReview(
@@ -52,21 +50,6 @@ export async function prepareLocalReview(
       snapshot.base?.commit_id ?? "",
     );
   }
-  // Local snapshots finish their inexpensive reconciliation inline, but expose the
-  // same readiness contract as PRs so the viewer has no provider-specific polling.
-  startReviewReconciliation(
-    storage,
-    reviewAlias({ workspace: snapshot.workspace.id, id: identity.id }),
-    { head: snapshot.selected.commit_id, base: snapshot.base?.commit_id ?? null },
-    parsePatchFiles(snapshot.patch, undefined, true).flatMap((entry) =>
-      entry.files.map((file) => file.name),
-    ),
-    async (reporter) => {
-      reporter.sharedReady();
-    },
-  );
-  return {
-    ...acceptSnapshot(storage.db, { ...snapshot, identity, progressScope: identity.id }),
-    reconciliation: true,
-  };
+  // Hunks are recorded before the review loads, so unlike a PR there is no background job to wait for.
+  return acceptSnapshot(storage.db, { ...snapshot, identity, progressScope: identity.id });
 }

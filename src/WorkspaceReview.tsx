@@ -96,10 +96,9 @@ export function WorkspaceReviewView(props: {
                 }
               : undefined
           }
-          reconciliation={data.reconciliation}
           comparisonBase={data.base?.commit_id}
           historical={Boolean(logical && data.changes === "all" && !data.baseOverride)}
-          reviewStateReady={!data.reconciliation || !data.identity || local.ready}
+          reviewStateReady={!data.identity || local.ready}
           key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`}
           comments={{
             inlineThreads: local.threads,

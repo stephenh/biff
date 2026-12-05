@@ -39,7 +39,7 @@ test.describe("Review reconciliation", () => {
       .join("");
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     const api = await fakeApi(page, {
-      // Both kinds of review report that the server is still reconciling their files.
+      // The PR reports that the server is still reconciling its files.
       "pr.review": () =>
         prReviewFixture({
           reconciliation: true,
@@ -54,7 +54,6 @@ test.describe("Review reconciliation", () => {
         }),
       "workspaces.review": () =>
         localReviewFixture({
-          reconciliation: true,
           selected: { commit_id: head, change_id: "qwerty", description: "Fixture" },
           base: { commit_id: base, change_id: "base", description: "Base" },
           revisions: [],
@@ -82,40 +81,38 @@ test.describe("Review reconciliation", () => {
     }));
   });
 
-  for (const route of ["/workspaces/fixture", "/pr/example/repo/1"]) {
-    test(`${route} shows and approves a file the server is still classifying`, async () => {
-      // Given one ready file and another the server is still classifying
-      await page.goto(route);
-      await expect(page.locator("[data-line]").first()).toBeVisible();
+  test("a PR shows and approves a file the server is still classifying", async () => {
+    // Given one ready file and another the server is still classifying
+    await page.goto("/pr/example/repo/1");
+    await expect(page.locator("[data-line]").first()).toBeVisible();
 
-      // When navigating to the unfinished file
-      await page.getByRole("button", { name: "Open second.txt", exact: true }).click();
-      await expect(page.locator("[data-line]").first()).toBeVisible();
+    // When navigating to the unfinished file
+    await page.getByRole("button", { name: "Open second.txt", exact: true }).click();
+    await expect(page.locator("[data-line]").first()).toBeVisible();
 
-      // Then the reader can mark it reviewed without waiting for the server
-      await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    });
+    // Then the reader can mark it reviewed without waiting for the server
+    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
+  });
 
-    test(`${route} stops polling once the server finishes`, async () => {
-      // Given a review whose server job is still running
-      await page.goto(route);
-      await expect(page.locator("[data-line]").first()).toBeVisible();
+  test("a PR stops polling once the server finishes", async () => {
+    // Given a review whose server job is still running
+    await page.goto("/pr/example/repo/1");
+    await expect(page.locator("[data-line]").first()).toBeVisible();
 
-      // When the job finishes
-      status = {
-        ...status,
-        state: "ready",
-        files: { "first.txt": "ready", "second.txt": "ready" },
-      };
-      // The slowest poll interval is 2s, so one more poll has seen the finished job by now.
-      await page.waitForTimeout(2300);
-      const completedPolls = polls;
-      await page.waitForTimeout(2300);
+    // When the job finishes
+    status = {
+      ...status,
+      state: "ready",
+      files: { "first.txt": "ready", "second.txt": "ready" },
+    };
+    // The slowest poll interval is 2s, so one more poll has seen the finished job by now.
+    await page.waitForTimeout(2300);
+    const completedPolls = polls;
+    await page.waitForTimeout(2300);
 
-      // Then no further reconciliation polling occurs
-      expect(polls).toEqual(completedPolls);
-    });
-  }
+    // Then no further reconciliation polling occurs
+    expect(polls).toEqual(completedPolls);
+  });
 
   test("a failed server job still shows the diff", async () => {
     // Given a server job that failed on the current file
@@ -127,7 +124,7 @@ test.describe("Review reconciliation", () => {
     };
 
     // When the reader opens the review
-    await page.goto("/workspaces/fixture");
+    await page.goto("/pr/example/repo/1");
 
     // Then the current diff is visible while the failure waits in Activity
     await expect(page.locator("[data-line]").first()).toBeVisible();
@@ -141,7 +138,7 @@ test.describe("Review reconciliation", () => {
       error: "Source unavailable",
       files: { "first.txt": "failed", "second.txt": "ready" },
     };
-    await page.goto("/workspaces/fixture");
+    await page.goto("/pr/example/repo/1");
 
     // When the reader retries it from Activity
     await activity(page, /Activity: .*attention/).click();
@@ -156,7 +153,7 @@ test.describe("Review reconciliation", () => {
     status = { ...status, head: "c".repeat(40), state: "ready" };
 
     // When the older displayed comparison polls its PR
-    await page.goto("/workspaces/fixture");
+    await page.goto("/pr/example/repo/1");
 
     // Then the viewer asks for a refresh instead of treating the stale diff as ready
     await activity(page, /Activity: .*attention/).click();
@@ -164,5 +161,15 @@ test.describe("Review reconciliation", () => {
       "This review comparison changed. Refresh the page to load the latest diff.",
     );
     await expect(page.locator("[data-line]")).toHaveCount(0);
+  });
+
+  test("a local review has no server job to poll", async () => {
+    // Given a local review, whose hunks the server records before answering
+    // When the reader opens it
+    await page.goto("/workspaces/fixture");
+    await expect(page.locator("[data-line]").first()).toBeVisible();
+
+    // Then the viewer never asks for reconciliation status
+    expect(polls).toEqual(0);
   });
 });
