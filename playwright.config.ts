@@ -14,12 +14,7 @@ const serverSpecs = [
   "**/discussions/*.spec.ts",
   "**/navigation/*.spec.ts",
   "**/search/*.spec.ts",
-  "**/viewer/context-expansion.spec.ts",
-  "**/viewer/diff-viewer.spec.ts",
-  "**/viewer/frozen-diff.spec.ts",
-  "**/viewer/syntax-highlighting.spec.ts",
-  "**/viewer/text-selection.spec.ts",
-  "**/viewer/virtualization.spec.ts",
+  "**/viewer/*.spec.ts",
 ];
 
 export default defineConfig({
