@@ -1,3 +1,5 @@
+import { rowLineIndex } from "./rowLineIndex";
+
 /**
  * Select code or gutter rows only on an intentional click, without scrolling.
  *
@@ -39,7 +41,7 @@ export function installClickSelection(
     const root = viewport.querySelector("diffs-container")?.shadowRoot;
     if (!row || !root?.contains(row) || !row.dataset.lineIndex) return;
     if (target.closest("[data-content]") && window.getSelection()?.isCollapsed === false) return;
-    select(Number(row.dataset.lineIndex.split(",")[0]));
+    select(rowLineIndex(row));
     viewport.focus({ preventScroll: true });
   }
 

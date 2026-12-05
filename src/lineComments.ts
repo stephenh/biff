@@ -3,6 +3,7 @@ import type { DiscussionComment, ReviewLine } from "../shared/types";
 import { lineLocation } from "./navigation";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { captureLineAnchor } from "./lineAnchor";
+import { rowLineIndex } from "./rowLineIndex";
 
 export interface LineThread {
   id: string;
@@ -95,7 +96,7 @@ export function syncLineComments(
     ),
   );
   for (const row of root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")) {
-    const index = Number(row.dataset.lineIndex!.split(",")[0]);
+    const index = rowLineIndex(row);
     const location = lineLocation(file, index);
     const gutter = gutters.get(row.dataset.lineIndex);
     if (!location || !gutter) continue;

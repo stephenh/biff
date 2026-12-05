@@ -1,6 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { selectedSourceText, textPointIndex, type TextPoint } from "./selectedSourceText";
 import { lineLocation } from "./navigation";
+import { rowLineIndex } from "./rowLineIndex";
 
 interface Word {
   start: TextPoint;
@@ -254,7 +255,7 @@ export function wordAtPoint(
     words.find((range) => column >= range.start && column < range.end) ??
     words.find((range) => column === range.end);
   if (!word) return;
-  const point = lineLocation(file, Number(row.dataset.lineIndex!.split(",")[0]), contextSide);
+  const point = lineLocation(file, rowLineIndex(row), contextSide);
   if (!point) return;
   // Validate against the currently rendered metadata, which may have just hydrated.
   textPointIndex(file, { ...point, column: word.start });
@@ -277,7 +278,7 @@ function domPoint(
 ): TextPosition | undefined {
   const index = textPointIndex(file, point);
   const row = Array.from(root.querySelectorAll<HTMLElement>("[data-content] > [data-line]")).find(
-    (row) => Number(row.dataset.lineIndex?.split(",")[0]) === index,
+    (row) => rowLineIndex(row) === index,
   );
   if (!row) return;
   let offset = point.column;

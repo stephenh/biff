@@ -21,6 +21,7 @@ import { ActivityStatus } from "./ActivityStatus";
 import { ModalHeader } from "./ModalHeader";
 import { readLineAnchor } from "./lineAnchor";
 import { textSelectionShortcuts } from "./shortcutDefinitions";
+import { rowLineIndex } from "./rowLineIndex";
 
 export interface FrozenLocation {
   file: FileDiffMetadata;
@@ -88,7 +89,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
   const getLayoutAnchor = useStableCallback((diff: FileDiffMetadata) => {
     // Folding preserves the current reference position, not the original pin.
     const row = firstVisibleRow();
-    const location = row && lineLocation(diff, Number(row.dataset.lineIndex!.split(",")[0]));
+    const location = row && lineLocation(diff, rowLineIndex(row));
     return readLineAnchor(container.current?.shadowRoot, diff, location);
   });
   const onRender = useStableCallback<
@@ -133,8 +134,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
   function preserveScroll() {
     if (pending.current || !viewport.current) return;
     const row = firstVisibleRow();
-    const location =
-      row && lineLocation(activeDiff.current, Number(row.dataset.lineIndex!.split(",")[0]));
+    const location = row && lineLocation(activeDiff.current, rowLineIndex(row));
     if (row && location) pending.current = { location, top: row.getBoundingClientRect().top };
   }
 
