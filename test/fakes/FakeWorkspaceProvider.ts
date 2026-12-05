@@ -46,6 +46,33 @@ export interface FakeWorkingCopyOptions {
  */
 export class FakeWorkspaceProvider implements WorkspaceProvider {
   readonly workingCopies = new Map<string, FakeWorkingCopy>();
+  /** Holds and failures on reading one file's contents, from `hold` and `fail`. */
+  private faults = new Set<{ path: string; before(): Promise<void> }>();
+
+  /** Make reads of `path`'s contents wait until `release` runs, as a slow disk or jj would. */
+  hold(path: string): { release(): void } {
+    const released = Promise.withResolvers<void>();
+    const fault = { path, before: () => released.promise };
+    this.faults.add(fault);
+    return {
+      release: () => {
+        this.faults.delete(fault);
+        released.resolve();
+      },
+    };
+  }
+
+  /** Make reads of `path`'s contents fail with `message` until `stop` runs. */
+  fail(path: string, message: string): { stop(): void } {
+    const fault = {
+      path,
+      before: async () => {
+        throw new Error(message);
+      },
+    };
+    this.faults.add(fault);
+    return { stop: () => this.faults.delete(fault) };
+  }
 
   /** Add or replace a working copy. Replacing it is a new commit, as an amend in jj would be. */
   save(options: FakeWorkingCopyOptions): FakeWorkingCopy {
@@ -119,6 +146,7 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
 
   /** Both versions of one file: the old side at the base, the new side at the commit. */
   async contents(workspace: WorkingCopy, commit: string, path: string): Promise<SnapshotContents> {
+    for (const fault of this.faults) if (fault.path === path) await fault.before();
     const copy = this.find(workspace);
     if (commit !== copy.selected.commit_id) throw new Error(`Revision not found: ${commit}`);
     const file = copy.files[path];

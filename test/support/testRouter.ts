@@ -430,6 +430,44 @@ export const testRouter = t.router({
       }),
   }),
 
+  /** Held reads of one file's contents in a working copy. They wait until the hold is deleted. */
+  contentHolds: t.router({
+    /** Hold reads of `path`'s contents. Returns the hold's ID. */
+    create: t.procedure
+      .input((input: unknown) => input as { path: string })
+      .mutation((options): { id: number } => {
+        const server = options.ctx.server;
+        const hold = server.workingCopies.hold(options.input.path);
+        const id = nextFault++;
+        server.faults.set(id, hold.release);
+        return { id };
+      }),
+
+    /** Let the held reads answer. */
+    delete: t.procedure
+      .input((input: unknown) => input as { id: number })
+      .mutation((options): void => endFault(options.ctx.server, options.input.id)),
+  }),
+
+  /** Failing reads of one file's contents in a working copy. They fail until the failure is deleted. */
+  contentFailures: t.router({
+    /** Fail reads of `path`'s contents with `message`. Returns the failure's ID. */
+    create: t.procedure
+      .input((input: unknown) => input as { path: string; message: string })
+      .mutation((options): { id: number } => {
+        const server = options.ctx.server;
+        const failure = server.workingCopies.fail(options.input.path, options.input.message);
+        const id = nextFault++;
+        server.faults.set(id, failure.stop);
+        return { id };
+      }),
+
+    /** Let reads succeed again. */
+    delete: t.procedure
+      .input((input: unknown) => input as { id: number })
+      .mutation((options): void => endFault(options.ctx.server, options.input.id)),
+  }),
+
   /** Calls to a GitHub method that wait until the hold is deleted. */
   githubHolds: t.router({
     /** Hold calls to a method, such as `contents` for one path. Returns the hold's ID. */
