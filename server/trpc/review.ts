@@ -5,10 +5,14 @@ import type { FollowUp } from "../../shared/followUps";
 import { activeTimeSummary, recordActiveTime } from "../activeTime";
 import { readDiscussion } from "../discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../followUps";
-import { hunkApprovals, updateHunkApprovals } from "../logicalHunks";
+import { hunkApprovals, prFileReviewed, updateHunkApprovals } from "../logicalHunks";
 import type { GitHub } from "../github";
 import { backfillHunkHistory, readHunkHistory, readSeenHunks, seeHunk } from "../hunkHistory";
-import { waitForReviewComparison, waitForReviewState } from "../reviewReconciliation";
+import {
+  reviewReconciliation,
+  waitForReviewComparison,
+  waitForReviewState,
+} from "../reviewReconciliation";
 import { commentReads, reviewIdentity } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
@@ -35,6 +39,7 @@ import {
 import type { ApiContext } from "./init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
 import type { ReviewIdentity, ReviewedChange } from "../../shared/progress";
+import { reviewAlias } from "../../shared/reviewAlias";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
 const ApprovalChange = type({ identity: ChangeIdentity, reviewed: "boolean" });
@@ -99,21 +104,19 @@ export const reviewRouter = router({
       );
     }),
 
-  /** Approved hunks and metadata units, after shared reconciliation has settled. */
+  /** Approved hunks and metadata units. Nothing in reconciliation writes approvals, so this never waits for it. */
   approvals: procedure
     .input(type({ review: ReviewRef }))
     .query(async (options): Promise<ReviewedChange[]> => {
-      const storage = options.ctx.services.storage;
-      const alias = await requestAlias(options.ctx, options.input.review);
-      await waitForReviewState(storage, alias);
-      const reviewId = await findAliasReviewId(options.ctx, alias);
-      return reviewId ? hunkApprovals(storage, reviewId) : [];
+      const reviewId = await findReviewId(options.ctx, options.input.review);
+      return reviewId ? hunkApprovals(options.ctx.services.storage, reviewId) : [];
     }),
 
   /**
    * Approve or unreview units in one file atomically, then return every approval.
    *
-   * A PR's saved approvals are what GitHub's Viewed flags follow, so its background sync wakes up.
+   * For a PR, the file's completion then goes to GitHub's Viewed checkbox. A GitHub failure fails the
+   * request after the approvals are saved, so Activity shows it, and Retry sends the batch and the push again.
    */
   saveApprovals: procedure
     .input(
@@ -130,13 +133,20 @@ export const reviewRouter = router({
           code: "BAD_REQUEST",
           message: "Progress batch must belong to one file",
         });
+      const reviewId = await findOrCreateReviewId(options.ctx, options.input.review);
       const approvals = await updateHunkApprovals(
         options.ctx.services.storage,
-        await findOrCreateReviewId(options.ctx, options.input.review),
+        reviewId,
         changes,
         options.input.head,
       );
-      if ("repo" in options.input.review) options.ctx.services.githubViewedSync.wake();
+      await pushFileViewed(
+        options.ctx,
+        options.input.review,
+        reviewId,
+        changes,
+        options.input.head,
+      );
       return approvals;
     }),
 
@@ -160,8 +170,8 @@ export const reviewRouter = router({
       const reviewId = await findOrCreateAliasReviewId(options.ctx, alias);
       const source = reviewSource(options.input.review);
       const target = options.input.target;
-      if (target.type === "hunk")
-        return followUpHunk(
+      if (target.type === "hunk") {
+        const flagged = await followUpHunk(
           storage,
           reviewId,
           source,
@@ -169,6 +179,17 @@ export const reviewRouter = router({
           target.head,
           options.input.enabled,
         );
+        // Flagging approves the hunk, which can complete its file.
+        if (options.input.enabled)
+          await pushFileViewed(
+            options.ctx,
+            options.input.review,
+            reviewId,
+            [{ identity: target.identity, reviewed: true }],
+            target.head,
+          );
+        return flagged;
+      }
       const existing = followUps(storage, reviewId, source).find(
         (item) => item.type === "thread" && item.id === target.id,
       );
@@ -313,6 +334,38 @@ async function threadFollowUp(
       side: thread.side ?? "RIGHT",
     },
   };
+}
+
+/**
+ * Set GitHub's Viewed checkbox for a PR file whose saved approvals just changed.
+ *
+ * Only a batch that moves the file toward its new state pushes: approvals that complete the file mark
+ * it, and unreviews that leave it incomplete unmark it. I.e. approving one of three unapproved hunks
+ * pushes nothing, and approving the last one marks the file. Resending a batch pushes the same answer
+ * again, which is what Retry relies on. Local reviews have no GitHub Viewed state.
+ */
+async function pushFileViewed(
+  ctx: ApiContext,
+  ref: ReviewRef,
+  reviewId: ReviewId,
+  changes: { identity: { path: string }; reviewed: boolean }[],
+  head: string,
+): Promise<void> {
+  if (!("repo" in ref) || !changes.length) return;
+  const path = changes[0].identity.path;
+  const storage = ctx.services.storage;
+
+  // Only the recorded comparison says which hunks count, so wait for the PR's job to record it.
+  // Skip when that job failed or recorded another head: the failure shows its own Retry in Activity,
+  // and a tab showing an older push has nothing to say about GitHub's diff. After a restart there
+  // is no job, and the viewer asks the reader to reopen the review.
+  const alias = reviewAlias(ref);
+  await waitForReviewComparison(storage, alias).catch(() => {});
+  const job = reviewReconciliation(storage, alias);
+  if (job?.state !== "ready" || job.head !== head) return;
+  const reviewed = prFileReviewed(storage.db, reviewId, path, head);
+  if (!changes.some((change) => change.reviewed === reviewed)) return;
+  await ctx.services.github.setFileViewed(ref.repo, String(ref.number), path, reviewed, head);
 }
 
 /** Which side's presence a review's follow-ups use: a local review's working copy, or the PR's head. */

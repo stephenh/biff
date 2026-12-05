@@ -30,6 +30,7 @@ export function migrate(
     { version: 36, apply: reviewWideSequences },
     { version: 37, apply: unforkedThreads },
     { version: 38, apply: unpendingMessages },
+    { version: 39, apply: pushOnlyViewed },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -392,4 +393,18 @@ function unforkedThreads(db: Database): void {
  */
 function unpendingMessages(db: Database): void {
   db.exec("ALTER TABLE review_messages DROP COLUMN publication_pending;");
+}
+
+/**
+ * Drop what GitHub Viewed sync kept: each file's last known GitHub flag, the synced head, and its errors.
+ *
+ * Saving progress now sets the Viewed checkbox directly, and nothing imports GitHub's flags, so the
+ * unreview time that stopped an import from re-approving a hunk goes too.
+ */
+function pushOnlyViewed(db: Database): void {
+  db.exec(`DROP TABLE review_files;
+    ALTER TABLE reviews DROP COLUMN viewed_sync_head;
+    ALTER TABLE reviews DROP COLUMN viewed_sync_base;
+    ALTER TABLE reviews DROP COLUMN viewed_sync_error;
+    ALTER TABLE logical_hunks DROP COLUMN unreviewed_at_ms;`);
 }

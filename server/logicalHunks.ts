@@ -28,7 +28,6 @@ export interface LogicalHunk {
   kind: "" | "metadata";
   reviewed_head: string | null;
   reviewed_at: string | null;
-  unreviewed_at_ms: number | null;
   pr_reviewable: number;
   since_review: "existing" | "new" | null;
   diff_text: string | null;
@@ -119,9 +118,6 @@ export function prHunkProgress(
  *
  * An explicit approval retains the user's latest duplicate-disambiguation coordinates. Anchors keep
  * their original coordinates separately, so a new approval cannot move an existing comment.
- *
- * An unreview records `unreviewed_at_ms`, even on a hunk that has no row yet. Importing GitHub's Viewed
- * flags skips those hunks, so an import fetched before the unreview cannot approve the hunk again.
  */
 export function reviewHunk(
   db: Database,
@@ -130,10 +126,8 @@ export function reviewHunk(
   head: string,
   reviewedAt: string | null,
 ): void {
-  const unreviewedAtMs = reviewedAt === null ? Date.now() : null;
-  db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL,unreviewed_at_ms=COALESCE(?,unreviewed_at_ms)
+  db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL
     WHERE review_id=? AND path=? AND hash=? AND kind=? AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`).run(
-    unreviewedAtMs,
     review,
     change.path,
     change.hash,
@@ -143,12 +137,10 @@ export function reviewHunk(
     change.newLine,
   );
   const id = logicalHunk(db, review, change);
-  if (unreviewedAtMs !== null) {
-    db.query("UPDATE logical_hunks SET unreviewed_at_ms=? WHERE id=?").run(unreviewedAtMs, id);
-    return;
-  }
+  // Unreviewing is the clear above; the row exists so comments and follow-ups can refer to it.
+  if (reviewedAt === null) return;
   db.query(
-    "UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?,unreviewed_at_ms=NULL,old_line=?,new_line=?,duplicate=? WHERE id=?",
+    "UPDATE logical_hunks SET reviewed_head=?,reviewed_at=?,old_line=?,new_line=?,duplicate=? WHERE id=?",
   ).run(head, reviewedAt, change.oldLine, change.newLine, Number(change.duplicate), id);
 }
 
@@ -196,15 +188,6 @@ export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): v
     db.query(
       "UPDATE logical_hunks SET seen_at=CASE WHEN seen_at IS NULL OR ? < seen_at THEN ? ELSE seen_at END WHERE id=?",
     ).run(row.seen_at, row.seen_at, target.id);
-    // An approval in either review wins above, so keep an unreview only when the merged hunk stays unreviewed.
-    const unreviewedAtMs =
-      evidence.reviewed_at === null
-        ? Math.max(target.unreviewed_at_ms ?? 0, row.unreviewed_at_ms ?? 0) || null
-        : null;
-    db.query("UPDATE logical_hunks SET unreviewed_at_ms=? WHERE id=?").run(
-      unreviewedAtMs,
-      target.id,
-    );
     db.query(`INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
       SELECT ?,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line FROM logical_hunk_observations WHERE logical_hunk_id=?
       ON CONFLICT(logical_hunk_id,comparison_head_sha,comparison_base_sha) DO NOTHING`).run(
@@ -226,8 +209,7 @@ export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<Rev
 /**
  * Commit a batch of approvals atomically.
  *
- * This deliberately leaves in-flight hunk recording alone: recording never writes approvals, and
- * Viewed imports skip hunks the reader approved or unreviewed (see reviewHunk).
+ * This deliberately leaves in-flight hunk recording alone, because recording never writes approvals.
  */
 export function updateHunkApprovals(
   storage: Storage,
@@ -379,6 +361,25 @@ export function recordLatestHunks(
       return true;
     })(),
   );
+}
+
+/**
+ * Whether every reviewable hunk of one file at a recorded PR head is approved.
+ *
+ * Import-only hunks and auto-reviewed files have `pr_reviewable=0` and don't count. I.e. a file with
+ * hunks A (approved), B (unapproved) and an import-only C is not reviewed; approving B reviews it.
+ */
+export function prFileReviewed(
+  db: Database,
+  reviewId: ReviewId,
+  path: string,
+  head: string,
+): boolean {
+  return !db
+    .query(
+      "SELECT 1 FROM logical_hunks WHERE review_id=? AND path=? AND pr_head=? AND pr_reviewable=1 AND reviewed_at IS NULL",
+    )
+    .get(reviewId, path, head);
 }
 
 /** Classification covers both sides of the complete PR comparison. */

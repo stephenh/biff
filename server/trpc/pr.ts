@@ -1,8 +1,15 @@
 import { type } from "arktype";
 import { registerReviewChanges } from "../reviewChanges";
 import { parsePatchFiles } from "@pierre/diffs";
-import { startReviewReconciliation, waitForReviewState } from "../reviewReconciliation";
-import { recordPullRequest } from "../reviewStore";
+import {
+  startReviewReconciliation,
+  waitForReviewState,
+  type ReconciliationReporter,
+} from "../reviewReconciliation";
+import { beginHunkReconciliation } from "../logicalHunks";
+import { recordPrHunks } from "../recordPrHunks";
+import { findReview, recordPullRequest } from "../reviewStore";
+import type { Services } from "../services";
 import { readSinceReview } from "../sinceReview";
 import { prCommentProcedures } from "./prComments";
 import { prDraftProcedures } from "./prDrafts";
@@ -40,7 +47,7 @@ export const prRouter = router({
    * The PR and its patch, for all changes or one `commit`, and the start of shared reconciliation.
    *
    * Loading also records the PR for review history and schedules discovery of local working copies.
-   * For all changes, thread sync and Viewed preparation run in the background reconciliation,
+   * For all changes, thread sync and hunk classification run in the background reconciliation,
    * and the answer says so with `reconciliation: true`.
    */
   review: procedure
@@ -71,7 +78,10 @@ export const prRouter = router({
         files,
         async (reporter) => {
           await services.github.threadSync.refresh(repo, number, review);
-          await services.githubViewedSync.prepare(repo, number, review, reporter);
+          // Saved-state reads wait only for threads to move to this comparison, not for
+          // classification, which can download sources for seconds.
+          reporter.sharedReady();
+          await recordComparison(services, alias, review, reporter);
         },
       );
       return { ...review, reconciliation: true };
@@ -156,3 +166,27 @@ export const prRouter = router({
         : { head: null, base: null, hunks: [] };
     }),
 });
+
+/**
+ * Classify and record the PR's hunks for this comparison, retrying when a pass is rejected.
+ *
+ * A pass fails when GitHub truncated the diff or the PR moved, or when flagging a follow-up or
+ * linking a local review started a newer generation. Three passes cover a user action; a diff
+ * that stays incomplete or a PR that keeps changing asks the reader to refresh instead.
+ */
+async function recordComparison(
+  services: Services,
+  alias: string,
+  review: GitHubReview,
+  reporter: ReconciliationReporter,
+): Promise<void> {
+  const storage = services.storage;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Look the review up on each pass: linking a local review since the last one moves the PR to another review.
+    const reviewId = findReview(storage.db, alias)?.id;
+    if (!reviewId) throw new Error("Open the PR in Biff before preparing its files");
+    const token = beginHunkReconciliation(storage, reviewId, "pr");
+    if (await recordPrHunks(storage, services.github, alias, review, token, reporter)) return;
+  }
+  throw new Error("GitHub's diff was incomplete or the PR changed; refresh the review");
+}

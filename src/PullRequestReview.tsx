@@ -11,7 +11,6 @@ import { Viewer } from "./Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "./PullRequestComments";
 import { GitHubCommentThread } from "./GitHubCommentThread";
-import { GitHubViewer } from "./GitHubViewer";
 import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
@@ -398,7 +397,9 @@ function PullRequestContent(props: {
       )}
       {props.review.patch.trim() ? (
         props.review.commit === "all" ? (
-          <GitHubViewer
+          <Viewer
+            review={props.pr}
+            historical
             symbolSource={symbolSource}
             reconciliation={props.review.reconciliation}
             comparisonBase={pullRequest.base.sha}
@@ -406,7 +407,6 @@ function PullRequestContent(props: {
               !props.review.reconciliation ||
               (Boolean(conversation.data) && local.ready && draftState.loaded)
             }
-            pr={props.pr}
             progressHead={pullRequest.head.sha}
             patch={props.review.patch}
             source={props.source}

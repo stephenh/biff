@@ -1,6 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { ReconciliationStatus } from "../../shared/reconciliation";
-import type { ViewedFiles } from "../../shared/types";
 import { localReviewFixture, fakeApi, prReviewFixture, serveContents } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
@@ -9,7 +8,6 @@ test.describe("Review reconciliation", () => {
   const base = "b".repeat(40);
   let status: ReconciliationStatus;
   let polls: number;
-  let viewed: ViewedFiles;
   let browser: Browser;
   let page: Page;
 
@@ -27,7 +25,6 @@ test.describe("Review reconciliation", () => {
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     polls = 0;
-    viewed = { files: {}, syncErrors: [] };
     status = {
       head,
       base,
@@ -78,8 +75,6 @@ test.describe("Review reconciliation", () => {
         };
         return status;
       },
-      "pr.viewed": () => viewed,
-      "pr.retryViewedSync": () => viewed,
     });
     serveContents(api, (path) => ({
       oldFile: { name: path, contents: "old\n" },
@@ -169,39 +164,5 @@ test.describe("Review reconciliation", () => {
       "This review comparison changed. Refresh the page to load the latest diff.",
     );
     await expect(page.locator("[data-line]")).toHaveCount(0);
-  });
-
-  test("many Viewed failures occupy one collapsed notice instead of burying the diff", async () => {
-    // Given forty files with failed remote Viewed writes
-    viewed = {
-      files: {},
-      syncErrors: Array.from({ length: 40 }, (_, index) => ({
-        path: `file${index}.ts`,
-        error: "GitHub unavailable",
-      })),
-    };
-
-    // When the PR is opened
-    await page.goto("/pr/example/repo/1");
-
-    // Then one compact notice retains details and the diff stays visible
-    await expect(activity(page, "Activity: 40 operations need attention")).toBeVisible();
-    await expect(page.getByText("GitHub Viewed · file0.ts", { exact: true })).not.toBeVisible();
-    await expect(page.locator("[data-line]").first()).toBeInViewport();
-  });
-
-  test("a comparison being refreshed shows quiet progress rather than an error", async () => {
-    // Given a newer PR comparison discovered during synchronization
-    viewed = { files: {}, syncing: true, syncErrors: [] };
-
-    // When the background worker is preparing its new comparison
-    await page.goto("/pr/example/repo/1");
-    await expect(page.locator(".review-navigation > .activity-slot")).toHaveAttribute(
-      "data-activity-state",
-      "saving",
-    );
-
-    // Then ordinary synchronization does not appear as a failure
-    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 });

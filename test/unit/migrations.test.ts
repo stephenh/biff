@@ -53,6 +53,7 @@ describe("migrations", () => {
       { version: 36 },
       { version: 37 },
       { version: 38 },
+      { version: 39 },
     ]);
   });
 
@@ -131,6 +132,7 @@ describe("migrations", () => {
       { version: 36 },
       { version: 37 },
       { version: 38 },
+      { version: 39 },
       { version: 999 },
     ]);
   });
@@ -412,27 +414,23 @@ describe("migrations", () => {
     });
   });
 
-  test("the indentation upgrade preserves comparison and Viewed import receipts", () => {
-    // Given cached comparison and remote Viewed import bookkeeping
+  test("the indentation upgrade preserves comparison receipts", () => {
+    // Given cached comparison bookkeeping
     storage.db.exec(`INSERT INTO reviews
-      (id,local_reconciled_head,pr_reconciled_head,pr_reconciled_base,viewed_sync_head,viewed_sync_base)
-      VALUES ('review','local','head','base','head','base');
+      (id,local_reconciled_head,pr_reconciled_head,pr_reconciled_base)
+      VALUES ('review','local','head','base');
       INSERT INTO thread_comparisons VALUES ('review','head','base');`);
     // When fingerprint classification changes without a new PR head
     rerunIndentationMigration(storage.db);
-    // Then historical PRs need no refetch and old remote Viewed state is not imported again
+    // Then historical PRs need no refetch
     expect(
       storage.db
-        .query(
-          "SELECT local_reconciled_head,pr_reconciled_head,pr_reconciled_base,viewed_sync_head,viewed_sync_base FROM reviews",
-        )
+        .query("SELECT local_reconciled_head,pr_reconciled_head,pr_reconciled_base FROM reviews")
         .get(),
     ).toEqual({
       local_reconciled_head: "local",
       pr_reconciled_head: "head",
       pr_reconciled_base: "base",
-      viewed_sync_head: "head",
-      viewed_sync_base: "base",
     });
     expect(storage.db.query("SELECT * FROM thread_comparisons").all()).toEqual([
       { review_id: "review", head: "head", base: "base" },

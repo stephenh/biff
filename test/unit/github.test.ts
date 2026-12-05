@@ -95,31 +95,7 @@ describe("github", () => {
         });
         return JSON.stringify({ data: {} });
       }
-      return JSON.stringify([
-        {
-          data: {
-            repository: {
-              pullRequest: {
-                files: {
-                  nodes: [
-                    { path: "src/viewed.ts", viewerViewedState: "VIEWED" },
-                    { path: "src/changed.ts", viewerViewedState: "DISMISSED" },
-                  ],
-                },
-              },
-            },
-          },
-        },
-        {
-          data: {
-            repository: {
-              pullRequest: {
-                files: { nodes: [{ path: "src/new.ts", viewerViewedState: "UNVIEWED" }] },
-              },
-            },
-          },
-        },
-      ]);
+      throw new Error(`Unexpected GraphQL query: ${query}`);
     }
     if (options?.input) {
       const body: unknown = JSON.parse(options.input);
@@ -236,23 +212,12 @@ describe("github", () => {
     expect(written).toEqual([]);
   });
 
-  test("viewed files include dismissed marks and later pages", async () => {
-    // Given GitHub returns two pages of personal viewed marks
-    // When the file states are loaded
-    const result = await github.viewedFiles("example/project", "12");
-
-    // Then every file retains its GitHub state
-    expect(result).toEqual({
-      files: { "src/viewed.ts": "VIEWED", "src/changed.ts": "DISMISSED", "src/new.ts": "UNVIEWED" },
-    });
-  });
-
   test("marking a file viewed uses its exact path and PR node ID", async () => {
     // Given a path with spaces and Unicode
     const path = "src/a file 日本語.ts";
 
     // When the file is marked viewed
-    await github.setFileViewed("example/project", "12", path, true);
+    await github.setFileViewed("example/project", "12", path, true, head);
 
     // Then GitHub receives the personal viewed mutation for that file
     expect(written).toEqual([{ viewed: true, path, pullRequestId: "PR_example" }]);
@@ -261,7 +226,7 @@ describe("github", () => {
   test("unmarking a viewed file clears its GitHub mark", async () => {
     // Given a previously viewed file
     // When its viewed mark is cleared
-    await github.setFileViewed("example/project", "12", "src/viewed.ts", false);
+    await github.setFileViewed("example/project", "12", "src/viewed.ts", false, head);
 
     // Then GitHub receives the inverse mutation
     expect(written).toEqual([
@@ -1578,6 +1543,15 @@ describe("github", () => {
     await storage.close();
     // Then the locally known author appears once with their cached display name
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
+  });
+
+  test("marking a file viewed after a newer push changes nothing", async () => {
+    // Given the reader reviewed an older head than GitHub's
+    const older = "c".repeat(40);
+    // When the file is marked viewed for that head
+    await github.setFileViewed("example/project", "12", "src/viewed.ts", true, older);
+    // Then GitHub receives no mutation
+    expect(written).toEqual([]);
   });
 });
 

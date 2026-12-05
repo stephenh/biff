@@ -6,11 +6,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ## Open
 
-### C4 — GitHub Viewed sync policy
-
-- **Today:** `server/githubViewedSync.ts` (about 300 lines) and `server/reconciliation.ts` push Viewed marks derived from hunk progress and pull marks made on GitHub.
-- **Open questions:** what happens to Viewed marks changed on GitHub for the same head, when the head or base moves during a write, and after a quick reversal. Whether this needs to be as general as it is.
-
 ### C5 — Retries that can append twice
 
 - `GitHub.submitReview` recovers published comments by their markers, but doesn't say when it can't tell whether GitHub accepted the review.
@@ -60,6 +55,7 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 - **B7:** schema changes are ordered migrations in `server/migrations.ts`.
 - **C2:** every human read, resolve and complete request names the messages the reader saw (`keys` is required), so a reply that arrives after loading stays unread. The fallback that read every message is gone.
 - **C3:** hunk approvals live in `hunk_approvals`, and file completion is derived from them.
+- **C4:** GitHub Viewed is push-only. Saving PR progress sets the file's Viewed checkbox; nothing imports GitHub's marks or syncs them in the background.
 - **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once.
 - **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The review draft uses "last save wins, and publishing locks the draft".
 - **Q1:** CI runs the unit, e2e and full Playwright suites on every PR.

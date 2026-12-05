@@ -5,14 +5,12 @@ import type {
   DiscussionComment,
   DraftComment,
   FailedCheck,
-  FileViewedState,
   GitHubReview,
   MentionUser,
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
   ReviewSubmission,
-  ViewedFiles,
 } from "../shared/types";
 import type { RunCommand } from "./commands";
 import { hideWhitespace } from "../shared/hideWhitespace";
@@ -318,41 +316,22 @@ export class GitHub {
   }
 
   /**
-   * Read the authenticated user's viewed marks across all changed files.
+   * Change GitHub's personal Viewed mark rather than publishing a review.
    *
-   * gh follows pageInfo using the endCursor variable, including PRs with over 100 files.
+   * `head` is the commit the reader reviewed. After a newer push, GitHub's marks describe a diff the
+   * reader hasn't seen, so this changes nothing; the next save on the new head sets the mark.
    */
-  async viewedFiles(repo: string, number: string): Promise<ViewedFiles> {
-    const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
-      repository(owner: $owner, name: $name) {
-        pullRequest(number: $number) {
-          files(first: 100, after: $endCursor) {
-            nodes { path viewerViewedState }
-            pageInfo { hasNextPage endCursor }
-          }
-        }
-      }
-    }`;
-    const pages = await this.prGraphqlPages<{
-      repository: {
-        pullRequest: { files: { nodes: { path: string; viewerViewedState: FileViewedState }[] } };
-      };
-    }>(repo, number, query);
-    return {
-      files: Object.fromEntries(
-        pages.flatMap((page) =>
-          page.repository.pullRequest.files.nodes.map((file) => [
-            file.path,
-            file.viewerViewedState,
-          ]),
-        ),
-      ),
-    };
-  }
-
-  /** Change GitHub's personal Viewed mark rather than publishing a review. */
-  async setFileViewed(repo: string, number: string, path: string, viewed: boolean) {
-    const pr = await this.get<{ node_id: string }>(pullEndpoint(repo, number));
+  async setFileViewed(
+    repo: string,
+    number: string,
+    path: string,
+    viewed: boolean,
+    head: string,
+  ): Promise<void> {
+    const pr = await this.get<{ node_id: string; head: { sha: string } }>(
+      pullEndpoint(repo, number),
+    );
+    if (pr.head.sha !== head) return;
     const action = viewed ? "markFileAsViewed" : "unmarkFileAsViewed";
     const query = `mutation($pullRequestId: ID!, $path: String!) {
       ${action}(input: { pullRequestId: $pullRequestId, path: $path }) { clientMutationId }
@@ -368,7 +347,6 @@ export class GitHub {
       "-f",
       `path=${path}`,
     ]);
-    return { state: viewed ? ("VIEWED" as const) : ("UNVIEWED" as const) };
   }
 
   /** Read inline comments to recover publication receipts after an interrupted local save. */

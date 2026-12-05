@@ -70,11 +70,7 @@ describe("reviewIdentity", () => {
         head: { sha: remote.selected.commit_id },
         base: { sha: targetTip ?? remote.base!.commit_id, ref: "main" },
       });
-    // Viewed sync reads GitHub's Viewed flags, which start unviewed, and may then mark files.
-    if (args[2] === "graphql" && args.some((arg) => arg.includes("viewerViewedState"))) {
-      const nodes = paths.map((path) => ({ path, viewerViewedState: "UNVIEWED" }));
-      return JSON.stringify([{ data: { repository: { pullRequest: { files: { nodes } } } } }]);
-    }
+    // Saving PR progress may mark files viewed.
     if (args[2] === "graphql" && args.some((arg) => arg.includes("FileAsViewed")))
       return JSON.stringify({ data: {} });
     // Serve file contents from the real repository, as GitHub would after a push.

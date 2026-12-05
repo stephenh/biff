@@ -23,6 +23,7 @@ import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../src/diffMetrics";
 import { identifyChanges, identifyMetadata } from "../../shared/changeProgress";
 import { parseInput } from "../../src/patches";
+import { matchesChange, type ChangeIdentity } from "../../shared/progress";
 import { anchorComment, commentHunks, followComment } from "../../shared/commentHunks";
 import {
   cachedRead,
@@ -50,8 +51,6 @@ interface FixtureState {
   rejectInline: boolean;
   approvalActivity?: PullTimeline;
   prHead?: string;
-  importedViewed?: boolean;
-  syncErrors?: { path: string; error: string }[];
   draft?: ReviewDraft;
   discarded?: Set<string>;
   rejectDraft?: boolean;
@@ -118,34 +117,23 @@ test.describe("integration", () => {
     Object.assign(api, {
       "review.saveApprovals": async (input) => {
         const approvals = await saveApprovals(input);
-        // GitHub's Viewed flag follows a PR file's saved approvals, as the server's background sync does.
+        // As the server does, a PR save then sets GitHub's Viewed checkbox when the batch completes the
+        // file or leaves it incomplete. A GitHub failure fails the save after the approvals are kept.
         if (input.changes.length && "repo" in input.review) {
           const path = input.changes[0].identity.path;
-          if (state.rejectViewed)
-            state.syncErrors = [{ path, error: "GitHub rejected this Viewed update" }];
-          else
-            state.viewedFiles[path] = input.changes.every((change) => change.reviewed)
-              ? "VIEWED"
-              : "UNVIEWED";
+          const units = await patchUnits(state.patch, path);
+          const reviewed = units.every((unit) =>
+            approvals.some((approval) => matchesChange(approval, unit)),
+          );
+          if (input.changes.some((change) => change.reviewed === reviewed)) {
+            if (state.rejectViewed) throw new Error("GitHub rejected this Viewed update");
+            state.viewedFiles[path] = reviewed ? "VIEWED" : "UNVIEWED";
+          }
         }
         return approvals;
       },
-      "pr.review": (input) => pullRequestReview(state, fake, input.commit),
+      "pr.review": (input) => pullRequestReview(state, input.commit),
       "workspaces.review": () => localReview(state),
-      "pr.viewed": () => ({ files: state.viewedFiles, syncErrors: state.syncErrors }),
-      // Retrying applies each failed file's saved approval to GitHub, as the server's sync does.
-      "pr.retryViewedSync": () => {
-        if (!state.rejectViewed) {
-          for (const failure of state.syncErrors ?? [])
-            state.viewedFiles[failure.path] = fake.approvals.some(
-              (entry) => entry.path === failure.path,
-            )
-              ? "VIEWED"
-              : "UNVIEWED";
-          state.syncErrors = [];
-        }
-        return { files: state.viewedFiles, syncErrors: state.syncErrors };
-      },
       // Reads that every review makes; empty answers keep unrelated failures out of Activity.
       "review.symbols": (input) => ({
         symbols: [],
@@ -357,8 +345,9 @@ test.describe("integration", () => {
     await expect(viewedFile(page, "src/reviews.ts")).toHaveCount(1);
   });
 
-  test("a saved Viewed mark can be cleared", async () => {
-    // Given a file already marked viewed on GitHub
+  test("unreviewing a reviewed file clears its GitHub mark", async () => {
+    // Given a file reviewed in Biff and marked viewed on GitHub
+    await reviewFile(fake, state.patch, "src/reviews.ts");
     state.viewedFiles["src/reviews.ts"] = "VIEWED";
     await page.goto(`${url}/pr/example/project/12`);
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
@@ -376,7 +365,8 @@ test.describe("integration", () => {
   });
 
   test("a failed GitHub sync preserves the local edit and offers retry", async () => {
-    // Given a viewed file whose next update will fail
+    // Given a reviewed file whose next GitHub update will fail
+    await reviewFile(fake, state.patch, "src/reviews.ts");
     state.viewedFiles["src/reviews.ts"] = "VIEWED";
     // And GitHub rejects viewed updates
     state.rejectViewed = true;
@@ -615,15 +605,14 @@ test.describe("integration", () => {
       page
         .locator(".activity-panel .activity-entry")
         .filter({ hasText: "GitHub rejected this Viewed update" }),
-    ).toHaveText("GitHub Viewed · src/reviews.tsGitHub rejected this Viewed updateRetry");
+    ).toHaveText("Review src/reviews.tsGitHub rejected this Viewed updateRetry");
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
   });
 
   test("Shift+L advances past an already-viewed file without clearing its mark", async () => {
-    // Given a file already viewed, with further writes unavailable
+    // Given a file already reviewed in Biff and viewed on GitHub
+    await reviewFile(fake, state.patch, "src/reviews.ts");
     state.viewedFiles["src/reviews.ts"] = "VIEWED";
-    // And GitHub would reject a redundant write
-    state.rejectViewed = true;
     await page.goto(`${url}/pr/example/project/12`);
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
     await page.keyboard.press("h");
@@ -1065,18 +1054,18 @@ test.describe("integration", () => {
     );
   });
 
-  test("existing Biff file progress remains checked while GitHub catches up", async () => {
+  test("a file unmarked on GitHub stays reviewed in Biff", async () => {
     // Given saved Biff progress
     await page.goto(`${url}/pr/example/project/12`);
     await page.getByRole("button", { name: "File reviewed", exact: true }).click();
     await expect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
-    // And GitHub does not yet have the same mark
+    // And the reader unmarks the file on github.com
     state.viewedFiles["src/reviews.ts"] = "UNVIEWED";
 
-    // When the PR opens again with that shared Biff progress
+    // When the PR opens again
     await page.reload();
 
-    // Then the saved Biff completion is displayed independently of GitHub's acknowledgement
+    // Then Biff's saved completion is displayed, because Biff never reads GitHub's mark
     await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -1394,9 +1383,9 @@ test.describe("integration", () => {
     ).toBeVisible();
   });
 
-  test("opening a PR skips files already viewed on GitHub", async () => {
-    // Given the first file is already reviewed on GitHub
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
+  test("opening a PR skips files already reviewed", async () => {
+    // Given the first file is already reviewed in Biff
+    await reviewFile(fake, state.patch, "src/reviews.ts");
 
     // When opening the PR
     await page.goto(`${url}/pr/example/project/12`);
@@ -1554,12 +1543,12 @@ test.describe("integration", () => {
 
   test("a reviewed PR file in the URL wins over delayed review progress", async () => {
     // Given a reviewed file explicitly linked from a PR
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
-    // And GitHub's viewed state arrives after the viewer
+    await reviewFile(fake, state.patch, "src/reviews.ts");
+    // And saved progress arrives after the page opens
     const held = Promise.withResolvers<void>();
-    holdUntil(api, "pr.viewed", held.promise);
+    holdUntil(api, "review.approvals", held.promise);
     await page.goto(`${url}/pr/example/project/12/f/reviews.ts`);
-    await page.locator("[data-biff-focused]").waitFor();
+    await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
 
     // When saved review state arrives
     held.resolve();
@@ -3738,6 +3727,17 @@ test.describe("integration", () => {
       held.resolve();
     }
   });
+
+  test("a file viewed only on GitHub is not reviewed in Biff", async () => {
+    // Given the first file is marked viewed on github.com but has no Biff progress
+    state.viewedFiles["src/reviews.ts"] = "VIEWED";
+
+    // When opening the PR
+    await page.goto(`${url}/pr/example/project/12`);
+
+    // Then Biff starts at that file, because it never imports GitHub's marks
+    await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
+  });
 });
 
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */
@@ -3831,6 +3831,19 @@ function viewedFile(page: Page, path: string) {
     .locator(".file-tile")
     .filter({ has: page.getByTitle(path, { exact: true }) })
     .locator(".viewed-file");
+}
+
+/** Every review unit of one file in the patch, as the server records them for the PR head. */
+async function patchUnits(patch: string, path: string): Promise<ChangeIdentity[]> {
+  const files = parseInput(patch);
+  const units = [...(await identifyChanges(files)), ...(await identifyMetadata(files, head))];
+  return units.filter((unit) => unit.path === path);
+}
+
+/** Save approvals for every unit of one file, as if the reader reviewed it earlier. */
+async function reviewFile(fake: FakeState, patch: string, path: string): Promise<void> {
+  for (const unit of await patchUnits(patch, path))
+    fake.approvals.push({ ...unit, head, reviewedAt: new Date().toISOString() });
 }
 
 /** Select the demo's added line before invoking the comment shortcut. */
@@ -4012,18 +4025,8 @@ function localReview(state: FixtureState): LocalReview {
 /** PR 12's review of the fixture patch, for all changes unless `commit` names one. */
 async function pullRequestReview(
   state: FixtureState,
-  fake: FakeState,
   commit: string | undefined,
 ): Promise<GitHubReview> {
-  // The API now imports GitHub marks before delivering the review; the browser only renders them.
-  if (!state.importedViewed) {
-    state.importedViewed = true;
-    const files = parseInput(state.patch);
-    const blocks = await identifyChanges(files);
-    const identities = [...blocks, ...(await identifyMetadata(files, head))];
-    for (const identity of identities.filter((entry) => state.viewedFiles[entry.path] === "VIEWED"))
-      fake.approvals.push({ ...identity, head, reviewedAt: new Date().toISOString() });
-  }
   return {
     pr: {
       number: 12,
