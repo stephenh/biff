@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { GitWorkingTree, LocalReview, Revision, WorkingCopy } from "../shared/types";
 import { runCommand, type RunCommand } from "./commands";
 import { parsePatchFiles } from "@pierre/diffs";
 import type { WorkspaceProvider } from "./workspaceProvider";
 import { GitWorkspaceProvider } from "./gitWorkspaceProvider";
-import { isJjWorkspace, workspaceRoot } from "./workspaceRoot";
 
 export interface LocalGitRepository {
   gitDirectory: string;
@@ -424,6 +423,25 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
       followWorkingCopy,
     };
   }
+}
+
+/** Prefer JJ in colocated repositories, but respect nested Git repositories and linked worktrees. */
+export async function workspaceRoot(path: string, run: RunCommand = runCommand): Promise<string> {
+  let directory = await realpath(path);
+  while (true) {
+    if (await isJjWorkspace(directory))
+      return realpath((await run(["jj", "root", "--no-pager"], { cwd: directory })).trim());
+    if (await stat(join(directory, ".git")).catch(() => undefined)) break;
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return realpath((await run(["git", "rev-parse", "--show-toplevel"], { cwd: path })).trim());
+}
+
+/** A JJ workspace can have either a colocated or an external Git object store. */
+export async function isJjWorkspace(path: string): Promise<boolean> {
+  return Boolean((await stat(join(path, ".jj")).catch(() => undefined))?.isDirectory());
 }
 
 /** Remove empty file entries left behind by JJ's native whitespace filtering. */

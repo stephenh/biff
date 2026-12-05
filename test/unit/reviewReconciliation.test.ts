@@ -17,7 +17,7 @@ import { splitSemanticChanges } from "../../shared/semanticChanges";
 import { matchesChange } from "../../shared/progress";
 import type { GitHubReview } from "../../shared/types";
 import { apiClient } from "./apiClient";
-import { offlineGitHub } from "./offlineGitHub";
+import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 
 describe("reviewReconciliation", () => {

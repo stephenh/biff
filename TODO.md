@@ -41,7 +41,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 
 - [ ] Require human resolve/complete/read commands to include the IDs of the messages the reader is acknowledging; define compatibility behavior for existing CLI callers.
 - **Example:** The loaded thread contains comments A and B when the reader presses Space. The request includes A and B's IDs. If reply C arrives before the server processes the request, only A and B become read; C stays unread. This fixed list is the message snapshot—not a screenshot, and not a claim that scrolling past a message proves it was read. Retrying the action must use the same list.
-- **Evidence:** `receiptSnapshot` in `server/resolveDiscussionThread.ts` defaults omitted keys to all available messages. Its standalone POST accepts arbitrary bounded strings. `useCommentReads` still independently fetches receipts even when its parent response includes them.
+- **Evidence:** `receiptSnapshot` in `server/discussionActions.ts` defaults omitted keys to all available messages. Its standalone POST accepts arbitrary bounded strings. `useCommentReads` still independently fetches receipts even when its parent response includes them.
 - **Change:** Validate key shape and bounds, not current message existence. Accept deleted-after-display IDs without rejecting the remaining receipts or acknowledging later replies. Distinguish automatic bot ingestion, human acknowledgement, and agent resolution; map local/published message identities consistently.
 - **Done when:** Missing/invalid snapshots cannot silently read newly arrived feedback; a held command leaves late replies unread; local/PR/session views agree after publication and retry. Compatibility is documented and tested.
 

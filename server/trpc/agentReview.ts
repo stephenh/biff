@@ -1,10 +1,10 @@
 import { type } from "arktype";
-import { changeDiscussionMessage } from "../changeDiscussionMessage";
+import { changeDiscussionMessage } from "../discussionActions";
 import { commentEndLine, commentExcerpt, fileHash } from "../discussionActions";
 import { hasSubmittedMessage, newMessage, updateReviewDiscussion } from "../discussionThreads";
 import { prepareLocalReview } from "../prepareLocalReview";
 import { commentReads } from "../reviewStore";
-import { resolveDiscussionThread } from "../resolveDiscussionThread";
+import { resolveDiscussionThread } from "../discussionActions";
 import { CommentText, ReadKeys, SubmissionId } from "./schemas";
 import { procedure, router } from "./init";
 import type { ReviewThread } from "../../shared/discussion";

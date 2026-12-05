@@ -21,7 +21,7 @@ import type {
 } from "../shared/inbox";
 import type { DiscussionComment, PullRequestSummary } from "../shared/types";
 import { commentReadKey, relevantComments } from "../shared/commentActivity";
-import { autoReadComments } from "./autoReadComments";
+import { autoReadComments } from "./reviewStore";
 import { PrActivity } from "./prActivity";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import {
