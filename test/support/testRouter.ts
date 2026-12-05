@@ -290,8 +290,14 @@ export const testRouter = t.router({
             : {
                 path: input.path,
                 side: input.side ?? "RIGHT",
+                // GitHub records a current comment at the PR's head, and Biff anchors it there.
                 ...(input.originalLine === undefined
-                  ? { line: input.line ?? 1 }
+                  ? {
+                      line: input.line ?? 1,
+                      original_line: input.line ?? 1,
+                      commit_id: github.pr(input.alias).activity.head,
+                      original_commit_id: github.pr(input.alias).activity.head,
+                    }
                   : { line: null, original_line: input.originalLine }),
               }),
           ...(input.inReplyTo === undefined ? {} : { in_reply_to_id: input.inReplyTo }),
@@ -325,6 +331,25 @@ export const testRouter = t.router({
         );
         if (!comment) throw new Error(`Comment not found: ${input.id}`);
         comment.body = input.body;
+      }),
+  }),
+
+  /** Review threads on GitHub, each started by a line comment. */
+  threads: t.router({
+    /** Resolve or reopen a thread, or change whether the viewer may resolve it. */
+    update: t.procedure
+      .input(
+        (input: unknown) =>
+          input as { alias: string; root: number; resolved?: boolean; canResolve?: boolean },
+      )
+      .mutation((options): void => {
+        const input = options.input;
+        const thread = options.ctx.server.github
+          .pr(input.alias)
+          .threads.find((entry) => entry.comments.nodes[0]?.databaseId === input.root);
+        if (!thread) throw new Error(`Thread not found: ${input.root}`);
+        if (input.resolved !== undefined) thread.isResolved = input.resolved;
+        if (input.canResolve !== undefined) thread.viewerCanResolve = input.canResolve;
       }),
   }),
 

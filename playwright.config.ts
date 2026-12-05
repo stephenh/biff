@@ -11,11 +11,7 @@ const serverSpecs = [
   "**/pullRequests/*.spec.ts",
   "**/inbox/*.spec.ts",
   "**/resources/activity.spec.ts",
-  "**/discussions/comment-publication.spec.ts",
-  "**/discussions/line-comments.spec.ts",
-  "**/discussions/pr-comment-resolution.spec.ts",
-  "**/discussions/review-comment-deletion.spec.ts",
-  "**/discussions/unread-comments.spec.ts",
+  "**/discussions/*.spec.ts",
 ];
 
 export default defineConfig({
