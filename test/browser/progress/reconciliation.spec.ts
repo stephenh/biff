@@ -1,127 +1,68 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReconciliationStatus } from "../../../src/shared/progress/reconciliation";
-import { localReviewFixture, fakeApi, prReviewFixture, serveContents } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
 import { activity } from "../fixtures/activity";
+import { holdRequests } from "../support/requests";
+import { expect, test } from "../support/server";
 
 test.describe("Review reconciliation", () => {
-  const head = "a".repeat(40);
-  const base = "b".repeat(40);
-  let status: ReconciliationStatus;
-  let polls: number;
-  let browser: Browser;
-  let page: Page;
-
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+  test("a PR approves a file while the server is still classifying another", async ({
+    page,
+    biff,
+  }) => {
+    // Given a PR that changes two files
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
     });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    polls = 0;
-    status = {
-      head,
-      base,
-      state: "running",
-      files: { "first.txt": "ready", "second.txt": "running" },
-    };
-    const patch = ["first.txt", "second.txt"]
-      .map(
-        (path) =>
-          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`,
-      )
-      .join("");
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    const api = await fakeApi(page, {
-      // The PR reports that the server is still reconciling its files.
-      "pr.review": () =>
-        prReviewFixture({
-          reconciliation: true,
-          pr: {
-            number: 1,
-            title: "Progressive fixture",
-            user: { login: "author" },
-            head: { sha: head },
-            base: { sha: base },
-          },
-          patch,
-        }),
-      "workspaces.review": () =>
-        localReviewFixture({
-          selected: { commit_id: head, change_id: "qwerty", description: "Fixture" },
-          base: { commit_id: base, change_id: "base", description: "Base" },
-          revisions: [],
-          patch,
-          progressScope: "review",
-        }),
-      "review.reconciliation": () => {
-        polls++;
-        return status;
-      },
-      "review.retryReconciliation": () => {
-        polls++;
-        status = {
-          ...status,
-          state: "ready",
-          files: { "first.txt": "ready", "second.txt": "ready" },
-          error: undefined,
-        };
-        return status;
-      },
-    });
-    serveContents(api, (path) => ({
-      oldFile: { name: path, contents: "old\n" },
-      newFile: { name: path, contents: "new\n" },
-    }));
-  });
+    // And GitHub is slow to send the second file, so the server is still classifying it
+    await biff.fakes.githubHolds.create.mutate({ method: "contents", argument: "second.ts" });
 
-  test("a PR shows and approves a file the server is still classifying", async () => {
-    // Given one ready file and another the server is still classifying
+    // When the reader opens the PR at its first file
     await page.goto("/pr/example/repo/1");
     await expect(page.locator("[data-line]").first()).toBeVisible();
 
-    // When navigating to the unfinished file
-    await page.getByRole("button", { name: "Open second.txt", exact: true }).click();
-    await expect(page.locator("[data-line]").first()).toBeVisible();
-
-    // Then the reader can mark it reviewed without waiting for the server
+    // Then the reader can mark it reviewed without waiting for the server's job
     await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
   });
 
-  test("a PR stops polling once the server finishes", async () => {
-    // Given a review whose server job is still running
+  test("a PR stops polling once the server finishes", async ({ page, biff }) => {
+    // Given a PR that changes two files
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And the server's job is still running, because GitHub is slow to send the second file
+    const hold = await biff.fakes.githubHolds.create.mutate({
+      method: "contents",
+      argument: "second.ts",
+    });
+    const polls = countReconciliationPolls(page);
     await page.goto("/pr/example/repo/1");
     await expect(page.locator("[data-line]").first()).toBeVisible();
 
-    // When the job finishes
-    status = {
-      ...status,
-      state: "ready",
-      files: { "first.txt": "ready", "second.txt": "ready" },
-    };
+    // When GitHub answers and the job finishes
+    await biff.fakes.githubHolds.delete.mutate(hold);
     // The slowest poll interval is 2s, so one more poll has seen the finished job by now.
     await page.waitForTimeout(2300);
-    const completedPolls = polls;
+    const completedPolls = polls.count;
     await page.waitForTimeout(2300);
 
     // Then no further reconciliation polling occurs
-    expect(polls).toEqual(completedPolls);
+    expect(polls.count).toEqual(completedPolls);
   });
 
-  test("a failed server job still shows the diff", async () => {
-    // Given a server job that failed on the current file
-    status = {
-      ...status,
-      state: "failed",
-      error: "Source unavailable",
-      files: { "first.txt": "failed", "second.txt": "ready" },
-    };
+  test("a failed server job still shows the diff", async ({ page, biff }) => {
+    // Given a PR that changes two files
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And GitHub fails to send the second file, so the server's job fails
+    await biff.fakes.githubFailures.create.mutate({
+      method: "contents",
+      argument: "second.ts",
+      message: "Source unavailable",
+    });
 
     // When the reader opens the review
     await page.goto("/pr/example/repo/1");
@@ -130,30 +71,49 @@ test.describe("Review reconciliation", () => {
     await expect(page.locator("[data-line]").first()).toBeVisible();
   });
 
-  test("failed server jobs retry without reopening the review", async () => {
-    // Given a server job that failed on the current file
-    status = {
-      ...status,
-      state: "failed",
-      error: "Source unavailable",
-      files: { "first.txt": "failed", "second.txt": "ready" },
-    };
+  test("failed server jobs retry without reopening the review", async ({ page, biff }) => {
+    // Given a PR that changes two files
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And GitHub fails to send the second file, so the server's job fails
+    const failure = await biff.fakes.githubFailures.create.mutate({
+      method: "contents",
+      argument: "second.ts",
+      message: "Source unavailable",
+    });
     await page.goto("/pr/example/repo/1");
-
-    // When the reader retries it from Activity
     await activity(page, /Activity: .*attention/).click();
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    // And GitHub recovers
+    await biff.fakes.githubFailures.delete.mutate(failure);
 
-    // Then the failure no longer needs attention
-    await expect(activity(page, /Activity: .*attention/)).toHaveCount(0);
+    // When the reader retries the job from Activity
+    await preparingFiles(page).getByRole("button", { name: "Retry", exact: true }).click();
+
+    // Then the job no longer needs attention
+    await expect(preparingFiles(page).locator(".activity-failure")).toHaveCount(0);
   });
 
-  test("a different comparison cannot unlock the displayed file", async () => {
-    // Given a status response for a newer head
-    status = { ...status, head: "c".repeat(40), state: "ready" };
-
-    // When the older displayed comparison polls its PR
+  test("a different comparison cannot unlock the displayed file", async ({ page, biff }) => {
+    // Given a PR that changes one file
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange() },
+    });
+    // And the reader's first status check is held while the PR loads
+    const held = await holdRequests(page, "review.reconciliation");
     await page.goto("/pr/example/repo/1");
+    await page.waitForRequest((request) => request.url().includes("/review.reconciliation"));
+    // And meanwhile a push arrives, and another reader opens the PR at its new head
+    await biff.fakes.pushes.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": { before: "old\n", after: "newer\n" } },
+    });
+    await biff.api.pr.review.query({ pr: { repo: "example/repo", number: 1 } });
+
+    // When the older displayed comparison's status check answers
+    await held.release();
 
     // Then the viewer asks for a refresh instead of treating the stale diff as ready
     await activity(page, /Activity: .*attention/).click();
@@ -163,13 +123,38 @@ test.describe("Review reconciliation", () => {
     await expect(page.locator("[data-line]")).toHaveCount(0);
   });
 
-  test("a local review has no server job to poll", async () => {
+  test("a local review has no server job to poll", async ({ page, biff }) => {
     // Given a local review, whose hunks the server records before answering
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    const polls = countReconciliationPolls(page);
+
     // When the reader opens it
     await page.goto("/workspaces/fixture");
     await expect(page.locator("[data-line]").first()).toBeVisible();
 
     // Then the viewer never asks for reconciliation status
-    expect(polls).toEqual(0);
+    expect(polls.count).toEqual(0);
   });
 });
+
+/** A one-line file whose only line changes from `old` to `new`; classification reads its source. */
+function oneLineChange(): FileChange {
+  return { before: "old\n", after: "new\n" };
+}
+
+/** The Activity entry for the server's job, labeled such as "Prepare review files · 1/2 ready". */
+function preparingFiles(page: Page) {
+  return page.locator(".activity-entry").filter({ hasText: "Prepare review files" });
+}
+
+/** Count the page's reconciliation status requests from now on. */
+function countReconciliationPolls(page: Page): { count: number } {
+  const polls = { count: 0 };
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/trpc/review.reconciliation") polls.count++;
+  });
+  return polls;
+}

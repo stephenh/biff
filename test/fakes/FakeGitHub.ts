@@ -111,7 +111,7 @@ export interface FakePullRequestOptions extends Partial<
  * the viewer as state. Reads answer from that state and writes change it, so a test asserts what
  * GitHub ends up holding. It checks what the real client checks before a write: the PR's head,
  * the comment's author and the viewer's thread permissions. A test that needs a held or failing
- * request replaces that one method on its instance.
+ * request uses `hold` or `fail`.
  */
 export class FakeGitHub implements GitHubClient {
   readonly pullRequests: FakePullRequest[] = [];
@@ -135,6 +135,45 @@ export class FakeGitHub implements GitHubClient {
    * It starts well above the IDs tests choose; a test that only publishes may set it to 1.
    */
   nextId = 100_000;
+  /** The holds and failures from `hold` and `fail`, which a call to their method waits on first. */
+  private faults = new Set<Fault>();
+  /** Methods whose calls already check `faults`. */
+  private intercepted = new Set<GitHubMethod>();
+
+  /**
+   * Make calls to `method` wait until `release` runs, then answer as usual.
+   *
+   * `argument` limits it to calls that pass that value, such as one file's path to `contents`.
+   * I.e. `github.hold("contents", "second.ts")` keeps the server classifying `second.ts`.
+   */
+  hold(method: GitHubMethod, argument?: string | number): { release(): void } {
+    const released = Promise.withResolvers<void>();
+    const fault: Fault = { method, argument, before: () => released.promise };
+    this.addFault(fault);
+    return {
+      release: () => {
+        this.faults.delete(fault);
+        released.resolve();
+      },
+    };
+  }
+
+  /**
+   * Make calls to `method` fail with `message` until `stop` runs, as when GitHub is unavailable.
+   *
+   * `argument` limits it to calls that pass that value, as in `hold`.
+   */
+  fail(method: GitHubMethod, message: string, argument?: string | number): { stop(): void } {
+    const fault: Fault = {
+      method,
+      argument,
+      before: async () => {
+        throw new Error(message);
+      },
+    };
+    this.addFault(fault);
+    return { stop: () => this.faults.delete(fault) };
+  }
 
   /**
    * Add a PR. By default it is open, discoverable, and reported as a requested review.
@@ -714,6 +753,32 @@ export class FakeGitHub implements GitHubClient {
     return undefined;
   }
 
+  /**
+   * Route calls to `fault.method` through its faults first.
+   *
+   * The method is wrapped on this instance the first time a fault names it. Each call waits for
+   * every matching fault in turn, so a failure throws before the real answer, and a hold delays it.
+   */
+  private addFault(fault: Fault): void {
+    this.faults.add(fault);
+    if (this.intercepted.has(fault.method)) return;
+    this.intercepted.add(fault.method);
+    const methods = this as unknown as Record<
+      GitHubMethod,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+    const original = methods[fault.method].bind(this);
+    methods[fault.method] = async (...args) => {
+      for (const entry of this.faults)
+        if (
+          entry.method === fault.method &&
+          (entry.argument === undefined || args.includes(entry.argument))
+        )
+          await entry.before();
+      return original(...args);
+    };
+  }
+
   /** The PR an alias names, such as `example/repo/1`. */
   private find(alias: string, missing = `Not Found (HTTP 404): ${alias}`): FakePullRequest {
     const pr = this.pullRequests.find(
@@ -722,6 +787,16 @@ export class FakeGitHub implements GitHubClient {
     if (!pr) throw new Error(missing);
     return pr;
   }
+}
+
+/** A `GitHubClient` method a test can hold or fail, such as `contents`. */
+export type GitHubMethod = keyof GitHubClient;
+
+/** A hold or failure on calls to `method`. With `argument` set, it applies only to calls that pass it. */
+interface Fault {
+  method: GitHubMethod;
+  argument?: string | number;
+  before(): Promise<void>;
 }
 
 /** The review state GitHub gives each submitted event. */
