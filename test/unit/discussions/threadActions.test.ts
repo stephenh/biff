@@ -1,7 +1,8 @@
 import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
+import type { GitHubThread } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
 import type { DiscussionComment } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
@@ -10,99 +11,41 @@ import { testServices } from "../../support/testServices";
 describe("threadActions", () => {
   let storage: Storage;
   let api: ReturnType<typeof createApi>;
-  let resolved: boolean;
-  let fail: boolean;
-  let owner: string;
-  let canResolve: boolean;
-  let deleted: number[];
+  let github: FakeGitHub;
+  let thread: GitHubThread;
+  let root: DiscussionComment;
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    resolved = false;
-    fail = false;
-    owner = "reader";
-    canResolve = true;
-    deleted = [];
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "reader" });
-      if (args[2] === "graphql") {
-        const query = args.find((arg) => arg.startsWith("query="))!;
-        // Saving a conversation records the PR's summary first.
-        if (query.includes("p0: repository"))
-          return JSON.stringify({
-            data: {
-              p0: {
-                pullRequest: {
-                  number: 1,
-                  title: "Test PR",
-                  url: "https://github.com/example/repo/pull/1",
-                  repository: { nameWithOwner: "example/repo" },
-                  author: { login: "author" },
-                  isDraft: false,
-                  updatedAt: "2026-10-26T00:00:00Z",
-                  state: "OPEN",
-                  closedAt: null,
-                  mergedAt: null,
-                  headRefOid: "a".repeat(40),
-                  reviewDecision: "REVIEW_REQUIRED",
-                  reviewRequests: { nodes: [] },
-                  commits: { nodes: [] },
-                },
-              },
-            },
-          });
-        if (query.includes("mutation")) {
-          if (fail) throw new Error("GitHub unavailable");
-          resolved = !query.includes("unresolveReviewThread");
-          return JSON.stringify({
-            data: {
-              [resolved ? "resolveReviewThread" : "unresolveReviewThread"]: {
-                thread: {
-                  id: "THREAD",
-                  isResolved: resolved,
-                  viewerCanResolve: !resolved,
-                  viewerCanUnresolve: resolved,
-                },
-              },
-            },
-          });
-        }
-        return JSON.stringify([
-          {
-            data: {
-              repository: {
-                pullRequest: {
-                  reviewThreads: {
-                    nodes: [
-                      {
-                        id: "THREAD",
-                        isResolved: resolved,
-                        viewerCanResolve: canResolve,
-                        viewerCanUnresolve: true,
-                        comments: { nodes: [{ databaseId: 1 }] },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-        ]);
-      }
-      // Attaching saved threads compares them with the PR's current head and base.
-      if (args[2] === "repos/example/repo/pulls/1")
-        return JSON.stringify({ head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } });
-      const comments: DiscussionComment[] = [
-        { id: 1, body: "Root", user: { login: owner }, html_url: "", path: "file.ts", line: 1 },
+    github = new FakeGitHub();
+    github.login = "reader";
+    const pr = github.open("example/repo/1", { head: "a".repeat(40), base: "b".repeat(40) });
+    // The reader started the thread, replied, and a teammate replied after them.
+    root = {
+      id: 1,
+      body: "Root",
+      user: { login: "reader" },
+      html_url: "",
+      path: "file.ts",
+      line: 1,
+    };
+    pr.activity.conversation = {
+      comments: [],
+      inline: [
+        root,
         { id: 2, body: "Reply", user: { login: "reader" }, html_url: "", in_reply_to_id: 1 },
         { id: 3, body: "New reply", user: { login: "teammate" }, html_url: "", in_reply_to_id: 1 },
-      ];
-      return JSON.stringify([
-        args[2].includes("/pulls/1/comments?")
-          ? comments.filter((comment) => !deleted.includes(comment.id))
-          : [],
-      ]);
-    });
+      ],
+      reviews: [],
+    };
+    thread = {
+      id: "THREAD",
+      isResolved: false,
+      viewerCanResolve: true,
+      viewerCanUnresolve: true,
+      comments: { nodes: [{ databaseId: 1 }] },
+    };
+    pr.threads.push(thread);
     api = createApi(testServices(storage, github, "reader"));
   });
   afterEach(async () => {
@@ -124,23 +67,23 @@ describe("threadActions", () => {
     await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then GitHub reflects the resolution
-    expect(resolved).toBe(true);
+    expect(thread.isResolved).toBe(true);
   });
 
   it("completing another person's thread does not resolve it", async () => {
     // Given the reader only replied to somebody else's root
-    owner = "teammate";
+    root.user.login = "teammate";
 
     // When the reader completes the thread
     await act({ complete: true, keys: ["github:1", "github:2"] });
 
     // Then the backend leaves GitHub resolution unchanged
-    expect(resolved).toBe(false);
+    expect(thread.isResolved).toBe(false);
   });
 
   it("completion acknowledges comments even without resolution permission", async () => {
     // Given the reader cannot resolve the thread
-    canResolve = false;
+    thread.viewerCanResolve = false;
 
     // When the reader completes it
     await act({ complete: true, keys: ["github:1", "github:2"] });
@@ -151,7 +94,9 @@ describe("threadActions", () => {
 
   it("a failed resolution does not acknowledge the thread", async () => {
     // Given GitHub rejects the resolution
-    fail = true;
+    github.setThreadResolved = async () => {
+      throw new Error("GitHub unavailable");
+    };
 
     // When resolution is attempted and GitHub's rejection reaches the client
     await act({ resolved: true, keys: ["github:1"] }).catch(() => undefined);
@@ -162,7 +107,7 @@ describe("threadActions", () => {
 
   it("retrying an already-resolved action retains its original read snapshot", async () => {
     // Given GitHub acknowledged an earlier attempt before its client received the response
-    resolved = true;
+    thread.isResolved = true;
 
     // When the same displayed-message snapshot is retried
     await act({ resolved: true, keys: ["github:1", "github:2"] });
@@ -189,7 +134,11 @@ describe("threadActions", () => {
     // Given the reader saw messages 1 and 2
     const keys = ["github:1", "github:2"];
     // And message 2 was deleted while the newer message 3 remains
-    deleted = [2];
+    const inline = github.pr("example/repo/1").activity.conversation!.inline;
+    inline.splice(
+      inline.findIndex((comment) => comment.id === 2),
+      1,
+    );
 
     // When the original displayed-message snapshot is acknowledged
     await act({ complete: true, keys });
@@ -198,7 +147,7 @@ describe("threadActions", () => {
     expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(keys);
   });
 
-  /** Exercise the real API contract, validation, GitHub adapter, and SQLite receipt store. */
+  /** Exercise the real API contract, validation, publication, and SQLite receipt store. */
   function act(input: { resolved?: boolean; complete?: boolean; keys: string[] }) {
     return apiClient(api).pr.resolveThread.mutate({
       pr: { repo: "example/repo", number: 1 },

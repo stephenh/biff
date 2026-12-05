@@ -1,5 +1,5 @@
 import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import {
   readDiscussion,
   updateDiscussion,
@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../../src/server/daemon/api";
-import { runCommand, type RunCommand } from "../../../src/server/daemon/commands";
+import { runCommand } from "../../../src/server/daemon/commands";
 import { Storage } from "../../../src/server/database/storage";
 import type { Discussion } from "../../../src/shared/discussions/discussion";
 import type { ReviewSession } from "../../../src/shared/reviewSession";
@@ -25,19 +25,19 @@ describe("discussion", () => {
   let api: ReturnType<typeof createApi>;
   let snapshot: LocalReview;
   let local: WorkspaceReviewRef;
-  let published: DiscussionComment[];
+  let github: FakeGitHub;
   let remoteHead: string;
   let remoteOld: string;
   let remoteBase: string;
   let loseResponse: boolean;
   let rejectChanges: boolean;
-  let threadResolved: boolean;
   let rejectResolution: boolean;
   let publicationGate: Promise<void> | undefined;
   let publicationStarted: (() => void) | undefined;
   const oldText = "const first = 1;\nconst second = 2;\n";
   const newText = "const first = 10;\nconst second = 20;\n";
   const pr = { repo: "example/project", number: 12 };
+  const alias = "example/project/12";
 
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-discussion-");
@@ -51,21 +51,26 @@ describe("discussion", () => {
     await writeFile(`${directory}/file.ts`, newText);
     await runCommand(["jj", "bookmark", "create", "feature"], { cwd: directory });
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, new GhClient(githubFixture));
+    github = new FakeGitHub();
+    // Each test publishes onto an empty PR, so its comments are 1, 2 and so on.
+    github.nextId = 1;
+    services = testServices(storage, github);
     const workspace = await services.workspaces.add(directory);
     api = createApi(services);
     snapshot = await client().workspaces.review.query({ id: workspace.id, bookmark: "feature" });
     local = { workspace: workspace.id, id: snapshot.progressScope! };
-    published = [];
-    remoteHead = snapshot.selected.commit_id;
-    remoteOld = oldText;
-    remoteBase = snapshot.base!.commit_id;
     loseResponse = false;
     rejectChanges = false;
-    threadResolved = false;
     rejectResolution = false;
     publicationGate = undefined;
     publicationStarted = undefined;
+    github.open(alias, { title: "Test PR", changedFiles: 1 });
+    moveRemote({
+      head: snapshot.selected.commit_id,
+      base: snapshot.base!.commit_id,
+      old: oldText,
+    });
+    holdGitHubWrites();
   });
 
   afterEach(async () => {
@@ -73,139 +78,73 @@ describe("discussion", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  /** Serve a GitHub-shaped stateful fixture; no test can publish to a real repository. */
-  async function githubFixture(
-    args: string[],
-    options?: Parameters<RunCommand>[1],
-  ): Promise<string> {
-    const path = args[2];
-    if (path === "user") return JSON.stringify({ login: "reviewer" });
-    if (path === "graphql") {
-      const query = args.find((arg) => arg.startsWith("query="))!;
-      // Saving PR progress may mark files viewed.
-      if (query.includes("FileAsViewed")) return JSON.stringify({ data: {} });
-      if (query.includes("reviewThreads("))
-        return JSON.stringify([
-          {
-            data: {
-              repository: {
-                pullRequest: {
-                  reviewThreads: {
-                    nodes: published
-                      .filter((entry) => !entry.in_reply_to_id)
-                      .map((entry) => ({
-                        id: `THREAD_${entry.id}`,
-                        isResolved: threadResolved,
-                        viewerCanResolve: true,
-                        viewerCanUnresolve: true,
-                        comments: { nodes: [{ databaseId: entry.id }] },
-                      })),
-                  },
-                },
-              },
-            },
-          },
-        ]);
-      if (query.includes("p0: repository"))
-        return JSON.stringify({
-          data: {
-            p0: {
-              pullRequest: {
-                number: 12,
-                title: "Test PR",
-                url: "https://github.com/example/project/pull/12",
-                repository: { nameWithOwner: "example/project" },
-                author: { login: "author" },
-                isDraft: false,
-                updatedAt: "2026-10-26T00:00:00Z",
-                state: "OPEN",
-                closedAt: null,
-                mergedAt: null,
-                headRefOid: remoteHead,
-                baseRefOid: remoteBase,
-                reviewDecision: "REVIEW_REQUIRED",
-                reviewRequests: { nodes: [] },
-                commits: { nodes: [] },
-              },
-            },
-          },
-        });
-      if (!args.includes("threadId=THREAD_1")) throw new Error("Wrong thread ID");
-      if (rejectResolution) throw new Error("GitHub rejected thread resolution");
-      threadResolved = !query.includes("unresolveReviewThread(");
-      return JSON.stringify({
-        data: {
-          [threadResolved ? "resolveReviewThread" : "unresolveReviewThread"]: {
-            thread: {
-              id: "THREAD_1",
-              isResolved: threadResolved,
-              viewerCanResolve: !threadResolved,
-              viewerCanUnresolve: threadResolved,
-            },
-          },
-        },
-      });
-    }
-    if (args.includes("PATCH") || args.includes("DELETE")) {
+  /**
+   * Move the PR on GitHub to `head` and `base`, with `old` as the file's text at the base.
+   *
+   * The head's file text is always `newText`, so only the old side of the diff changes with `old`.
+   */
+  function moveRemote(changes: { head?: string; base?: string; old?: string }) {
+    remoteHead = changes.head ?? remoteHead;
+    remoteBase = changes.base ?? remoteBase;
+    remoteOld = changes.old ?? remoteOld;
+    const remote = github.pr(alias);
+    remote.activity.head = remoteHead;
+    remote.base = remoteBase;
+    remote.commits = [commitAt(remoteHead)];
+    remote.patch = createTwoFilesPatch("file.ts", "file.ts", remoteOld, newText);
+    remote.files = {
+      [remoteBase]: { "file.ts": remoteOld },
+      [remoteHead]: { "file.ts": newText },
+    };
+  }
+
+  /**
+   * Let tests hold, lose or reject GitHub's answers to writes.
+   *
+   * A held or lost comment publication still reaches GitHub first, as when a response is lost
+   * after GitHub accepted it.
+   */
+  function holdGitHubWrites() {
+    const postInline = github.postInlineComment.bind(github);
+    const postComment = github.postComment.bind(github);
+    const edit = github.editOwnComment.bind(github);
+    const remove = github.deleteOwnComment.bind(github);
+    const resolve = github.setThreadResolved.bind(github);
+    github.postInlineComment = async (...args) => answer(await postInline(...args));
+    github.postComment = async (...args) => answer(await postComment(...args));
+    github.editOwnComment = async (...args) => {
       if (rejectChanges) throw new Error("GitHub rejected this comment change");
-      const match = /^repos\/example\/project\/pulls\/comments\/(\d+)$/.exec(path);
-      if (!match) throw new Error(`Unexpected comment change: ${path}`);
-      const id = Number(match[1]);
-      if (args.includes("DELETE")) published = published.filter((entry) => entry.id !== id);
-      else published.find((entry) => entry.id === id)!.body = JSON.parse(options!.input!).body;
-      return "";
-    }
-    if (options?.input) {
-      const body = JSON.parse(options.input);
-      const comment: DiscussionComment = {
-        ...body,
-        id: published.length + 1,
-        user: { login: "reviewer" },
-        html_url: `https://github.com/example/project/pull/12#discussion_r${published.length + 1}`,
-      };
-      const reply = /\/comments\/(\d+)\/replies$/.exec(path);
-      if (reply) comment.in_reply_to_id = Number(reply[1]);
-      else if (path !== "repos/example/project/pulls/12/comments")
-        throw new Error(`Unexpected write: ${path}`);
-      published.push(comment);
+      return edit(...args);
+    };
+    github.deleteOwnComment = async (...args) => {
+      if (rejectChanges) throw new Error("GitHub rejected this comment change");
+      return remove(...args);
+    };
+    github.setThreadResolved = async (...args) => {
+      if (rejectResolution) throw new Error("GitHub rejected thread resolution");
+      return resolve(...args);
+    };
+
+    /** Wait at the publication gate, then lose the answer once if the test asked to. */
+    async function answer(comment: DiscussionComment): Promise<DiscussionComment> {
       publicationStarted?.();
       await publicationGate;
       if (loseResponse) {
         loseResponse = false;
         throw new Error("Connection lost after GitHub accepted the comment");
       }
-      return JSON.stringify(comment);
+      return comment;
     }
-    if (path === "repos/example/project/pulls/12")
-      return JSON.stringify({
-        node_id: "PR_12",
-        state: "open",
-        number: 12,
-        changed_files: 1,
-        head: { sha: remoteHead },
-        base: { sha: remoteBase },
-      });
-    if (path.startsWith("repos/example/project/pulls/12/commits"))
-      return JSON.stringify([[{ sha: remoteHead }]]);
-    if (path.startsWith("repos/example/project/pulls/12/comments"))
-      return JSON.stringify([published]);
-    if (
-      path.startsWith("repos/example/project/issues/12/comments") ||
-      path.startsWith("repos/example/project/pulls/12/reviews")
-    )
-      return JSON.stringify([[]]);
-    if (path.startsWith("repos/example/project/compare/"))
-      return args.includes("Accept: application/vnd.github.diff")
-        ? createTwoFilesPatch(
-            "file.ts",
-            "file.ts",
-            path.includes(`${remoteBase}...`) ? remoteOld : oldText,
-            newText,
-          )
-        : JSON.stringify({ merge_base_commit: { sha: remoteBase } });
-    if (path.startsWith("repos/example/project/contents/file.ts?ref="))
-      return path.endsWith(snapshot.base!.commit_id) ? remoteOld : newText;
-    throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
+  }
+
+  /** The PR's line comments and replies on GitHub. */
+  function published(): DiscussionComment[] {
+    return github.pr(alias).published.inline;
+  }
+
+  /** Whether GitHub's first review thread is resolved. */
+  function threadResolved(): boolean {
+    return github.pr(alias).threads[0]?.isResolved ?? false;
   }
 
   /** The typed client the browser uses, sending real HTTP requests into this fixture's API. */
@@ -260,7 +199,7 @@ describe("discussion", () => {
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then GitHub receives no writes
-    expect(published).toEqual([]);
+    expect(published()).toEqual([]);
   });
 
   test("the PR view reads the same durable local thread", async () => {
@@ -306,7 +245,7 @@ describe("discussion", () => {
     });
 
     // Then GitHub receives the complete range on the correct side
-    expect(published[0]).toMatchObject({
+    expect(published()[0]).toMatchObject({
       path: "file.ts",
       start_line: 1,
       start_side: "RIGHT",
@@ -368,14 +307,14 @@ describe("discussion", () => {
     });
 
     // Then the existing remote comment is recovered rather than reposted
-    expect(published).toHaveLength(1);
+    expect(published()).toHaveLength(1);
   });
 
   test("an unchanged hunk remains publishable after the head changes", async () => {
     // Given a local thread and a PR that has moved to another commit
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
-    remoteHead = "a".repeat(40);
+    moveRemote({ head: "a".repeat(40) });
 
     // When publishing the old thread
     await client().review.publishThread.mutate({
@@ -384,15 +323,14 @@ describe("discussion", () => {
     });
 
     // Then the comment is published against the new head rather than the original commit
-    expect(published).toMatchObject([{ commit_id: remoteHead, line: 2 }]);
+    expect(published()).toMatchObject([{ commit_id: remoteHead, line: 2 }]);
   });
 
   test("a different PR base still receives a comment whose lines are unchanged", async () => {
     // Given identical head content but different old-side source on the PR
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
-    remoteOld = "Different base contents\n";
-    remoteBase = "d".repeat(40);
+    moveRemote({ old: "Different base contents\n", base: "d".repeat(40) });
 
     // When publishing the local snapshot's comment
     await client().review.publishThread.mutate({
@@ -401,7 +339,7 @@ describe("discussion", () => {
     });
 
     // Then the comment recovers onto the same unchanged lines, because only the old side moved
-    expect(published).toMatchObject([{ path: "file.ts", side: "RIGHT", start_line: 1, line: 2 }]);
+    expect(published()).toMatchObject([{ path: "file.ts", side: "RIGHT", start_line: 1, line: 2 }]);
   });
 
   test("an attached agent receives comments saved through the ordinary bookmark endpoint", async () => {
@@ -517,7 +455,7 @@ describe("discussion", () => {
     });
 
     // Then the new remote comment is a reply to the original root
-    expect(published[1].in_reply_to_id).toBe(1);
+    expect(published()[1].in_reply_to_id).toBe(1);
   });
 
   test("two tabs publishing the same thread create only one GitHub comment", async () => {
@@ -533,7 +471,7 @@ describe("discussion", () => {
     ]);
 
     // Then serialized receipt checks prevent duplicate publication
-    expect(published).toHaveLength(1);
+    expect(published()).toHaveLength(1);
   });
 
   test("a reply saved during publication is not added to the outgoing batch", async () => {
@@ -670,7 +608,7 @@ describe("discussion", () => {
     });
 
     // Then the remote comment has the revised text and original recovery marker
-    expect(published[0].body).toBe(
+    expect(published()[0].body).toBe(
       `Updated on GitHub.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
     );
   });
@@ -687,7 +625,7 @@ describe("discussion", () => {
     // When deleting it through the GitHub discussion endpoint
     await apiClient(api).pr.editOrDeleteComment.mutate({
       pr: { repo: "example/project", number: 12 },
-      id: published[0].id,
+      id: published()[0].id,
       kind: "inline",
       action: "delete",
     });
@@ -739,7 +677,7 @@ describe("discussion", () => {
     });
 
     // Then GitHub's actual thread is resolved
-    expect(threadResolved).toBe(true);
+    expect(threadResolved()).toBe(true);
   });
 
   test("resolving a GitHub thread updates its durable Biff copy", async () => {
@@ -754,7 +692,7 @@ describe("discussion", () => {
     // When resolving it through the GitHub thread endpoint
     await apiClient(api).pr.resolveThread.mutate({
       pr: { repo: "example/project", number: 12 },
-      id: "THREAD_1",
+      id: "PRRT_1",
       resolved: true,
       keys: [],
     });
@@ -861,7 +799,7 @@ describe("discussion", () => {
     });
 
     // Then GitHub agrees with the requested resolution
-    expect(threadResolved).toBe(true);
+    expect(threadResolved()).toBe(true);
   });
 
   test.each(["reader", "agent"])(
@@ -888,7 +826,7 @@ describe("discussion", () => {
       else await client().agentReview.resolve.mutate({ id: session.id, threadId, resolved: false });
 
       // Then GitHub is reopened in either case
-      expect(threadResolved).toBe(false);
+      expect(threadResolved()).toBe(false);
     },
   );
 
@@ -961,7 +899,7 @@ describe("discussion", () => {
     });
 
     // Then GitHub no longer contains the published message
-    expect(published).toEqual([]);
+    expect(published()).toEqual([]);
   });
 
   test("a rejected edit of a published message preserves the local message", async () => {
@@ -1053,7 +991,7 @@ describe("discussion", () => {
     };
     await client().review.createThread.mutate(input);
     // And a push that moves the PR's head
-    remoteHead = "f".repeat(40);
+    moveRemote({ head: "f".repeat(40) });
 
     // When the browser retries the comment
     const retried = await client().review.createThread.mutate(input);
@@ -1222,7 +1160,7 @@ describe("discussion", () => {
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
 
     // Then GitHub also receives the edited text, rather than Biff claiming the older comment
-    expect(published.map((entry) => entry.body)).toEqual([
+    expect(published().map((entry) => entry.body)).toEqual([
       `Please explain these values.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
       `Edited after the lost publish.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
     ]);
