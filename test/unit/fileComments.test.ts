@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { groupFileComments } from "../../src/FileComments";
+import { fileCommentShortcuts, groupFileComments } from "../../src/FileComments";
 import type { LineThread } from "../../src/lineComments";
 
 describe("fileComments", () => {
@@ -80,7 +80,57 @@ describe("fileComments", () => {
       "missing",
     ]);
   });
+
+  it("leaves scope shortcuts out of a review-only comment list", () => {
+    // Given a comments list that only shows the entire review
+    const state = { ...shortcutState(), reviewOnly: true };
+
+    // When its shortcuts are listed
+    const keys = fileCommentShortcuts(state).map((shortcut) => shortcut.keys);
+
+    // Then h and l, which switch scope, are not offered
+    expect(keys.filter((key) => key === "h" || key === "l")).toEqual([]);
+  });
+
+  it("offers r to resolve a PR comment in Biff", () => {
+    // Given a focused, unresolved PR comment the reader can resolve
+    const thread = { ...makeThread("general", ""), kind: "general" as const, canResolve: true };
+    const state = { ...shortcutState(), canResolve: true, thread };
+
+    // When its shortcuts are listed
+    const shortcuts = fileCommentShortcuts(state);
+
+    // Then r says that it only resolves the comment in Biff
+    expect(shortcuts.find((shortcut) => shortcut.keys === "r")).toEqual({
+      keys: "r",
+      description: "Resolve comment in Biff",
+    });
+  });
+
+  it("hides Escape while a save holds the dialog open", () => {
+    // Given an open thread whose reply is saving
+    const state = { ...shortcutState(), inThread: true, busy: true };
+
+    // When its shortcuts are listed
+    const keys = fileCommentShortcuts(state).map((shortcut) => shortcut.keys);
+
+    // Then Escape is not offered
+    expect(keys.filter((key) => key === "Escape")).toEqual([]);
+  });
 });
+
+/** A file comments list with no thread focused and no optional actions. */
+function shortcutState(): Parameters<typeof fileCommentShortcuts>[0] {
+  return {
+    inThread: false,
+    reviewOnly: false,
+    reviewWide: false,
+    canRead: false,
+    canGoToCode: false,
+    canResolve: false,
+    busy: false,
+  };
+}
 
 /** Keep grouping fixtures focused on identity and file coordinates. */
 function makeThread(id: string, path: string, line = 1): LineThread {

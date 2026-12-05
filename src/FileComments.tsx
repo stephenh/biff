@@ -8,6 +8,8 @@ import { commentShortcuts, messageShortcuts } from "./shortcutDefinitions";
 import { EmbeddedThreadActions } from "./CommentFrame";
 import { isTyping } from "./shortcuts";
 import { CommentPublicationStatus } from "./CommentPublicationStatus";
+import { Markdown } from "./Markdown";
+import type { Shortcut } from "./shortcuts";
 
 interface CommentFile {
   name: string;
@@ -63,15 +65,10 @@ export function FileComments(props: {
   const scopedGroups = allGroups.filter((group) =>
     reviewWide ? group.threads.length > 0 : group.path === props.path,
   );
-  const commentCount = scopedGroups
-    .flatMap((group) => group.threads)
-    .filter((thread) => thread.kind).length;
-  const inlineThreadCount = scopedGroups
-    .flatMap((group) => group.threads)
-    .filter((thread) => !thread.kind).length;
-  const unreadCount = scopedGroups
-    .flatMap((group) => group.threads)
-    .filter((thread) => (thread.unreadCount ?? 0) > 0).length;
+  const scopedThreads = scopedGroups.flatMap((group) => group.threads);
+  const commentCount = scopedThreads.filter((thread) => thread.kind).length;
+  const inlineThreadCount = scopedThreads.filter((thread) => !thread.kind).length;
+  const unreadCount = scopedThreads.filter((thread) => (thread.unreadCount ?? 0) > 0).length;
   // Keep visited threads in place: removing a read row on focus can move the next click's target.
   const groups = scopedGroups
     .map((group) => ({
@@ -82,9 +79,9 @@ export function FileComments(props: {
     }))
     .filter((group) => !unreadOnly || group.threads.length > 0);
   const threads = groups.flatMap((group) => group.threads);
-  const unresolvedCount = scopedGroups
-    .flatMap((group) => group.threads)
-    .filter((thread) => (!thread.kind || thread.kind === "general") && !thread.resolved).length;
+  const unresolvedCount = scopedThreads.filter(
+    (thread) => (!thread.kind || thread.kind === "general") && !thread.resolved,
+  ).length;
   const inThread = Boolean(props.threadContent);
   const selectedId = inThread ? (props.activeThreadId ?? selected) : selected;
   const active = Math.max(
@@ -198,6 +195,17 @@ export function FileComments(props: {
     setSelected(threads[Math.min(threads.length - 1, index + 1)]?.id ?? target.id);
   }
 
+  /** Open a thread inside this dialog; replying selects the next thread in the list. */
+  function openThread(target: LineThread) {
+    props.onReply({
+      line: target.location,
+      threadId: target.id,
+      embedded: true,
+      reviewWide,
+      onSubmitted: () => submitted(target),
+    });
+  }
+
   return (
     <dialog
       ref={dialog}
@@ -274,45 +282,16 @@ export function FileComments(props: {
         closeLabel={reviewWide ? "Close review comments" : "Close file comments"}
         closeDisabled={threadBusy}
         onClose={props.onClose}
-        shortcuts={[
-          ...(!inThread
-            ? commentShortcuts.filter(
-                (shortcut) => !props.reviewOnly || !["h", "l"].includes(shortcut.keys),
-              )
-            : messageShortcuts),
-          ...(!inThread && props.onRead
-            ? [{ keys: "Space", description: "Mark read, resolve own GitHub thread, and advance" }]
-            : []),
-          ...(canGoToCode ? [{ keys: "g", description: "Go to code" }] : []),
-          ...(props.onResolve && thread?.canResolve && !thread.resolved
-            ? [
-                {
-                  keys: "r",
-                  description:
-                    thread.kind === "general" ? "Resolve comment in Biff" : "Resolve thread",
-                },
-              ]
-            : []),
-          ...(inThread && props.onResolve && thread?.canReopen && thread.resolved
-            ? [
-                {
-                  keys: "u",
-                  description:
-                    thread.kind === "general" ? "Reopen comment in Biff" : "Unresolve thread",
-                },
-              ]
-            : []),
-          ...(!threadBusy
-            ? [
-                {
-                  keys: "Escape",
-                  description: inThread
-                    ? `Back to ${reviewWide ? "review" : "file"} comments`
-                    : "Close",
-                },
-              ]
-            : []),
-        ]}
+        shortcuts={fileCommentShortcuts({
+          inThread,
+          reviewOnly: Boolean(props.reviewOnly),
+          reviewWide,
+          canRead: Boolean(props.onRead),
+          canGoToCode,
+          canResolve: Boolean(props.onResolve),
+          busy: threadBusy,
+          thread,
+        })}
       />
       <div className="file-comments-tools">
         {props.context && <div className="file-comments-context">{props.context}</div>}
@@ -392,104 +371,15 @@ export function FileComments(props: {
             {group.threads.map((thread) => {
               const index = threads.indexOf(thread);
               return (
-                <article
+                <FileCommentCard
                   key={thread.id}
-                  className="file-comment-card"
+                  thread={thread}
+                  index={index}
+                  selected={index === active}
+                  resolution={resolutionAction(thread)}
                   onFocus={() => setSelected(thread.id)}
-                >
-                  <button
-                    className="file-comment-thread"
-                    data-resolved={thread.resolved ? "" : undefined}
-                    data-comment-index={index}
-                    data-selected={index === active ? "" : undefined}
-                    onClick={() =>
-                      props.onReply({
-                        line: thread.location,
-                        threadId: thread.id,
-                        embedded: true,
-                        reviewWide,
-                        onSubmitted: () => submitted(thread),
-                      })
-                    }
-                  >
-                    {(thread.kind !== "general" ||
-                      Boolean(thread.unreadCount) ||
-                      thread.resolved) && (
-                      <span className="file-comment-location">
-                        {thread.kind ? (
-                          thread.kind === "review" ? (
-                            "Review summary"
-                          ) : null
-                        ) : (
-                          <>
-                            <span className="file-comment-path">
-                              {thread.location.path}:L{thread.location.line}
-                              {thread.location.side === "LEFT" ? " · old" : ""}
-                            </span>
-                            <span className={thread.outdated ? "comment-outdated" : "muted"}>
-                              {thread.outdated ? "Outdated" : "Current"}
-                            </span>
-                          </>
-                        )}
-                        {Boolean(thread.unreadCount) && (
-                          <span className="comment-outdated">Unread</span>
-                        )}
-                        {thread.resolved && (
-                          <span className="file-comment-resolved">✓ Resolved</span>
-                        )}
-                      </span>
-                    )}
-                    {thread.resolved ? (
-                      <span className="file-comment-collapsed">
-                        <strong>{thread.comments[0]?.user.login}</strong>
-                        <span className="file-comment-collapsed-body">
-                          {thread.comments[0]?.body}
-                        </span>
-                        <span className="muted">
-                          {thread.comments.length}{" "}
-                          {thread.comments.length === 1 ? "comment" : "comments"}
-                        </span>
-                      </span>
-                    ) : (
-                      <>
-                        {thread.comments[0] && <CommentPreview comment={thread.comments[0]} />}
-                        {thread.comments.length > 1 && (
-                          <span className="file-comment-replies">
-                            {thread.comments.slice(1).map((comment) => (
-                              <CommentPreview key={comment.id} comment={comment} reply />
-                            ))}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </button>
-                  {!thread.resolved && (
-                    <div className="file-comment-open">
-                      <span>
-                        {!thread.kind &&
-                          (thread.comments.length > 1
-                            ? `${thread.comments.length - 1} ${thread.comments.length === 2 ? "reply" : "replies"}`
-                            : "No replies yet")}
-                      </span>
-                      <div className="file-comment-actions">
-                        {resolutionAction(thread)}
-                        <button
-                          onClick={() =>
-                            props.onReply({
-                              line: thread.location,
-                              threadId: thread.id,
-                              embedded: true,
-                              reviewWide,
-                              onSubmitted: () => submitted(thread),
-                            })
-                          }
-                        >
-                          {thread.kind ? "Open comment →" : "Open thread →"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </article>
+                  onOpen={() => openThread(thread)}
+                />
               );
             })}
           </section>
@@ -507,6 +397,88 @@ export function FileComments(props: {
         </EmbeddedThreadActions>
       </ModalBusyContext>
     </dialog>
+  );
+}
+
+/** Preview one thread in the list, with its resolution and Open actions. */
+function FileCommentCard(props: {
+  thread: LineThread;
+  /** The thread's position in the visible list, which keyboard focus targets. */
+  index: number;
+  selected: boolean;
+  resolution: ReactNode;
+  onFocus(): void;
+  onOpen(): void;
+}) {
+  const thread = props.thread;
+  return (
+    <article className="file-comment-card" onFocus={props.onFocus}>
+      <button
+        className="file-comment-thread"
+        data-resolved={thread.resolved ? "" : undefined}
+        data-comment-index={props.index}
+        data-selected={props.selected ? "" : undefined}
+        onClick={props.onOpen}
+      >
+        {(thread.kind !== "general" || Boolean(thread.unreadCount) || thread.resolved) && (
+          <span className="file-comment-location">
+            {thread.kind ? (
+              thread.kind === "review" ? (
+                "Review summary"
+              ) : null
+            ) : (
+              <>
+                <span className="file-comment-path">
+                  {thread.location.path}:L{thread.location.line}
+                  {thread.location.side === "LEFT" ? " · old" : ""}
+                </span>
+                <span className={thread.outdated ? "comment-outdated" : "muted"}>
+                  {thread.outdated ? "Outdated" : "Current"}
+                </span>
+              </>
+            )}
+            {Boolean(thread.unreadCount) && <span className="comment-outdated">Unread</span>}
+            {thread.resolved && <span className="file-comment-resolved">✓ Resolved</span>}
+          </span>
+        )}
+        {thread.resolved ? (
+          <span className="file-comment-collapsed">
+            <strong>{thread.comments[0]?.user.login}</strong>
+            <span className="file-comment-collapsed-body">{thread.comments[0]?.body}</span>
+            <span className="muted">
+              {thread.comments.length} {thread.comments.length === 1 ? "comment" : "comments"}
+            </span>
+          </span>
+        ) : (
+          <>
+            {thread.comments[0] && <CommentPreview comment={thread.comments[0]} />}
+            {thread.comments.length > 1 && (
+              <span className="file-comment-replies">
+                {thread.comments.slice(1).map((comment) => (
+                  <CommentPreview key={comment.id} comment={comment} reply />
+                ))}
+              </span>
+            )}
+          </>
+        )}
+      </button>
+      {!thread.resolved && (
+        <div className="file-comment-open">
+          <span>
+            {!thread.kind &&
+              (thread.comments.length > 1
+                ? `${thread.comments.length - 1} ${thread.comments.length === 2 ? "reply" : "replies"}`
+                : "No replies yet")}
+          </span>
+          <div className="file-comment-actions">
+            {props.resolution}
+            <button onClick={props.onOpen}>
+              {thread.kind ? "Open comment →" : "Open thread →"}
+            </button>
+          </div>
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -574,4 +546,60 @@ export function groupFileComments(
     (a, b) => Number(Boolean(a.threads[0]?.outdated)) - Number(Boolean(b.threads[0]?.outdated)),
   );
 }
-import { Markdown } from "./Markdown";
+
+/**
+ * List the shortcuts that work in the comments dialog right now, for its help disclosure.
+ *
+ * The list view moves between threads and scopes; an open thread moves between its messages.
+ * r and u only appear when the focused thread can change that way, and Escape is hidden while a
+ * save holds the dialog open.
+ */
+export function fileCommentShortcuts(state: {
+  inThread: boolean;
+  reviewOnly: boolean;
+  reviewWide: boolean;
+  canRead: boolean;
+  canGoToCode: boolean;
+  canResolve: boolean;
+  busy: boolean;
+  thread?: LineThread;
+}): Shortcut[] {
+  const thread = state.thread;
+  return [
+    ...(!state.inThread
+      ? commentShortcuts.filter(
+          (shortcut) => !state.reviewOnly || !["h", "l"].includes(shortcut.keys),
+        )
+      : messageShortcuts),
+    ...(!state.inThread && state.canRead
+      ? [{ keys: "Space", description: "Mark read, resolve own GitHub thread, and advance" }]
+      : []),
+    ...(state.canGoToCode ? [{ keys: "g", description: "Go to code" }] : []),
+    ...(state.canResolve && thread?.canResolve && !thread.resolved
+      ? [
+          {
+            keys: "r",
+            description: thread.kind === "general" ? "Resolve comment in Biff" : "Resolve thread",
+          },
+        ]
+      : []),
+    ...(state.inThread && state.canResolve && thread?.canReopen && thread.resolved
+      ? [
+          {
+            keys: "u",
+            description: thread.kind === "general" ? "Reopen comment in Biff" : "Unresolve thread",
+          },
+        ]
+      : []),
+    ...(!state.busy
+      ? [
+          {
+            keys: "Escape",
+            description: state.inThread
+              ? `Back to ${state.reviewWide ? "review" : "file"} comments`
+              : "Close",
+          },
+        ]
+      : []),
+  ];
+}
