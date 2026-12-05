@@ -428,10 +428,9 @@ describe("reviewIdentity", () => {
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then both receipts are available through the local review
-    expect(await caller().review.commentReads({ review: localRef(snapshot) })).toEqual([
-      "local:message-one",
-      "github:42",
-    ]);
+    expect((await caller().review.discussion({ review: localRef(snapshot) })).commentReads).toEqual(
+      ["local:message-one", "github:42"],
+    );
   });
 
   test("concurrent read acknowledgements retain every message", async () => {
@@ -446,7 +445,7 @@ describe("reviewIdentity", () => {
     ]);
 
     // Then neither acknowledgement replaces the other
-    expect((await caller().review.commentReads({ review: ref })).sort()).toEqual([
+    expect((await caller().review.discussion({ review: ref })).commentReads?.sort()).toEqual([
       "local:first",
       "local:second",
     ]);

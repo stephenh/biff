@@ -853,7 +853,7 @@ describe("discussion", () => {
     });
 
     // Then the late reply has no receipt
-    expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual(keys);
+    expect((await client().review.discussion.query({ review: local })).commentReads).toEqual(keys);
   });
   test("agent-session resolution updates the published GitHub thread", async () => {
     // Given a published thread shared with an agent session
@@ -909,7 +909,7 @@ describe("discussion", () => {
     });
 
     // Then no human read receipts are created
-    expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual([]);
+    expect((await client().review.discussion.query({ review: local })).commentReads).toEqual([]);
   });
 
   test("failed session resolution leaves the shared thread unresolved", async () => {
@@ -947,7 +947,7 @@ describe("discussion", () => {
       .catch(() => {});
 
     // Then no read receipts are committed
-    expect(await apiClient(api).review.commentReads.query({ review: local })).toEqual([]);
+    expect((await client().review.discussion.query({ review: local })).commentReads).toEqual([]);
   });
 
   test("deleting a published local message removes it from GitHub", async () => {

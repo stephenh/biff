@@ -9,11 +9,10 @@ import { hunkApprovals, updateHunkApprovals } from "../logicalHunks";
 import type { GitHub } from "../github";
 import { backfillHunkHistory, readHunkHistory, readSeenHunks, seeHunk } from "../hunkHistory";
 import { waitForReviewComparison, waitForReviewState } from "../reviewReconciliation";
-import { reviewIdentity } from "../reviewStore";
+import { commentReads, reviewIdentity } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
 import type { ReviewId } from "../reviewStore";
-import { reviewCommentProcedures } from "./reviewComments";
 import { reviewDiscussionProcedures } from "./reviewDiscussion";
 import { reviewFileProcedures } from "./reviewFiles";
 import { procedure, router } from "./init";
@@ -26,7 +25,13 @@ import {
   requestAlias,
   ReviewRef,
 } from "./refs";
-import { ActiveTimeSegment, ChangeIdentity, HunkComparison, HunkIdentity } from "./schemas";
+import {
+  ActiveTimeSegment,
+  ChangeIdentity,
+  HunkComparison,
+  HunkIdentity,
+  ReadKeys,
+} from "./schemas";
 import type { ApiContext } from "./init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/activeTime";
 import type { ReviewIdentity, ReviewedChange } from "../../shared/progress";
@@ -44,9 +49,23 @@ export type FollowUpTarget = typeof FollowUpTarget.infer;
 
 /** Procedures that work for both GitHub PRs and local working-copy reviews. */
 export const reviewRouter = router({
-  ...reviewCommentProcedures,
   ...reviewDiscussionProcedures,
   ...reviewFileProcedures,
+
+  /**
+   * Mark displayed messages read; replies that arrive later stay unread.
+   *
+   * The browser reads receipts from the PR conversation or local discussion that it already loads.
+   */
+  saveCommentReads: procedure
+    .input(type({ review: ReviewRef, keys: ReadKeys }))
+    .mutation(async (options): Promise<string[]> => {
+      return commentReads(
+        options.ctx.services.storage,
+        await findOrCreateReviewId(options.ctx, options.input.review),
+        options.input.keys,
+      );
+    }),
 
   /** The logical review, created on first read, with its linked PR or local bookmark. */
   // Identity creates the review, so local reads accept only durable review IDs, not jj change IDs.

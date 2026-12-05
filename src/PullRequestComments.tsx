@@ -109,7 +109,7 @@ export function PullRequestComments(props: {
       activeThreadId={active?.threadId ?? props.local?.activeThreadId}
       activityScope={`load:${alias}/conversation`}
       loading={!props.conversation.data && props.conversation.loading}
-      error={props.conversation.error || reads.error}
+      error={props.conversation.error}
       onRetry={props.conversation.refresh}
       onGoToCode={props.onGoToCode}
       context={

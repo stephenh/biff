@@ -77,7 +77,12 @@ test.describe("Line comments", () => {
       return discussion();
     }
     function discussion(): Discussion {
-      return { identity: { id: "fixture", closed: false }, threads, version: discussionVersion };
+      return {
+        identity: { id: "fixture", closed: false },
+        threads,
+        version: discussionVersion,
+        commentReads: readKeys,
+      };
     }
     api = await fakeApi(page, {
       "workspaces.review": () =>
@@ -97,7 +102,6 @@ test.describe("Line comments", () => {
         if (target) target.resolved = input.resolved;
         return changed();
       },
-      "review.commentReads": () => readKeys,
       "review.saveCommentReads": (input) => {
         readKeys = [...new Set([...readKeys, ...input.keys])];
         return readKeys;

@@ -115,7 +115,7 @@ test.describe("File comments", () => {
           commits: [],
           patch,
         }),
-      "pr.conversation": () => cachedRead(conversation),
+      "pr.conversation": () => cachedRead({ ...conversation, commentReads }),
       "pr.resolveThread": (input) => {
         const root = conversation.inline.find(
           (comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id,
@@ -131,7 +131,6 @@ test.describe("File comments", () => {
           commentReads = [...new Set([...commentReads, ...(input.keys ?? [])])];
         return { ...conversation, version: 1, commentReads };
       },
-      "review.commentReads": () => commentReads,
       "review.saveCommentReads": (input) => {
         commentReads = [...new Set([...commentReads, ...input.keys])];
         return commentReads;

@@ -8,8 +8,8 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### C2 — Reading a thread marks only the messages the reader saw
 
-- **Today:** `receiptSnapshot` in `server/discussionActions.ts` treats a request with no message keys as "every message in the thread". If a reply arrives between loading the thread and pressing Space, it is marked read without being seen.
-- **Goal:** human resolve/complete/read requests always name the messages they acknowledge. Decide what CLI callers send.
+- **Today:** `receiptSnapshot` in `server/discussionActions.ts` treats a resolve request with no message keys as "every message in the thread". If a reply arrives between loading the thread and pressing Space, it is marked read without being seen. The browser always sends keys, `saveCommentReads` requires them, and the CLI no longer resolves as the reader (`biff review resolve` resolves as the agent and reads nothing).
+- **Goal:** make `keys` required on `review.resolveLocalThread` and `pr.resolveThread`, and delete the fallback.
 
 ### C4 — GitHub Viewed sync policy
 
@@ -36,7 +36,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### F4 — Resource loading
 
-- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately, and comment-read receipts are fetched on their own even when the parent response has them.
+- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
 - **Goal:** only fix what causes visible problems. Don't build a general client cache.
 
 ### F5 — The rest of `Viewer.tsx`
