@@ -31,7 +31,7 @@ export function InboxRow(props: {
             {pr.title}
           </Link>
           <PullRequestStatusIndicators
-            status={pr.activity}
+            status={pr.status}
             repository={pr.repository.nameWithOwner}
             number={pr.number}
           />
@@ -58,13 +58,13 @@ export function InboxRow(props: {
               {pr.waitingSince ? ` · reviewed ${age(Date.parse(pr.waitingSince))}` : ""}
             </span>
           )}
-          {pr.activity && (
+          {pr.status && (
             <>
-              <span>{reviewLabel(pr.activity)}</span>
-              {pr.activity.checks !== "Failing" && <span>CI: {pr.activity.checks}</span>}
+              <span>{reviewLabel(pr.status)}</span>
+              {pr.status.checks !== "Failing" && <span>CI: {pr.status.checks}</span>}
             </>
           )}
-          {pr.activityError && <span title={pr.activityError}>Activity refresh failed</span>}
+          {pr.refreshError && <span title={pr.refreshError}>Refresh failed</span>}
           {pr.followUpCount > 0 && (
             <Link
               className="follow-up-active"

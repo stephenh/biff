@@ -25,6 +25,7 @@ test.describe("PR header status", () => {
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
     status = {
+      head: "a".repeat(40),
       reviewDecision: "REVIEW_REQUIRED",
       approvers: [],
       viewerHasApproved: false,

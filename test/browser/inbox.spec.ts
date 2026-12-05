@@ -45,7 +45,7 @@ test.describe("Personal PR inbox", () => {
       // Like the server, the next queue read reflects the acknowledgment.
       "inbox.acknowledgeChanges": (input) => {
         const pr = items.find((entry) => entry.number === input.pr.number)!;
-        if (pr.activity) pr.activity = { ...pr.activity, viewerNewChanges: false };
+        if (pr.status) pr.status = { ...pr.status, viewerNewChanges: false };
       },
     });
   });
@@ -414,8 +414,8 @@ test.describe("Personal PR inbox", () => {
 
   test("my approval uses a full-green check in the list", async () => {
     // Given my approval and another reviewer's approval while required reviews remain pending
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       approvers: ["me", "other"],
       viewerHasApproved: true,
     };
@@ -433,7 +433,7 @@ test.describe("Personal PR inbox", () => {
 
   test("another reviewer's approval uses a blue check in the list", async () => {
     // Given another reviewer approved, but I have not
-    items[0].activity = { ...items[0].activity!, approvers: ["other"], viewerHasApproved: false };
+    items[0].status = { ...items[0].status!, approvers: ["other"], viewerHasApproved: false };
 
     // When the PR list opens
     await page.goto("/prs");
@@ -448,7 +448,7 @@ test.describe("Personal PR inbox", () => {
 
   test("a list-row CI cross opens that PR's failed build links", async () => {
     // Given the first PR has a failing check
-    items[0].activity = { ...items[0].activity!, checks: "Failing" };
+    items[0].status = { ...items[0].status!, checks: "Failing" };
     api["pr.failedChecks"] = (input) =>
       input.pr.number === 1
         ? [{ name: "CircleCI / tests", url: "https://ci.example/first-pr-tests" }]
@@ -484,7 +484,7 @@ test.describe("Personal PR inbox", () => {
     // When the server discovers a fresh request and clears the archive
     items[0].personal.archived = false;
     items[0].needsReview = true;
-    items[0].activity!.reviewRequested = true;
+    items[0].status!.reviewRequested = true;
 
     // Then polling returns the review without a manual refresh or navigation
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeVisible();
@@ -492,8 +492,8 @@ test.describe("Personal PR inbox", () => {
 
   test("pending re-reviews use an amber redo indicator in the list", async () => {
     // Given a fresh review request after my approval
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       approvers: ["me"],
       viewerHasApproved: true,
       reviewRequested: true,
@@ -513,8 +513,8 @@ test.describe("Personal PR inbox", () => {
 
   test("the list labels a re-review request even when the overall PR decision is approved", async () => {
     // Given all approvals are satisfied but the author has asked me to look again
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       reviewDecision: "APPROVED",
       approvers: ["me"],
       viewerHasApproved: true,
@@ -533,8 +533,8 @@ test.describe("Personal PR inbox", () => {
 
   test("the inbox overview shares the PR's saved re-review status", async () => {
     // Given a cached re-review and metadata that can load without opening the diff
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       approvers: ["me"],
       viewerHasApproved: true,
       reviewRequested: true,
@@ -566,8 +566,8 @@ test.describe("Personal PR inbox", () => {
 
   test("approval tooltips in the list name the reviewer and my requested changes", async () => {
     // Given another person's approval and my current requested changes
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       reviewDecision: "CHANGES_REQUESTED",
       approvers: ["haislip"],
       changeRequesters: ["me"],
@@ -588,8 +588,8 @@ test.describe("Personal PR inbox", () => {
   test("new changes alone return a previously approved PR to Todo", async () => {
     // Given no outstanding request, messages, or follow-ups
     items[0].needsReview = false;
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       approvers: ["me"],
       viewerHasApproved: true,
       viewerNewChanges: true,
@@ -609,8 +609,8 @@ test.describe("Personal PR inbox", () => {
   test("acknowledged new changes stay out of Todo after the inbox reloads", async () => {
     // Given new changes as the PR's only Todo reason
     items[0].needsReview = false;
-    items[0].activity = {
-      ...items[0].activity!,
+    items[0].status = {
+      ...items[0].status!,
       viewerNewChanges: true,
       newChangesVersion: 1,
       previousReviewState: "APPROVED",
@@ -799,7 +799,7 @@ test.describe("Personal PR inbox", () => {
     // When the server observes a re-review request without new code
     items[0].waitingOnAuthor = false;
     items[0].needsReview = true;
-    items[0].activity!.reviewRequested = true;
+    items[0].status!.reviewRequested = true;
     await page.getByRole("link", { name: "Waiting 0", exact: true }).waitFor();
     await page.getByRole("link", { name: "Todo 2", exact: true }).click();
     // Then the PR is ready for another review without a page reload

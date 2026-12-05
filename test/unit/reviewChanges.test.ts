@@ -16,8 +16,7 @@ import { createApi } from "../../server/api";
 import { GitHub } from "../../server/github";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
-import { FakeInboxSource, type FakePullRequest } from "./FakeInboxSource";
-import type { ActivitySnapshot } from "../../server/prActivity";
+import { FakeInboxSource, type FakeActivity, type FakePullRequest } from "./FakeInboxSource";
 import { followUpHunk } from "../../server/followUps";
 import { identifyHunks } from "../../shared/hunkIdentity";
 import { parseInput } from "../../src/patches";
@@ -51,14 +50,13 @@ describe("reviewChanges", () => {
    * GitHub as the inbox sees it, answering from the comparison, review request, and reviews each test sets up.
    *
    * Tests replace `current` rather than editing it, so each read first copies the latest state into the fake PR.
-   * Loading activity and syncing threads both classify the comparison, as the daemon's thread sync does.
+   * Syncing threads classifies the comparison, as the daemon's thread sync does.
    */
   function comparisonSource(): FakeInboxSource {
     const source = new FakeInboxSource();
-    const remote = source.add(summary(current), activityOf(), { discoverable: false });
+    const remote = source.add(summary(current, reviews), activityOf(), { discoverable: false });
     const discover = source.dashboard.bind(source);
     const lookUp = source.trackedPullRequests.bind(source);
-    const loadActivity = source.dashboardActivity.bind(source);
     source.dashboard = (view) => {
       follow(remote);
       return discover(view);
@@ -67,31 +65,24 @@ describe("reviewChanges", () => {
       follow(remote);
       return lookUp(ids);
     };
-    source.dashboardActivity = async (repo, number) => {
-      follow(remote);
-      await reconcile();
-      return loadActivity(repo, number);
-    };
     source.threadSync = { refresh: reconcile };
     return source;
   }
 
   /** Copy this test's current comparison into the fake PR. */
   function follow(remote: FakePullRequest): void {
-    remote.summary = summary(current);
+    remote.summary = summary(current, reviews);
     remote.activity = activityOf();
     remote.state = current.pr.state === "open" ? "OPEN" : "CLOSED";
   }
 
   /** The PR's status and discussion for the current comparison and reviews. */
-  function activityOf(): ActivitySnapshot {
+  function activityOf(): FakeActivity {
     return {
       head: current.pr.head.sha,
-      headAuthor: "author",
       checks: "Passing",
       reviewDecision: "APPROVED",
       reviewRequested,
-      approvers: reviews.some((review) => review.state === "APPROVED") ? ["me"] : [],
       events: [],
       conversation: { comments: [], inline: [], reviews },
     };
@@ -765,7 +756,10 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     // And an inbox refresh that skips classification, as thread sync does while the review job owns it
     const source = new FakeInboxSource();
-    source.add(summary(current), activityOf(), { discoverable: false, patch: current.patch });
+    source.add(summary(current, reviews), activityOf(), {
+      discoverable: false,
+      patch: current.patch,
+    });
     const refresher = new Inbox(storage, "me", source);
     await refresher.refresh("requested");
     await refresher.drain();
@@ -823,7 +817,8 @@ function patch(path: string, added: string): string {
 }
 
 /** Dashboard timestamps are invalidation hints, never acknowledgments. */
-function summary(current: GitHubReview): PullRequestSummary {
+/** The PR's summary; GitHub moves `updatedAt` whenever its head or a review changes. */
+function summary(current: GitHubReview, reviews: DiscussionComment[]): PullRequestSummary {
   return {
     number: 1,
     title: current.pr.title,
@@ -831,6 +826,6 @@ function summary(current: GitHubReview): PullRequestSummary {
     repository: { nameWithOwner: "example/repo" },
     author: { login: "author" },
     isDraft: false,
-    updatedAt: current.pr.head.sha,
+    updatedAt: `${current.pr.head.sha} ${reviews.map((review) => `${review.id}:${review.state}`).join(",")}`,
   };
 }

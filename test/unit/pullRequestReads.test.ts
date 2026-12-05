@@ -536,6 +536,7 @@ function fixture() {
       base: { sha: "base", ref: "main" },
     }),
     status: async (): Promise<PullRequestStatus> => ({
+      head: "head",
       reviewDecision: "APPROVED",
       checks: "Passing",
       approvers: ["me"],

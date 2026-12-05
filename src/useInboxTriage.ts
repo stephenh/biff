@@ -86,11 +86,11 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
 
   /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
   function markReviewed(pr: InboxPR, head: string) {
-    const version = pr.activity?.newChangesVersion;
-    if (!pr.activity?.viewerNewChanges || version === undefined) return;
+    const version = pr.status?.newChangesVersion;
+    if (!pr.status?.viewerNewChanges || version === undefined) return;
     updateItem(pr.id, (item) => ({
       ...item,
-      activity: item.activity && { ...item.activity, viewerNewChanges: false },
+      status: item.status && { ...item.status, viewerNewChanges: false },
     }));
     backgroundWrite({
       scope: reviewChangesScope,

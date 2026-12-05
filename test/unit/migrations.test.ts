@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
-import { migrate } from "../../server/migrations";
+import { migrate, schemaMigrations } from "../../server/migrations";
 import { Database } from "bun:sqlite";
 import { createSchema } from "../../server/schema";
 import { createHash } from "node:crypto";
@@ -60,6 +60,7 @@ describe("migrations", () => {
       { version: 43 },
       { version: 44 },
       { version: 45 },
+      { version: 46 },
     ]);
   });
 
@@ -145,6 +146,7 @@ describe("migrations", () => {
       { version: 43 },
       { version: 44 },
       { version: 45 },
+      { version: 46 },
       { version: 999 },
     ]);
   });
@@ -578,46 +580,81 @@ describe("migrations", () => {
 
   test("the request-time upgrade dates an archive by the last refresh that saw no request", () => {
     // Given a database from before request times
-    storage.db.exec(`ALTER TABLE pr_user_state DROP COLUMN archived_at_ms;
-      ALTER TABLE pr_user_state ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE prs DROP COLUMN review_requested_at_ms;
-      ALTER TABLE prs ADD COLUMN review_requested INTEGER;
-      ALTER TABLE undo DROP COLUMN before_archived_at_ms;
-      ALTER TABLE undo DROP COLUMN after_archived_at_ms;
-      ALTER TABLE undo ADD COLUMN before_archived INTEGER;
-      ALTER TABLE undo ADD COLUMN after_archived INTEGER;
-      ALTER TABLE inbox_tracked_prs RENAME COLUMN auto_archived_at_ms TO archived_at_ms;
-      DELETE FROM schema_migrations WHERE version=44;`);
-    // And an archived PR whose last status refresh, at 500, saw no request
-    storage.db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
-      INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,review_requested,status_refreshed_at_ms)
-        VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today',0,500);
-      INSERT INTO pr_user_state (id,archived) VALUES ('example/repo/1',1);`);
-    // When the request-time migration runs
-    migrate(storage.db);
-    // Then the archive keeps that refresh as its time
-    expect(storage.db.query("SELECT archived_at_ms FROM pr_user_state").get()).toEqual({
-      archived_at_ms: 500,
-    });
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 44),
+      );
+      // And an archived PR whose last status refresh, at 500, saw no request
+      db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
+        INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,review_requested,status_refreshed_at_ms)
+          VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today',0,500);
+        INSERT INTO pr_user_state (id,archived) VALUES ('example/repo/1',1);`);
+      // When the request-time migration runs
+      migrate(db);
+      // Then the archive keeps that refresh as its time
+      expect(db.query("SELECT archived_at_ms FROM pr_user_state").get()).toEqual({
+        archived_at_ms: 500,
+      });
+    } finally {
+      db.close();
+    }
   });
 
   test("the approver upgrade rereads a conversation missing an approver's approval", () => {
     // Given a database from before derived approvers
-    storage.db.exec(`CREATE TABLE pr_approvers (
-        id INTEGER PRIMARY KEY, pr_id TEXT NOT NULL REFERENCES prs(id) ON DELETE CASCADE,
-        login TEXT NOT NULL COLLATE NOCASE, UNIQUE(pr_id,login));
-      DELETE FROM schema_migrations WHERE version=45;`);
-    // And a PR imported at 'today' whose approver has no saved approval
-    storage.db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
-      INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
-        VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
-      INSERT INTO pr_approvers (pr_id,login) VALUES ('example/repo/1','alice');`);
-    // When the approver migration runs
-    migrate(storage.db);
-    // Then the next inbox refresh reads the PR's whole conversation again
-    expect(storage.db.query("SELECT activity_updated FROM prs").get()).toEqual({
-      activity_updated: null,
-    });
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 45),
+      );
+      // And a PR imported at 'today' whose approver has no saved approval
+      db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
+        INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
+          VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
+        INSERT INTO pr_approvers (pr_id,login) VALUES ('example/repo/1','alice');`);
+      // When the approver migration runs
+      migrate(db);
+      // Then the next inbox refresh reads the PR's whole conversation again
+      expect(db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
+        conversation_pr_updated_at: null,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the PR-read upgrade rereads a conversation saved without message text", () => {
+    // Given a database from before separate PR reads
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 46),
+      );
+      // And a PR imported at 'today' whose reply was saved without its text
+      findOrCreateReviewInTransaction(db, "example/repo/1", "a".repeat(64));
+      db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
+        INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
+          VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
+        INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,thread_key)
+          VALUES ('thread','${"a".repeat(64)}','github',0,0,'inline:7');
+        INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence,github_pr,github_id,body_known)
+          VALUES ('message','thread','user','','today',1,'example/repo/1',7,0);`);
+      // When the PR-read migration runs
+      migrate(db);
+      // Then the next inbox refresh reads the PR's whole conversation again
+      expect(db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
+        conversation_pr_updated_at: null,
+      });
+    } finally {
+      db.close();
+    }
   });
 });
 

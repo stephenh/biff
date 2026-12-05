@@ -1,16 +1,22 @@
-import type { PullRequestStatus, PullRequestSummary } from "./types";
+import type { PullRequest, PullRequestStatus, PullRequestSummary } from "./types";
 
 /** Which inbox tab: My PRs ("authored") or Needs Review ("requested"). */
 export type InboxTab = "authored" | "requested";
-export interface TrackedPullRequest {
+/** One PR as a GitHub search or lookup returns it: its summary, status and, usually, its overview. */
+export interface PullRequestRead {
   pr: PullRequestSummary;
+  status: PullRequestStatus;
+  /** Missing only when GitHub omits a field the overview needs, such as a deleted base's SHA. */
+  metadata?: PullRequest;
+}
+export interface TrackedPullRequest extends PullRequestRead {
   state: "OPEN" | "CLOSED" | "MERGED";
   closedAt?: string | null;
   tab: InboxTab;
 }
 
 export type InboxFilter = "todo" | "waiting" | "follow-ups" | "snoozed" | "archived" | "all";
-/** A reply or review on a PR, which the inbox counts toward unread work. */
+/** A reply or review on a PR, which the server counts toward unread work. */
 export interface PullEvent {
   key: string;
   actor: string;
@@ -18,12 +24,6 @@ export interface PullEvent {
   kind: "reply" | "review";
   thread?: string;
   hasBody?: boolean;
-}
-/** A PR's review status with its head and the reply and review events since. */
-export interface PullTimeline extends PullRequestStatus {
-  head: string;
-  headAuthor: string;
-  events: PullEvent[];
 }
 export interface PersonalState {
   archived: boolean;
@@ -36,7 +36,8 @@ export interface InboxPR extends PullRequestSummary {
   closedAt?: number;
   /** When the inbox archived this completed PR by itself; a manual archive is `personal.archived`. */
   autoArchivedAt?: number;
-  activity?: PullTimeline;
+  /** Missing until Biff first saves the PR's status from GitHub. */
+  status?: PullRequestStatus;
   personal: PersonalState;
   /** Outstanding review request, or an open authored PR on My PRs. */
   needsReview?: boolean;
@@ -45,7 +46,8 @@ export interface InboxPR extends PullRequestSummary {
   waitingSince?: string;
   unreadThreads?: number;
   unread: boolean;
-  activityError?: string;
+  /** The PR's last failed refresh from GitHub, from the inbox or the PR page. */
+  refreshError?: string;
   followUpCount: number;
 }
 /** One inbox tab's PRs, with the state of their refresh from GitHub. */
@@ -77,13 +79,13 @@ export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now())
       pr.state !== "CLOSED" &&
       pr.state !== "MERGED" &&
       !pr.needsReview &&
-      !pr.activity?.viewerNewChanges,
+      !pr.status?.viewerNewChanges,
     );
   if (filter === "follow-ups") return pr.followUpCount > 0;
   return Boolean(
     pr.needsReview ||
     pr.unread ||
     pr.followUpCount > 0 ||
-    (pr.state !== "CLOSED" && pr.state !== "MERGED" && pr.activity?.viewerNewChanges),
+    (pr.state !== "CLOSED" && pr.state !== "MERGED" && pr.status?.viewerNewChanges),
   );
 }

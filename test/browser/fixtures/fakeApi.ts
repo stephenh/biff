@@ -99,7 +99,8 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "pr.stack": () => null,
     "pr.failedChecks": () => [],
     "pr.mentions": () => [],
-    "pr.status": () => cachedRead({ reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
+    "pr.status": () =>
+      cachedRead({ head: "a".repeat(40), reviewDecision: "REVIEW_REQUIRED", checks: "Passing" }),
     "pr.metadata": (input) =>
       cachedRead({
         number: input.pr.number,

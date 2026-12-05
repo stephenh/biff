@@ -452,43 +452,6 @@ describe("reviewThreads", () => {
       { id: 43, biffAttachment: { line: 41, matched: true } },
     ]);
   });
-  test("hydrating an inbox comment reuses its message and thread identity", async () => {
-    // Given a metadata-only inline comment
-    const activities = new PrActivity(storage.db);
-    activities.summary({
-      number: 12,
-      title: "PR",
-      url: "https://github.com/example/project/pull/12",
-      repository: { nameWithOwner: "example/project" },
-      author: { login: "author" },
-      isDraft: false,
-      updatedAt: "today",
-    });
-    activities.save(scope, {
-      head: first,
-      headAuthor: "author",
-      checks: "Passing",
-      reviewDecision: "REVIEW_REQUIRED",
-      events: [
-        { key: "inline:42", thread: "inline:42", actor: "reviewer", at: "today", kind: "reply" },
-      ],
-    });
-    const saved = storage.db
-      .query<{ id: string; thread_id: string }, []>("SELECT id,thread_id FROM review_messages")
-      .get()!;
-
-    // When a full GitHub fetch supplies the comment body and original coordinates
-    state.inline = [comment()];
-    await importInline(storage, github, state.inline);
-
-    // Then the same publication becomes an anchored discussion rather than a second message
-    expect(
-      storage.db.query("SELECT id,thread_id,body,body_known FROM review_messages").all(),
-    ).toEqual([{ ...saved, body: comment().body, body_known: 1 }]);
-    expect((await readDiscussion(storage, scope)).threads).toMatchObject([
-      { id: saved.thread_id, anchor: { path: comment().path }, messages: [{ id: saved.id }] },
-    ]);
-  });
   test("a PR refresh observes flagged hunks even without any comment threads", async () => {
     // Given a local-only flag sharing the PR's review identity
     const identity = await findOrCreateReview(storage, scope);

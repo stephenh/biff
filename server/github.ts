@@ -16,20 +16,18 @@ import type { RunCommand } from "./commands";
 import { hideWhitespace } from "../shared/hideWhitespace";
 import { stackPosition, type StackPullRequest } from "./prStack";
 import { RepositoryUsers } from "./repositoryUsers";
-import type { PullTimeline, TrackedPullRequest } from "../shared/inbox";
+import type { PullRequestRead, TrackedPullRequest } from "../shared/inbox";
 import type { Storage } from "./storage";
-import { PrActivity, type ActivitySnapshot } from "./prActivity";
+import { PrActivity } from "./prActivity";
 import { parsePatchFiles } from "@pierre/diffs";
-import { conversationActivity } from "../shared/commentActivity";
 import { ThreadSync } from "./threadSync";
-import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import { prHunkProgress } from "./logicalHunks";
-import { reviewChangesStatus } from "./reviewChanges";
 import { invalidateSinceReview } from "./sinceReview";
 import { prAlias } from "../shared/reviewAlias";
 import { notifyDiscussion } from "./discussionThreads";
 
 interface StatusPR {
+  headRefOid: string;
   reviewDecision: string;
   createdAt?: string;
   reviewRequests?: { nodes: { requestedReviewer: { login?: string } | null }[] };
@@ -37,15 +35,11 @@ interface StatusPR {
   timelineItems?: RequestTimeline;
   commits: {
     nodes: {
-      commit: {
-        author: { user: { login: string } | null };
-        statusCheckRollup: { state: string } | null;
-      };
+      commit: { statusCheckRollup: { state: string } | null };
     }[];
   };
 }
 interface DashboardPR extends PullRequestSummary, StatusPR {
-  headRefOid: string;
   baseRefOid?: string;
   body?: string;
   state?: string;
@@ -74,9 +68,9 @@ interface CheckPage {
   } | null;
 }
 
-const statusFields = `reviewDecision
+const statusFields = `headRefOid reviewDecision
   reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
-  commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }`;
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
 /**
  * GitHub's latest review requests on a PR, which date the viewer's outstanding request.
  *
@@ -86,7 +80,7 @@ const requestTimelineFields = `timelineItems(last: 50, itemTypes: [REVIEW_REQUES
   nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
 }`;
 const dashboardFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
-  headRefOid baseRefOid body state headRefName baseRefName changedFiles ${statusFields}`;
+  baseRefOid body state headRefName baseRefName changedFiles ${statusFields}`;
 
 /** GitHub operations use gh's existing credentials, never browser tokens. */
 export class GitHub {
@@ -94,8 +88,6 @@ export class GitHub {
   private commentWrites = new Map<string, Promise<DiscussionComment>>();
   private reviewWrites = new Map<string, Promise<DiscussionComment>>();
   readonly threadSync: ThreadSync;
-  private dashboardMetadata = new Map<string, Omit<PullTimeline, "events">>();
-  private dashboardComparisons = new Map<string, { head: string; base: string }>();
   private users: RepositoryUsers;
   private sources = new Map<string, ReturnType<GitHub["loadContents"]>>();
   constructor(
@@ -111,7 +103,7 @@ export class GitHub {
    *
    * Fetch head and check status in the same query so large queues do not need one metadata request per PR.
    */
-  async dashboard(view: string): Promise<PullRequestSummary[]> {
+  async dashboard(view: string): Promise<PullRequestRead[]> {
     const viewer = await this.viewerLogin();
     // Old queue links still discover review requests; author filtering belongs to the UI.
     const filter =
@@ -159,7 +151,7 @@ export class GitHub {
       cursor = next.endCursor;
     }
     const requestedAt = await this.reviewRequestTimes([...found.values()], viewer);
-    return [...found.values()].map((pr) => this.rememberDashboardPR(pr, viewer, requestedAt));
+    return [...found.values()].map((pr) => pullRequestRead(pr, viewer, requestedAt));
   }
 
   /**
@@ -273,7 +265,7 @@ export class GitHub {
       const requestedAt = await this.reviewRequestTimes(prs, viewer);
       for (const pr of prs) {
         results.push({
-          pr: this.rememberDashboardPR(pr, viewer, requestedAt),
+          ...pullRequestRead(pr, viewer, requestedAt),
           state: pr.state,
           closedAt: pr.mergedAt ?? pr.closedAt,
           tab: pr.author?.login === viewer ? "authored" : "requested",
@@ -281,58 +273,6 @@ export class GitHub {
       }
     }
     return results;
-  }
-
-  /**
-   * Combine the queue's batched status with its paginated discussion.
-   *
-   * Unchanged PRs reuse saved events; status still comes from the current queue refresh.
-   */
-  async dashboardActivity(
-    repo: string,
-    number: string,
-    previous?: PullTimeline,
-  ): Promise<ActivitySnapshot> {
-    const alias = prAlias(repo, number);
-    const activities = new PrActivity(this.storage.db);
-    const discussionVersion = activities.version(alias);
-    const startedAt = Date.now();
-    const metadata = this.dashboardMetadata.get(prAlias(repo, number));
-    if (!metadata) throw new Error("Load the PR queue before its activity");
-    let events = previous?.events;
-    let conversation: Conversation | undefined;
-    // Older saved snapshots lack thread membership; reload them without resetting read markers.
-    if (
-      events?.some(
-        (event) =>
-          (event.kind === "reply" && !event.thread) ||
-          (event.kind === "review" && event.hasBody === undefined),
-      )
-    )
-      events = undefined;
-    if (!events) {
-      const endpoint = pullEndpoint(repo, number);
-      const [comments, inline, reviews] = await Promise.all([
-        this.pages<DiscussionComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
-        this.pages<DiscussionComment>(`${endpoint}/comments`),
-        this.pages<DiscussionComment>(`${endpoint}/reviews`),
-      ]);
-      conversation = { comments, inline, reviews };
-      events = conversationActivity(conversation);
-    }
-    await this.threadSync.refresh(
-      repo,
-      number,
-      undefined,
-      this.dashboardComparisons.get(prAlias(repo, number)),
-    );
-    return {
-      ...metadata,
-      events,
-      ...(conversation ? { conversation } : { reuseDiscussion: true }),
-      ...(discussionVersion === undefined ? {} : { discussionVersion }),
-      startedAt,
-    };
   }
 
   /** The PR's diff at `head`, verified complete and still current before follow-up reconciliation clears flags. */
@@ -474,7 +414,11 @@ export class GitHub {
     return stack;
   }
 
-  /** Load live review and CI status independently so status failures cannot block the diff. */
+  /**
+   * Load live review and CI status independently so status failures cannot block the diff.
+   *
+   * It has no personal fields; `PrActivity.status` derives them from what Biff saved.
+   */
   async status(repo: string, number: string): Promise<PullRequestStatus> {
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!) {
@@ -503,16 +447,11 @@ export class GitHub {
     }>;
     const pr = graphqlData(result)?.repository?.pullRequest;
     if (!pr) throw new Error("Could not load PR status");
-    const status = {
+    return {
       ...reviewStatus(pr, viewer),
       ...(requestsViewer(pr, viewer)
         ? { reviewRequestedAt: requestTime(pr.timelineItems, pr.createdAt, viewer) }
         : {}),
-    };
-    return {
-      ...status,
-      ...viewerReviewStatus(status, viewer),
-      ...reviewChangesStatus(this.storage.db, prAlias(repo, number), viewer),
     };
   }
 
@@ -652,7 +591,9 @@ export class GitHub {
     this.storage.db.transaction(() => {
       // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
       if (!activities.conversation(alias, { comments, inline, reviews }, startedAt))
-        this.storage.db.query("UPDATE prs SET activity_updated=NULL WHERE id=?").run(alias);
+        this.storage.db
+          .query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?")
+          .run(alias);
       this.storage.db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer!, alias);
       invalidateSinceReview(this.storage.db, review.id, viewer!);
     })();
@@ -901,7 +842,7 @@ export class GitHub {
       this.storage.db.transaction(() =>
         new PrActivity(this.storage.db).comment(prAlias(repo, number), comment, "issue_comment"),
       )();
-    } else new PrActivity(this.storage.db).markDiscussionChanged(prAlias(repo, number));
+    }
     return comment;
   }
 
@@ -938,7 +879,6 @@ export class GitHub {
         });
       },
     );
-    new PrActivity(this.storage.db).markDiscussionChanged(prAlias(repo, number));
     return published;
   }
 
@@ -1022,58 +962,6 @@ export class GitHub {
       });
     }
     new PrActivity(this.storage.db).editOrDeleteComment(prAlias(repo, number), id, kind, body);
-  }
-
-  /** Share head, checks, and current approvals between discovered requests and retained reviews. */
-  private rememberDashboardPR(
-    pr: DashboardPR,
-    viewer: string,
-    requestedAt: Map<string, number>,
-  ): PullRequestSummary {
-    const head = pr.commits.nodes.at(-1)?.commit;
-    if (pr.baseRefOid)
-      this.dashboardComparisons.set(prAlias(pr.repository.nameWithOwner, pr.number), {
-        head: pr.headRefOid,
-        base: pr.baseRefOid,
-      });
-    this.dashboardMetadata.set(prAlias(pr.repository.nameWithOwner, pr.number), {
-      head: pr.headRefOid,
-      headAuthor: head?.author.user?.login || "",
-      ...reviewStatus(pr, viewer),
-      reviewRequestedAt: requestedAt.get(prAlias(pr.repository.nameWithOwner, pr.number)),
-    });
-    if (
-      pr.body !== undefined &&
-      pr.headRefName !== undefined &&
-      pr.baseRefName !== undefined &&
-      pr.baseRefOid &&
-      pr.state
-    ) {
-      new PrActivity(this.storage.db).metadata(pr.repository.nameWithOwner, {
-        number: pr.number,
-        title: pr.title,
-        body: pr.body,
-        html_url: pr.url,
-        state: pr.state === "OPEN" ? "open" : "closed",
-        draft: pr.isDraft,
-        user: pr.author ?? { login: "ghost" },
-        updated_at: pr.updatedAt,
-        created_at: pr.createdAt,
-        head: { sha: pr.headRefOid, ref: pr.headRefName },
-        base: { sha: pr.baseRefOid, ref: pr.baseRefName },
-        changed_files: pr.changedFiles,
-      });
-    }
-    return {
-      number: pr.number,
-      title: pr.title,
-      url: pr.url,
-      repository: pr.repository,
-      author: pr.author ?? { login: "ghost" },
-      isDraft: pr.isDraft,
-      updatedAt: pr.updatedAt,
-      createdAt: pr.createdAt,
-    };
   }
 
   /** Share the authenticated identity until the server restarts, retrying failed lookups. */
@@ -1347,13 +1235,64 @@ function isConnectionError(cause: unknown): boolean {
 }
 
 /**
+ * Split one discovered or tracked PR into its summary, status and overview, which the inbox saves.
+ *
+ * `requestedAt` holds the viewer's request times by alias; see `reviewRequestTimes`.
+ */
+function pullRequestRead(
+  pr: DashboardPR,
+  viewer: string,
+  requestedAt: Map<string, number>,
+): PullRequestRead {
+  const alias = prAlias(pr.repository.nameWithOwner, pr.number);
+  const author = pr.author ?? { login: "ghost" };
+  return {
+    pr: {
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      repository: pr.repository,
+      author,
+      isDraft: pr.isDraft,
+      updatedAt: pr.updatedAt,
+      createdAt: pr.createdAt,
+    },
+    status: { ...reviewStatus(pr, viewer), reviewRequestedAt: requestedAt.get(alias) },
+    // Every query asks for these fields; GitHub omits a deleted base's SHA.
+    ...(pr.body !== undefined &&
+    pr.headRefName !== undefined &&
+    pr.baseRefName !== undefined &&
+    pr.baseRefOid &&
+    pr.state
+      ? {
+          metadata: {
+            number: pr.number,
+            title: pr.title,
+            body: pr.body,
+            html_url: pr.url,
+            state: pr.state === "OPEN" ? "open" : "closed",
+            draft: pr.isDraft,
+            user: author,
+            updated_at: pr.updatedAt,
+            created_at: pr.createdAt,
+            head: { sha: pr.headRefOid, ref: pr.headRefName },
+            base: { sha: pr.baseRefOid, ref: pr.baseRefName },
+            changed_files: pr.changedFiles,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * Normalize the same GitHub status fields for both the queue and an independently opened PR.
  *
  * Approvers and requested changes come from the saved reviews instead; see `PrActivity.status`.
  */
-function reviewStatus(pr: StatusPR, viewer: string) {
+function reviewStatus(pr: StatusPR, viewer: string): PullRequestStatus {
   const check = pr.commits.nodes.at(-1)?.commit.statusCheckRollup?.state;
   return {
+    head: pr.headRefOid,
     reviewDecision: pr.reviewDecision || "REVIEW_REQUIRED",
     reviewRequested: requestsViewer(pr, viewer),
     checks:

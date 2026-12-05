@@ -1,15 +1,24 @@
 import type { InboxSource } from "../../server/inbox";
-import type { ActivitySnapshot } from "../../server/prActivity";
-import type { PullTimeline, InboxTab, TrackedPullRequest } from "../../shared/inbox";
+import type { InboxTab, PullEvent, PullRequestRead, TrackedPullRequest } from "../../shared/inbox";
 import { prAlias } from "../../shared/reviewAlias";
-import type { Conversation, PullRequestSummary } from "../../shared/types";
+import type { Conversation, PullRequestStatus, PullRequestSummary } from "../../shared/types";
+
+/**
+ * A PR's status and discussion as tests describe them.
+ *
+ * GitHub reports the status fields through discovery, and the discussion through the conversation.
+ * A test may give the whole `conversation`; otherwise `events` and `approvers` describe it.
+ */
+export interface FakeActivity extends PullRequestStatus {
+  events: PullEvent[];
+  conversation?: Conversation;
+}
 
 /** One PR as the fake GitHub knows it. */
 export interface FakePullRequest {
   /** Held by reference, so a test can edit the PR between refreshes, as someone would on GitHub. */
   summary: PullRequestSummary;
-  /** A test may give the whole `conversation`; otherwise `events` and `approvers` describe it. */
-  activity: PullTimeline & { conversation?: Conversation };
+  activity: FakeActivity;
   state: TrackedPullRequest["state"];
   closedAt?: string | null;
   /** Whether GitHub's queue searches find this PR while it is open. A PR opened only by URL is not. */
@@ -61,7 +70,7 @@ export class FakeInboxSource implements InboxSource {
   }
 
   /** Open, discoverable PRs; Needs Review finds only PRs that still request the viewer's review. */
-  async dashboard(tab: string): Promise<PullRequestSummary[]> {
+  async dashboard(tab: string): Promise<PullRequestRead[]> {
     return this.pullRequests
       .filter(
         (pr) =>
@@ -69,25 +78,7 @@ export class FakeInboxSource implements InboxSource {
           pr.discoverable &&
           (tab !== "requested" || pr.activity.reviewRequested),
       )
-      .map((pr) => structuredClone(pr.summary));
-  }
-
-  /**
-   * The PR's current status and discussion.
-   *
-   * A request is dated the first time GitHub reports it, so turning `reviewRequested` back on after
-   * it was off is a new request. A test that needs it to be newer than an archive advances `now`.
-   */
-  async dashboardActivity(repo: string, number: string): Promise<ActivitySnapshot> {
-    const pr = this.find(prAlias(repo, number));
-    if (!pr.activity.reviewRequested) pr.requestedAt = undefined;
-    else pr.requestedAt ??= this.now();
-    return {
-      ...structuredClone(pr.activity),
-      ...(pr.requestedAt === undefined ? {} : { reviewRequestedAt: pr.requestedAt }),
-      conversation: pr.activity.conversation ?? this.conversation(pr),
-      startedAt: Date.now(),
-    };
+      .map((pr) => ({ pr: structuredClone(pr.summary), status: this.status(pr) }));
   }
 
   /**
@@ -97,6 +88,12 @@ export class FakeInboxSource implements InboxSource {
    * each review event a COMMENTED review, and each approver an APPROVED review. I.e. a reply
    * `inline:2` in thread `inline:1` is inline comment 2 replying to 1.
    */
+  async fetchConversation(repo: string, number: string): Promise<Conversation> {
+    const pr = this.find(prAlias(repo, number));
+    return structuredClone(pr.activity.conversation ?? this.conversation(pr));
+  }
+
+  /** Build the conversation that `activity.events` and `activity.approvers` describe. */
   private conversation(pr: FakePullRequest): Conversation {
     const conversation: Conversation = { comments: [], inline: [], reviews: [] };
     for (const event of pr.activity.events) {
@@ -147,6 +144,7 @@ export class FakeInboxSource implements InboxSource {
       const pr = this.find(id);
       return {
         pr: structuredClone(pr.summary),
+        status: this.status(pr),
         state: pr.state,
         ...(pr.closedAt === undefined ? {} : { closedAt: pr.closedAt }),
         tab: pr.tab,
@@ -177,6 +175,25 @@ export class FakeInboxSource implements InboxSource {
     pr.activity.reviewRequested = false;
     pr.requestedAt = undefined;
     return this.now();
+  }
+
+  /**
+   * The PR's status, as discovery and tracked lookups report it.
+   *
+   * A request is dated the first time GitHub reports it, so turning `reviewRequested` back on after
+   * it was off is a new request. A test that needs it to be newer than an archive advances `now`.
+   */
+  private status(pr: FakePullRequest): PullRequestStatus {
+    if (!pr.activity.reviewRequested) pr.requestedAt = undefined;
+    else pr.requestedAt ??= this.now();
+    const activity = structuredClone(pr.activity);
+    return {
+      head: activity.head,
+      reviewDecision: activity.reviewDecision,
+      checks: activity.checks,
+      reviewRequested: Boolean(activity.reviewRequested),
+      ...(pr.requestedAt === undefined ? {} : { reviewRequestedAt: pr.requestedAt }),
+    };
   }
 
   /** The PR an alias names, such as `example/repo/1`. */
