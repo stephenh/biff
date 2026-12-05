@@ -332,7 +332,6 @@ describe("github", () => {
     // When a renamed file's omitted context is requested
     const result = await service.contents(
       "example/project",
-      "12",
       head,
       base,
       "new file.ts",
@@ -411,7 +410,6 @@ describe("github", () => {
     // When its full source is loaded
     const contents = await service.contents(
       "example/project",
-      "12",
       head,
       base,
       "file.ts",
@@ -436,7 +434,6 @@ describe("github", () => {
     // When its full source is loaded
     const contents = await service.contents(
       "example/project",
-      "12",
       head,
       base,
       "file.ts",
@@ -459,15 +456,7 @@ describe("github", () => {
     );
 
     // When full source is requested
-    const result = service.contents(
-      "example/project",
-      "12",
-      head,
-      base,
-      "file.ts",
-      "file.ts",
-      false,
-    );
+    const result = service.contents("example/project", head, base, "file.ts", "file.ts", false);
 
     // Then the failure is not treated as a deleted file
     await expect(result).rejects.toThrow("API rate limit exceeded");
@@ -484,15 +473,7 @@ describe("github", () => {
     );
 
     // When full source is requested
-    const result = service.contents(
-      "example/project",
-      "12",
-      head,
-      base,
-      "file.ts",
-      "file.ts",
-      false,
-    );
+    const result = service.contents("example/project", head, base, "file.ts", "file.ts", false);
 
     // Then search can report the failure instead of indexing fake empty source
     await expect(result).rejects.toThrow("File not found on either side of this diff");
@@ -508,7 +489,6 @@ describe("github", () => {
     // When source is loaded against that commit's parent
     const contents = await service.contents(
       "example/project",
-      "12",
       head,
       base,
       "file.ts",
@@ -792,13 +772,18 @@ describe("github", () => {
   test("invalid submission IDs are rejected before publication", async () => {
     // Given an invalid receipt supplied by a client
     const fixture = publicationFixture();
-    const service = new GitHub(fixture.run, new Storage(":memory:"));
+    const caller = createCaller(testServices(new Storage(":memory:"), fixture.run));
 
     // When it is used to publish a reply
-    const result = service.comment("example/project", "12", "Do not publish", 42, "invalid");
+    const result = caller.pr.postComment({
+      pr: { repo: "example/project", number: 12 },
+      body: "Do not publish",
+      replyTo: 42,
+      submissionId: "invalid",
+    });
 
     // Then the malformed receipt is rejected
-    await expect(result).rejects.toThrow("Invalid comment submission ID");
+    await expect(result).rejects.toThrow("submissionId must be a lowercase UUID");
   });
 
   test("dashboard approval names include only reviewers whose current decision is approved", async () => {

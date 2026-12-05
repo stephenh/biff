@@ -46,7 +46,7 @@ describe("reviewReconciliation", () => {
     github.setFileViewed = async (_repo, _number, _path, viewed) => ({
       state: viewed ? "VIEWED" : "UNVIEWED",
     });
-    github.contents = async (_repo, _number, _head, _base, path) => {
+    github.contents = async (_repo, _head, _base, path) => {
       if (path === "second.ts") await release.promise;
       return {
         oldFile: { name: path, contents: 'import { old } from "pkg";\nconst value = 1;\n' },

@@ -9,7 +9,7 @@ import {
 import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import type { GitHub } from "./github";
+import { findByMarker, publicationMarker, type GitHub } from "./github";
 import type { Workspaces } from "./workspaces";
 import { changeDiscussionMessage } from "./changeDiscussionMessage";
 import { resolveDiscussionThread } from "./resolveDiscussionThread";
@@ -72,7 +72,6 @@ export async function createThread(
     if (!file) throw new Error("File is not in this PR diff");
     contents = await github.contents(
       source.repo,
-      source.number,
       commitId,
       baseCommitId,
       path,
@@ -210,8 +209,8 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
   let root = thread.messages[0].published?.id;
   for (const message of thread.messages) {
     if (message.published) continue;
-    const marker = `<!-- biff:${thread.id}:${message.id} -->`;
-    let posted = existing.find((comment) => comment.body.trimEnd().endsWith(marker));
+    const marker = publicationMarker(thread.id, message.id);
+    let posted = findByMarker(existing, marker);
     if (!posted) {
       const body = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}\n\n${marker}`;
       if (root) posted = await github.comment(repo, number, body, root);
@@ -229,7 +228,6 @@ async function publishThread(thread: ReviewThread, pr: string, github: GitHub): 
           );
         const contents = await github.contents(
           repo,
-          number,
           current.head.sha,
           current.base.sha,
           thread.anchor.path,

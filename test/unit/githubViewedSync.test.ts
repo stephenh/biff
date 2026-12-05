@@ -472,7 +472,7 @@ describe("githubViewedSync", () => {
     github.viewedFiles = async () => ({
       files: Object.fromEntries(paths.map((path) => [path, "UNVIEWED" as const])),
     });
-    github.contents = async (_repo, _number, _head, _base, path) => {
+    github.contents = async (_repo, _head, _base, path) => {
       active++;
       peak = Math.max(peak, active);
       if (active === 3) started.resolve();
