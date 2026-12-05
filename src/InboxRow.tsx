@@ -1,0 +1,130 @@
+import { Link } from "wouter";
+import type { InboxAction, InboxPR } from "../shared/inbox";
+import { age } from "./age";
+import { PullRequestStatusIndicators, reviewLabel } from "./PullRequestStatusIndicators";
+import { UnreadThreadBadge } from "./UnreadThreadBadge";
+
+/** Show one PR in an inbox, with its status badges and the triage menu. */
+export function InboxRow(props: {
+  pr: InboxPR;
+  onAct(action: InboxAction): void;
+  onDiscussion(view: "overview" | "comments", unreadOnly: boolean): void;
+}) {
+  const pr = props.pr;
+  const archived = pr.personal.archived || Boolean(pr.archivedAt);
+  const snoozed = pr.personal.snoozeUntil > Date.now();
+  return (
+    <article className={`pr-card ${pr.unread ? "pr-unread" : ""}`} data-pr-id={pr.id}>
+      <div className="pr-summary">
+        <div>
+          <span
+            className={`badge ${pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.isDraft ? "draft" : "open"}`}
+          >
+            {pr.state === "MERGED"
+              ? "Merged"
+              : pr.state === "CLOSED"
+                ? "Closed"
+                : pr.isDraft
+                  ? "Draft"
+                  : "Open"}
+          </span>
+          <Link className="card-title" href={`/pr/${pr.repository.nameWithOwner}/${pr.number}`}>
+            {pr.title}
+          </Link>
+          <PullRequestStatusIndicators
+            status={pr.activity}
+            repository={pr.repository.nameWithOwner}
+            number={pr.number}
+          />
+          {(pr.unreadThreads ?? 0) > 0 && (
+            <button
+              className="unread-thread-trigger"
+              onClick={() => props.onDiscussion("comments", true)}
+              aria-label={`${pr.unreadThreads} unread threads on PR ${pr.number}`}
+            >
+              <UnreadThreadBadge count={pr.unreadThreads!} />
+            </button>
+          )}
+        </div>
+        <p className="muted">
+          {pr.repository.nameWithOwner} #{pr.number} · {pr.author.login} ·{" "}
+          {pr.createdAt ? `Opened ${age(Date.parse(pr.createdAt))}` : "Opened date unknown"} ·
+          Updated {age(Date.parse(pr.updatedAt))}
+        </p>
+        <div className="inbox-badges">
+          {archived && <span>Archived</span>}
+          {pr.waitingOnAuthor && (
+            <span>
+              Waiting on author
+              {pr.waitingSince ? ` · reviewed ${age(Date.parse(pr.waitingSince))}` : ""}
+            </span>
+          )}
+          {pr.activity && (
+            <>
+              <span>{reviewLabel(pr.activity)}</span>
+              {pr.activity.checks !== "Failing" && <span>CI: {pr.activity.checks}</span>}
+            </>
+          )}
+          {pr.activityError && <span title={pr.activityError}>Activity refresh failed</span>}
+          {pr.followUpCount > 0 && (
+            <Link
+              className="follow-up-active"
+              href={`/pr/${pr.repository.nameWithOwner}/${pr.number}?followUp=first`}
+            >
+              {pr.followUpCount} follow-ups
+            </Link>
+          )}
+          {snoozed && (
+            <span>Snoozed until {new Date(pr.personal.snoozeUntil).toLocaleString()}</span>
+          )}
+        </div>
+      </div>
+      <div className="inbox-row-actions">
+        <a
+          href={`/pr/${pr.repository.nameWithOwner}/${pr.number}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open PR ${pr.number} in new tab`}
+        >
+          ↗
+        </a>
+        <details>
+          <summary aria-label={`Actions for PR ${pr.number}`}>•••</summary>
+          <div className="inbox-menu">
+            <button
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                props.onDiscussion("overview", false);
+              }}
+            >
+              PR overview
+            </button>
+            <button
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                props.onDiscussion("comments", false);
+              }}
+            >
+              Review comments
+            </button>
+            {snoozed ? (
+              <button onClick={() => props.onAct({ action: "unsnooze" })}>Unsnooze</button>
+            ) : (
+              <button onClick={() => props.onAct({ action: "snooze" })}>Snooze for 1 day</button>
+            )}
+            <button
+              title={
+                archived
+                  ? "Restore in Biff without re-requesting a GitHub review"
+                  : "Archive in Biff and remove your GitHub review request"
+              }
+              onClick={() => props.onAct({ action: archived ? "restore" : "archive" })}
+            >
+              {archived ? "Restore to inbox" : "Archive"}
+            </button>
+          </div>
+        </details>
+      </div>
+    </article>
+  );
+}
