@@ -53,7 +53,7 @@ import { useReconciliation } from "./useReconciliation";
 import { isImportOnly, type ChangeBlock } from "../shared/changeProgress";
 import { SearchOverlay } from "./SearchOverlay";
 import { FilePicker } from "./FilePicker";
-import { FileSearch } from "./FileSearch";
+import { FileSearch, useFileSearch } from "./FileSearch";
 import { paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { useFollowUps } from "./useFollowUps";
 import { followUpKey, type FollowUp } from "../shared/followUps";
@@ -232,11 +232,6 @@ export function Viewer(props: ViewerProps) {
   const [lineThreadPicker, setLineThreadPicker] = useState<CommentSelection>();
   const [searchQuery, setSearchQuery] = useState("");
   const [searchSelection, setSearchSelection] = useState<string>();
-  const [fileSearch, setFileSearch] = useState<{
-    file: FileDiffMetadata;
-    query: string;
-    request: number;
-  }>();
   const { viewport, virtualizer, diffInstance, attachViewport, virtualMetrics } =
     useDiffVirtualizer(() => {
       if (!pendingScroll.current && !openAtFileStart.current && renderedFile.current === file) {
@@ -260,8 +255,8 @@ export function Viewer(props: ViewerProps) {
   const filePaintFrame = useRef<number | undefined>(undefined);
   if (fileTiming.current.file !== file)
     fileTiming.current = { file, started: performance.now(), finished: false };
-  const fileSearchOpen = fileSearch?.file === file;
-  const fileSearchQuery = fileSearchOpen ? fileSearch.query : "";
+  const fileSearch = useFileSearch(file, diffContainer);
+  const fileSearchOpen = fileSearch.open;
   const comments = props.comments;
   const commentThreads = comments?.threads ?? [];
   const unreadThreadsByFile = useMemo(
@@ -473,7 +468,7 @@ export function Viewer(props: ViewerProps) {
           comments?.onOpen ? openLineComments : undefined,
         ),
       );
-      measureFileTiming(file, "search painting", () => paintFileSearch(node, fileSearchQuery));
+      measureFileTiming(file, "search painting", () => paintFileSearch(node, fileSearch.query));
       // Pierre restores its scroll anchor after onPostRender. Reveal only after
       // that pass, or its old anchor would undo an offscreen navigation target.
       const rendered = file;
@@ -505,18 +500,6 @@ export function Viewer(props: ViewerProps) {
   useEffect(
     () => () => {
       if (filePaintFrame.current !== undefined) cancelAnimationFrame(filePaintFrame.current);
-    },
-    [],
-  );
-
-  useLayoutEffect(() => {
-    const container = diffContainer();
-    if (container) paintFileSearch(container, fileSearchQuery);
-  }, [file, fileSearchQuery]);
-
-  useEffect(
-    () => () => {
-      CSS.highlights.delete("biff-file-search");
     },
     [],
   );
@@ -918,45 +901,41 @@ export function Viewer(props: ViewerProps) {
   /** Search uses source coordinates so folded and hydrated rows remain addressable. */
   function selectSearchResult(fileIndex: number, line?: ReviewLine & { hidden?: boolean }) {
     selectFile(fileIndex);
-    if (!line) return;
+    if (line) requestLine(line, Boolean(line.hidden));
+  }
+
+  /**
+   * Ask the next render to put the cursor on a source line, revealing the rows it needs.
+   *
+   * A deleted line needs nearby deletions open; a line outside the patch's hunks needs unmodified
+   * lines open.
+   */
+  function requestLine(line: ReviewLine, unmodified: boolean) {
     focusRequest.current = line;
     openAtFileStart.current = false;
     if (line.side === "LEFT") setNearbyOpen(true);
-    if (line.hidden) setUnmodifiedOpen(true);
+    if (unmodified) setUnmodifiedOpen(true);
   }
 
-  /** Seed slash-search from selected code without changing the cross-file query. */
+  /** Slash-search replaces review search rather than stacking on it. */
   function openFileSearch() {
-    const root = diffRoot();
-    const selection = window.getSelection();
-    const text =
-      selection?.anchorNode && root?.contains(selection.anchorNode)
-        ? selection.toString().trim()
-        : "";
-    setFileSearch({
-      file,
-      query: text && !text.includes("\n") ? text : fileSearchQuery,
-      request: (fileSearch?.request ?? 0) + 1,
-    });
+    fileSearch.start();
     setSearchOpen(false);
   }
 
   /** Reveal a match using source coordinates, preserving this file's existing reveal state. */
   function selectFileSearchResult(match: FileSearchMatch) {
     navigation.jump({ path: file.name, line: match }, currentNavigationTarget());
-    focusRequest.current = match;
-    openAtFileStart.current = false;
+    requestLine(match, Boolean(match.hidden));
     followLine.current = false;
     pendingScroll.current = true;
     navigationVersion.current++;
-    if (match.side === "LEFT") setNearbyOpen(true);
-    if (match.hidden) setUnmodifiedOpen(true);
     setPosition((current) => ({ ...current }));
   }
 
   /** Escape clears highlights and returns keyboard reading to the diff. */
   function closeFileSearch() {
-    setFileSearch(undefined);
+    fileSearch.close();
     viewport.current?.focus({ preventScroll: true });
   }
 
@@ -1397,16 +1376,13 @@ export function Viewer(props: ViewerProps) {
     const line = location.approximate ? closestDiffLine(target, location) : location;
     selectFile(fileIndex);
     if (line) {
-      openAtFileStart.current = false;
-      focusRequest.current = line;
-      if (line.side === "LEFT") setNearbyOpen(true);
       // GitHub can attach current comments to unchanged lines outside the patch's context.
       const included = target.hunks.some((hunk) => {
         const start = line.side === "LEFT" ? hunk.deletionStart : hunk.additionStart;
         const count = line.side === "LEFT" ? hunk.deletionCount : hunk.additionCount;
         return line.line >= start && line.line < start + count;
       });
-      if (!included) setUnmodifiedOpen(true);
+      requestLine(line, !included);
     }
     setFileCommentsOpen(false);
     requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }));
@@ -1711,13 +1687,11 @@ export function Viewer(props: ViewerProps) {
             <FileSearch
               key={file.name}
               file={file}
-              query={fileSearchQuery}
+              query={fileSearch.query}
               request={fileSearch.request}
               location={lineLocation(activeDiff.current, cursorLineIndex())}
               loadContents={props.loadDiffFiles ? loadSearchContents : undefined}
-              onQueryChange={(query) =>
-                setFileSearch((current) => current && { ...current, query })
-              }
+              onQueryChange={fileSearch.setQuery}
               onSelect={selectFileSearchResult}
               onClose={closeFileSearch}
             />
