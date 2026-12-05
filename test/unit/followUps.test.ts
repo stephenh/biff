@@ -519,7 +519,7 @@ function thread(id: string, hunk: HunkIdentity): ReviewThread {
       commitId: "head",
       excerpt: "after();",
     },
-    hunk: { change: hunk, offset: 0, text: "after();" },
+    hunk: { hunk, offset: 0, text: "after();" },
     messages: [
       { id: `${id}-message`, body: "Question", author: "user", createdAt: "today", sequence: 1 },
     ],

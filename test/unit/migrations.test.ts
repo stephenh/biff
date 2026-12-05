@@ -56,6 +56,7 @@ describe("migrations", () => {
       { version: 39 },
       { version: 40 },
       { version: 41 },
+      { version: 42 },
     ]);
   });
 
@@ -137,6 +138,7 @@ describe("migrations", () => {
       { version: 39 },
       { version: 40 },
       { version: 41 },
+      { version: 42 },
       { version: 999 },
     ]);
   });
@@ -524,6 +526,40 @@ describe("migrations", () => {
       // Then the head and base are kept under the new table name
       expect(db.query("SELECT review_id,head,base FROM thread_attachment_heads").all()).toEqual([
         { review_id: id, head: "head", base: "base" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the hunk-anchor upgrade renames a finished session thread's anchored hunk", () => {
+    // Given a version-41 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(db);
+      db.exec("DELETE FROM schema_migrations WHERE version=42");
+      // And a finished session whose thread anchor still names its hunk `change`
+      const identity = {
+        path: "a.ts",
+        hash: "h".repeat(64),
+        oldLine: 3,
+        newLine: 4,
+        duplicate: false,
+      };
+      const threads = [{ id: "thread", hunk: { change: identity, offset: 2, text: "x();" } }];
+      db.query(
+        `INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,finished_human_sequence,acknowledged,updated_at,finished,finished_threads)
+        VALUES ('session','ws1','agent','snapshot','review',0,0,'2026-12-05',1,?)`,
+      ).run(JSON.stringify(threads));
+      // When the upgrade runs
+      migrate(db);
+      // Then the anchor names the same identity `hunk`
+      const row = db.query("SELECT finished_threads FROM agent_sessions").get() as {
+        finished_threads: string;
+      };
+      expect(JSON.parse(row.finished_threads)).toEqual([
+        { id: "thread", hunk: { hunk: identity, offset: 2, text: "x();" } },
       ]);
     } finally {
       db.close();

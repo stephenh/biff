@@ -24,7 +24,7 @@ test.describe("Deletion folds", () => {
     await browser.close();
   });
 
-  test("standalone deletions stay readable while another change is selected", async () => {
+  test("standalone deletions stay readable while another hunk is selected", async () => {
     // Given a replacement followed by a deletion-only block
     await openReview(
       page,
@@ -291,7 +291,7 @@ test.describe("Deletion folds", () => {
   });
 
   test("a deletion fold opening mid-scroll does not strand the next unread hunk", async () => {
-    // Given a mounted but offscreen next change, with a collapsed fold still visible above it
+    // Given a mounted but offscreen next hunk, with a collapsed fold still visible above it
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const context = Array.from(
       { length: 28 },
@@ -300,7 +300,7 @@ test.describe("Deletion folds", () => {
     const oldSource = `const oldFirst = 0;\nconst removed1 = 1;\nconst removed2 = 2;\n${context}const next = 0;\n`;
     const newSource = `const first = 1;\n${context}const next = 1;\n`;
     await openReview(page, oldSource, newSource, 28);
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuenow",
       "0",
     );
@@ -331,7 +331,7 @@ test.describe("Deletion folds", () => {
       .waitFor({ timeout: 5000 });
     await page.clock.runFor(1500);
 
-    // Then the selected change reaches the middle of the reading pane
+    // Then the selected hunk reaches the middle of the reading pane
     const offset = await focused.evaluate((row) => {
       const viewport = (row.getRootNode() as ShadowRoot).host.closest(".viewport")!;
       const bounds = row.getBoundingClientRect();

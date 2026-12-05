@@ -165,7 +165,7 @@ export interface CommentAttachment extends ReviewLine {
   matched: boolean;
 }
 export interface CommentHunkAnchor {
-  change: HunkIdentity;
+  hunk: HunkIdentity;
   offset: number;
   text: string;
   lineCount?: number;

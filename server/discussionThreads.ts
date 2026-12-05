@@ -149,9 +149,9 @@ export class DiscussionThreads {
           thread.hunk?.offset ?? null,
           thread.hunk?.text ?? null,
           thread.hunk?.lineCount ?? null,
-          thread.hunk?.change.oldLine ?? null,
-          thread.hunk?.change.newLine ?? null,
-          thread.hunk ? Number(thread.hunk.change.duplicate) : null,
+          thread.hunk?.hunk.oldLine ?? null,
+          thread.hunk?.hunk.newLine ?? null,
+          thread.hunk ? Number(thread.hunk.hunk.duplicate) : null,
         );
     } else if (!latest.hunk_id && thread.hunk) {
       this.db
@@ -163,9 +163,9 @@ export class DiscussionThreads {
           thread.hunk.offset,
           thread.hunk.text,
           thread.hunk.lineCount ?? null,
-          thread.hunk.change.oldLine,
-          thread.hunk.change.newLine,
-          Number(thread.hunk.change.duplicate),
+          thread.hunk.hunk.oldLine,
+          thread.hunk.hunk.newLine,
+          Number(thread.hunk.hunk.duplicate),
           latest.id,
         );
     }
@@ -218,7 +218,7 @@ export class DiscussionThreads {
   /** Unique edits share a logical hunk across moves; duplicate edits retain position-dependent identity. */
   private hunk(review: ReviewId, anchor: CommentHunkAnchor | undefined): string | null {
     if (!anchor) return null;
-    return findOrCreateLogicalHunk(this.db, review, anchor.change);
+    return findOrCreateLogicalHunk(this.db, review, anchor.hunk);
   }
 }
 
@@ -474,7 +474,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
     ...(hunk
       ? {
           hunk: {
-            change: {
+            hunk: {
               path: hunk.path,
               hash: hunk.hash,
               oldLine: anchor.hunk_old_line!,

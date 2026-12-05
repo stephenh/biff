@@ -4,9 +4,10 @@ export interface DiffTiming {
   phase: string;
   durationMs: number;
   file?: string;
-  /** Zero-based native patch hunk and replacement-block indexes, not navigation stops. */
+  /** The zero-based Git @@ section within the file. */
+  section?: number;
+  /** The zero-based position of the measured hunk among its section's runs, counting context runs. */
   hunk?: number;
-  block?: number;
   pass?: string;
   outcome?: string;
   lines?: number;

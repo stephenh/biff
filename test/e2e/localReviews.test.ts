@@ -385,18 +385,18 @@ describe("localReviews", () => {
       await page.goto(workspace);
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
 
       // When the same workspace is opened with collaboration attached
       await page.goto(`${workspace}?review=${review.id}`);
 
       // Then both entry points use the same durable completion
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
     } finally {
       await page.close();
@@ -410,9 +410,9 @@ describe("localReviews", () => {
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
 
       // And another file is edited while the reviewed edit stays unchanged
@@ -432,9 +432,9 @@ describe("localReviews", () => {
       await page.getByLabel("Current file").filter({ hasText: "example.ts" }).waitFor();
 
       // Then completion remains visible in the shared workspace viewer
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
     } finally {
       await page.close();
@@ -451,16 +451,16 @@ describe("localReviews", () => {
 
       // When the whole file is reviewed and the page reloads
       await page.getByRole("button", { name: "File reviewed" }).click();
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
       await page.reload();
 
       // Then every hunk remains reviewed
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "1 of 1 changes reviewed",
+        "1 of 1 hunks reviewed",
       );
     } finally {
       await page.close();
@@ -485,9 +485,9 @@ describe("localReviews", () => {
       await page.getByRole("button", { name: "File reviewed" }).click();
 
       // Then its hunks need review again
-      await browserExpect(page.getByLabel("Change review progress")).toHaveAttribute(
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
-        "0 of 1 changes reviewed",
+        "0 of 1 hunks reviewed",
       );
     } finally {
       await page.close();

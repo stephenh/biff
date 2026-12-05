@@ -33,6 +33,7 @@ export function migrate(
     { version: 39, apply: pushOnlyViewed },
     { version: 40, apply: exactCommitLinks },
     { version: 41, apply: threadAttachmentHeads },
+    { version: 42, apply: hunkAnchors },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -431,4 +432,34 @@ function exactCommitLinks(db: Database): void {
  */
 function threadAttachmentHeads(db: Database): void {
   db.exec("ALTER TABLE thread_comparisons RENAME TO thread_attachment_heads;");
+}
+
+/**
+ * Rename each finished session thread's `hunk.change` to `hunk.hunk`.
+ *
+ * A comment's hunk anchor now names the anchored hunk's identity `hunk`, not `change`.
+ * Finished agent sessions keep their threads as JSON in `agent_sessions.finished_threads`,
+ * the only place the anchor is stored as JSON; `thread_anchors` stores it in columns.
+ * I.e. `[{"hunk":{"change":{"path":"a.ts",…},"offset":2}}]` becomes
+ * `[{"hunk":{"hunk":{"path":"a.ts",…},"offset":2}}]`. Threads without an anchor stay as they are.
+ */
+function hunkAnchors(db: Database): void {
+  const rows = db
+    .query<{ id: string; finished_threads: string }, []>(
+      "SELECT id,finished_threads FROM agent_sessions WHERE finished_threads IS NOT NULL",
+    )
+    .all();
+  for (const row of rows) {
+    const threads = JSON.parse(row.finished_threads) as { hunk?: Record<string, unknown> }[];
+    for (const thread of threads) {
+      if (!thread.hunk || !("change" in thread.hunk)) continue;
+      const anchor = thread.hunk;
+      anchor.hunk = anchor.change;
+      delete anchor.change;
+    }
+    db.query("UPDATE agent_sessions SET finished_threads=? WHERE id=?").run(
+      JSON.stringify(threads),
+      row.id,
+    );
+  }
 }

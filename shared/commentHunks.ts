@@ -66,18 +66,17 @@ export function anchorComment(
   // `text` is undefined when a multi-line selection runs past the section's lines.
   // `!hunk` is only a guard: `hideWhitespace` drops @@ sections without an edit.
   if (!hunk || text === undefined) return comment;
-  // Stored drafts name the anchored hunk's identity `change`.
-  const change = {
-    path: hunk.path,
-    hash: hunk.hash,
-    oldLine: hunk.oldLine,
-    newLine: hunk.newLine,
-    duplicate: hunk.duplicate,
-  };
   return {
     ...comment,
     anchor: {
-      change,
+      // Only the identity, not the rendered hunk's navigation coordinates.
+      hunk: {
+        path: hunk.path,
+        hash: hunk.hash,
+        oldLine: hunk.oldLine,
+        newLine: hunk.newLine,
+        duplicate: hunk.duplicate,
+      },
       // Negative when the comment sits on context above the edit.
       offset: comment.line - startLine(hunk, comment.side),
       text,
@@ -90,7 +89,7 @@ export function anchorComment(
 export function followComment(diff: CommentHunks, comment: DraftComment): DraftComment | undefined {
   const anchor = comment.anchor;
   if (!anchor) return;
-  const matches = diff.hunks.filter((hunk) => matchesHunk(anchor.change, hunk));
+  const matches = diff.hunks.filter((hunk) => matchesHunk(anchor.hunk, hunk));
   if (matches.length !== 1) return recoverComment(diff, comment);
   const hunk = matches[0];
   // I.e. a RIGHT comment at line 11 in an edit starting at 10 has offset 1;

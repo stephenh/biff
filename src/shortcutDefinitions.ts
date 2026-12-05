@@ -22,8 +22,8 @@ export const viewerShortcuts: Shortcut[] = [
   { keys: "k", description: "Previous line" },
   { keys: "y", description: "Yank current line to clipboard" },
   ...textSelectionShortcuts,
-  { keys: "n", description: "Next unreviewed change" },
-  { keys: "p", description: "Previous unreviewed change" },
+  { keys: "n", description: "Next unreviewed hunk" },
+  { keys: "p", description: "Previous unreviewed hunk" },
   { keys: "h", description: "Previous file" },
   { keys: "l", description: "Next file" },
   { keys: "d", description: "Toggle nearby deleted lines" },
@@ -36,7 +36,7 @@ export const viewerShortcuts: Shortcut[] = [
   { keys: "Mod+f", description: "Find files and symbols" },
 ];
 export const progressShortcuts: Shortcut[] = [
-  { keys: " ", description: "Mark change reviewed and advance" },
+  { keys: " ", description: "Mark hunk reviewed and advance" },
   { keys: "Shift+Space", description: "Mark identical hunks in this file reviewed and advance" },
   { keys: "!", description: "Toggle follow-up; mark reviewed and advance" },
   { keys: "N", description: "Next follow-up" },

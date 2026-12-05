@@ -37,7 +37,7 @@ test.describe("Frozen diff", () => {
   });
 
   test("f opens a reference at the selected source line", async () => {
-    // Given the main review cursor on a business change
+    // Given the main review cursor on a business hunk
     // When the reader freezes it
     await page.keyboard.press("f");
 
@@ -160,7 +160,7 @@ test.describe("Frozen diff", () => {
   });
 
   test("freezing a distant search result reveals the correct source coordinate", async () => {
-    // Given the cursor moved to a distant change
+    // Given the cursor moved to a distant hunk
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("changed1500");
     await page.locator(".search-result").click();
@@ -330,7 +330,7 @@ test.describe("Frozen diff", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
     await page.keyboard.press("Space");
 
-    // Then only the second file's change is acknowledged
+    // Then only the second file's hunk is acknowledged
     await expect.poll(() => reviewed).toEqual(["other.ts"]);
   });
 

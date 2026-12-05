@@ -35,7 +35,7 @@ test.describe("Unmodified context expansion", () => {
   });
 
   test("expanding unmodified lines retains the focused source coordinate", async () => {
-    // Given a focused change after a large omitted section
+    // Given a focused hunk after a large omitted section
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -51,7 +51,7 @@ test.describe("Unmodified context expansion", () => {
   });
 
   test("expanding unmodified lines keeps the focused row centered", async () => {
-    // Given a centered change after a large omitted section
+    // Given a centered hunk after a large omitted section
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -67,7 +67,7 @@ test.describe("Unmodified context expansion", () => {
   });
 
   test("collapsing unmodified lines keeps the focused row centered", async () => {
-    // Given expanded context around the second change
+    // Given expanded context around the second hunk
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -81,12 +81,12 @@ test.describe("Unmodified context expansion", () => {
     await page.keyboard.press("u");
     await page.locator('[data-content] > [data-line="1491"]').waitFor({ state: "hidden" });
 
-    // Then the selected change stays centered after the reverse layout change
+    // Then the selected hunk stays centered after the reverse layout change
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
   test("releasing a context peek retains the focused row in the middle", async () => {
-    // Given temporary context around a centered change
+    // Given temporary context around a centered hunk
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -106,8 +106,8 @@ test.describe("Unmodified context expansion", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("clicking a native context expander retains the focused change", async () => {
-    // Given a focused change immediately below a native collapsed-context separator
+  test("clicking a native context expander retains the focused hunk", async () => {
+    // Given a focused hunk immediately below a native collapsed-context separator
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
