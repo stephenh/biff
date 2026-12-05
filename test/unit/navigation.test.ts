@@ -318,4 +318,38 @@ describe("navigation", () => {
     // Then no unrelated patch line is returned
     expect(text).toBeUndefined();
   });
+
+  test("maps collapsed, changed and trailing rows to source lines", () => {
+    // Given the hydrated two-hunk file from lineLocation's JSDoc example
+    const partial = parseInput(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3,2 +3,3 @@\n-old\n+new\n+new2\n last\n@@ -8 +9 @@\n-x\n+y\n",
+    )[0];
+    const full = hydratePartialDiff("clone", partial, {
+      oldFile: { name: "a.ts", contents: "1\n2\nold\nlast\n5\n6\n7\nx\n9\n10\n" },
+      newFile: { name: "a.ts", contents: "1\n2\nnew\nnew2\nlast\n5\n6\n7\ny\n9\n10\n" },
+    });
+
+    // When every unified row is mapped
+    const locations = Array.from({ length: full.unifiedLineCount }, (_, index) => {
+      const location = lineLocation(full, index)!;
+      return `${location.side} ${location.line}`;
+    });
+
+    // Then deletions use old lines and everything else uses new lines
+    expect(locations).toEqual([
+      "RIGHT 1",
+      "RIGHT 2",
+      "LEFT 3",
+      "RIGHT 3",
+      "RIGHT 4",
+      "RIGHT 5",
+      "RIGHT 6",
+      "RIGHT 7",
+      "RIGHT 8",
+      "LEFT 8",
+      "RIGHT 9",
+      "RIGHT 10",
+      "RIGHT 11",
+    ]);
+  });
 });

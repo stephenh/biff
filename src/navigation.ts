@@ -59,16 +59,36 @@ export function changeStarts(file: FileDiffMetadata, preferAdditions = true): nu
   return starts;
 }
 
-/** Map renderer coordinates to GitHub's old/new file line numbers. */
+/**
+ * Map renderer coordinates to GitHub's old/new file line numbers.
+ *
+ * `index` is a 0-based unified row. Pierre reserves rows for the unchanged lines
+ * between hunks (`collapsedBefore`) even when they are folded, so a hunk's
+ * `unifiedLineStart` counts them. Context rows map to `contextSide`, deletions to
+ * LEFT, and additions to RIGHT. Partial patches have no source for collapsed or
+ * trailing rows, so those return undefined.
+ *
+ * I.e. old `1 2 old last 5 6 7 x 9 10` becomes new `1 2 new new2 last 5 6 7 y 9 10`.
+ * The hunks are `@@ -3,2 +3,3 @@` at rows 2–5 and `@@ -8 +9 @@` at rows 9–10.
+ * Rows 0–1 are collapsed new lines 1–2. Row 2 is LEFT 3 (`old`). Rows 3–4 are RIGHT 3–4.
+ * Row 5 is context RIGHT 5. Rows 6–8 are collapsed RIGHT 6–8. Row 9 is LEFT 8.
+ * Row 10 is RIGHT 9. Rows 11–12 are trailing RIGHT 10–11.
+ */
 export function lineLocation(
   file: FileDiffMetadata,
   index: number,
   contextSide: "LEFT" | "RIGHT" = "RIGHT",
 ): ReviewLine | undefined {
   for (const hunk of file.hunks) {
+    // Three cursors walk the hunk in step: the unified row, and the old and new
+    // line numbers that row would have. Each starts at the hunk's first row.
     let rendered = hunk.unifiedLineStart;
     let oldLine = hunk.deletionStart;
     let newLine = hunk.additionStart;
+
+    // The row sits in the collapsed lines just above this hunk. Those lines are
+    // unchanged, so count back from the hunk's first line on the chosen side.
+    // I.e. row 0 is 2 rows above row 2, which is new line 3, so it is new line 1.
     if (!file.isPartial && index >= rendered - hunk.collapsedBefore && index < rendered) {
       return {
         path: file.name,
@@ -76,26 +96,38 @@ export function lineLocation(
         side: contextSide,
       };
     }
+
     for (const content of hunk.hunkContent) {
+      // A change block renders all of its deletions, then all of its additions.
       const count =
         content.type === "context" ? content.lines : content.deletions + content.additions;
       if (index >= rendered && index < rendered + count) {
         const offset = index - rendered;
+        // Context on the left: count old lines from the block's first old line.
         if (content.type === "context" && contextSide === "LEFT")
           return { path: file.name, line: oldLine + offset, side: "LEFT" };
+        // The first `deletions` rows of a change block are its deleted lines.
         if (content.type === "change" && offset < content.deletions)
           return { path: file.name, line: oldLine + offset, side: "LEFT" };
+        // Otherwise it is context on the right, or an addition. Additions follow
+        // the deletions, so skip those rows. I.e. with 1 deletion, row offset 1
+        // is the block's first new line.
         return {
           path: file.name,
           line: newLine + offset - (content.type === "change" ? content.deletions : 0),
           side: "RIGHT",
         };
       }
+
+      // Context advances both sides. A change block advances each side by its own count.
       rendered += count;
       oldLine += content.type === "context" ? count : content.deletions;
       newLine += content.type === "context" ? count : content.additions;
     }
   }
+
+  // Unchanged lines after the last hunk fill rows up to `file.unifiedLineCount`.
+  // They line up with the lines that follow the last hunk on each side.
   const last = file.hunks.at(-1);
   if (
     !file.isPartial &&
@@ -103,6 +135,7 @@ export function lineLocation(
     index >= last.unifiedLineStart + last.unifiedLineCount &&
     index < file.unifiedLineCount
   ) {
+    // I.e. the last hunk covers rows 9–10 and new line 9, so row 11 is new line 10.
     const offset = index - last.unifiedLineStart - last.unifiedLineCount;
     return {
       path: file.name,
@@ -145,7 +178,14 @@ export function closestDiffLine(
   }
 }
 
-/** Find the nearest changed block by source lines, without claiming historical ancestry. */
+/**
+ * Find the nearest changed block by source lines, without claiming historical ancestry.
+ *
+ * Each change block is measured on one side, and the closest block wins. The result
+ * is the block's navigation stop from `firstChangeLine`, not the measured line.
+ * I.e. blocks at new lines 3–4 and 9 are 3 and 2 lines from RIGHT line 7, so the
+ * second block wins.
+ */
 export function closestChangeLine(
   file: FileDiffMetadata,
   location: ReviewLine,
@@ -153,6 +193,7 @@ export function closestChangeLine(
   let closest: ReviewLine | undefined;
   let distance = Infinity;
   for (const hunk of file.hunks) {
+    // Walk old line, new line and unified row together, as in `lineLocation`.
     let oldLine = hunk.deletionStart;
     let newLine = hunk.additionStart;
     let row = hunk.unifiedLineStart;
@@ -164,12 +205,19 @@ export function closestChangeLine(
         continue;
       }
       // Deletion-only blocks remain candidates even when the source selection was on the new side.
+      // A LEFT location measures against old lines when the block deleted any.
+      // A RIGHT location measures against new lines unless the block added none.
+      // Either way the chosen side has rows, so `count` is 0 only for an empty block.
       const useOld = location.side === "LEFT" ? content.deletions > 0 : content.additions === 0;
       const start = useOld ? oldLine : newLine;
       const count = useOld ? content.deletions : content.additions;
+      // Clamp the location into start..start+count-1. The distance is 0 inside
+      // the block, or how far the location sits past its nearer end.
       const delta = Math.abs(
         location.line - Math.max(start, Math.min(location.line, start + count - 1)),
       );
+      // A strict `<` keeps the earlier block when two are equally close.
+      // The `!` is safe because a block with rows always has a first change line.
       if (count && delta < distance) {
         closest = lineLocation(file, firstChangeLine(file, content, row)!);
         distance = delta;

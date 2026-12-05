@@ -19,7 +19,13 @@ export async function commentHunks(patch: string): Promise<CommentHunks> {
   return { files, blocks: await identifyChanges(files) };
 }
 
-/** Remember the selected line relative to its edit, not its commit or absolute line number. */
+/**
+ * Remember the selected line relative to its edit, not its commit or absolute line number.
+ *
+ * Returns the comment unchanged when no edit or patch text can anchor it. I.e. a
+ * RIGHT comment on line 12, in a Git hunk with edits starting at new lines 10 and
+ * 20, anchors to the first edit with offset 2.
+ */
 export function anchorComment(
   hunks: CommentHunks,
   comment: DraftComment,
@@ -27,6 +33,7 @@ export function anchorComment(
 ): DraftComment {
   const file = hunks.files.find((entry) => entry.name === comment.path);
   if (!file) return comment;
+  // Find the Git hunk whose lines on the comment's side include the comment's line.
   const side = comment.side === "LEFT" ? "deletion" : "addition";
   const hunk = file.hunks.find(
     (entry) =>
@@ -37,12 +44,15 @@ export function anchorComment(
 
   // Context lines use the nearest edit in their Git hunk. The selected text must
   // still agree apart from indentation; a changed context line is not a safe attachment.
+  // The hunk's edits are the blocks whose unified rows fall inside the hunk's rows.
   const blocks = hunks.blocks.filter(
     (block) =>
       block.path === comment.path &&
       block.start >= hunk.unifiedLineStart &&
       block.end < hunk.unifiedLineStart + hunk.unifiedLineCount,
   );
+  // Nearest first, by distance from the comment's line to each edit's first line
+  // on the same side. The sort is stable, so the earlier edit wins a tie.
   blocks.sort(
     (a, b) =>
       Math.abs(comment.line - startLine(a, comment.side)) -
@@ -50,6 +60,8 @@ export function anchorComment(
   );
   const block = blocks[0];
   const text = rangeText(file, comment.side, comment.line, endLine - comment.line + 1);
+  // `text` is undefined when a multi-line selection runs past the hunk's lines.
+  // `!block` is only a guard: `hideWhitespace` drops hunks without an edit.
   if (!block || text === undefined) return comment;
   const change = {
     path: block.path,
@@ -62,6 +74,7 @@ export function anchorComment(
     ...comment,
     anchor: {
       change,
+      // Negative when the comment sits on context above the edit.
       offset: comment.line - startLine(block, comment.side),
       text,
       ...(endLine > comment.line ? { lineCount: endLine - comment.line + 1 } : {}),
@@ -140,6 +153,10 @@ function lineText(
   const hunk = file.hunks.find(
     (entry) => line >= entry[`${key}Start`] && line < entry[`${key}Start`] + entry[`${key}Count`],
   );
+  // The hunk's first line sits at `LineIndex` in the side's line array; count forward
+  // from there. This works for a partial patch, whose array holds only patch lines.
+  // I.e. a second hunk `@@ -45 +45 @@` whose new lines start at index 1 reads line 45
+  // from index 1 + 45 - 45 = 1. Lines outside every hunk return undefined.
   return hunk
     ? file[`${key}Lines`][hunk[`${key}LineIndex`] + line - hunk[`${key}Start`]]
     : undefined;

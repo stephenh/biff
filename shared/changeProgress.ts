@@ -18,12 +18,21 @@ export function isImportOnly(block: ChangeBlock, groups: ImportGroup[]): boolean
   return true;
 }
 
-/** Hash changed text without indentation, context, or coordinates; duplicates retain both coordinates. */
+/**
+ * Hash changed text without indentation, context, or coordinates; duplicates retain both coordinates.
+ *
+ * Each change block becomes one `ChangeBlock`. `start` and `end` are its first and
+ * last 0-based unified rows; `oldLine` and `newLine` are the old and new line
+ * numbers at its first row. `hunkIndex` counts change blocks across the whole
+ * file, not Git's @@ hunks. I.e. a block at row 8 with 2 deletions and 1
+ * addition has `start` 8 and `end` 10.
+ */
 export async function identifyChanges(files: FileDiffMetadata[]): Promise<ChangeBlock[]> {
   const pending: Promise<ChangeBlock>[] = [];
   files.forEach((file, fileIndex) => {
     let hunkIndex = 0;
     for (const hunk of file.hunks) {
+      // Three cursors move together: old line, new line and unified row.
       let oldLine = hunk.deletionStart;
       let newLine = hunk.additionStart;
       let start = hunk.unifiedLineStart;
@@ -49,7 +58,9 @@ export async function identifyChanges(files: FileDiffMetadata[]): Promise<Change
           fileIndex,
           hunkIndex: hunkIndex++,
           start,
+          // Inclusive: the block's deletions and additions fill this many rows from `start`.
           end: start + content.deletions + content.additions - 1,
+          // Every block has at least one row, so a first change line always exists.
           selected: firstChangeLine(file, content, start)!,
           duplicate: false,
         };
@@ -70,6 +81,10 @@ export async function identifyChanges(files: FileDiffMetadata[]): Promise<Change
     }
   });
   const blocks = await Promise.all(pending);
+  // Count blocks by file and hash. When the same normalized edit appears twice in
+  // one file, the hash alone cannot tell them apart, so both are marked `duplicate`
+  // and matching also compares their line numbers. I.e. two identical
+  // `+console.log(x);` lines in a.ts are both duplicates; one in b.ts is not.
   const counts = new Map<string, number>();
   for (const block of blocks)
     counts.set(`${block.path}:${block.hash}`, (counts.get(`${block.path}:${block.hash}`) ?? 0) + 1);
@@ -122,13 +137,21 @@ export async function identifyMetadata(
   );
 }
 
-/** Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable. */
+/**
+ * Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable.
+ *
+ * `start` is the block's first unified row. Deletions fill rows `start` onward and
+ * additions follow them, so the additions start at `start + deletions`. Returns
+ * undefined only when neither side has a visible row. I.e. a block at row 8 with
+ * 2 deletions and additions ["", "x"] returns row 11.
+ */
 export function firstChangeLine(
   file: FileDiffMetadata,
   content: ChangeContent,
   start: number,
   visible?: (index: number) => boolean,
 ): number | undefined {
+  // Try additions first, then deletions. `source` indexes each side's line array.
   const ranges = [
     {
       start: start + content.deletions,
@@ -144,6 +167,7 @@ export function firstChangeLine(
     },
   ];
   for (const range of ranges) {
+    // The first visible row on this side, kept in case every visible row is blank.
     let first: number | undefined;
     for (let offset = 0; offset < range.count; offset++) {
       const index = range.start + offset;
