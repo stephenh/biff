@@ -1055,10 +1055,14 @@ export class GitHub {
    * transient server failures; leave them to the caller's cooldown rather than hammering GitHub.
    */
   private async read(args: string[], operation = `Read GitHub ${args[2]}`): Promise<string> {
+    // Attempts are numbered 0, 1 and 2; `attempt < 2` below means "a retry is left".
+    // Whether to force HTTP/1.1 after a dropped connection. It is set at most once.
     let http1 = false;
     for (let attempt = 0; ; attempt++) {
       const started = Date.now();
       try {
+        // `gh` is a Go program; GODEBUG=http2client=0 turns off its HTTP/2 client,
+        // keeping any GODEBUG settings already in the environment.
         return await this.run(
           args,
           http1
@@ -1068,10 +1072,14 @@ export class GitHub {
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
         const serverFailure = /\bHTTP (500|502|503|504)\b/.test(message);
+        // The first dropped connection retries at once over HTTP/1.1. That retry
+        // uses up one of the three attempts. A second dropped connection fails.
         if (attempt < 2 && isConnectionError(cause) && !http1) {
           http1 = true;
           continue;
         }
+        // A 5xx retries after 1000 * 2^attempt ms plus 0–249 ms of jitter: about
+        // 1s after attempt 0 and 2s after attempt 1. Attempt 2 does not retry.
         if (attempt < 2 && serverFailure) {
           const delay = 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
           console.warn("Retrying GitHub read", {
@@ -1085,6 +1093,8 @@ export class GitHub {
           await Bun.sleep(delay);
           continue;
         }
+        // Out of retries, or not a retryable failure (rate limits, permissions, 404s).
+        // `elapsedMs` here and above times only the last attempt.
         if (serverFailure)
           console.warn("GitHub read failed", {
             operation,
