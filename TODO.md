@@ -155,7 +155,7 @@ These tracks can overlap when their contracts are explicit. Do not hold correctn
 ### F5 — Decompose the viewer by lifecycle
 
 - [ ] Separate review resources/commands, navigation/selection, async hydration, and Pierre rendering integration from `Viewer.tsx`.
-- **Change:** Extract one tested responsibility at a time. Reduce the feature prop/callback web in `Reviews.tsx` and comment adapters. Keep shared dialog/shortcut conventions and renderer-specific state close to the renderer.
+- **Change:** Extract one tested responsibility at a time. Reduce the feature prop/callback web in `PullRequestReview.tsx` and comment adapters. Keep shared dialog/shortcut conventions and renderer-specific state close to the renderer.
 - **Done when:** Domain workflows are understandable without reading viewport code; hydration cannot change a newer navigation choice; existing keyboard, comment jump, selection, scroll, and expansion tests pass. Avoid a renamed monolithic hook.
 
 ## P2 — persistence, verification, and operations
