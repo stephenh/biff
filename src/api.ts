@@ -53,6 +53,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   reconcile.current = options.reconcile;
   const updates = useRef(0);
   const writes = useRef(0);
+  const sending = useRef(0);
   const quiet = useRef(false);
   const force = useRef(false);
 
@@ -102,6 +103,8 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
    * The server's answer replaces the shown data, unless a newer write to this resource started
    * meanwhile; that write's answer is the newer one. A failure reloads the server's data and stays
    * in Activity with a Retry, which shows `update` again and resends.
+   *
+   * Reads that overlap a write don't replace the shown data, so a poll cannot briefly undo `update`.
    */
   const mutate = useCallback(
     function mutate(
@@ -115,8 +118,13 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
         send: async () => {
           setData(update);
           const write = ++writes.current;
-          const result = await send();
-          if (result !== undefined && write === writes.current) setData(result);
+          sending.current++;
+          try {
+            const result = await send();
+            if (result !== undefined && write === writes.current) setData(result);
+          } finally {
+            sending.current--;
+          }
         },
         failed: refreshQuiet,
       });
@@ -153,17 +161,20 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
         return;
       }
       const started = updates.current;
+      const startedWrites = writes.current;
       try {
         const { data, status, sync } = await read(refresh, controller.signal);
         if (controller.signal.aborted || active.current !== identity) return;
         const error = sync?.error
           ? `${sync.updatedAt ? `Last refreshed ${new Date(sync.updatedAt).toLocaleTimeString()}. ` : ""}GitHub refresh failed: ${sync.error}`
           : undefined;
+        // A write's answer, or the reload after it fails, is newer than a read that overlapped it.
+        const overlapped = sending.current > 0 || writes.current !== startedWrites;
         // An unversioned read started before an acknowledgement is not evidence of newer state.
         setState((current) => {
           if (controller.signal.aborted || active.current !== identity) return current;
           let snapshot = current.data;
-          if (status !== 202) {
+          if (status !== 202 && !overlapped) {
             if (reconcile.current) snapshot = reconcile.current(current.data, data);
             else if (started === updates.current) snapshot = data;
           }

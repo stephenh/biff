@@ -107,12 +107,37 @@ export function useLocalDiscussion(
     setActive(selection);
   }
 
-  /** Resolve the recorded local thread without moving its anchor or discarding a reply draft. */
-  async function resolveThread(id: string, resolved: boolean, keys?: string[]) {
-    const entry = data?.threads.find((thread) => `local:${thread.id}` === id);
-    if (!entry) throw new Error("This local thread is no longer available.");
-    await mutate((ref) =>
-      trpc.review.resolveLocalThread.mutate({ review: ref, threadId: entry.id, resolved, keys }),
+  /**
+   * Resolve the recorded local thread without moving its anchor or discarding a reply draft.
+   *
+   * The thread changes now. Resolving also reads its messages, so its unread count clears too.
+   */
+  function resolveThread(target: LineThread, resolved: boolean) {
+    const entry = data?.threads.find((thread) => `local:${thread.id}` === target.id);
+    if (!review || !entry) return;
+    const keys = target.comments.map((comment) => comment.readKey ?? `local:${comment.id}`);
+    resource.mutate(
+      `Thread ${entry.anchor.path}:${entry.anchor.line}`,
+      (current) =>
+        current && {
+          ...current,
+          commentReads: resolved
+            ? [...new Set([...(current.commentReads ?? []), ...keys])]
+            : current.commentReads,
+          threads: current.threads.map((thread) =>
+            thread.id === entry.id ? { ...thread, resolved } : thread,
+          ),
+        },
+      async () => {
+        const result = await trpc.review.resolveLocalThread.mutate({
+          review,
+          threadId: entry.id,
+          resolved,
+          keys,
+        });
+        onChanged?.();
+        return result;
+      },
     );
   }
 
@@ -282,6 +307,7 @@ export function useLocalDiscussion(
     openFollowUp,
     resolveThread,
     create,
+    scope: resource.activity,
     controls,
     content,
     activeThreadId: active?.embedded ? active.threadId : undefined,

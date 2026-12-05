@@ -3,17 +3,16 @@ import type { DraftComment, PullRequest } from "../shared/types";
 import type { PullRequestRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import type { CodeLocation } from "./navigation";
-import type { CommentSelection } from "./lineComments";
+import type { CommentSelection, LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
 import type { useLocalDiscussion } from "./LocalDiscussion";
 import {
   buildDiscussionThreads,
   buildThreads,
   generalDiscussionThread,
-  saveThreadResolution,
+  resolveConversationThread,
 } from "./githubCommentThreads";
 import { useCommentReads } from "./useCommentReads";
-import { useThreadResolutions } from "./useThreadResolutions";
 import { FileComments } from "./FileComments";
 import { GitHubCommentThread } from "./GitHubCommentThread";
 
@@ -47,8 +46,6 @@ export function PullRequestComments(props: {
     () => [...reads.threads, ...(props.local?.allThreads ?? [])],
     [reads.threads, props.local?.allThreads],
   );
-  const saveScope = `thread-resolution:${alias}`;
-  const resolutions = useThreadResolutions(saveScope, allThreads, resolve);
   const files = useMemo(
     () =>
       [
@@ -59,13 +56,13 @@ export function PullRequestComments(props: {
     [allThreads],
   );
   const thread =
-    resolutions.threads.find((thread) => thread.id === active?.threadId) ??
+    allThreads.find((thread) => thread.id === active?.threadId) ??
     (active?.threadId === "general" ? generalDiscussionThread() : undefined);
 
   /** Local and GitHub threads retain their own permission and persistence contracts. */
-  async function resolve(id: string, resolved: boolean, keys?: string[], complete = false) {
-    if (id.startsWith("local:") && props.local) await props.local.resolveThread(id, resolved, keys);
-    else await saveThreadResolution(props.pr, props.conversation, id, resolved, keys, complete);
+  function resolve(thread: LineThread, resolved: boolean, complete = false) {
+    if (thread.id.startsWith("local:")) props.local?.resolveThread(thread, resolved);
+    else resolveConversationThread(props.pr, props.conversation, thread, resolved, complete);
   }
 
   /** Opening a conversation does not acknowledge its unread messages. */
@@ -88,6 +85,7 @@ export function PullRequestComments(props: {
         reads={reads}
         onClose={() => setActive(undefined)}
         onChanged={props.conversation.refresh}
+        onResolve={resolve}
         onReanchor={
           props.onChooseLine && !thread.kind
             ? () => props.onChooseLine?.(thread.comments[0].id)
@@ -102,8 +100,8 @@ export function PullRequestComments(props: {
     <FileComments
       files={files}
       path=""
-      threads={resolutions.threads}
-      saveScope={saveScope}
+      threads={allThreads}
+      saveScopes={[props.local?.scope]}
       publicationScope={`github-comments:${alias}`}
       reviewOnly
       unreadOnly={props.unreadOnly}
@@ -134,9 +132,9 @@ export function PullRequestComments(props: {
         if (thread.id.startsWith("local:") && props.local) props.local.markRead(thread);
         else reads.markRead(thread);
       }}
-      onComplete={resolutions.complete}
+      onComplete={(thread) => resolve(thread, true, true)}
       onReply={open}
-      onResolve={resolutions.resolve}
+      onResolve={resolve}
       onClose={props.onClose}
       onNewComment={() =>
         open({

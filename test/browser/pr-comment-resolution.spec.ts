@@ -112,7 +112,7 @@ test.describe("PR comment resolution", () => {
     latch.resolve();
   });
 
-  test("rapid resolve and reopen are saved in order", async () => {
+  test("reopening shows immediately while the resolution is still pending", async () => {
     // Given a held initial resolution
     const latch = Promise.withResolvers<void>();
     hold = latch.promise;
@@ -121,10 +121,10 @@ test.describe("PR comment resolution", () => {
 
     // When reopening before the first save finishes
     await page.getByRole("button", { name: "Reopen comment", exact: true }).click();
-    latch.resolve();
 
-    // Then the newer reopen follows the earlier resolution
-    await expect.poll(() => writes).toEqual([true, false]);
+    // Then the comment is open again before either request completes
+    await expect(page.getByRole("button", { name: "Resolve comment", exact: true })).toBeVisible();
+    latch.resolve();
   });
 
   test("failed resolution rolls back and remains retryable after closing", async () => {

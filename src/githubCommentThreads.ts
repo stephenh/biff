@@ -133,61 +133,104 @@ export function generalDiscussionThread(): LineThread {
   };
 }
 
-/** Acknowledge resolution before refreshing permissions, so a refresh failure is not a failed write. */
-export async function saveThreadResolution(
+/**
+ * Resolve or reopen a GitHub thread, or a PR comment in Biff, without making the reader wait.
+ *
+ * The thread changes now and the server's answer replaces it. Completing a thread resolves it only
+ * when the reader started it and may resolve it; the server applies that rule, and the preview
+ * repeats it. Resolving a GitHub thread also reads its messages, so its unread count clears now too.
+ */
+export function resolveConversationThread(
   pr: PullRequestRef,
   conversation: ReturnType<typeof useConversation>,
-  id: string,
+  thread: LineThread,
   resolved: boolean,
-  keys?: string[],
   complete = false,
-) {
-  if (id.startsWith("general:")) {
-    const comment = conversation.data?.comments.find(
-      (comment) => publicationThreadId(comment, "general") === id,
-    );
-    if (!comment) throw new Error("This PR comment is no longer available.");
-    const result = await trpc.pr.resolveComment.mutate({
-      pr,
-      id: comment.id,
-      resolved,
-    });
-    conversation.setData(
+): void {
+  const root = thread.comments[0];
+  if (!root || thread.resolved === undefined || publicationPending(root)) return;
+
+  // A PR comment's resolution is Biff's own state; GitHub has no resolution for it.
+  if (thread.kind === "general") {
+    conversation.mutate(
+      `PR comment by ${root.user.login}`,
       (current) =>
         current && {
           ...current,
-          version: result.version ?? current.version,
           comments: current.comments.map((entry) =>
-            entry.id === comment.id ? { ...entry, biffResolved: result.resolved } : entry,
+            entry.id === root.id ? { ...entry, biffResolved: resolved } : entry,
           ),
         },
+      async () => {
+        const result = await trpc.pr.resolveComment.mutate({ pr, id: root.id, resolved });
+        conversation.setData(
+          (current) =>
+            current && {
+              ...current,
+              version: result.version ?? current.version,
+              comments: current.comments.map((entry) =>
+                entry.id === root.id ? { ...entry, biffResolved: result.resolved } : entry,
+              ),
+            },
+        );
+      },
     );
     return;
   }
-  const target = conversation.data?.inline.find(
-    (comment) => publicationThreadId(comment, "inline") === id,
-  )?.reviewThread;
-  if (!target) throw new Error("This GitHub thread cannot be resolved.");
-  const result = await trpc.pr.resolveThread.mutate({
-    pr,
-    id: target.id,
-    resolved,
-    keys,
-    ...(complete ? { complete: true } : {}),
-  });
-  conversation.setData((current) => {
-    if (!current) return result;
-    // Different threads save independently; one response must not undo another acknowledgement.
-    const changed = new Map(
-      result.inline
-        .filter((comment) => comment.reviewThread?.id === target.id)
-        .map((comment) => [comment.id, comment]),
-    );
-    return {
-      ...current,
-      version: Math.max(current.version ?? 0, result.version ?? 0),
-      commentReads: [...new Set([...(current.commentReads ?? []), ...(result.commentReads ?? [])])],
-      inline: current.inline.map((comment) => changed.get(comment.id) ?? comment),
-    };
-  });
+
+  const target = root.reviewThread;
+  if (!target) return;
+  const keys = thread.comments
+    .filter((comment) => !publicationPending(comment))
+    .map((comment) => comment.readKey ?? `github:${comment.id}`);
+  const preview = complete ? target.resolved || Boolean(root.own && target.canResolve) : resolved;
+  // Allow reversing the change before the server sends fresh permissions.
+  const previewThread = {
+    ...target,
+    resolved: preview,
+    canResolve: target.canResolve || (!preview && target.canReopen),
+    canReopen: target.canReopen || (preview && target.canResolve),
+  };
+  conversation.mutate(
+    `Thread ${thread.location.path}:${thread.location.line}`,
+    (current) =>
+      current && {
+        ...current,
+        commentReads:
+          preview || complete
+            ? [...new Set([...(current.commentReads ?? []), ...keys])]
+            : current.commentReads,
+        inline: current.inline.map((comment) =>
+          comment.reviewThread?.id === target.id
+            ? { ...comment, reviewThread: previewThread }
+            : comment,
+        ),
+      },
+    async () => {
+      const result = await trpc.pr.resolveThread.mutate({
+        pr,
+        id: target.id,
+        resolved,
+        keys,
+        ...(complete ? { complete: true } : {}),
+      });
+      conversation.setData((current) => {
+        if (!current) return result;
+        // Different threads save independently; one response must not undo another thread's change.
+        const changed = new Map(
+          result.inline
+            .filter((comment) => comment.reviewThread?.id === target.id)
+            .map((comment) => [comment.id, comment]),
+        );
+        return {
+          ...current,
+          version: Math.max(current.version ?? 0, result.version ?? 0),
+          commentReads: [
+            ...new Set([...(current.commentReads ?? []), ...(result.commentReads ?? [])]),
+          ],
+          inline: current.inline.map((comment) => changed.get(comment.id) ?? comment),
+        };
+      });
+    },
+  );
 }

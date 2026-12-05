@@ -17,6 +17,7 @@ import { useActivity } from "./activity";
 import { ActivityScope } from "./ActivityStatus";
 import { useSaveFeedback } from "./useSaveFeedback";
 import { subscribeAgentReview } from "./resourceEvents";
+import { backgroundWrite } from "./backgroundWrite";
 import { trpc } from "./trpc";
 
 /** Keep a review open while the agent edits code and replies to local threads. */
@@ -98,6 +99,41 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
   async function accept(write: Promise<ReviewSession>) {
     const next = await write;
     setReview((current) => (!current || next.sequence >= current.sequence ? next : current));
+  }
+
+  /**
+   * Resolve a thread from the file comments list without making the reader wait.
+   *
+   * The thread changes now, and resolving reads its messages. A failure reloads the session, so
+   * the page shows what the server saved.
+   */
+  function resolveThread(target: LineThread, resolved: boolean) {
+    const keys = target.comments.map((comment) => comment.readKey ?? `local:${comment.id}`);
+    backgroundWrite({
+      scope: `agent-review:${props.id}`,
+      label: `Thread ${target.location.path}:${target.location.line}`,
+      send: async () => {
+        setReview(
+          (current) =>
+            current && {
+              ...current,
+              commentReads: resolved
+                ? [...new Set([...(current.commentReads ?? []), ...keys])]
+                : current.commentReads,
+              threads: current.threads.map((thread) =>
+                thread.id === target.id ? { ...thread, resolved } : thread,
+              ),
+            },
+        );
+        await accept(
+          trpc.agentReview.resolve.mutate({ id: props.id, threadId: target.id, resolved, keys }),
+        );
+      },
+      failed: () =>
+        void accept(trpc.agentReview.get.query({ id: props.id })).catch((cause: Error) =>
+          setError(cause.message),
+        ),
+    });
   }
 
   /** Edit or delete one of the user's messages in the open thread. */
@@ -206,8 +242,8 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
         commentContent: active?.embedded ? composer : undefined,
         activeCommentId: active?.embedded ? active.threadId : undefined,
         onReadComment: reads.markRead,
-        onResolveComment: (id, resolved, keys) =>
-          accept(trpc.agentReview.resolve.mutate({ id: props.id, threadId: id, resolved, keys })),
+        onResolveComment: resolveThread,
+        commentScopes: [`agent-review:${props.id}`],
         onOpenComments: (selection) => {
           const anchor = review.threads.find((entry) => entry.id === selection.threadId)?.anchor;
           setActive({

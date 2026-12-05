@@ -3,7 +3,6 @@ import { Markdown } from "./Markdown";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MentionTextarea } from "./MentionTextarea";
 import { EditableComment } from "./EditableComment";
-import { ThreadResolution } from "./ThreadResolution";
 import { CommentHeader } from "./CommentHeader";
 import { FollowUpButton } from "./FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
@@ -31,6 +30,8 @@ interface Props {
   onDeleteReviewComment?(): void;
   onSaveLocalComment?(): Promise<void>;
   onCommentChanged(): void;
+  /** Save the open thread's resolution in the background. */
+  onResolve?(resolved: boolean): void;
   onReanchor?(): void;
   onAttachThread?(): void;
 }
@@ -197,18 +198,22 @@ export function CommentOverlay(props: Props) {
           >
             Save as Comment
           </button>
-          {published && !pending && !props.selection.embedded && (
-            <ThreadResolution
-              pr={props.pr}
-              thread={props.thread?.comments[0]?.reviewThread}
-              keys={
-                props.thread?.comments
-                  .filter((comment) => !publicationPending(comment))
-                  .map((comment) => `github:${comment.id}`) ?? []
-              }
-              onChanged={props.onCommentChanged}
-            />
-          )}
+          {published &&
+            !pending &&
+            !kind &&
+            !props.selection.embedded &&
+            props.onResolve &&
+            props.thread?.resolved !== undefined && (
+              <button
+                className="thread-resolution"
+                disabled={
+                  !(props.thread.resolved ? props.thread.canReopen : props.thread.canResolve)
+                }
+                onClick={() => props.onResolve?.(!props.thread!.resolved)}
+              >
+                {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
+              </button>
+            )}
           {published && !pending && !kind && props.thread && (
             <FollowUpButton review={props.pr} thread={`github:${props.thread.comments[0].id}`} />
           )}
