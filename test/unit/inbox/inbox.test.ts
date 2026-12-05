@@ -14,7 +14,6 @@ import { inboxMatches, type PullRequestRead } from "../../../src/shared/inbox/in
 import type { Conversation, PullRequestSummary } from "../../../src/shared/types";
 import type { TrackedPullRequest } from "../../../src/shared/inbox/inbox";
 import { createApi } from "../../../src/server/daemon/api";
-import { GhClient } from "../../../src/server/github/githubClient";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 import {
@@ -984,18 +983,16 @@ describe("Inbox", () => {
       // Given a saved review request and a held GitHub submission
       activity.approvers = ["other", "me"];
       await inbox.refresh("requested");
-      const held = Promise.withResolvers<string>();
+      const held = Promise.withResolvers<void>();
       const started = Promise.withResolvers<void>();
-      const github = new GhClient(async (args, options) => {
-        if (args[2] === "repos/example/repo/pulls/1")
-          return JSON.stringify({ head: { sha: activity.head } });
-        if (args[2] === "repos/example/repo/pulls/1/reviews" && options?.input) {
-          started.resolve();
-          return held.promise;
-        }
-        throw new Error(`Unexpected GitHub request: ${args.join(" ")}`);
-      });
-      const api = createApi({ ...testServices(storage, github, "me"), inbox });
+      source.login = "me";
+      const submit = source.submitReview.bind(source);
+      source.submitReview = async (...args) => {
+        started.resolve();
+        await held.promise;
+        return submit(...args);
+      };
+      const api = createApi({ ...testServices(storage, source, "me"), inbox });
       const response = apiClient(api, "http://localhost").pr.submitReview.mutate({
         pr: { repo: "example/repo", number: 1 },
         event,
@@ -1009,21 +1006,14 @@ describe("Inbox", () => {
         personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 },
       }).item;
 
-      // When GitHub acknowledges the review
-      held.resolve(
-        JSON.stringify({
-          id: 42,
-          user: { login: "me" },
-          body: "My review",
-          state,
-          submitted_at: new Date(now + 1000).toISOString(),
-        }),
-      );
+      // When GitHub acknowledges the review a second later
+      now += 1000;
+      held.resolve();
       const result = await response;
 
-      // Then the durable snapshot changes only after success, without another GitHub read
+      // Then the saved inbox changes only after GitHub accepts the review, without an inbox refresh
       expect(before?.needsReview).toEqual(true);
-      expect(result.id).toEqual(42);
+      expect(result.state).toEqual(state);
       expect(inbox.act(id, { action: "set", personal: before!.personal }).item).toMatchObject({
         needsReview: false,
         status: { reviewRequested: false, approvers: [...approvers].sort() },
@@ -1034,12 +1024,10 @@ describe("Inbox", () => {
   test("a failed review leaves the saved request intact", async () => {
     // Given a saved review request and a GitHub rejection
     await inbox.refresh("requested");
-    const github = new GhClient(async (args) => {
-      if (args[2] === "repos/example/repo/pulls/1")
-        return JSON.stringify({ head: { sha: activity.head } });
+    source.submitReview = async () => {
       throw new Error("Review rejected");
-    });
-    const api = createApi({ ...testServices(storage, github, "me"), inbox });
+    };
+    const api = createApi({ ...testServices(storage, source, "me"), inbox });
 
     // When the user submits an approval
     await apiClient(api, "http://localhost")
