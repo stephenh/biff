@@ -15,7 +15,12 @@ import { useReviewDraft } from "./reviewDraft";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { LinkedLocalReview, LocalReviewOptions } from "./LocalReviewOptions";
-import { useLocalDiscussion } from "./LocalDiscussion";
+import {
+  LocalDiscussionButton,
+  LocalDiscussionPanel,
+  LocalThreadComposer,
+  useLocalDiscussion,
+} from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
 import { ReviewProgressTarget } from "./ReviewProgress";
 import { ActiveTime } from "./ActiveTime";
@@ -215,7 +220,7 @@ export function WorkspaceReviewView(props: {
               {data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
               <span ref={setSearchControlTarget} />
               {props.controls}
-              {local.controls}
+              <LocalDiscussionButton local={local} />
               {data?.identity && logical && (
                 <LocalReviewOptions key={data.identity.id} snapshot={data} review={logical} />
               )}
@@ -243,7 +248,7 @@ export function WorkspaceReviewView(props: {
               key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`}
               inlineThreads={local.threads}
               commentThreads={local.allThreads}
-              commentContent={local.commentContent}
+              commentContent={local.activeThreadId && <LocalThreadComposer local={local} />}
               activeCommentId={local.activeThreadId}
               onReadComment={local.markRead}
               onResolveComment={local.resolveThread}
@@ -269,7 +274,7 @@ export function WorkspaceReviewView(props: {
               }
             />
           )}
-          {local.content}
+          <LocalDiscussionPanel local={local} />
           {props.children}
         </section>
       </ReviewProgressTarget.Provider>
@@ -861,7 +866,7 @@ function PullRequestContent(props: {
           </span>,
           props.updateTarget,
         )}
-      {local.content}
+      <LocalDiscussionPanel local={local} />
       {reanchorId && (
         <p role="status">
           Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
@@ -892,7 +897,11 @@ function PullRequestContent(props: {
             focus={focus}
             inlineThreads={visibleThreads}
             commentThreads={commentThreads}
-            commentContent={active?.embedded ? composer : local.commentContent}
+            commentContent={
+              active?.embedded
+                ? composer
+                : local.activeThreadId && <LocalThreadComposer local={local} />
+            }
             activeCommentId={active?.embedded ? active.threadId : local.activeThreadId}
             onReadComment={(thread) => {
               if (thread.id.startsWith("local:")) local.markRead(thread);

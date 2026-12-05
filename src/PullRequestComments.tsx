@@ -5,7 +5,7 @@ import { reviewAlias } from "../shared/reviewAlias";
 import type { CodeLocation } from "./navigation";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
-import type { useLocalDiscussion } from "./LocalDiscussion";
+import { LocalDiscussionPanel, LocalThreadComposer, type LocalDiscussion } from "./LocalDiscussion";
 import {
   buildDiscussionThreads,
   buildThreads,
@@ -21,7 +21,7 @@ export function PullRequestComments(props: {
   pr: PullRequestRef;
   pullRequest: PullRequest;
   conversation: ReturnType<typeof useConversation>;
-  local?: ReturnType<typeof useLocalDiscussion>;
+  local?: LocalDiscussion;
   unreadOnly?: boolean;
   onClose(): void;
   onGoToCode?(line: CodeLocation): void;
@@ -93,7 +93,7 @@ export function PullRequestComments(props: {
         }
       />
     ) : (
-      props.local?.commentContent
+      props.local?.activeThreadId && <LocalThreadComposer local={props.local} />
     );
 
   return (
@@ -125,7 +125,7 @@ export function PullRequestComments(props: {
                 <button onClick={() => props.onReanchorDraft?.(draft.id!)}>Choose new line</button>
               </div>
             ))}
-          {props.local?.content}
+          {props.local && <LocalDiscussionPanel local={props.local} />}
         </>
       }
       onRead={(thread) => {

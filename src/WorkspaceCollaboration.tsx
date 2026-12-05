@@ -1,20 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import type { ReviewThread } from "../shared/discussion";
+import { useEffect, useState } from "react";
 import type { ReviewSession } from "../shared/reviewSession";
 import type { WorkspaceReviewRef } from "../server/trpc/refs";
 import { WorkspaceReviewView } from "./Reviews";
 import type { CommentSelection, LineThread } from "./lineComments";
-import { MessagePublication } from "./LocalDiscussion";
-import { EditableComment } from "./EditableComment";
 import { useCommentReads } from "./useCommentReads";
-import { CommentHeader } from "./CommentHeader";
-import { ModalHeader } from "./ModalHeader";
 import { FollowUpButton } from "./FollowUpButton";
 import { useLocation } from "wouter";
-import { CommentFrame } from "./CommentFrame";
-import { CommentMessages } from "./CommentMessages";
 import { useActivity } from "./activity";
-import { ActivityScope } from "./ActivityStatus";
+import { DiscussionDrawer } from "./DiscussionDrawer";
+import { LocalThreadDialog } from "./LocalThreadDialog";
+import { localLineThread } from "./localLineThread";
+import { Markdown } from "./Markdown";
 import { subscribeAgentReview } from "./resourceEvents";
 import { backgroundWrite } from "./backgroundWrite";
 import { trpc } from "./trpc";
@@ -35,24 +31,14 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
   const [active, setActive] = useState<
     CommentSelection & { commitId: string; baseCommitId?: string }
   >();
-  const allThreads: LineThread[] = (review?.threads ?? []).map((entry) => ({
-    id: entry.id,
-    location: entry.anchor,
-    resolved: entry.resolved,
-    canResolve: !review?.finished,
-    canReopen: !review?.finished,
-    readKeys: entry.messages
-      .filter((message) => message.author !== "user")
-      .map((message) => `local:${message.id}`),
-    comments: entry.messages.map((message) => ({
-      id: message.sequence,
-      readKey: `local:${message.id}`,
-      own: message.author === "user",
-      body: message.body,
-      user: { login: message.author === "agent" ? "Agent" : "You" },
-      html_url: "",
-    })),
-  }));
+  const allThreads: LineThread[] = (review?.threads ?? []).map((entry) =>
+    localLineThread(entry, {
+      id: entry.id,
+      location: entry.anchor,
+      canResolve: !review?.finished,
+      author: (message) => (message.author === "agent" ? "Agent" : "You"),
+    }),
+  );
   const reads = useCommentReads({ session: props.id }, allThreads, review?.commentReads);
 
   useEffect(() => {
@@ -176,16 +162,19 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       }
     : undefined;
   const composer = active && (
-    <LocalCommentDialog
+    <LocalThreadDialog
       key={`${active.threadId ?? `${active.line.path}:${active.line.side}:${active.line.line}`}:${active.commitId}:${active.baseCommitId}`}
+      reads={reads}
+      readThread={reads.threads.find((entry) => entry.id === thread?.id)}
+      draftKey={`biff-review-draft:${review.id}:${thread?.id ?? JSON.stringify(active.line)}`}
+      messageScope={review.id}
       followUpReview={followUpReview}
-      reviewId={review.id}
       selection={active}
       thread={thread}
       outdated={active.commitId !== commitId || active.baseCommitId !== baseCommitId}
       finished={review.finished}
       onClose={() => setActive(undefined)}
-      onPost={async (body) => {
+      onSave={async (body) => {
         if (thread)
           await accept(
             trpc.agentReview.reply.mutate({
@@ -210,7 +199,6 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
         const target = reads.threads.find((entry) => entry.id === thread?.id);
         if (target) resolveThread(target, !target.resolved);
       }}
-      reads={reads}
       onEdit={(messageId, body) => changeMessage(thread?.id, messageId, body)}
       onDelete={async (messageId) => {
         await changeMessage(thread?.id, messageId);
@@ -266,19 +254,11 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       }
     >
       {discussion && (
-        <aside
-          className="review-panel"
-          data-modal-scope
-          aria-label="Local review discussion"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) setDiscussion(false);
-          }}
+        <DiscussionDrawer
+          title="Discussion"
+          closeLabel="Close discussion"
+          onClose={() => setDiscussion(false)}
         >
-          <ModalHeader
-            title="Discussion"
-            closeLabel="Close discussion"
-            onClose={() => setDiscussion(false)}
-          />
           {!review.threads.length && (
             <p>
               Select a diff line and press <kbd>c</kbd> to leave a comment.
@@ -308,178 +288,9 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
               )}
             </section>
           ))}
-        </aside>
+        </DiscussionDrawer>
       )}
       {!active?.embedded && composer}
     </WorkspaceReviewView>
   );
 }
-
-/** Preserve drafts across refreshes; posted messages live only in the daemon's review file. */
-function LocalCommentDialog(props: {
-  reads: ReturnType<typeof useCommentReads>;
-  followUpReview?: WorkspaceReviewRef;
-  reviewId: string;
-  selection: CommentSelection;
-  thread?: ReviewThread;
-  outdated: boolean;
-  finished: boolean;
-  onClose(): void;
-  onPost(body: string): Promise<void>;
-  /** Resolve or reopen the thread in the background. */
-  onResolve(): void;
-  onEdit(messageId: string, body: string): Promise<void>;
-  onDelete(messageId: string): Promise<void>;
-}) {
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const key = `biff-review-draft:${props.reviewId}:${props.thread?.id ?? JSON.stringify(props.selection.line)}`;
-  const [body, setBody] = useState(() => {
-    try {
-      return localStorage.getItem(key) || "";
-    } catch {
-      return "";
-    }
-  });
-  const [draftError, setDraftError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  /** Keep text in place on write failures so the user can retry from Activity. */
-  function save() {
-    const thread = props.reads.threads.find((entry) => entry.id === props.thread?.id);
-    const text = body;
-    backgroundWrite({
-      id: key,
-      scope: key,
-      label: `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
-      send: async () => {
-        setBusy(true);
-        try {
-          await props.onPost(text);
-        } finally {
-          setBusy(false);
-        }
-        // Keep receipts separate from the reply so a receipt retry cannot post it twice.
-        if (thread) props.reads.markRead(thread);
-        setBody("");
-        try {
-          localStorage.removeItem(key);
-        } catch {
-          /* Posting already succeeded. */
-        }
-        props.selection.onSubmitted?.();
-        props.onClose();
-      },
-    });
-  }
-
-  return (
-    <CommentFrame
-      selection={props.selection}
-      label="Local comment thread"
-      busy={busy}
-      composer={composer}
-      onClose={props.onClose}
-    >
-      <CommentHeader
-        title={props.thread ? "Comment thread" : "New comment"}
-        line={props.selection.line}
-        embedded={props.selection.embedded}
-        reviewWide={props.selection.reviewWide}
-        outdated={props.outdated}
-        busy={busy}
-        onClose={props.onClose}
-        status={
-          <span className="comment-visibility local" title="Not published to GitHub">
-            Local
-          </span>
-        }
-      />
-      <div className="comment-body">
-        {props.outdated && props.thread && (
-          <pre className="review-excerpt">{props.thread.anchor.excerpt}</pre>
-        )}
-        <CommentMessages
-          thread={props.reads.threads.find((entry) => entry.id === props.thread?.id)}
-          reads={props.reads}
-        >
-          {props.thread?.messages.map((message) => (
-            <article className="discussion-comment" key={message.id}>
-              {props.finished ? (
-                <>
-                  <div className="comment-author">
-                    <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
-                    <MessagePublication message={message} />
-                  </div>
-                  <Markdown body={message.body} />
-                </>
-              ) : (
-                <EditableComment
-                  scope={`${props.reviewId}:${message.id}`}
-                  own={message.author === "user"}
-                  header={
-                    <>
-                      <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
-                      <MessagePublication message={message} />
-                    </>
-                  }
-                  body={message.body}
-                  onEdit={(body) => props.onEdit(message.id, body)}
-                  onDelete={() => props.onDelete(message.id)}
-                />
-              )}
-            </article>
-          ))}
-        </CommentMessages>
-        <ActivityScope scope={key} />
-        {props.thread && props.followUpReview && (
-          <FollowUpButton review={props.followUpReview} thread={`local:${props.thread.id}`} />
-        )}
-        {!props.finished && (
-          <>
-            <label className="comment-composer">
-              {props.thread ? "Reply" : "Comment"}
-              <textarea
-                ref={composer}
-                placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
-                aria-label={props.thread ? "Thread reply" : "Inline comment"}
-                value={body}
-                onChange={(event) => {
-                  setBody(event.target.value);
-                  try {
-                    localStorage.setItem(key, event.target.value);
-                    setDraftError("");
-                  } catch {
-                    setDraftError(
-                      "Draft could not be saved locally. Keep this dialog open until posting.",
-                    );
-                  }
-                }}
-              />
-            </label>
-            {draftError && <p role="alert">{draftError}</p>}
-            <div className="comment-actions">
-              <button
-                className="primary"
-                disabled={busy || !body.trim() || (!props.thread && props.outdated)}
-                onClick={save}
-              >
-                Save locally
-              </button>
-              {props.thread && !props.selection.embedded && (
-                <button
-                  onClick={() => {
-                    props.onResolve();
-                    props.onClose();
-                  }}
-                >
-                  {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
-                </button>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </CommentFrame>
-  );
-}
-import { Markdown } from "./Markdown";

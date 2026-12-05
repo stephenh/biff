@@ -1,30 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CommentMessages } from "./CommentMessages";
+import { useEffect, useMemo, useState } from "react";
 import type { Discussion, ReviewMessage, ReviewThread } from "../shared/discussion";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "./api";
 import { ActivityScope } from "./ActivityStatus";
-import { backgroundWrite } from "./backgroundWrite";
-import { EditableComment } from "./EditableComment";
 import { useCommentReads } from "./useCommentReads";
-import { CommentHeader } from "./CommentHeader";
-import { ModalHeader } from "./ModalHeader";
 import { FollowUpButton } from "./FollowUpButton";
-import { CommentFrame } from "./CommentFrame";
 import { subscribeDiscussion } from "./resourceEvents";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
+import { DiscussionDrawer } from "./DiscussionDrawer";
+import { LocalThreadDialog, ThreadPublication } from "./LocalThreadDialog";
+import { localLineThread } from "./localLineThread";
+import { Markdown } from "./Markdown";
 
 interface Snapshot {
   commitId?: string;
   baseCommitId?: string;
 }
 
+export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
+
 /**
  * Share durable local threads between bookmark and PR views.
  *
  * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
+ * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `LocalThreadComposer` render what this
+ * hook loads.
  */
 export function useLocalDiscussion(
   review: ReviewRef | undefined,
@@ -151,27 +153,81 @@ export function useLocalDiscussion(
     else open(selection);
   }
 
+  /** Open a flagged follow-up's thread, if it is one of these local threads. */
+  function openFollowUp(id: string) {
+    const entry = data?.threads.find((thread) => `local:${thread.id}` === id);
+    if (entry) openFromList(entry);
+  }
+
+  /** Close the open thread's composer. */
+  function close() {
+    setActive(undefined);
+  }
+
+  /** Whether a thread's anchor belongs to a different snapshot than the visible diff. */
+  function outdated(entry: ReviewThread): boolean {
+    return isOutdated(entry, snapshot);
+  }
+
+  /** Reply to the open thread, or start a thread at the open selection. */
+  function save(selection: CommentSelection, body: string): Promise<void> {
+    return thread
+      ? mutate((ref) =>
+          trpc.review.replyToThread.mutate({ review: ref, threadId: thread.id, body }),
+        )
+      : create(selection, body);
+  }
+
+  /** Resolve the open thread, or reopen it when it is already resolved. */
+  function toggleResolved() {
+    const target = threads.find((entry) => entry.id === `local:${openThread().id}`);
+    if (target) resolveThread(target, !target.resolved);
+  }
+
+  /** Edit one of the reader's messages in the open thread. */
+  function editMessage(messageId: string, body: string): Promise<void> {
+    return mutate((ref) =>
+      trpc.review.changeThreadMessage.mutate({
+        review: ref,
+        threadId: openThread().id,
+        messageId,
+        action: "edit",
+        body,
+      }),
+    );
+  }
+
+  /** Delete one of the reader's messages; deleting the only message closes its thread. */
+  async function deleteMessage(messageId: string): Promise<void> {
+    await mutate((ref) =>
+      trpc.review.changeThreadMessage.mutate({
+        review: ref,
+        threadId: openThread().id,
+        messageId,
+        action: "delete",
+      }),
+    );
+    if (thread?.messages.length === 1) setActive(undefined);
+  }
+
+  /** Publish the open thread's saved local messages to the PR. */
+  function publish(): Promise<void> {
+    return mutate((ref) =>
+      trpc.review.publishThread.mutate({ review: ref, threadId: openThread().id }),
+    );
+  }
+
   const threads = useMemo<LineThread[]>(
     () =>
-      (data?.threads ?? []).map((entry) => ({
-        id: `local:${entry.id}`,
-        location: entry.attachment?.matched ? entry.attachment : entry.anchor,
-        outdated: isOutdated(entry, snapshot),
-        resolved: entry.resolved,
-        canResolve: true,
-        canReopen: true,
-        readKeys: entry.messages
-          .filter((message) => message.author !== "user")
-          .map((message) => `local:${message.id}`),
-        comments: entry.messages.map((message) => ({
-          id: message.sequence,
-          readKey: `local:${message.id}`,
-          own: message.author === "user",
-          body: message.body,
-          user: { login: localAuthor(message, entry) },
-          html_url: message.published?.url ?? "",
-        })),
-      })),
+      (data?.threads ?? []).map((entry) =>
+        localLineThread(entry, {
+          id: `local:${entry.id}`,
+          location: entry.attachment?.matched ? entry.attachment : entry.anchor,
+          outdated: isOutdated(entry, snapshot),
+          canResolve: true,
+          author: (message) => localAuthor(message, entry),
+        }),
+      ),
     [data?.threads, snapshot.commitId, snapshot.baseCommitId],
   );
   const reads = useCommentReads(review, threads, data?.commentReads);
@@ -184,364 +240,116 @@ export function useLocalDiscussion(
     return reads.threads.filter((entry) => visible.has(entry.id));
   }, [reads.threads, data?.threads, snapshot.commitId, snapshot.baseCommitId]);
 
-  const controls = review && (
-    <button onClick={() => setPanelOpen((open) => !open)}>
-      Local comments ({data?.threads.length ?? 0})
-    </button>
-  );
-  const discussion = review && (
-    <section>
-      <h3>Local comments ({data?.threads.length ?? 0})</h3>
-      <ActivityScope scope={resource.activity} />
-      {!data?.threads.length && (
-        <p>
-          Select a diff line and press <kbd>c</kbd> to leave a local comment.
-        </p>
-      )}
-      {data?.threads.map((entry) => (
-        <section className="discussion-comment" key={entry.id}>
-          <button onClick={() => openFromList(entry)}>
-            {entry.anchor.path}:{entry.anchor.line} · {entry.resolved ? "Resolved" : "Open"}
-            {isOutdated(entry, snapshot) ? " · Outdated snapshot" : ""}
-          </button>
-          <ThreadPublication thread={entry} />
-          <FollowUpButton review={review} thread={`local:${entry.id}`} />
-          <button className="comment-preview" onClick={() => openFromList(entry)}>
-            <Markdown body={entry.messages[0].body} preview />
-          </button>
-        </section>
-      ))}
-    </section>
-  );
-  const composer = review && active && (
-    <LocalThreadDialog
-      reads={reads}
-      key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
-      review={review}
-      reviewId={data?.identity.id ?? reviewAlias(review)}
-      selection={active}
-      thread={thread}
-      outdated={Boolean(thread && isOutdated(thread, snapshot))}
-      pr={data?.identity.pr}
-      onClose={() => setActive(undefined)}
-      onSave={(body) =>
-        thread
-          ? mutate((ref) =>
-              trpc.review.replyToThread.mutate({ review: ref, threadId: thread.id, body }),
-            )
-          : create(active, body)
-      }
-      onResolve={() => {
-        const target = threads.find((entry) => entry.id === `local:${openThread().id}`);
-        if (target) resolveThread(target, !target.resolved);
-      }}
-      onEdit={(messageId, body) =>
-        mutate((ref) =>
-          trpc.review.changeThreadMessage.mutate({
-            review: ref,
-            threadId: openThread().id,
-            messageId,
-            action: "edit",
-            body,
-          }),
-        )
-      }
-      onDelete={async (messageId) => {
-        await mutate((ref) =>
-          trpc.review.changeThreadMessage.mutate({
-            review: ref,
-            threadId: openThread().id,
-            messageId,
-            action: "delete",
-          }),
-        );
-        if (thread?.messages.length === 1) setActive(undefined);
-      }}
-      onPublish={() =>
-        mutate((ref) =>
-          trpc.review.publishThread.mutate({ review: ref, threadId: openThread().id }),
-        )
-      }
-    />
-  );
-  const content = review && (
-    <>
-      {panelOpen && (
-        <aside
-          className="review-panel"
-          data-modal-scope
-          aria-label="Local review discussion"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) setPanelOpen(false);
-          }}
-        >
-          <ModalHeader
-            title="Local comments"
-            closeLabel="Close local comments"
-            onClose={() => setPanelOpen(false)}
-          />
-          {discussion}
-        </aside>
-      )}
-      {!active?.embedded && composer}
-    </>
-  );
-  function openFollowUp(id: string) {
-    const entry = data?.threads.find((thread) => `local:${thread.id}` === id);
-    if (entry) openFromList(entry);
-  }
   return {
     threads: visibleThreads,
     allThreads: reads.threads,
     markRead: reads.markRead,
     ready: data !== undefined,
-    error: resource.error,
-    retry: resource.refresh,
     open,
     openFollowUp,
     resolveThread,
     create,
     scope: resource.activity,
-    controls,
-    content,
+    /** The open thread when file comments embeds its composer. */
     activeThreadId: active?.embedded ? active.threadId : undefined,
-    commentContent: active?.embedded ? composer : undefined,
-    discussion,
+    review,
+    data,
+    reads,
+    active,
+    thread,
+    outdated,
+    panelOpen,
+    setPanelOpen,
+    openFromList,
+    close,
+    save,
+    toggleResolved,
+    editMessage,
+    deleteMessage,
+    publish,
   };
 }
 
-/**
- * Keep saving locally and publishing to GitHub visibly separate.
- *
- * Every message carries its own publication status so a new local reply cannot look published.
- */
-function LocalThreadDialog(props: {
-  reads: ReturnType<typeof useCommentReads>;
-  review: ReviewRef;
-  reviewId: string;
-  selection: CommentSelection;
-  thread?: ReviewThread;
-  outdated: boolean;
-  pr?: string;
-  onClose(): void;
-  onSave(body: string): Promise<void>;
-  /** Resolve or reopen the thread in the background. */
-  onResolve(): void;
-  onPublish(): Promise<void>;
-  onEdit(messageId: string, body: string): Promise<void>;
-  onDelete(messageId: string): Promise<void>;
-}) {
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const key = `biff-local-comment:${props.reviewId}:${props.thread?.id ?? JSON.stringify(props.selection.line)}`;
-  const [body, setBody] = useState(() => {
-    try {
-      return localStorage.getItem(key) ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const [draftError, setDraftError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = props.thread?.messages.filter((message) => !message.published).length ?? 0;
-
-  /** Failed saves/publications keep the local thread and draft available; Activity offers Retry. */
-  function act(action: "save" | "publish") {
-    const thread = props.reads.threads.find((entry) => entry.id === `local:${props.thread?.id}`);
-    const text = body;
-    backgroundWrite({
-      id: key,
-      scope: key,
-      label:
-        action === "publish"
-          ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
-          : `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
-      send: async () => {
-        setBusy(true);
-        try {
-          if (action === "publish") await props.onPublish();
-          else {
-            await props.onSave(text);
-            // A failed reply acknowledges nothing; a successful reply reads only its displayed snapshot.
-            if (thread) props.reads.markRead(thread);
-            setBody("");
-            try {
-              localStorage.removeItem(key);
-            } catch {
-              /* The durable save already succeeded. */
-            }
-            props.onClose();
-            props.selection.onSubmitted?.();
-          }
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
-  }
-
+/** Toggle the local comments drawer from a review's toolbar. */
+export function LocalDiscussionButton(props: { local: LocalDiscussion }) {
+  const local = props.local;
+  if (!local.review) return null;
   return (
-    <CommentFrame
-      selection={props.selection}
-      label="Local comment thread"
-      busy={busy}
-      composer={composer}
-      onClose={props.onClose}
-    >
-      <CommentHeader
-        title={props.thread ? "Local comment thread" : "New comment"}
-        line={props.selection.line}
-        embedded={props.selection.embedded}
-        reviewWide={props.selection.reviewWide}
-        outdated={props.outdated}
-        busy={busy}
-        onClose={props.onClose}
-        status={
-          props.thread ? (
-            <ThreadPublication thread={props.thread} />
-          ) : (
-            <span className="comment-visibility local" title="Not published to GitHub">
-              Local
-            </span>
-          )
-        }
-      />
-      <div className="comment-body">
-        {props.outdated && props.thread && (
-          <pre className="review-excerpt">{props.thread.anchor.excerpt}</pre>
-        )}
-        <CommentMessages
-          thread={props.reads.threads.find((entry) => entry.id === `local:${props.thread?.id}`)}
-          reads={props.reads}
+    <button onClick={() => local.setPanelOpen((open) => !open)}>
+      Local comments ({local.data?.threads.length ?? 0})
+    </button>
+  );
+}
+
+/** Show the local comments drawer and a thread's composer when it opens as its own dialog. */
+export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
+  const local = props.local;
+  const review = local.review;
+  if (!review) return null;
+  return (
+    <>
+      {local.panelOpen && (
+        <DiscussionDrawer
+          title="Local comments"
+          closeLabel="Close local comments"
+          onClose={() => local.setPanelOpen(false)}
         >
-          {props.thread?.messages.map((message) => (
-            <article className="discussion-comment" key={message.id}>
-              <EditableComment
-                scope={`${reviewAlias(props.review)}:${message.id}`}
-                own={message.author === "user"}
-                header={
-                  <>
-                    <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
-                    <MessagePublication message={message} />
-                  </>
-                }
-                body={message.body}
-                onEdit={(body) => props.onEdit(message.id, body)}
-                onDelete={() => props.onDelete(message.id)}
-              />
-            </article>
-          ))}
-        </CommentMessages>
-        <ActivityScope scope={key} />
-        <label className="comment-composer">
-          {props.thread ? "Local reply" : "Local comment"}
-          <textarea
-            ref={composer}
-            placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
-            aria-label={props.thread ? "Thread reply" : "Inline comment"}
-            value={body}
-            onChange={(event) => {
-              setBody(event.target.value);
-              try {
-                localStorage.setItem(key, event.target.value);
-                setDraftError("");
-              } catch {
-                setDraftError(
-                  "Draft could not be saved in this browser. Keep the dialog open until saving.",
-                );
-              }
-            }}
-          />
-        </label>
-        {draftError && <p role="alert">{draftError}</p>}
-        <div className="comment-actions">
-          <button className="primary" disabled={busy || !body.trim()} onClick={() => act("save")}>
-            Save locally
-          </button>
-          {props.thread && !props.selection.embedded && (
-            <button
-              onClick={() => {
-                props.onResolve();
-                props.onClose();
-              }}
-            >
-              {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
-            </button>
-          )}
-          {props.thread && (
-            <FollowUpButton review={props.review} thread={`local:${props.thread.id}`} />
-          )}
-        </div>
-        {props.thread && pending > 0 && (
-          <div className="publication-action">
-            {props.pr ? (
-              <>
-                <p>
-                  Publish {pending} saved local {pending === 1 ? "message" : "messages"} to{" "}
-                  <strong>{props.pr}</strong>.
-                </p>
-                <button disabled={busy} onClick={() => act("publish")}>
-                  Publish to PR
-                </button>
-              </>
-            ) : (
-              <p>Open the matching PR in Biff to enable publishing. This thread remains local.</p>
+          <section>
+            <h3>Local comments ({local.data?.threads.length ?? 0})</h3>
+            <ActivityScope scope={local.scope} />
+            {!local.data?.threads.length && (
+              <p>
+                Select a diff line and press <kbd>c</kbd> to leave a local comment.
+              </p>
             )}
-          </div>
-        )}
-      </div>
-    </CommentFrame>
+            {local.data?.threads.map((entry) => (
+              <section className="discussion-comment" key={entry.id}>
+                <button onClick={() => local.openFromList(entry)}>
+                  {entry.anchor.path}:{entry.anchor.line} · {entry.resolved ? "Resolved" : "Open"}
+                  {local.outdated(entry) ? " · Outdated snapshot" : ""}
+                </button>
+                <ThreadPublication thread={entry} />
+                <FollowUpButton review={review} thread={`local:${entry.id}`} />
+                <button className="comment-preview" onClick={() => local.openFromList(entry)}>
+                  <Markdown body={entry.messages[0].body} preview />
+                </button>
+              </section>
+            ))}
+          </section>
+        </DiscussionDrawer>
+      )}
+      {!local.active?.embedded && <LocalThreadComposer local={local} />}
+    </>
   );
 }
 
-/** Summarize mixed threads without presenting unpublished replies as already sent. */
-function ThreadPublication(props: { thread: ReviewThread }) {
-  const pending = props.thread.messages.filter(
-    (message) => !message.published && !message.publicationPending,
-  ).length;
-  const uncertain = props.thread.messages.some((message) => message.publicationPending);
-  const published = props.thread.messages.find((message) => message.published)?.published;
+/** Show the open local thread with its reply composer. */
+export function LocalThreadComposer(props: { local: LocalDiscussion }) {
+  const local = props.local;
+  const review = local.review;
+  const active = local.active;
+  const thread = local.thread;
+  if (!review || !active) return null;
+  const alias = reviewAlias(review);
+  const reviewId = local.data?.identity.id ?? alias;
   return (
-    <div>
-      {published && (
-        <span className="comment-visibility published">
-          <a href={published.url} target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </span>
-      )}
-      {pending > 0 && (
-        <>
-          {" "}
-          <span className="comment-visibility local">Local</span>
-        </>
-      )}
-      {uncertain && (
-        <p className="comment-visibility local">
-          Publication unconfirmed · Retry Publish to PR to check GitHub.
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** Publication is a receipt for this exact message, not a property inherited from its thread. */
-export function MessagePublication(props: { message: ReviewMessage }) {
-  return props.message.published ? (
-    <>
-      {" "}
-      <span className="comment-visibility published">
-        <a href={props.message.published.url} target="_blank" rel="noreferrer">
-          GitHub
-        </a>
-      </span>
-    </>
-  ) : (
-    <>
-      {" "}
-      <span className="comment-visibility local">
-        {props.message.publicationPending ? "Publication unconfirmed" : "Local"}
-      </span>
-    </>
+    <LocalThreadDialog
+      key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
+      reads={local.reads}
+      readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
+      draftKey={`biff-local-comment:${reviewId}:${thread?.id ?? JSON.stringify(active.line)}`}
+      messageScope={alias}
+      selection={active}
+      thread={thread}
+      outdated={Boolean(thread && local.outdated(thread))}
+      followUpReview={review}
+      publication={{ pr: local.data?.identity.pr, onPublish: local.publish }}
+      onClose={local.close}
+      onSave={(body) => local.save(active, body)}
+      onResolve={local.toggleResolved}
+      onEdit={local.editMessage}
+      onDelete={local.deleteMessage}
+    />
   );
 }
 
@@ -565,7 +373,6 @@ function localAuthor(message: ReviewMessage, thread: ReviewThread): string {
       : "Local";
   return `${message.author === "agent" ? "Agent" : "You"} · ${status}`;
 }
-import { Markdown } from "./Markdown";
 
 /** Linking a review changes its canonical owner; revisions are ordered only within that owner. */
 function latestDiscussion(current: Discussion | undefined, incoming: Discussion): Discussion {
