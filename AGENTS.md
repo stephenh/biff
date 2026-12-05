@@ -33,6 +33,7 @@
 # Tests
 
 - `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against the typed fake API in `test/browser/fixtures/fakeApi.ts`; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
+- Put a test in the feature folder for the behavior it asserts, such as `test/unit/inbox/` or `test/browser/discussions/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
 - Put new fake-server behavior in `fakeApi.ts`, not in one spec, when more than one spec needs it.
 
 # Formatting and lint

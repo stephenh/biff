@@ -1,0 +1,185 @@
+import { reviewIdFor } from "../../support/reviewIds";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Storage } from "../../../src/server/database/storage";
+import { createApi } from "../../../src/server/daemon/api";
+import { GitHub } from "../../../src/server/github/github";
+import {
+  reviewReconciliation,
+  settleReviewReconciliations,
+  startReviewReconciliation,
+  waitForReviewState,
+} from "../../../src/server/reviews/reviewReconciliation";
+import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
+import { updateHunkApproval } from "../../support/updateHunkApproval";
+import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../../src/client/viewer/patches";
+import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
+import type { GitHubReview } from "../../../src/shared/types";
+import { apiClient } from "../../support/apiClient";
+import { offlineGitHub } from "../../support/testServices";
+import { testServices } from "../../support/testServices";
+
+describe("reviewReconciliation", () => {
+  let storage: Storage;
+  const scope = "example/repo/1";
+  const head = "a".repeat(40);
+  const base = "b".repeat(40);
+
+  beforeEach(() => {
+    storage = new Storage(":memory:");
+  });
+  afterEach(async () => {
+    await settleReviewReconciliations(storage);
+    await storage.close();
+  });
+
+  test("a ready file can be read and edited while another file's source is held", async () => {
+    // Given a PR with two source-dependent import edits and a slow second file
+    const review = fixture(head, base);
+    const release = Promise.withResolvers<void>();
+    const github = new GitHub(offlineGitHub, storage);
+    github.review = async () => review;
+    github.pullRequest = async () => review.pr;
+    github.threadSync.refresh = async () => {};
+    github.setFileViewed = async () => {};
+    github.contents = async (_repo, _head, _base, path) => {
+      if (path === "second.ts") await release.promise;
+      return {
+        oldFile: { name: path, contents: 'import { old } from "pkg";\nconst value = 1;\n' },
+        newFile: { name: path, contents: 'import { next } from "pkg";\nconst value = 2;\n' },
+      };
+    };
+    const services = testServices(storage, github);
+    const api = createApi(services);
+
+    try {
+      // When the review route returns before the slow source and the first file finishes
+      const loaded = await apiClient(api, "http://localhost").pr.review.query({
+        pr: { repo: "example/repo", number: 1 },
+      });
+      expect(loaded.reconciliation).toEqual(true);
+      await until(() => reviewReconciliation(storage, scope)?.files["first.ts"] === "ready");
+      const status = await apiClient(api, "http://localhost").review.reconciliation.query({
+        review: { repo: "example/repo", number: 1 },
+      });
+
+      // Then the first file is usable while the complete comparison is still running
+      expect(status).toEqual({
+        head,
+        base,
+        state: "running",
+        files: { "first.ts": "ready", "second.ts": "running" },
+      });
+      const hunk = (await identifyHunks(splitSemanticChanges(parseInput(review.patch))))
+        .filter((entry) => entry.path === "first.ts")
+        .at(-1)!;
+      await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
+      release.resolve();
+      await settleReviewReconciliations(storage);
+      expect(
+        (await hunkApprovals(storage, reviewIdFor(storage, scope))).some((entry) =>
+          matchesHunk(entry, hunk),
+        ),
+      ).toEqual(true);
+      expect(reviewReconciliation(storage, scope)?.state).toEqual("ready");
+    } finally {
+      release.resolve();
+      await settleReviewReconciliations(storage);
+    }
+  });
+
+  test("failed shared prerequisites remain retryable through the same PR endpoint", async () => {
+    // Given a background prerequisite that fails on its first attempt
+    let fail = true;
+    startReviewReconciliation(storage, scope, { head, base }, ["file.ts"], async (reporter) => {
+      if (fail) throw new Error("GitHub unavailable");
+      reporter.sharedReady();
+      reporter.ready("file.ts");
+    });
+    await settleReviewReconciliations(storage);
+    const api = createApi(testServices(storage));
+
+    // When the user retries after GitHub recovers
+    fail = false;
+    await apiClient(api, "http://localhost").review.retryReconciliation.mutate({
+      review: { repo: "example/repo", number: 1 },
+    });
+    await waitForReviewState(storage, scope);
+    await settleReviewReconciliations(storage);
+
+    // Then the same comparison becomes ready without reopening the review
+    expect(reviewReconciliation(storage, scope)).toEqual({
+      head,
+      base,
+      state: "ready",
+      error: undefined,
+      files: { "file.ts": "ready" },
+    });
+  });
+
+  test("an old completion cannot publish readiness for a replacement comparison", async () => {
+    // Given an old comparison waiting on source
+    const release = Promise.withResolvers<void>();
+    startReviewReconciliation(storage, scope, { head, base }, ["old.ts"], async (reporter) => {
+      await release.promise;
+      reporter.ready("old.ts");
+    });
+
+    // When a new head replaces it before its request finishes
+    const next = "c".repeat(40);
+    startReviewReconciliation(
+      storage,
+      scope,
+      { head: next, base },
+      ["new.ts"],
+      async (reporter) => {
+        reporter.ready("new.ts");
+      },
+    );
+    release.resolve();
+    await settleReviewReconciliations(storage);
+
+    // Then only the new comparison's file inventory is visible
+    expect(reviewReconciliation(storage, scope)).toEqual({
+      head: next,
+      base,
+      state: "ready",
+      files: { "new.ts": "ready" },
+    });
+  });
+});
+
+/** Bound readiness waits so a broken worker fails the test rather than hanging cleanup. */
+async function until(ready: () => boolean) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (ready()) return;
+    await Bun.sleep(5);
+  }
+  throw new Error("Reconciliation did not reach the expected state");
+}
+
+/** Include both import and business changes so early user approvals exercise finalization. */
+function fixture(head: string, base: string): GitHubReview {
+  return {
+    commit: "all",
+    commits: [],
+    pr: {
+      changed_files: 2,
+      number: 1,
+      title: "Fixture",
+      body: "",
+      html_url: "",
+      state: "open",
+      draft: false,
+      user: { login: "reader" },
+      head: { sha: head, ref: "topic" },
+      base: { sha: base, ref: "main" },
+    },
+    patch: ["first.ts", "second.ts"]
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n-import { old } from "pkg";\n-const value = 1;\n+import { next } from "pkg";\n+const value = 2;\n`,
+      )
+      .join(""),
+  };
+}

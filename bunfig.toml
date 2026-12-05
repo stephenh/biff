@@ -3,4 +3,4 @@
 root = "./test"
 pathIgnorePatterns = ["test/browser/**"]
 # Also sets the default test timeout; bunfig.toml has no timeout key.
-preload = ["./test/unit/setup.ts"]
+preload = ["./test/support/setup.ts"]

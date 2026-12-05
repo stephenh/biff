@@ -11,7 +11,7 @@ import type { ReviewSession } from "../../src/shared/reviewSession";
 import { forwardReview, type FeedbackPrompt } from "../../src/integrations/feedback";
 import { biffClient } from "../../src/cli/client";
 import { stopServices, type Services } from "../../src/server/daemon/services";
-import { testServices } from "../unit/testServices";
+import { testServices } from "../support/testServices";
 
 describe("localReviews", () => {
   let directory: string;
