@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "./shortcuts";
@@ -281,8 +282,11 @@ export function Viewer(props: ViewerProps) {
 
   const lastScrolledFile = useRef<typeof file | null>(null);
   const scrolling = useRef<SmoothScroll | undefined>(undefined);
-  const scrollHeight = useRef<number | undefined>(undefined);
-  const resizeRemainder = useRef(0);
+  const rememberScrollHeight = useResizeAnchor(viewport, {
+    // A pending navigation positions the code itself; before the first scroll there is nothing to keep.
+    canAnchor: () => Boolean(lastScrolledFile.current) && !pendingScroll.current,
+    cancelScroll: () => scrolling.current?.cancel(),
+  });
   const followLine = useRef(false);
   const activeDiff = useRef(file);
   const renderedFile = useRef<FileDiffMetadata | null>(null);
@@ -566,37 +570,6 @@ export function Viewer(props: ViewerProps) {
     const timer = window.setTimeout(() => setCopied(0), 1500);
     return () => window.clearTimeout(timer);
   }, [copied]);
-
-  useEffect(() => {
-    const element = viewport.current;
-    if (!element) return;
-    // Opening review controls or loading fonts changes the 50cqh spacer. Keep the code in place.
-    const observer = new ResizeObserver(() => {
-      const next = element.clientHeight;
-      const height = scrollHeight.current;
-      if (
-        height !== undefined &&
-        lastScrolledFile.current &&
-        !pendingScroll.current &&
-        next !== height
-      ) {
-        scrolling.current?.cancel();
-        // scrollTop rounds to pixels; retain half-pixels across successive layout changes.
-        const target = Math.max(
-          0,
-          Math.min(
-            element.scrollHeight - next,
-            element.scrollTop + (next - height) / 2 + resizeRemainder.current,
-          ),
-        );
-        element.scrollTop = target;
-        resizeRemainder.current = target - element.scrollTop;
-      }
-      scrollHeight.current = next;
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   /** Reveal only a rendered, classified pane; slow or failed source lookups cannot flash raw imports. */
   function finishImportPreparation() {
@@ -1289,8 +1262,7 @@ export function Viewer(props: ViewerProps) {
     scrolling.current ??= createSmoothScroll(element);
     if (followLine.current) scrolling.current.follow(top, smooth);
     else scrolling.current.to(top, smooth, "navigation");
-    scrollHeight.current = element.clientHeight;
-    resizeRemainder.current = 0;
+    rememberScrollHeight(element);
     lastScrolledFile.current = file;
     pendingScroll.current = false;
   }
@@ -2109,5 +2081,51 @@ function once(run: () => void) {
   return (event: KeyboardEvent) => {
     event.preventDefault();
     if (!event.repeat) run();
+  };
+}
+
+/**
+ * Keep the code in place when the viewport's height changes.
+ *
+ * Opening review controls or loading fonts changes the 50cqh spacer that centers the cursor, which
+ * would move the code by half the change. The observer scrolls by that half back. Call the returned
+ * function after each programmatic scroll, so the next change is measured from that height.
+ */
+function useResizeAnchor(
+  viewport: RefObject<HTMLElement | null>,
+  options: { canAnchor(): boolean; cancelScroll(): void },
+) {
+  const scrollHeight = useRef<number | undefined>(undefined);
+  const resizeRemainder = useRef(0);
+
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      const next = element.clientHeight;
+      const height = scrollHeight.current;
+      if (height !== undefined && options.canAnchor() && next !== height) {
+        options.cancelScroll();
+        // scrollTop rounds to pixels; retain half-pixels across successive layout changes.
+        const target = Math.max(
+          0,
+          Math.min(
+            element.scrollHeight - next,
+            element.scrollTop + (next - height) / 2 + resizeRemainder.current,
+          ),
+        );
+        element.scrollTop = target;
+        resizeRemainder.current = target - element.scrollTop;
+      }
+      scrollHeight.current = next;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  /** Record the height a programmatic scroll was measured at. */
+  return function rememberScrollHeight(element: HTMLElement) {
+    scrollHeight.current = element.clientHeight;
+    resizeRemainder.current = 0;
   };
 }
