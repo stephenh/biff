@@ -3,9 +3,11 @@ import { inboxQueue } from "./inbox-fixture";
 import {
   holdUntil,
   fakeApi,
+  fakeState,
   prReviewFixture,
   rejectWith,
   type ApiHandlers,
+  type FakeState,
 } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
@@ -13,6 +15,7 @@ test.describe("Activity", () => {
   let browser: Browser;
   let page: Page;
   let api: ApiHandlers;
+  let state: FakeState;
   test.beforeAll(async () => {
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
@@ -23,7 +26,8 @@ test.describe("Activity", () => {
   });
   test.beforeEach(async () => {
     page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    api = await fakeApi(page);
+    state = fakeState();
+    api = await fakeApi(page, {}, state);
   });
   test.afterEach(async () => {
     await page.close();
@@ -138,5 +142,59 @@ test.describe("Activity", () => {
     await expect(
       page.getByText("Load follow-ups · example/repo #1", { exact: true }),
     ).toBeVisible();
+  });
+
+  test("forgetting a working copy removes its card before the server answers", async () => {
+    // Given a registered working copy
+    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await page.goto("/workspaces");
+    // And the server holds the removal
+    const held = Promise.withResolvers<void>();
+    holdUntil(api, "workspaces.remove", held.promise);
+
+    try {
+      // When the reader forgets it
+      await page.getByRole("button", { name: "Forget", exact: true }).click();
+
+      // Then its card is gone while the request is still pending
+      await expect(page.getByRole("link", { name: "Fixture", exact: true })).toHaveCount(0);
+    } finally {
+      held.resolve();
+    }
+  });
+
+  test("a failed forget shows the working copy again", async () => {
+    // Given a registered working copy
+    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await page.goto("/workspaces");
+    // And the server rejects removing it
+    rejectWith(api, "workspaces.remove", "Removal unavailable");
+
+    // When the reader forgets it
+    await page.getByRole("button", { name: "Forget", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").waitFor();
+
+    // Then the reloaded list shows the card again
+    await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
+  });
+
+  test("Retry completes a failed forget", async () => {
+    // Given a registered working copy whose first removal fails
+    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await page.goto("/workspaces");
+    const remove = api["workspaces.remove"];
+    let attempts = 0;
+    api["workspaces.remove"] = (input) => {
+      if (++attempts === 1) throw new Error("Removal unavailable");
+      return remove(input);
+    };
+    await page.getByRole("button", { name: "Forget", exact: true }).click();
+
+    // When the reader retries from Activity
+    await activity(page, "Activity: 1 operation needs attention").click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+
+    // Then the server no longer has the working copy
+    await expect.poll(() => state.workingCopies).toEqual([]);
   });
 });

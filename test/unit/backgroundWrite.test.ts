@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { backgroundWrite } from "../../src/backgroundWrite";
-import { backgroundSaves } from "../../src/optimisticSave";
+import { backgroundWrite, writeReceipts } from "../../src/backgroundWrite";
 
 describe("backgroundWrite", () => {
   it("shows a write as saving before it completes", async () => {
@@ -75,9 +74,9 @@ describe("backgroundWrite", () => {
     });
     await Promise.resolve();
     // Then one saved entry remains
-    expect(backgroundSaves.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject(
-      [{ status: "saved" }],
-    );
+    expect(writeReceipts.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject([
+      { status: "saved" },
+    ]);
   });
 
   it("retires a failure that a later acknowledged write fulfilled", async () => {
@@ -90,7 +89,7 @@ describe("backgroundWrite", () => {
     });
     await Promise.resolve();
     // When a later review covers it
-    backgroundSaves.acknowledgeFailed("covered");
+    writeReceipts.acknowledgeFailed("covered");
     // Then it no longer asks for attention
     expect(entry("covered")?.status).toEqual("saved");
   });
@@ -98,7 +97,7 @@ describe("backgroundWrite", () => {
 
 /** The Activity entry with this ID. */
 function entry(id: string) {
-  return backgroundSaves.getSnapshot().find((save) => save.id === id);
+  return writeReceipts.getSnapshot().find((save) => save.id === id);
 }
 
 /** A write the server rejects. */

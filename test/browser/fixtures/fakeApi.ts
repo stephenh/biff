@@ -44,6 +44,7 @@ export interface FakeState {
   reads: string[];
   discussion: Discussion;
   draft: ReviewDraft;
+  workingCopies: WorkingCopy[];
 }
 
 /** A fresh server's state: nothing approved, flagged, read, discussed, or drafted. */
@@ -54,6 +55,7 @@ export function fakeState(): FakeState {
     reads: [],
     discussion: { identity: { id: "f".repeat(64), closed: false }, version: 0, threads: [] },
     draft: { commitId: "a".repeat(40), body: "", comments: [], version: 0 },
+    workingCopies: [],
   };
 }
 
@@ -247,10 +249,16 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
     "agentReview.changeMessage": () => noSession(),
     "agentReview.commentReads": () => noSession(),
     "agentReview.saveCommentReads": () => noSession(),
-    "workspaces.list": () => [],
-    "workspaces.add": (input) => ({ id: "fixture", name: "fixture", path: input.path }),
+    "workspaces.list": () => state.workingCopies,
+    "workspaces.add": (input) => {
+      const copy = { id: "fixture", name: "fixture", path: input.path };
+      state.workingCopies = [...state.workingCopies.filter((entry) => entry.id !== copy.id), copy];
+      return copy;
+    },
     "workspaces.discover": () => [],
-    "workspaces.remove": () => {},
+    "workspaces.remove": (input) => {
+      state.workingCopies = state.workingCopies.filter((entry) => entry.id !== input.id);
+    },
     // Without a review that started reconciliation, the server has no job to report.
     "review.reconciliation": () => {
       throw new Error("Reopen the review to start reconciliation");

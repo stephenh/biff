@@ -8,7 +8,7 @@ import {
   type CSSProperties,
 } from "react";
 import { activities, activityContainer } from "./activity";
-import { backgroundSaves } from "./optimisticSave";
+import { writeReceipts } from "./backgroundWrite";
 import { ModalHeader } from "./ModalHeader";
 
 /** One reserved header slot summarizes activity; details stay inside its native focus boundary. */
@@ -22,8 +22,8 @@ export function ActivityIndicator(props: { global?: boolean }) {
     () => activities.getSnapshot(),
   );
   const saves = useSyncExternalStore(
-    (listener) => backgroundSaves.subscribe(listener),
-    () => backgroundSaves.getSnapshot(),
+    (listener) => writeReceipts.subscribe(listener),
+    () => writeReceipts.getSnapshot(),
   );
   useLayoutEffect(() => {
     if (!props.global && root.current) setOwner(activityContainer(root.current));
@@ -83,7 +83,7 @@ export function ActivityIndicator(props: { global?: boolean }) {
   useEffect(() => {
     if (!props.global || nextExpiry === undefined) return;
     const timer = window.setTimeout(
-      () => backgroundSaves.clearSaved(Date.now() - 2500),
+      () => writeReceipts.clearSaved(Date.now() - 2500),
       Math.max(0, nextExpiry - Date.now()),
     );
     return () => window.clearTimeout(timer);
@@ -91,7 +91,7 @@ export function ActivityIndicator(props: { global?: boolean }) {
   useEffect(() => {
     if (!props.global || !unsaved) return;
     function warn(event: BeforeUnloadEvent) {
-      if (!backgroundSaves.getSnapshot().some((entry) => entry.status !== "saved")) return;
+      if (!writeReceipts.getSnapshot().some((entry) => entry.status !== "saved")) return;
       event.preventDefault();
       event.returnValue = "";
     }

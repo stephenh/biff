@@ -19,8 +19,7 @@ import { useLocalDiscussion } from "./LocalDiscussion";
 import { useCommentReads } from "./useCommentReads";
 import { ReviewProgressTarget } from "./ReviewProgress";
 import { ActiveTime } from "./ActiveTime";
-import { backgroundSaves } from "./optimisticSave";
-import { backgroundWrite } from "./backgroundWrite";
+import { backgroundWrite, writeReceipts } from "./backgroundWrite";
 import {
   buildDiscussionThreads,
   buildThreads,
@@ -463,8 +462,8 @@ function PullRequestContent(props: {
     (draftState.draft.currentBase && draftState.draft.currentBase !== props.review.pr.base.sha),
   );
   const saves = useSyncExternalStore(
-    (listener) => backgroundSaves.subscribe(listener),
-    () => backgroundSaves.getSnapshot(),
+    (listener) => writeReceipts.subscribe(listener),
+    () => writeReceipts.getSnapshot(),
   );
   const unsaved = saves.some((entry) => entry.status !== "saved");
   const unsent = Object.values(bodies).some((entry) => entry.body.trim());
@@ -552,7 +551,7 @@ function PullRequestContent(props: {
 
   /** Keep in-flight writes and browser-only line drafts intact; reload only after their owner saves them. */
   function reloadReview() {
-    if (backgroundSaves.getSnapshot().some((entry) => entry.status !== "saved") || unsent) return;
+    if (writeReceipts.getSnapshot().some((entry) => entry.status !== "saved") || unsent) return;
     window.location.reload();
   }
 

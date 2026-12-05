@@ -12,7 +12,7 @@
 - For appends such as publishing a comment, send a stable submission ID and deduplicate on the server, so Retry cannot post twice. Keep the composer text until the server acknowledges it.
 - Never claim an action is published or durable before the server acknowledges it. Confirm destructive or non-idempotent operations.
 - Test that the UI changes before the request completes, that a failure rolls back and Retry works, and that the next action isn't blocked. Prefer state-based checks of what the server ends up saving.
-- `useSaveFeedback` is being removed. Don't use it in new code.
+- A composer that must stay open until its save succeeds, such as editing a comment, keeps its text and sends through `backgroundWrite`; its `send` closes the composer after the server answers.
 
 # Dialog headers and keyboard help
 
