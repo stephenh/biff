@@ -35,8 +35,10 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
       element.scrollTo({ top: target, behavior: "instant" });
     } else {
       source = nextSource;
+      // A running animation picks up the new target on its next frame.
       if (frame !== undefined) return;
       position = element.scrollTop;
+      // Within half a pixel there is nothing visible to animate.
       if (Math.abs(target - position) < 0.5) return;
       velocity = 0;
       previousTime = performance.now();
@@ -50,25 +52,37 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
       to(center, false);
       return;
     }
+    // 10% each side of center makes the middle 20% band.
     const margin = element.clientHeight * 0.1;
     // Use the destination during motion, not today's lagging scroll position. Otherwise
     // key repeat can pull an in-flight destination backward as the viewport catches up.
     const resting = frame === undefined ? element.scrollTop : target;
+    // Clamp the resting scrollTop to within `margin` of the centering scrollTop. I.e.
+    // in an 800px viewport the margin is 80px. With a centering scrollTop of 1000,
+    // a rest at 950 stays put, and a rest at 900 scrolls to 920.
     to(Math.max(center - margin, Math.min(center + margin, resting)), true, "navigation");
   }
 
   /** Keep subpixel progress locally because scrollTop can round to whole pixels. */
   function step(time: number) {
+    // Seconds since the last frame. A stalled frame (a long task or a hidden tab)
+    // counts as at most 64ms, about four 60Hz frames, so the text never jumps.
     const elapsed = Math.min(64, time - previousTime) / 1000;
     previousTime = time;
     // Solve the spring analytically so 60Hz and 144Hz displays follow the same curve.
     // A 120ms time constant takes about 570ms to cover 95% of a stationary step.
+    // With ω = 1 / 0.12s, x0 = displacement and v0 = velocity, a critically damped
+    // spring moves as x(t) = (x0 + (v0 + ω·x0)·t)·e^(-ωt) and
+    // v(t) = (v0 - ω·(v0 + ω·x0)·t)·e^(-ωt). `rate` is v0 + ω·x0.
+    // For the 95% figure: (1 + ωt)·e^(-ωt) = 0.05 at ωt ≈ 4.74, and 4.74 × 120ms ≈ 570ms.
     const frequency = 1 / 0.12;
     const displacement = position - target;
     const rate = velocity + frequency * displacement;
     const decay = Math.exp(-frequency * elapsed);
     position = target + (displacement + rate * elapsed) * decay;
     velocity = (velocity - frequency * rate * elapsed) * decay;
+    // Positions are pixels and velocity is pixels per second. Within a quarter pixel
+    // and slower than 2px/s, any further motion is invisible, so snap to the target.
     const settled = Math.abs(target - position) < 0.25 && Math.abs(velocity) < 2;
     element.scrollTo({ top: settled ? target : position, behavior: "instant" });
     frame = settled ? undefined : requestAnimationFrame(step);
