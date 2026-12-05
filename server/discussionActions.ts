@@ -181,7 +181,7 @@ export function editOrDeleteMessage(
     if (message.author !== "user") throw new Error("You can only change your own comments.");
     if (message.published) {
       const { repo, number } = parsePrAlias(message.published.pr);
-      await github.changeComment(repo, number, message.published.id, "inline", body);
+      await github.editOrDeleteComment(repo, number, message.published.id, "inline", body);
     }
     editOrDeleteInDiscussion(discussion, thread, messageId, body);
   });

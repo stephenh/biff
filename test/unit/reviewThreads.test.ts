@@ -758,7 +758,7 @@ function patch(line: number): string {
 
 /** Import inline comments the way a conversation refresh does, then refresh their attachments. */
 async function importInline(storage: Storage, github: GitHub, inline: DiscussionComment[]) {
-  new PrActivity(storage.db).conversation(scope, { comments: [], inline, reviews: [] });
+  new PrActivity(storage.db).conversation(scope, { comments: [], inline, reviews: [] }, Date.now());
   await github.threadSync.refresh("example/project", "12");
 }
 

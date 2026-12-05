@@ -195,7 +195,7 @@ export const prCommentProcedures = {
     }),
 
   /** Edit or delete one of the reader's published comments, keeping linked local threads in step. */
-  changeComment: procedure
+  editOrDeleteComment: procedure
     .input(
       type({
         pr: PullRequestRef,
@@ -216,14 +216,14 @@ export const prCommentProcedures = {
       const storage = options.ctx.services.storage;
       if (input.kind === "inline") {
         await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
-          await github.changeComment(repo, number, input.id, "inline", value);
+          await github.editOrDeleteComment(repo, number, input.id, "inline", value);
           // editOrDeleteInDiscussion can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {
             const message = thread.messages.find((entry) => entry.published?.id === input.id);
             if (message) editOrDeleteInDiscussion(discussion, thread, message.id, value);
           }
         });
-      } else await github.changeComment(repo, number, input.id, input.kind, value);
+      } else await github.editOrDeleteComment(repo, number, input.id, input.kind, value);
       return { saved: true };
     }),
 

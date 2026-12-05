@@ -10,6 +10,7 @@ import { createCaller } from "../../server/trpc/router";
 import { testServices } from "./testServices";
 import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
 import type { ReviewThread } from "../../shared/discussion";
+import { editOrDeleteInDiscussion } from "../../server/discussionActions";
 
 describe("pullRequestReads", () => {
   let storage: Storage;
@@ -224,7 +225,7 @@ describe("pullRequestReads", () => {
     const task = reads.refresh("example/repo", "1");
     await started.promise;
     // And the user has successfully edited its canonical text
-    new PrActivity(storage.db).changeComment(scope, 1, "general", "Acknowledged edit");
+    new PrActivity(storage.db).editOrDeleteComment(scope, 1, "general", "Acknowledged edit");
     // When the older response arrives
     held.resolve(conversation());
     await task;
@@ -426,6 +427,66 @@ describe("pullRequestReads", () => {
       },
     ]);
   });
+
+  it("a held fetch cannot bring back a published message deleted through Biff", async () => {
+    // Given a local thread whose message a refresh linked to its GitHub comment
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(localThread());
+    });
+    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    await reads.refresh("example/repo", "1");
+    // And an older full fetch, which still has the comment, held in flight
+    const held = heldFetch();
+    const task = reads.refresh("example/repo", "1");
+    await held.started;
+    // And the reader deleted the message after GitHub acknowledged it
+    await updateDiscussion(storage, scope, (discussion) => {
+      editOrDeleteInDiscussion(discussion, discussion.threads[0], messageId);
+    });
+    // When the older response arrives
+    held.release(published(`Local note\n\n${marker}`));
+    await task;
+    // Then the message stays deleted
+    expect((await readDiscussion(storage, scope)).threads).toEqual([]);
+  });
+
+  it("a held fetch cannot mark a message published through Biff as deleted", async () => {
+    // Given a local thread
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(localThread());
+    });
+    // And a full fetch held in flight, from before the publish, without the comment
+    const held = heldFetch();
+    const task = reads.refresh("example/repo", "1");
+    await held.started;
+    // And Biff published the message as comment 4
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads[0].messages[0].published = {
+        pr: scope,
+        id: 4,
+        url: "https://github.com/comment/4",
+        publishedAt: "now",
+      };
+    });
+    // When the older response arrives
+    held.release(conversation());
+    await task;
+    // Then the published message is still live
+    expect((await readDiscussion(storage, scope)).threads[0]?.messages).toMatchObject([
+      { id: messageId, published: { id: 4 } },
+    ]);
+  });
+
+  /** Hold the next conversation fetch until `release`; `started` resolves once it begins. */
+  function heldFetch() {
+    const response = Promise.withResolvers<Conversation>();
+    const started = Promise.withResolvers<void>();
+    source.fetchConversation = () => {
+      started.resolve();
+      return response.promise;
+    };
+    return { started: started.promise, release: response.resolve };
+  }
 });
 
 const threadId = "11111111-1111-4111-8111-111111111111";

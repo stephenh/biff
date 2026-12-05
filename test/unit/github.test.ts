@@ -876,7 +876,7 @@ describe("github", () => {
     }, new Storage(":memory:"));
 
     // When the authenticated user tries editing it
-    const result = service.changeComment("example/project", "12", 1, "inline", "Replacement");
+    const result = service.editOrDeleteComment("example/project", "12", 1, "inline", "Replacement");
 
     // Then repository permissions cannot bypass authorship
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -892,7 +892,7 @@ describe("github", () => {
     }, new Storage(":memory:"));
 
     // When the authenticated user tries deleting it
-    const result = service.changeComment("example/project", "12", 1, "general");
+    const result = service.editOrDeleteComment("example/project", "12", 1, "general");
 
     // Then the API rejects the mutation
     await expect(result).rejects.toThrow("You can only change your own comments.");

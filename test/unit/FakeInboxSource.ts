@@ -67,7 +67,7 @@ export class FakeInboxSource implements InboxSource {
 
   /** The PR's current status and discussion. */
   async dashboardActivity(repo: string, number: string): Promise<ActivitySnapshot> {
-    return structuredClone(this.find(prAlias(repo, number)).activity);
+    return { ...structuredClone(this.find(prAlias(repo, number)).activity), startedAt: Date.now() };
   }
 
   /** Known PRs by alias; like GitHub, a missing PR fails the whole batch. */

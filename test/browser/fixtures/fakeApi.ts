@@ -158,7 +158,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       user: { login: "me" },
       html_url: "",
     }),
-    "pr.changeComment": () => ({ saved: true }),
+    "pr.editOrDeleteComment": () => ({ saved: true }),
     "pr.reanchorThread": (input) => ({
       path: input.path,
       line: input.line,

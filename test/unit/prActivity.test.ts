@@ -58,11 +58,15 @@ describe("PrActivity", () => {
 
   test("general comments share an unanchored conversation that progress updates preserve", async () => {
     // Given two top-level PR comments
-    activities.conversation(pr, {
-      comments: [comment(1, "First"), comment(2, "Second")],
-      inline: [],
-      reviews: [],
-    });
+    activities.conversation(
+      pr,
+      {
+        comments: [comment(1, "First"), comment(2, "Second")],
+        inline: [],
+        reviews: [],
+      },
+      Date.now(),
+    );
 
     // When an unrelated read acknowledgement saves the same review
     await markCommentsRead(storage, reviewIdFor(storage, pr), ["general:1"]);
@@ -84,8 +88,12 @@ describe("PrActivity", () => {
     activities.comment(pr, comment(1, "Before"), "issue_comment");
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_messages").get()!;
 
-    // When GitHub returns edited text
-    activities.conversation(pr, { comments: [comment(1, "After")], inline: [], reviews: [] });
+    // When GitHub returns edited text to an import that starts after that receipt
+    activities.conversation(
+      pr,
+      { comments: [comment(1, "After")], inline: [], reviews: [] },
+      Date.now() + 1,
+    );
 
     // Then the original local message identity survives
     expect(storage.db.query("SELECT id,body FROM review_messages").all()).toEqual([
@@ -125,7 +133,7 @@ describe("PrActivity", () => {
     activities.save(pr, { ...status, events: conversationActivity(conversation), conversation });
 
     // When a complete successful remote fetch reports no comments
-    activities.conversation(pr, { comments: [], inline: [], reviews: [] });
+    activities.conversation(pr, { comments: [], inline: [], reviews: [] }, Date.now());
 
     // Then history remains but no longer contributes an unread event
     expect(activities.get(pr)?.events).toEqual([]);
@@ -172,7 +180,7 @@ describe("PrActivity", () => {
 
   test("a held full fetch cannot discard a newer acknowledged comment", () => {
     // Given a snapshot started before a comment was published
-    const discussionVersion = activities.version(pr);
+    const startedAt = Date.now();
     // And the newer publication has already been acknowledged
     activities.comment(pr, comment(1, "Just published"), "issue_comment");
 
@@ -181,7 +189,7 @@ describe("PrActivity", () => {
       ...status,
       events: [],
       conversation: { comments: [], inline: [], reviews: [] },
-      discussionVersion,
+      startedAt,
     });
 
     // Then the published comment remains active

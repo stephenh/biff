@@ -196,7 +196,12 @@ describe("followUps", () => {
         true,
       );
       // When a complete conversation contains only the second thread
-      await reconcileFollowUpThreads(storage, reviewIdFor(storage, "example/project/12"), [2]);
+      await reconcileFollowUpThreads(
+        storage,
+        reviewIdFor(storage, "example/project/12"),
+        [2],
+        Date.now(),
+      );
       // Then only the surviving thread stays flagged
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([
         { id: "github:2" },

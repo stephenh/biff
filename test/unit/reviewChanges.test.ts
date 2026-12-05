@@ -122,7 +122,8 @@ describe("reviewChanges", () => {
   }
 
   /** Retain GitHub's receipt so later complete discussion snapshots do not remove the submitted review. */
-  function publish(state = "APPROVED", head = current.pr.head.sha, version?: number) {
+  /** Record my review, then let the clock move on so the next refresh starts after Biff saved it. */
+  async function publish(state = "APPROVED", head = current.pr.head.sha, version?: number) {
     const review = {
       id: reviews.length + 1,
       user: { login: "me" },
@@ -135,6 +136,7 @@ describe("reviewChanges", () => {
     reviewRequested = false;
     reviews.push(review);
     inbox.recordReview(id, review, version === undefined ? undefined : { head, version });
+    await Bun.sleep(1);
   }
 
   test("first inventory is not new work", () => {
@@ -148,7 +150,7 @@ describe("reviewChanges", () => {
 
   test("new reviewable hunks return an approved PR to Todo", async () => {
     // Given my completed approval without checking every hunk
-    publish();
+    await publish();
 
     // When a later head changes reviewable code
     current = comparison(nextHead, "changed");
@@ -160,7 +162,7 @@ describe("reviewChanges", () => {
 
   test("an unchanged rebase does not return a reviewed PR to Todo", async () => {
     // Given a completed review
-    publish();
+    await publish();
 
     // When only the commit identity changes
     current = comparison(nextHead, "after");
@@ -172,7 +174,7 @@ describe("reviewChanges", () => {
 
   test("auto-reviewed file changes do not wake snooze", async () => {
     // Given a completed review and a snoozed PR
-    publish();
+    await publish();
     inbox.act(id, { action: "snooze" });
     const deadline = inbox.list("requested").prs[0].personal.snoozeUntil;
 
@@ -190,7 +192,7 @@ describe("reviewChanges", () => {
 
   test("new reviewable changes unsnooze the PR", async () => {
     // Given a reviewed PR snoozed for one day
-    publish();
+    await publish();
     inbox.act(id, { action: "snooze" });
 
     // When reviewable code changes
@@ -203,7 +205,7 @@ describe("reviewChanges", () => {
 
   test("manual archive still hides new code", async () => {
     // Given a reviewed PR explicitly archived
-    publish();
+    await publish();
     await inbox.save(id, { action: "archive" });
 
     // When the PR changes
@@ -216,7 +218,7 @@ describe("reviewChanges", () => {
 
   test("code changes after requested changes get their own attention", async () => {
     // Given my review requesting changes
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
 
     // When the author changes code without re-requesting me
     current = comparison(nextHead, "changed");
@@ -231,7 +233,7 @@ describe("reviewChanges", () => {
 
   test("code changes after a comment-only review also become work", async () => {
     // Given a completed comment-only review
-    publish("COMMENTED");
+    await publish("COMMENTED");
 
     // When the author updates code
     current = comparison(nextHead, "changed");
@@ -253,12 +255,12 @@ describe("reviewChanges", () => {
 
   test("a comment-only review clears existing new-change attention", async () => {
     // Given new reviewable changes after my approval
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
 
     // When GitHub acknowledges my comment-only review on this version
-    publish("COMMENTED");
+    await publish("COMMENTED");
 
     // Then the pending new-code work is complete
     expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
@@ -266,7 +268,7 @@ describe("reviewChanges", () => {
 
   test("explicit acknowledgment clears only its displayed version", async () => {
     // Given pending changes on the current head
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const version = reviewChangesStatus(storage.db, id, "me").newChangesVersion!;
@@ -280,7 +282,7 @@ describe("reviewChanges", () => {
 
   test("another push defeats an older explicit acknowledgment", async () => {
     // Given pending changes whose acknowledgment was prepared
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const version = reviewChangesStatus(storage.db, id, "me").newChangesVersion!;
@@ -300,13 +302,13 @@ describe("reviewChanges", () => {
 
   test("a review receipt in flight cannot clear a later comparison", async () => {
     // Given a review submitted against the first head and version
-    publish();
+    await publish();
     // And new code reconciled before GitHub's response arrives
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
 
     // When the older review succeeds
-    publish("COMMENTED", firstHead, 0);
+    await publish("COMMENTED", firstHead, 0);
 
     // Then the newer work is still pending
     expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
@@ -314,7 +316,7 @@ describe("reviewChanges", () => {
 
   test("replaying the same review receipt never acknowledges a later push", async () => {
     // Given my acknowledged review followed by new code
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
 
@@ -327,7 +329,7 @@ describe("reviewChanges", () => {
 
   test("checking all hunks does not implicitly acknowledge the PR", async () => {
     // Given pending reviewable changes
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const review = findReview(storage.db, id)!;
@@ -361,7 +363,7 @@ describe("reviewChanges", () => {
 
   test("new changes on a completed PR do not become Todo", async () => {
     // Given a completed review
-    publish();
+    await publish();
 
     // When the final closed comparison differs
     current = {
@@ -376,7 +378,7 @@ describe("reviewChanges", () => {
 
   test("repeated unchanged refreshes do not undo a later snooze", async () => {
     // Given new changes that I explicitly snoozed after discovery
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     inbox.act(id, { action: "snooze" });
@@ -391,7 +393,7 @@ describe("reviewChanges", () => {
 
   test("implicit empty reviews from standalone inline comments do not clear attention", async () => {
     // Given pending reviewable code after approval
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // And GitHub's implicit review for a standalone inline comment
@@ -413,7 +415,7 @@ describe("reviewChanges", () => {
 
   test("an explicit inline-only review can clear attention", async () => {
     // Given pending changes after my approval
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const review = {
@@ -436,7 +438,7 @@ describe("reviewChanges", () => {
 
   test("incomplete comparisons preserve the previous inventory and snooze", async () => {
     // Given a snoozed reviewed PR
-    publish();
+    await publish();
     inbox.act(id, { action: "snooze" });
     const deadline = inbox.list("requested").prs[0].personal.snoozeUntil;
 
@@ -453,7 +455,7 @@ describe("reviewChanges", () => {
 
   test("a historical hunk becoming present again is new work without a new row", async () => {
     // Given two previously seen comparisons, with the newer one acknowledged
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     await acknowledgeReviewChanges(storage, id, "me", { head: nextHead, version: 1 });
@@ -468,7 +470,7 @@ describe("reviewChanges", () => {
 
   test("a held API review submission cannot acknowledge a newer base comparison", async () => {
     // Given pending changes and an explicit review held at GitHub
-    publish();
+    await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     const held = Promise.withResolvers<void>();
@@ -512,10 +514,10 @@ describe("reviewChanges", () => {
     expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
-  test("a Comment review enters Waiting with the review's submission time", () => {
+  test("a Comment review enters Waiting with the review's submission time", async () => {
     // Given an open PR on its current comparison
     // When I submit a Comment review
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // Then the author handoff uses the existing latest-review timestamp
     expect(inbox.list("requested").prs[0]).toMatchObject({
       waitingOnAuthor: true,
@@ -523,35 +525,35 @@ describe("reviewChanges", () => {
     });
   });
 
-  test("a Request changes review enters the Waiting filter", () => {
+  test("a Request changes review enters the Waiting filter", async () => {
     // Given an open PR on its current comparison
     // When I request changes
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // Then it is available as work waiting on the author
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
-  test("Waiting alone is not Todo", () => {
+  test("Waiting alone is not Todo", async () => {
     // Given my review has handed the PR back to the author
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // When the queue checks my remaining work
     const item = inbox.list("requested").prs[0];
     // Then a handoff does not itself need my attention
     expect(inboxMatches(item, "todo")).toEqual(false);
   });
 
-  test("a later approval ends Waiting", () => {
+  test("a later approval ends Waiting", async () => {
     // Given a PR waiting on the author
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // When I approve the PR
-    publish("APPROVED");
+    await publish("APPROVED");
     // Then the previous handoff is complete
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("an unchanged rebase retains Waiting", async () => {
     // Given a PR waiting after my Comment review
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // When its SHA changes without reviewable edits
     current = comparison(nextHead, "after");
     await inbox.refresh("requested");
@@ -561,7 +563,7 @@ describe("reviewChanges", () => {
 
   test("new reviewable changes end Waiting", async () => {
     // Given a PR waiting after I requested changes
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // When the author changes reviewable code
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
@@ -571,7 +573,7 @@ describe("reviewChanges", () => {
 
   test("a re-review request ends Waiting without a push", async () => {
     // Given a PR waiting after my review
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // When the author requests my review again on the same head
     reviewRequested = true;
     await inbox.refresh("requested");
@@ -581,7 +583,7 @@ describe("reviewChanges", () => {
 
   test("removing a re-review request cannot resurrect the old handoff", async () => {
     // Given a waiting cycle already ended by a re-review request
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // And the fresh request has been observed
     reviewRequested = true;
     await inbox.refresh("requested");
@@ -594,7 +596,7 @@ describe("reviewChanges", () => {
 
   test("acknowledging new changes and replaying a review cannot resurrect Waiting", async () => {
     // Given a waiting cycle ended by new reviewable code
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // And the author's update has been observed
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
@@ -608,24 +610,24 @@ describe("reviewChanges", () => {
 
   test("a fresh review of the updated version starts another waiting cycle", async () => {
     // Given a handoff ended by the author's changes
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // And the current comparison includes those changes
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // When I submit a Comment review covering that version
-    publish("COMMENTED", nextHead, 1);
+    await publish("COMMENTED", nextHead, 1);
     // Then the new review establishes a new handoff
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("a stale review receipt cannot establish Waiting over newer changes", async () => {
     // Given new code after my original review
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // And a newer comparison is already known
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // When a held Comment review of the old version succeeds
-    publish("COMMENTED", firstHead, 0);
+    await publish("COMMENTED", firstHead, 0);
     // Then the newer work cannot be handed back to the author unseen
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
@@ -679,9 +681,9 @@ describe("reviewChanges", () => {
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
-  test("unsnoozing restores Waiting without discarding the handoff", () => {
+  test("unsnoozing restores Waiting without discarding the handoff", async () => {
     // Given a PR waiting on the author
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // When I snooze and later unsnooze it
     inbox.act(id, { action: "snooze" });
     inbox.act(id, { action: "unsnooze" });
@@ -691,7 +693,7 @@ describe("reviewChanges", () => {
 
   test("manual Archive hides Waiting", async () => {
     // Given a PR waiting on the author
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // When I archive it
     await inbox.save(id, { action: "archive" });
     // Then Waiting respects the same manual override as Todo
@@ -700,7 +702,7 @@ describe("reviewChanges", () => {
 
   test("closing and reopening a PR cannot resurrect its old waiting cycle", async () => {
     // Given a PR waiting on the author
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // And GitHub confirms the PR closed
     current = { ...current, pr: { ...current.pr, state: "closed" } };
     await inbox.refresh("requested");
@@ -713,7 +715,7 @@ describe("reviewChanges", () => {
 
   test("a held review of an older base version cannot re-enter Waiting at the same head", async () => {
     // Given my initial handoff and a later author update
-    publish("COMMENTED");
+    await publish("COMMENTED");
     // And the next head has been reconciled
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
@@ -724,16 +726,16 @@ describe("reviewChanges", () => {
     };
     await inbox.refresh("requested");
     // When the held review of the previous comparison succeeds
-    publish("COMMENTED", nextHead, 1);
+    await publish("COMMENTED", nextHead, 1);
     // Then matching head identity alone cannot establish a handoff
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("deleting the handoff review ends Waiting even if an older review remains", async () => {
     // Given two submitted reviews with the latest establishing Waiting
-    publish("APPROVED");
+    await publish("APPROVED");
     // And I then hand the PR back to the author
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // When GitHub removes that latest review and later returns the old receipt
     const deleted = reviews.pop()!;
     await inbox.refresh("requested");
@@ -745,7 +747,7 @@ describe("reviewChanges", () => {
 
   test("dismissal ends the existing review's Waiting cycle", async () => {
     // Given a PR waiting after I requested changes
-    publish("CHANGES_REQUESTED");
+    await publish("CHANGES_REQUESTED");
     // When that same review is dismissed on GitHub
     reviews[0].state = "DISMISSED";
     await inbox.refresh("requested");
@@ -758,7 +760,7 @@ describe("reviewChanges", () => {
     const [hunk] = await identifyHunks(parseInput(current.patch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
     // And my completed review of the first head
-    publish();
+    await publish();
     // And a push that changes reviewable code
     current = comparison(nextHead, "changed");
     // And an inbox refresh that skips classification, as thread sync does while the review job owns it
@@ -779,7 +781,7 @@ describe("reviewChanges", () => {
 
   test("flagging a hunk on a reviewed PR is not new work", async () => {
     // Given my completed review of the current head's classified comparison
-    publish();
+    await publish();
     // And a follow-up flag on that head's hunk
     const [hunk] = await identifyHunks(parseInput(current.patch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);

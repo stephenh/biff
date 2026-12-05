@@ -34,6 +34,7 @@ export function migrate(
     { version: 40, apply: exactCommitLinks },
     { version: 41, apply: threadAttachmentHeads },
     { version: 42, apply: hunkAnchors },
+    { version: 43, apply: biffChangeStamps },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -462,4 +463,17 @@ function hunkAnchors(db: Database): void {
       row.id,
     );
   }
+}
+
+/**
+ * Stamp the PR rows Biff writes itself, so a GitHub import that started earlier leaves them alone.
+ *
+ * `biff_changed_at_ms` is when Biff last recorded its own review, published, edited, deleted or linked a
+ * message, or resolved or reopened a thread. An import that started at or before that time skips the
+ * row. Existing rows start unstamped, which every import may overwrite, as before.
+ */
+function biffChangeStamps(db: Database): void {
+  db.exec(`ALTER TABLE pr_reviews ADD COLUMN biff_changed_at_ms INTEGER;
+    ALTER TABLE review_messages ADD COLUMN biff_changed_at_ms INTEGER;
+    ALTER TABLE review_threads ADD COLUMN biff_changed_at_ms INTEGER;`);
 }

@@ -19,6 +19,12 @@ export interface ActivitySnapshot extends PullTimeline {
   conversation?: Conversation;
   reuseDiscussion?: boolean;
   discussionVersion?: number;
+  /**
+   * When the fetch started reading GitHub, in epoch ms; rows Biff changed since then are newer.
+   *
+   * Only `conversation` and `events` use it. Without it, they import as of the save.
+   */
+  startedAt?: number;
 }
 interface StatusRow {
   head_sha: string | null;
@@ -216,13 +222,13 @@ export class PrActivity {
     };
   }
 
-  /** Acknowledged remote resolution also updates cached readers and invalidates older full fetches. */
+  /** Save a resolution GitHub acknowledged, stamped so an import that started earlier keeps it. */
   resolution(pr: string, thread: NonNullable<DiscussionComment["reviewThread"]>): void {
     this.db
       .query(
-        "UPDATE review_threads SET resolved=?,github_thread=? WHERE id IN (SELECT thread_id FROM review_messages WHERE github_pr=?) AND json_extract(github_thread,'$.id')=?",
+        "UPDATE review_threads SET resolved=?,github_thread=?,biff_changed_at_ms=? WHERE id IN (SELECT thread_id FROM review_messages WHERE github_pr=?) AND json_extract(github_thread,'$.id')=?",
       )
-      .run(Number(thread.resolved), JSON.stringify(thread), pr, thread.id);
+      .run(Number(thread.resolved), JSON.stringify(thread), Date.now(), pr, thread.id);
     this.markDiscussionChanged(pr);
   }
 
@@ -296,8 +302,14 @@ export class PrActivity {
     };
   }
 
-  /** Replace a complete activity snapshot atomically, retaining stable message and review IDs. */
-  save(pr: string, snapshot: ActivitySnapshot) {
+  /**
+   * Replace a complete activity snapshot atomically, retaining stable message and review IDs.
+   *
+   * Returns whether the saved discussion is complete. A conversation import is incomplete when it
+   * skipped a row Biff changed after the import started. Reused or metadata-only events are
+   * incomplete when the discussion version moved during the fetch.
+   */
+  save(pr: string, snapshot: ActivitySnapshot): boolean {
     return this.db.transaction(() => {
       const fresh =
         snapshot.discussionVersion === undefined || snapshot.discussionVersion === this.version(pr);
@@ -328,40 +340,66 @@ export class PrActivity {
         if (!approvers.has(row.login.toLowerCase()))
           this.db.query("DELETE FROM pr_approvers WHERE id=?").run(row.id);
       }
-      if (fresh && snapshot.conversation) this.conversation(pr, snapshot.conversation);
-      else if (fresh && !snapshot.reuseDiscussion) this.events(pr, snapshot.events);
+      // A conversation import guards Biff's own rows with their stamps, whatever the version.
+      let complete = fresh;
+      const startedAt = snapshot.startedAt ?? Date.now();
+      if (snapshot.conversation) complete = this.conversation(pr, snapshot.conversation, startedAt);
+      else if (fresh && !snapshot.reuseDiscussion) this.events(pr, snapshot.events, startedAt);
       this.markDiscussionChanged(pr);
-      return fresh;
+      return complete;
     })();
   }
 
-  /** Import full comment text and review decisions after all remote pages were read successfully. */
-  conversation(pr: string, conversation: Conversation) {
-    this.db.transaction(() => {
-      for (const comment of conversation.comments) this.comment(pr, comment, "issue_comment");
-      for (const comment of conversation.inline) this.comment(pr, comment, "inline_comment");
-      for (const review of conversation.reviews) this.review(pr, review);
-      this.markMissing(
-        pr,
-        new Set([
-          ...conversation.comments.map((comment) => `general:${comment.id}`),
-          ...conversation.inline.map((comment) => `inline:${comment.id}`),
-          ...conversation.reviews.map((review) => `review:${review.id}`),
-        ]),
-      );
+  /**
+   * Import full comment text and review decisions after all remote pages were read successfully.
+   *
+   * `startedAt` is when the import began reading GitHub. A row Biff changed at or after that time is
+   * newer than what GitHub sent, so the import neither overwrites it nor marks it deleted. Returns
+   * whether it imported every row; callers don't treat a partial import as up to date with GitHub.
+   */
+  conversation(pr: string, conversation: Conversation, startedAt: number): boolean {
+    return this.db.transaction(() => {
+      // Each import below runs; `skipped` only remembers whether any of them left a row alone.
+      let skipped = false;
+      for (const comment of conversation.comments)
+        if (!this.importComment(pr, comment, "issue_comment", startedAt)) skipped = true;
+      for (const comment of conversation.inline)
+        if (!this.importComment(pr, comment, "inline_comment", startedAt)) skipped = true;
+      for (const review of conversation.reviews)
+        if (!this.importReview(pr, review, startedAt)) skipped = true;
+      const keys = new Set([
+        ...conversation.comments.map((comment) => `general:${comment.id}`),
+        ...conversation.inline.map((comment) => `inline:${comment.id}`),
+        ...conversation.reviews.map((review) => `review:${review.id}`),
+      ]);
+      if (!this.markMissing(pr, keys, startedAt)) skipped = true;
       this.markDiscussionChanged(pr);
       this.db.query("UPDATE prs SET conversation_refreshed_at_ms=? WHERE id=?").run(Date.now(), pr);
+      return !skipped;
     })();
   }
 
-  /** Save an acknowledged review without treating the receipt as a complete remote snapshot. */
-  review(pr: string, review: DiscussionComment) {
+  /** Record a review Biff submitted, stamped so an import that started earlier keeps it. */
+  review(pr: string, review: DiscussionComment): void {
+    this.writeReview(pr, review, Date.now());
+  }
+
+  /** Import one review from GitHub, unless Biff recorded it after `startedAt`; returns whether it did. */
+  private importReview(pr: string, review: DiscussionComment, startedAt: number): boolean {
+    if (this.reviewChangedSince(pr, review.id, startedAt)) return false;
+    this.writeReview(pr, review, null);
+    return true;
+  }
+
+  /** Upsert a review; `stamp` is Biff's change time, or null to keep the row's stamp. */
+  private writeReview(pr: string, review: DiscussionComment, stamp: number | null): void {
     // Transport receipt markers are not human feedback and must not make an empty review unread.
     const body = withoutPublicationMarker(review.body ?? "");
     this.db
-      .query(`INSERT INTO pr_reviews (pr_id,github_id,login,state,body,has_body,submitted_at,commit_sha,url)
-      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(pr_id,github_id) DO UPDATE SET login=excluded.login,state=excluded.state,body=excluded.body,
-      has_body=excluded.has_body,submitted_at=excluded.submitted_at,commit_sha=excluded.commit_sha,url=excluded.url,remote_deleted_at=NULL`)
+      .query(`INSERT INTO pr_reviews (pr_id,github_id,login,state,body,has_body,submitted_at,commit_sha,url,biff_changed_at_ms)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(pr_id,github_id) DO UPDATE SET login=excluded.login,state=excluded.state,body=excluded.body,
+      has_body=excluded.has_body,submitted_at=excluded.submitted_at,commit_sha=excluded.commit_sha,url=excluded.url,remote_deleted_at=NULL,
+      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,pr_reviews.biff_changed_at_ms)`)
       .run(
         pr,
         review.id,
@@ -372,8 +410,19 @@ export class PrActivity {
         review.submitted_at ?? null,
         review.commit_id ?? null,
         review.html_url,
+        stamp,
       );
     this.markDiscussionChanged(pr);
+  }
+
+  /** Whether Biff recorded this review at or after `startedAt`. */
+  private reviewChangedSince(pr: string, githubId: number, startedAt: number): boolean {
+    const row = this.db
+      .query<{ biff_changed_at_ms: number | null }, [string, number]>(
+        "SELECT biff_changed_at_ms FROM pr_reviews WHERE pr_id=? AND github_id=?",
+      )
+      .get(pr, githubId);
+    return (row?.biff_changed_at_ms ?? -1) >= startedAt;
   }
 
   /**
@@ -381,7 +430,7 @@ export class PrActivity {
    *
    * Known messages may be newer than the old inbox cache; retain their author and publication date.
    */
-  private events(pr: string, events: PullEvent[]) {
+  private events(pr: string, events: PullEvent[], startedAt: number) {
     for (const event of events) {
       const id = Number(event.key.slice(event.key.indexOf(":") + 1));
       if (event.kind === "review") {
@@ -428,7 +477,7 @@ export class PrActivity {
           );
       }
     }
-    this.markMissing(pr, new Set(events.map((event) => event.key)));
+    this.markMissing(pr, new Set(events.map((event) => event.key)), startedAt);
   }
 
   /**
@@ -474,19 +523,60 @@ export class PrActivity {
   }
 
   /**
-   * Fill canonical comment rows without changing their local publication identities.
+   * Save GitHub's receipt for a comment Biff just published, stamped so an older import keeps it.
    *
-   * An inline comment that Biff published becomes its local message rather than a second copy; see
-   * `claimPublication`. `publishedFrom` names that message when the caller just published it.
-   * A new inline root also gets its GitHub coordinates as an anchor, which Biff needs to show and
-   * follow the thread in the diff.
+   * `publishedFrom` names the local message the comment was published from.
    */
   comment(
     pr: string,
     comment: DiscussionComment,
     kind: "issue_comment" | "inline_comment",
     publishedFrom?: string,
-  ) {
+  ): void {
+    this.writeComment(pr, comment, kind, publishedFrom, Date.now());
+  }
+
+  /**
+   * Import one comment from GitHub, unless Biff changed it after `startedAt`; returns whether it did.
+   *
+   * Biff's change is newer when it published, edited or deleted the message, or resolved its thread.
+   */
+  private importComment(
+    pr: string,
+    comment: DiscussionComment,
+    kind: "issue_comment" | "inline_comment",
+    startedAt: number,
+  ): boolean {
+    const stamp = this.db.query<
+      { message: number | null; thread: number | null },
+      [string, string, number]
+    >(`SELECT m.biff_changed_at_ms AS message,t.biff_changed_at_ms AS thread
+      FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.github_pr=? AND m.github_kind=? AND m.github_id=?`);
+    const message = stamp.get(pr, kind, comment.id);
+    // Every comment of an inline thread carries the thread's resolution, so a new reply checks
+    // its root's thread. I.e. a reply 7 to root 5 looks up the thread holding comment 5.
+    const root = comment.in_reply_to_id ? stamp.get(pr, kind, comment.in_reply_to_id) : message;
+    if ((message?.message ?? -1) >= startedAt || (root?.thread ?? -1) >= startedAt) return false;
+    this.writeComment(pr, comment, kind, undefined, null);
+    return true;
+  }
+
+  /**
+   * Fill canonical comment rows without changing their local publication identities.
+   *
+   * An inline comment that Biff published becomes its local message rather than a second copy; see
+   * `claimPublication`. `publishedFrom` names that message when the caller just published it.
+   * A new inline root also gets its GitHub coordinates as an anchor, which Biff needs to show and
+   * follow the thread in the diff. `stamp` is Biff's change time, or null to keep the row's stamp.
+   */
+  private writeComment(
+    pr: string,
+    comment: DiscussionComment,
+    kind: "issue_comment" | "inline_comment",
+    publishedFrom: string | undefined,
+    stamp: number | null,
+  ): void {
     if (kind === "inline_comment") this.claimPublication(pr, comment, publishedFrom);
     const thread = this.thread(
       pr,
@@ -499,10 +589,11 @@ export class PrActivity {
     // A new message goes after the thread's existing ones. I.e. a GitHub reply to a local thread
     // whose messages have sequences 1 and 2 gets 3. Updates keep their sequence.
     this.db
-      .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,body_known)
-      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,1) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
+      .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,body_known,biff_changed_at_ms)
+      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,1,?) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
       thread_id=excluded.thread_id,login=excluded.login,body=CASE WHEN review_messages.author='agent' AND substr(excluded.body,1,12)='**Agent:**\n\n' THEN substr(excluded.body,13) ELSE excluded.body END,
-      github_url=excluded.github_url,published_at=excluded.published_at,body_known=1,remote_deleted_at=NULL`)
+      github_url=excluded.github_url,published_at=excluded.published_at,body_known=1,remote_deleted_at=NULL,
+      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`)
       .run(
         crypto.randomUUID(),
         thread,
@@ -515,6 +606,7 @@ export class PrActivity {
         comment.id,
         comment.html_url,
         comment.created_at ?? "",
+        stamp,
       );
 
     // A thread that Biff started, or that a follow-up flag created, already has an anchor; keep it.
@@ -619,48 +711,62 @@ export class PrActivity {
     this.markDiscussionChanged(pr);
   }
 
-  /** Reflect an acknowledged remote edit or deletion without waiting for another full fetch. */
-  changeComment(pr: string, id: number, kind: "inline" | "general", body?: string) {
+  /**
+   * Reflect an acknowledged remote edit or deletion without waiting for another full fetch.
+   *
+   * A deleted message stays as a stamped tombstone, so an import that started earlier cannot bring it back.
+   */
+  editOrDeleteComment(pr: string, id: number, kind: "inline" | "general", body?: string) {
     const githubKind = kind === "inline" ? "inline_comment" : "issue_comment";
     if (body === undefined)
       this.db
         .query(
-          "UPDATE review_messages SET remote_deleted_at=? WHERE github_pr=? AND github_kind=? AND github_id=?",
+          "UPDATE review_messages SET remote_deleted_at=?,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
         )
-        .run(new Date().toISOString(), pr, githubKind, id);
+        .run(new Date().toISOString(), Date.now(), pr, githubKind, id);
     else
       this.db
         .query(
-          "UPDATE review_messages SET body=?,body_known=1 WHERE github_pr=? AND github_kind=? AND github_id=?",
+          "UPDATE review_messages SET body=?,body_known=1,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
         )
-        .run(body, pr, githubKind, id);
+        .run(body, Date.now(), pr, githubKind, id);
     this.markDiscussionChanged(pr);
   }
 
-  /** Only complete snapshots may mark remote comments absent; local drafts and history remain stored. */
-  private markMissing(pr: string, keys: Set<string>) {
+  /**
+   * Mark remote comments and reviews that a complete import didn't return as deleted.
+   *
+   * Local drafts and history remain stored. A row Biff changed at or after `startedAt` stays, since
+   * GitHub may have accepted it after the import read that page. Returns whether it skipped none.
+   */
+  private markMissing(pr: string, keys: Set<string>, startedAt: number): boolean {
     const at = new Date().toISOString();
+    let complete = true;
     for (const message of this.db
-      .query<{ id: string; github_kind: string; github_id: number }, [string]>(
-        "SELECT id,github_kind,github_id FROM review_messages WHERE github_pr=? AND github_id IS NOT NULL AND remote_deleted_at IS NULL",
+      .query<
+        { id: string; github_kind: string; github_id: number; biff_changed_at_ms: number | null },
+        [string]
+      >(
+        "SELECT id,github_kind,github_id,biff_changed_at_ms FROM review_messages WHERE github_pr=? AND github_id IS NOT NULL AND remote_deleted_at IS NULL",
       )
       .all(pr)) {
-      if (
-        !keys.has(
-          `${message.github_kind === "issue_comment" ? "general" : "inline"}:${message.github_id}`,
-        )
-      )
+      const key = `${message.github_kind === "issue_comment" ? "general" : "inline"}:${message.github_id}`;
+      if (keys.has(key)) continue;
+      if ((message.biff_changed_at_ms ?? -1) >= startedAt) complete = false;
+      else
         this.db
           .query("UPDATE review_messages SET remote_deleted_at=? WHERE id=?")
           .run(at, message.id);
     }
     for (const review of this.db
-      .query<{ id: number; github_id: number }, [string]>(
-        "SELECT id,github_id FROM pr_reviews WHERE pr_id=? AND remote_deleted_at IS NULL",
+      .query<{ id: number; github_id: number; biff_changed_at_ms: number | null }, [string]>(
+        "SELECT id,github_id,biff_changed_at_ms FROM pr_reviews WHERE pr_id=? AND remote_deleted_at IS NULL",
       )
       .all(pr)) {
-      if (!keys.has(`review:${review.github_id}`))
-        this.db.query("UPDATE pr_reviews SET remote_deleted_at=? WHERE id=?").run(at, review.id);
+      if (keys.has(`review:${review.github_id}`)) continue;
+      if ((review.biff_changed_at_ms ?? -1) >= startedAt) complete = false;
+      else this.db.query("UPDATE pr_reviews SET remote_deleted_at=? WHERE id=?").run(at, review.id);
     }
+    return complete;
   }
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox } from "../../server/inbox";
+import { PrActivity } from "../../server/prActivity";
 import { Storage } from "../../server/storage";
 import { inboxMatches, type PullTimeline } from "../../shared/inbox";
 import type { PullRequestSummary } from "../../shared/types";
@@ -1653,5 +1654,33 @@ describe("Inbox", () => {
     await inbox.refresh("authored", false, false);
     // Then later cycles advance to the remaining history rather than revisiting the first batch
     expect(batches.map((batch) => batch.length)).toEqual([25, 6]);
+  });
+
+  test("a held conversation fetch that misses Biff's own comment leaves the PR's cache key empty", async () => {
+    // Given a conversation fetch held in flight, which started before Biff's comment
+    const response = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    source.dashboardActivity = async () => {
+      const startedAt = Date.now();
+      started.resolve();
+      await response.promise;
+      const conversation = { comments: [], inline: [], reviews: [] };
+      return { ...structuredClone(activity), conversation, startedAt };
+    };
+    const refresh = inbox.refresh("requested");
+    await started.promise;
+    // And Biff published a general comment GitHub acknowledged
+    new PrActivity(storage.db).comment(
+      id,
+      { id: 7, body: "Thanks", user: { login: "me" }, html_url: "https://github.com/c/7" },
+      "issue_comment",
+    );
+    // When the older conversation arrives
+    response.resolve();
+    await refresh;
+    // Then the next refresh reads the whole conversation again
+    expect(storage.db.query("SELECT activity_updated FROM prs WHERE id=?").get(id)).toEqual({
+      activity_updated: null,
+    });
   });
 });
