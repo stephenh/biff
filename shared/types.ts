@@ -30,7 +30,6 @@ export interface GitWorkingTree {
   >;
 }
 export interface LocalReview {
-  reconciliation?: boolean;
   snapshotId?: string;
   workspace: WorkingCopy;
   revisions: Revision[];

@@ -148,34 +148,6 @@ describe("reviewReconciliation", () => {
       files: { "new.ts": "ready" },
     });
   });
-
-  test("local reviews expose the same comparison and file status contract", async () => {
-    // Given a prepared local comparison in an existing workspace
-    const review = "d".repeat(64);
-    const localScope = `jj/workspace/${review}`;
-    storage.db
-      .query("INSERT INTO workspaces (id,name,path) VALUES (?,?,?)")
-      .run("workspace", "Fixture", "/fixture");
-    startReviewReconciliation(
-      storage,
-      localScope,
-      { head, base },
-      ["file.ts"],
-      async (reporter) => {
-        reporter.sharedReady();
-      },
-    );
-    await settleReviewReconciliations(storage);
-    const api = createApi(testServices(storage));
-
-    // When the shared viewer polls through the workspace route
-    const status = await apiClient(api, "http://localhost").review.reconciliation.query({
-      review: { workspace: "workspace", id: review },
-    });
-
-    // Then its payload has the same shape as a ready GitHub comparison
-    expect(status).toEqual({ head, base, state: "ready", files: { "file.ts": "ready" } });
-  });
 });
 
 /** Bound readiness waits so a broken worker fails the test rather than hanging cleanup. */

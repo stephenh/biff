@@ -7,6 +7,7 @@ import {
   ReviewStore,
 } from "../../server/reviewStore";
 import { hunkApprovals } from "../../server/logicalHunks";
+import { reviewReconciliation } from "../../server/reviewReconciliation";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../server/api";
@@ -649,5 +650,13 @@ describe("reviewIdentity", () => {
     expect((await caller().review.identity({ review: pullRequest })).id).toBe(
       snapshot.identity!.id,
     );
+  });
+
+  test("opening a local review starts no background reconciliation", async () => {
+    // Given a bookmark with a local review
+    // When the reader opens it
+    const snapshot = await local();
+    // Then the server has no job for the viewer to poll
+    expect(reviewReconciliation(storage, `jj/${id}/${snapshot.progressScope}`)).toBeUndefined();
   });
 });
