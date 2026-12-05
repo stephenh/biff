@@ -22,7 +22,7 @@ describe("prStackProgress", () => {
   };
 
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     github = new GitHub(async (args) => {
       // Any additional GitHub request would make these cached counts needlessly expensive.
       if (args[2] !== "repos/Example/Project/pulls?state=open&per_page=100")

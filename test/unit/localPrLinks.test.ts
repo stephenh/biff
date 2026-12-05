@@ -36,7 +36,7 @@ describe("localPrLinks", () => {
     await jj("config", "set", "--repo", 'revset-aliases."trunk()"', "main");
     await jj("new");
     await writeFile(`${directory}/file.ts`, "after();\n");
-    storage = new Storage();
+    storage = new Storage(":memory:");
     workspaces = new Workspaces(storage);
     const workspace = await workspaces.add(directory);
     const loaded = await workspaces.bookmarkReview(workspace.id);

@@ -6,9 +6,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
 import { GitHubViewedSync } from "../../server/githubViewedSync";
 import { identifyChanges } from "../../shared/changeProgress";
-import { ReviewStore, type ReviewId } from "../../server/reviewStore";
+import { type ReviewId } from "../../server/reviewStore";
 import { parseInput } from "../../src/patches";
 import type { FileViewedState, GitHubReview } from "../../shared/types";
+import { seedReview } from "./seedReview";
 
 describe("viewedFiles", () => {
   let directory: string;
@@ -40,7 +41,7 @@ describe("viewedFiles", () => {
     directory = await mkdtemp("/tmp/opencode/biff-viewed-files-");
     remote = "VIEWED";
     storage = new Storage(`${directory}/state.sqlite`);
-    new ReviewStore(storage.db).save({ id, pr: scope, closed: false, commits: [], changes: [] });
+    seedReview(storage.db, { id, pr: scope, closed: false, commits: [], changes: [] });
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(scope, id);
     storage.db.query("UPDATE reviews SET viewed_sync_head='head' WHERE id=?").run(id);
     storage.db

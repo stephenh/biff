@@ -36,7 +36,8 @@ export function recordActiveTime(
 }
 
 /** Validate untrusted segments before they reach SQLite. */
-export function parseActiveTimeSegments(value: unknown, now = Date.now()): ActiveTimeSegment[] {
+export function parseActiveTimeSegments(value: unknown): ActiveTimeSegment[] {
+  const now = Date.now();
   if (!Array.isArray(value) || value.length > maxSegments)
     throw new Error("Invalid active time segments");
   return value.map((entry: unknown) => {

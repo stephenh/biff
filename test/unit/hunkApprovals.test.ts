@@ -45,7 +45,7 @@ describe("hunkApprovals", () => {
 
   test("marking a file stores only its units and clearing a hunk makes it incomplete", async () => {
     // Given a two-hunk file marked reviewed as a batch
-    storage = new Storage();
+    storage = new Storage(":memory:");
     const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n"));
     await updateHunkApprovals(
       storage,
@@ -73,7 +73,7 @@ describe("hunkApprovals", () => {
 
   test("a failed batch rolls back earlier changes in the same transaction", async () => {
     // Given an unreviewed two-hunk file
-    storage = new Storage();
+    storage = new Storage(":memory:");
     const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-before\n+after\n"));
     // And a database that rejects the second hunk
     storage.db.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON logical_hunks
@@ -124,7 +124,7 @@ describe("hunkApprovals", () => {
 
   test("clearing one duplicate leaves the other occurrence approved", async () => {
     // Given two approved occurrences of the same edit
-    storage = new Storage();
+    storage = new Storage(":memory:");
     const blocks = await identifyChanges(parseInput(patch + "@@ -20 +20 @@\n-old\n+new\n"));
     await updateHunkApprovals(
       storage,

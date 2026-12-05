@@ -18,7 +18,7 @@ import { testServices } from "./testServices";
 describe("commentActivity", () => {
   it("persists bot receipts alongside existing human receipts", async () => {
     // Given a saved human receipt and newly loaded bot comments
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     await commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["general:9"]);
 
     try {
@@ -40,7 +40,7 @@ describe("commentActivity", () => {
 
   it("uses persisted receipts to exclude bots while keeping human feedback unread", async () => {
     // Given bot bookkeeping alongside human feedback on the reader's PR
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     const events = conversationActivity(discussion());
 
     try {
@@ -60,7 +60,7 @@ describe("commentActivity", () => {
   });
   it("loading a conversation makes bot receipts available through the read API", async () => {
     // Given the PR procedures over in-memory SQLite and a stubbed GitHub discussion
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "author" });
       if (args[2] === "graphql") {

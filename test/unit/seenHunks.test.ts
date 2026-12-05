@@ -26,7 +26,7 @@ describe("seenHunks", () => {
   const comparison = { head: "a".repeat(40), base: "b".repeat(40) };
   const next = { ...comparison, head: "c".repeat(40) };
   beforeEach(() => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     findOrCreateReview(storage.db, scope);
   });
   afterEach(async () => {

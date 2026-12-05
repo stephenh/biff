@@ -64,7 +64,7 @@ describe("prStack", () => {
       )
         throw new Error("Expected paginated open PRs");
       return JSON.stringify([[pull(10, "main", "first")], [pull(20, "first", "second")]]);
-    }, new Storage());
+    }, new Storage(":memory:"));
     // When the bottom PR's stack is loaded
     const result = await github.stack("example/project", "10");
     // Then the later page contributes to the total

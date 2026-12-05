@@ -22,7 +22,7 @@ describe("hunkHistory", () => {
   const head = "a".repeat(40);
   const base = "c".repeat(40);
   beforeEach(async () => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     new PrActivity(storage.db).summary({
       number: 1,
       title: "History",

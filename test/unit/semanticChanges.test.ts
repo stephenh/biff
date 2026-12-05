@@ -199,7 +199,7 @@ describe("semanticChanges", () => {
 
   test("server reconciliation retains a flagged semantic block", async () => {
     // Given a flag created from the browser's semantic partition
-    const storage = new Storage();
+    const storage = new Storage(":memory:");
     try {
       const patch = addition("function first() {}\n\nfunction second() {}\n");
       const [, second] = await identifyChanges(parseInput(patch));

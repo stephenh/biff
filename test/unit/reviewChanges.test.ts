@@ -28,7 +28,7 @@ describe("reviewChanges", () => {
   const nextHead = "b".repeat(40);
 
   beforeEach(async () => {
-    storage = new Storage();
+    storage = new Storage(":memory:");
     reviews = [];
     reviewRequested = false;
     current = comparison(firstHead, "after");

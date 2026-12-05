@@ -23,7 +23,7 @@ describe("activeTime", () => {
   let caller: ReturnType<typeof createCaller>;
 
   beforeEach(() => {
-    storage = new BiffStorage();
+    storage = new BiffStorage(":memory:");
     services = testServices(storage);
     api = createApi(services);
     // Procedures validate input exactly as over HTTP; the outbox tests below still go through fetch.
