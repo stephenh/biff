@@ -106,7 +106,7 @@ test.describe("Navigation shortcuts", () => {
   test("g m switches back to My PRs with a PR focused", async () => {
     // Given the requested PR queue
     await mockPullRequests(page, api);
-    await page.goto("/prs?view=requested");
+    await page.goto("/needs-review");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
     // When the reader uses the go-to sequence

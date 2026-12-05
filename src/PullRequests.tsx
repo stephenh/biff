@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Redirect, useLocation, useSearch } from "wouter";
-import type { InboxAction, InboxFilter, InboxPR } from "../shared/inbox";
+import { Link, useLocation } from "wouter";
+import type { InboxAction, InboxPR } from "../shared/inbox";
 import { useInbox } from "./useInbox";
 import { UnreadThreadBadge } from "./UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
@@ -23,21 +23,6 @@ import { useInboxRows } from "./useInboxRows";
  */
 export function PullRequests() {
   const [location] = useLocation();
-  const params = new URLSearchParams(useSearch());
-  // Older links chose Needs Review and Dependabot with a view parameter on /prs.
-  const legacyView = location === "/prs" ? params.get("view") : null;
-  if (legacyView === "requested" || legacyView === "dependabot") {
-    const filter = params.get("filter") as InboxFilter;
-    return (
-      <Redirect
-        to={inboxLink(
-          "/needs-review",
-          inboxFilters.includes(filter) ? filter : "todo",
-          legacyView === "dependabot" ? "dependabot" : "",
-        )}
-      />
-    );
-  }
   return <InboxView key={location} />;
 }
 

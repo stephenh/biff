@@ -192,7 +192,7 @@ test.describe("Personal PR inbox", () => {
 
   test("Enter in the filter focuses the first matching PR", async () => {
     // Given a review queue filtered to the second PR
-    await page.goto("/prs?view=requested");
+    await page.goto("/needs-review");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.getByLabel("Filter PRs").fill("Second");
 
@@ -205,7 +205,7 @@ test.describe("Personal PR inbox", () => {
 
   test("j continues row navigation after Enter in the filter", async () => {
     // Given a filtered review queue
-    await page.goto("/prs?view=requested");
+    await page.goto("/needs-review");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.getByLabel("Filter PRs").fill("PR");
 
@@ -219,7 +219,7 @@ test.describe("Personal PR inbox", () => {
 
   test("Enter keeps focus in the filter when no PRs match", async () => {
     // Given a review queue with no filter matches
-    await page.goto("/prs?view=requested");
+    await page.goto("/needs-review");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.getByLabel("Filter PRs").fill("No matching PR");
 
