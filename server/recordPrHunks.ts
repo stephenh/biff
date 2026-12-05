@@ -72,7 +72,7 @@ async function classifyPrHunks(
   const blocks = await identifyChanges(files);
   const metadata = await identifyMetadata(files, head);
   const texts = captureHunkTexts(files, blocks, metadata);
-  const { repo, number } = parsePrAlias(pr);
+  const { repo } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
   let cursor = 0;
 
@@ -105,15 +105,7 @@ async function classifyPrHunks(
       const file = files[index];
       reporter?.running(file.name);
       const contents = importSourceMayHelp(file)
-        ? await github.contents(
-            repo,
-            number,
-            head,
-            base,
-            file.name,
-            file.prevName ?? file.name,
-            false,
-          )
+        ? await github.contents(repo, head, base, file.name, file.prevName ?? file.name, false)
         : undefined;
       groupsByFile[index] = findImportGroups(file, contents);
       reporter?.ready(file.name);

@@ -12,6 +12,7 @@ import { commentReadSnapshot } from "./reviewStore";
 import { findReview } from "./reviewStore";
 import type { Storage } from "./storage";
 import { prAlias } from "../shared/reviewAlias";
+import { withoutPublicationMarker } from "./github";
 
 export interface ActivitySnapshot extends PullActivity {
   conversation?: Conversation;
@@ -349,7 +350,8 @@ export class PrActivity {
 
   /** Save an acknowledged review without treating the receipt as a complete remote snapshot. */
   review(pr: string, review: DiscussionComment) {
-    const body = cleanBody(review.body ?? "");
+    // Transport receipt markers are not human feedback and must not make an empty review unread.
+    const body = withoutPublicationMarker(review.body ?? "");
     this.db
       .query(`INSERT INTO pr_reviews (pr_id,github_id,login,state,body,has_body,submitted_at,commit_sha,url)
       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(pr_id,github_id) DO UPDATE SET login=excluded.login,state=excluded.state,body=excluded.body,
@@ -478,7 +480,7 @@ export class PrActivity {
       kind === "issue_comment" ? "general" : "inline",
       comment.id,
     );
-    const body = cleanBody(comment.body ?? "");
+    const body = withoutPublicationMarker(comment.body ?? "");
     this.db
       .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,body_known)
       VALUES (?,?,'user',?,?,?,0,?,?,?,?,?,1) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
@@ -579,9 +581,4 @@ export class PrActivity {
         this.db.query("UPDATE pr_reviews SET remote_deleted_at=? WHERE id=?").run(at, review.id);
     }
   }
-}
-
-/** Transport receipt markers are not human feedback and must not make an empty review unread. */
-function cleanBody(body: string): string {
-  return body.replace(/\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/, "");
 }

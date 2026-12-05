@@ -82,15 +82,7 @@ export const reviewFileProcedures = {
       const github = options.ctx.services.github;
       return symbols.read(
         symbolSource(alias, query, (file) =>
-          github.contents(
-            review.repo,
-            String(review.number),
-            query.head,
-            base,
-            file.path,
-            file.oldPath,
-            query.single,
-          ),
+          github.contents(review.repo, query.head, base, file.path, file.oldPath, query.single),
         ),
         query.retry,
       );

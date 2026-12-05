@@ -24,7 +24,6 @@ export const prFileProcedures = {
       const input = options.input;
       return options.ctx.services.github.contents(
         input.pr.repo,
-        String(input.pr.number),
         input.head,
         input.base,
         input.path,

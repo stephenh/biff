@@ -63,18 +63,15 @@ type CheckContext =
     }
   | { __typename: "StatusContext"; context: string; state: string; targetUrl: string | null };
 interface CheckPage {
-  data?: {
-    repository: {
-      pullRequest: {
-        commits: {
-          nodes: {
-            commit: { statusCheckRollup: { contexts: { nodes: (CheckContext | null)[] } } | null };
-          }[];
-        };
-      } | null;
+  repository: {
+    pullRequest: {
+      commits: {
+        nodes: {
+          commit: { statusCheckRollup: { contexts: { nodes: (CheckContext | null)[] } } | null };
+        }[];
+      };
     } | null;
-  };
-  errors?: { message: string }[];
+  } | null;
 }
 
 const statusFields = `reviewDecision
@@ -139,24 +136,20 @@ export class GitHub {
           ],
           `Discover ${view} PRs (page ${page + 1})`,
         ),
-      ) as {
-        data: {
-          search: {
-            nodes: DashboardPR[];
-            pageInfo?: { hasNextPage: boolean; endCursor: string | null };
-          };
+      ) as GraphqlResult<{
+        search: {
+          nodes: DashboardPR[];
+          pageInfo?: { hasNextPage: boolean; endCursor: string | null };
         };
-        errors?: { message: string }[];
-      };
-      if (result.errors?.length)
-        throw new Error(result.errors.map((error) => error.message).join("; "));
-      for (const pr of result.data.search.nodes.filter((pr) => Boolean(pr?.url))) {
+      }>;
+      const data = graphqlData(result)!;
+      for (const pr of data.search.nodes.filter((pr) => Boolean(pr?.url))) {
         results.set(
           prAlias(pr.repository.nameWithOwner, pr.number),
           this.rememberDashboardPR(pr, viewer),
         );
       }
-      const next = result.data.search.pageInfo;
+      const next = data.search.pageInfo;
       if (!next?.hasNextPage) break;
       if (!next.endCursor || next.endCursor === cursor)
         throw new Error(`Could not advance ${view} PR discovery`);
@@ -208,8 +201,8 @@ export class GitHub {
           ["gh", "api", "graphql", "-f", `query=query { ${fields.join("\n")} }`],
           `Refresh tracked PRs ${start + 1}–${start + batch.length}`,
         ),
-      ) as {
-        data: Record<
+      ) as GraphqlResult<
+        Record<
           string,
           {
             pullRequest: DashboardPR & {
@@ -218,13 +211,11 @@ export class GitHub {
               mergedAt: string | null;
             };
           } | null
-        >;
-        errors?: { message: string }[];
-      };
-      if (result.errors?.length)
-        throw new Error(result.errors.map((error) => error.message).join("; "));
+        >
+      >;
+      const data = graphqlData(result);
       for (const [index, id] of batch.entries()) {
-        const pr = result.data?.[`p${index}`]?.pullRequest;
+        const pr = data?.[`p${index}`]?.pullRequest;
         if (!pr || !["OPEN", "CLOSED", "MERGED"].includes(pr.state))
           throw new Error(`Could not refresh tracked PR ${id}`);
         results.push({
@@ -248,7 +239,6 @@ export class GitHub {
     number: string,
     previous?: PullActivity,
   ): Promise<ActivitySnapshot> {
-    pullEndpoint(repo, number);
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);
     const discussionVersion = activities.version(alias);
@@ -268,7 +258,7 @@ export class GitHub {
     if (!events) {
       const endpoint = pullEndpoint(repo, number);
       const [comments, inline, reviews] = await Promise.all([
-        this.pages<DiscussionComment>(`repos/${repo}/issues/${number}/comments`),
+        this.pages<DiscussionComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
         this.pages<DiscussionComment>(`${endpoint}/comments`),
         this.pages<DiscussionComment>(`${endpoint}/reviews`),
       ]);
@@ -303,7 +293,7 @@ export class GitHub {
     const raw = await this.read([
       "gh",
       "api",
-      `repos/${repo}/compare/${pr.base.sha}...${head}`,
+      `${repoEndpoint(repo)}/compare/${pr.base.sha}...${head}`,
       "-H",
       "Accept: application/vnd.github.diff",
     ]);
@@ -320,7 +310,6 @@ export class GitHub {
 
   /** Prefer the PR author within GitHub's repository-specific mention suggestions. */
   async mentionUsers(repo: string, number: string, search: string): Promise<MentionUser[]> {
-    pullEndpoint(repo, number);
     if (search.length > 100) throw new Error("Mention search is too long");
     // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
     const saved = this.storage.db
@@ -336,8 +325,6 @@ export class GitHub {
    * gh follows pageInfo using the endCursor variable, including PRs with over 100 files.
    */
   async viewedFiles(repo: string, number: string): Promise<ViewedFiles> {
-    pullEndpoint(repo, number);
-    const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
@@ -348,33 +335,15 @@ export class GitHub {
         }
       }
     }`;
-    const pages: {
-      data: {
-        repository: {
-          pullRequest: { files: { nodes: { path: string; viewerViewedState: FileViewedState }[] } };
-        };
+    const pages = await this.prGraphqlPages<{
+      repository: {
+        pullRequest: { files: { nodes: { path: string; viewerViewedState: FileViewedState }[] } };
       };
-    }[] = JSON.parse(
-      await this.read([
-        "gh",
-        "api",
-        "graphql",
-        "--paginate",
-        "--slurp",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `name=${name}`,
-        "-F",
-        `number=${number}`,
-      ]),
-    );
+    }>(repo, number, query);
     return {
       files: Object.fromEntries(
         pages.flatMap((page) =>
-          page.data.repository.pullRequest.files.nodes.map((file) => [
+          page.repository.pullRequest.files.nodes.map((file) => [
             file.path,
             file.viewerViewedState,
           ]),
@@ -425,8 +394,8 @@ export class GitHub {
       throw new Error("That commit is not in this PR. Refresh the commit list.");
     const diffEndpoint =
       commit === "all"
-        ? `repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`
-        : `repos/${repo}/commits/${commit}`;
+        ? `${repoEndpoint(repo)}/compare/${pr.base.sha}...${pr.head.sha}`
+        : `${repoEndpoint(repo)}/commits/${commit}`;
     const patch = await this.read([
       "gh",
       "api",
@@ -439,14 +408,13 @@ export class GitHub {
 
   /** Fetch immutable full-PR comparisons for hunk anchors without re-reading mutable metadata. */
   async patch(repo: string, base: string, head: string): Promise<string> {
-    pullEndpoint(repo, "1");
     if (!/^[a-f0-9]{40}$/.test(base) || !/^[a-f0-9]{40}$/.test(head))
       throw new Error("Invalid comparison");
     return hideWhitespace(
       await this.read([
         "gh",
         "api",
-        `repos/${repo}/compare/${base}...${head}`,
+        `${repoEndpoint(repo)}/compare/${base}...${head}`,
         "-H",
         "Accept: application/vnd.github.diff",
       ]),
@@ -455,8 +423,7 @@ export class GitHub {
 
   /** Load stack metadata separately so repository-wide lookup cannot delay the diff. */
   async stack(repo: string, number: string) {
-    pullEndpoint(repo, number);
-    const pulls = await this.pages<StackPullRequest>(`repos/${repo}/pulls?state=open`);
+    const pulls = await this.pages<StackPullRequest>(`${repoEndpoint(repo)}/pulls?state=open`);
     const stack = stackPosition(pulls, Number(number));
     if (!stack) return stack;
 
@@ -475,7 +442,6 @@ export class GitHub {
 
   /** Load live review and CI status independently so status failures cannot block the diff. */
   async status(repo: string, number: string): Promise<PullRequestStatus> {
-    pullEndpoint(repo, number);
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${statusFields} } }
@@ -496,13 +462,10 @@ export class GitHub {
         `number=${number}`,
       ]),
     ]);
-    const result = JSON.parse(raw) as {
-      data?: { repository: { pullRequest: StatusPR | null } | null };
-      errors?: { message: string }[];
-    };
-    if (result.errors?.length)
-      throw new Error(result.errors.map((error) => error.message).join("; "));
-    const pr = result.data?.repository?.pullRequest;
+    const result = JSON.parse(raw) as GraphqlResult<{
+      repository: { pullRequest: StatusPR | null } | null;
+    }>;
+    const pr = graphqlData(result)?.repository?.pullRequest;
     if (!pr) throw new Error("Could not load PR status");
     const status = reviewStatus(pr, viewer);
     return {
@@ -519,8 +482,6 @@ export class GitHub {
    * CI-detail query per PR to every queue refresh.
    */
   async failedChecks(repo: string, number: string): Promise<FailedCheck[]> {
-    pullEndpoint(repo, number);
-    const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
       repository(owner: $owner, name: $name) { pullRequest(number: $number) {
         commits(last: 1) { nodes { commit { statusCheckRollup {
@@ -534,28 +495,10 @@ export class GitHub {
         } } } }
       } }
     }`;
-    const pages = JSON.parse(
-      await this.read([
-        "gh",
-        "api",
-        "graphql",
-        "--paginate",
-        "--slurp",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `name=${name}`,
-        "-F",
-        `number=${number}`,
-      ]),
-    ) as CheckPage[];
+    const pages = await this.prGraphqlPages<CheckPage | undefined>(repo, number, query);
     const checks: FailedCheck[] = [];
     for (const page of pages) {
-      if (page.errors?.length)
-        throw new Error(page.errors.map((error) => error.message).join("; "));
-      const pr = page.data?.repository?.pullRequest;
+      const pr = page?.repository?.pullRequest;
       if (!pr) throw new Error("Could not load CI checks");
       for (const context of pr.commits.nodes.at(-1)?.commit.statusCheckRollup?.contexts.nodes ??
         []) {
@@ -572,7 +515,7 @@ export class GitHub {
       throw new Error("Invalid commit");
     return (
       await this.get<{ merge_base_commit: { sha: string } }>(
-        `repos/${repo}/compare/${base}...${head}`,
+        `${repoEndpoint(repo)}/compare/${base}...${head}`,
       )
     ).merge_base_commit.sha;
   }
@@ -580,14 +523,12 @@ export class GitHub {
   /** Load the exact old/new files behind an immutable PR or single-commit diff. */
   async contents(
     repo: string,
-    number: string,
     head: string,
     base: string,
     path: string,
     oldPath: string,
     single: boolean,
   ) {
-    pullEndpoint(repo, number);
     if (!/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
       throw new Error("Invalid commit");
     // Reconciliation and the browser request the same immutable source. Share both
@@ -615,11 +556,11 @@ export class GitHub {
     single: boolean,
   ) {
     const before = single
-      ? (await this.get<{ parents: { sha: string }[] }>(`repos/${repo}/commits/${head}`)).parents[0]
-          ?.sha
+      ? (await this.get<{ parents: { sha: string }[] }>(`${repoEndpoint(repo)}/commits/${head}`))
+          .parents[0]?.sha
       : (
           await this.get<{ merge_base_commit: { sha: string } }>(
-            `repos/${repo}/compare/${base}...${head}`,
+            `${repoEndpoint(repo)}/compare/${base}...${head}`,
           )
         ).merge_base_commit.sha;
     if (!before) throw new Error("No parent for this commit");
@@ -643,7 +584,7 @@ export class GitHub {
       return await this.read([
         "gh",
         "api",
-        `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`,
+        `${repoEndpoint(repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`,
         "-H",
         "Accept: application/vnd.github.raw",
       ]);
@@ -687,7 +628,7 @@ export class GitHub {
   async fetchConversation(repo: string, number: string): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
     const [comments, inline, reviews, threads, viewer] = await Promise.all([
-      this.pages<DiscussionComment>(`repos/${repo}/issues/${number}/comments`),
+      this.pages<DiscussionComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
       this.pages<DiscussionComment>(`${endpoint}/comments`),
       this.pages<DiscussionComment>(`${endpoint}/reviews`),
       this.reviewThreads(repo, number),
@@ -701,16 +642,7 @@ export class GitHub {
         );
         return {
           ...stripPublicationMarker(comment),
-          ...(thread
-            ? {
-                reviewThread: {
-                  id: thread.id,
-                  resolved: thread.isResolved,
-                  canResolve: thread.viewerCanResolve,
-                  canReopen: thread.viewerCanUnresolve,
-                },
-              }
-            : {}),
+          ...(thread ? { reviewThread: threadResolution(thread) } : {}),
         };
       }),
       reviews: reviews.map(stripPublicationMarker),
@@ -720,8 +652,6 @@ export class GitHub {
 
   /** REST comments have no resolution state; match GraphQL threads by their first comment ID. */
   async reviewThreads(repo: string, number: string): Promise<GitHubThread[]> {
-    pullEndpoint(repo, number);
-    const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
@@ -732,31 +662,10 @@ export class GitHub {
         }
       }
     }`;
-    const pages: {
-      data: { repository: { pullRequest: { reviewThreads: { nodes: GitHubThread[] } } } };
-      errors?: { message: string }[];
-    }[] = JSON.parse(
-      await this.read([
-        "gh",
-        "api",
-        "graphql",
-        "--paginate",
-        "--slurp",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `name=${name}`,
-        "-F",
-        `number=${number}`,
-      ]),
-    );
-    return pages.flatMap((page) => {
-      if (page.errors?.length)
-        throw new Error(page.errors.map((error) => error.message).join("; "));
-      return page.data.repository.pullRequest.reviewThreads.nodes;
-    });
+    const pages = await this.prGraphqlPages<{
+      repository: { pullRequest: { reviewThreads: { nodes: GitHubThread[] } } };
+    }>(repo, number, query);
+    return pages.flatMap((page) => page.repository.pullRequest.reviewThreads.nodes);
   }
 
   /** Resolve/reopen only a thread verified to belong to this PR. */
@@ -769,12 +678,7 @@ export class GitHub {
     const thread = (await this.reviewThreads(repo, number)).find((entry) => entry.id === id);
     if (!thread) throw new Error("Thread not found in this PR");
     if (thread.isResolved === resolved) {
-      const resolution = {
-        id,
-        resolved,
-        canResolve: thread.viewerCanResolve,
-        canReopen: thread.viewerCanUnresolve,
-      };
+      const resolution = threadResolution(thread);
       new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
       return resolution;
     }
@@ -784,18 +688,11 @@ export class GitHub {
     const query = `mutation($threadId: ID!) { ${action}(input: { threadId: $threadId }) { thread { id isResolved viewerCanResolve viewerCanUnresolve } } }`;
     const result = JSON.parse(
       await this.run(["gh", "api", "graphql", "-f", `query=${query}`, "-f", `threadId=${id}`]),
-    ) as { errors?: { message: string }[]; data?: Record<string, { thread: GitHubThread }> };
-    if (result.errors?.length)
-      throw new Error(result.errors.map((error) => error.message).join("; "));
-    const updated = result.data?.[action]?.thread;
+    ) as GraphqlResult<Record<string, { thread: GitHubThread }>>;
+    const updated = graphqlData(result)?.[action]?.thread;
     if (!updated)
       throw new Error("GitHub did not return the updated thread. Retry to confirm its state.");
-    const resolution = {
-      id: updated.id,
-      resolved: updated.isResolved,
-      canResolve: updated.viewerCanResolve,
-      canReopen: updated.viewerCanUnresolve,
-    };
+    const resolution = threadResolution(updated);
     new PrActivity(this.storage.db).resolution(prAlias(repo, number), resolution);
     return resolution;
   }
@@ -808,8 +705,6 @@ export class GitHub {
     requestId?: string,
   ): Promise<DiscussionComment> {
     if (requestId !== undefined) {
-      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
-        throw new Error("Invalid review submission ID");
       const key = `${prAlias(repo, number)}:${requestId}`;
       const existing = this.reviewWrites.get(key);
       if (existing) return existing;
@@ -828,8 +723,6 @@ export class GitHub {
     requestId: string,
     submission?: ReviewSubmission,
   ): Promise<DiscussionComment | undefined> {
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
-      throw new Error("Invalid review submission ID");
     const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
     return this.reviewReceipt(repo, number, requestId, submission);
@@ -845,7 +738,7 @@ export class GitHub {
     try {
       const receipt = await this.reviewReceipt(repo, number, requestId, submission);
       if (receipt) return receipt;
-      const marker = `<!-- biff:${requestId}:${requestId} -->`;
+      const marker = publicationMarker(requestId, requestId);
       return await this.writeReview(
         repo,
         number,
@@ -878,8 +771,7 @@ export class GitHub {
     submission?: ReviewSubmission,
   ): Promise<DiscussionComment | undefined> {
     const reviews = await this.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/reviews`);
-    const marker = `<!-- biff:${requestId}:${requestId} -->`;
-    const exact = reviews.find((review) => review.body?.trimEnd().endsWith(marker));
+    const exact = findByMarker(reviews, publicationMarker(requestId, requestId));
     if (exact || !submission?.comments.length || submission.comments.some((comment) => !comment.id))
       return exact;
     const comments = await this.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`);
@@ -887,7 +779,7 @@ export class GitHub {
       comments.find(
         (entry) =>
           !entry.in_reply_to_id &&
-          entry.body?.trimEnd().endsWith(`<!-- biff:${comment.id}:${comment.id} -->`) &&
+          hasMarker(entry, publicationMarker(comment.id!, comment.id!)) &&
           stripPublicationMarker(entry).body === comment.body,
       ),
     );
@@ -926,7 +818,7 @@ export class GitHub {
       line: comment.line,
       body:
         marked && comment.id
-          ? `${comment.body}\n\n<!-- biff:${comment.id}:${comment.id} -->`
+          ? `${comment.body}\n\n${publicationMarker(comment.id, comment.id)}`
           : comment.body,
     }));
     return this.write(`${endpoint}/reviews`, {
@@ -954,7 +846,7 @@ export class GitHub {
       (text) =>
         replyTo !== undefined
           ? this.write(`${endpoint}/comments/${replyTo}/replies`, { body: text })
-          : this.write(`repos/${repo}/issues/${number}/comments`, { body: text }),
+          : this.write(`${repoEndpoint(repo)}/issues/${number}/comments`, { body: text }),
     );
     // Inline receipts are attached to their existing local message by ThreadSync/the publisher.
     // Allocating a second message here would race that acknowledgement's GitHub-ID constraint.
@@ -1015,13 +907,11 @@ export class GitHub {
     number: string,
     requestId: string,
   ): Promise<DiscussionComment | undefined> {
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
-      throw new Error("Invalid comment submission ID");
     const pending = this.commentWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
-    const marker = `<!-- biff:${requestId}:${requestId} -->`;
-    return (await this.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`)).find(
-      (comment) => comment.body?.trimEnd().endsWith(marker),
+    return findByMarker(
+      await this.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`),
+      publicationMarker(requestId, requestId),
     );
   }
 
@@ -1040,21 +930,17 @@ export class GitHub {
     write: (body: string) => Promise<DiscussionComment>,
   ): Promise<DiscussionComment> {
     if (requestId === undefined) return write(body);
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
-      throw new Error("Invalid comment submission ID");
     const key = `${prAlias(repo, number)}:${requestId}`;
     const pending = this.commentWrites.get(key);
     if (pending) return pending;
 
-    const marker = `<!-- biff:${requestId}:${requestId} -->`;
+    const marker = publicationMarker(requestId, requestId);
     const endpoint =
       kind === "inline"
         ? `${pullEndpoint(repo, number)}/comments`
-        : `repos/${repo}/issues/${number}/comments`;
+        : `${repoEndpoint(repo)}/issues/${number}/comments`;
     const task = this.pages<DiscussionComment>(endpoint).then(
-      (comments) =>
-        comments.find((comment) => comment.body.trimEnd().endsWith(marker)) ??
-        write(`${body}\n\n${marker}`),
+      (comments) => findByMarker(comments, marker) ?? write(`${body}\n\n${marker}`),
     );
     this.commentWrites.set(key, task);
     void task.catch(() => this.commentWrites.delete(key));
@@ -1072,7 +958,7 @@ export class GitHub {
     const pull = pullEndpoint(repo, number);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid comment ID");
     const comments = await this.pages<DiscussionComment>(
-      kind === "inline" ? `${pull}/comments` : `repos/${repo}/issues/${number}/comments`,
+      kind === "inline" ? `${pull}/comments` : `${repoEndpoint(repo)}/issues/${number}/comments`,
     );
     const comment = comments.find((entry) => entry.id === id);
     if (!comment) {
@@ -1085,11 +971,11 @@ export class GitHub {
     }
     if (comment.user.login.toLowerCase() !== (await this.viewerLogin()).toLowerCase())
       throw new Error("You can only change your own comments.");
-    const endpoint = `repos/${repo}/${kind === "inline" ? "pulls" : "issues"}/comments/${id}`;
+    const endpoint = `${repoEndpoint(repo)}/${kind === "inline" ? "pulls" : "issues"}/comments/${id}`;
     if (body === undefined) await this.run(["gh", "api", endpoint, "--method", "DELETE"]);
     else {
       // Preserve the receipt marker so interrupted publication can still recover this message.
-      const marker = comment.body.match(/\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/)?.[0] ?? "";
+      const marker = comment.body.match(publicationMarkerSuffix)?.[0] ?? "";
       await this.run(["gh", "api", endpoint, "--method", "PATCH", "--input", "-"], {
         input: JSON.stringify({ body: body + marker }),
       });
@@ -1153,6 +1039,33 @@ export class GitHub {
         throw error;
       });
     return this.viewer;
+  }
+
+  /**
+   * Run a query scoped to one PR, with every page that gh follows through `$endCursor`.
+   *
+   * Every page is checked for GraphQL errors, which GitHub reports with HTTP 200.
+   */
+  private async prGraphqlPages<T>(repo: string, number: string, query: string): Promise<T[]> {
+    const [owner, name] = repo.split("/");
+    const pages: GraphqlResult<T>[] = JSON.parse(
+      await this.read([
+        "gh",
+        "api",
+        "graphql",
+        "--paginate",
+        "--slurp",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        "-F",
+        `number=${number}`,
+      ]),
+    );
+    return pages.map((page) => graphqlData(page)!);
   }
 
   /**
@@ -1242,19 +1155,74 @@ interface GitHubThread {
   comments: { nodes: { databaseId: number }[] };
 }
 
+/** A GraphQL response. GitHub reports query errors here with HTTP 200, not as a failed request. */
+interface GraphqlResult<T> {
+  data?: T;
+  errors?: { message: string }[];
+}
+
+/** The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt. */
+const publicationMarkerSuffix = /\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/;
+
+/**
+ * The hidden receipt Biff appends to a published body, so a retry can find what GitHub already accepted.
+ *
+ * I.e. a local thread's reply is `<!-- biff:<thread ID>:<message ID> -->`; a review or immediate comment repeats its submission ID.
+ */
+export function publicationMarker(threadId: string, messageId: string): string {
+  return `<!-- biff:${threadId}:${messageId} -->`;
+}
+
+/** The comment or review whose body ends with `marker`, if GitHub already accepted it. */
+export function findByMarker(
+  comments: DiscussionComment[],
+  marker: string,
+): DiscussionComment | undefined {
+  return comments.find((comment) => hasMarker(comment, marker));
+}
+
+/** Whether a published body ends with `marker`; GitHub may add trailing whitespace. */
+function hasMarker(comment: DiscussionComment, marker: string): boolean {
+  return Boolean(comment.body?.trimEnd().endsWith(marker));
+}
+
 /** Hide publication receipts from discussion text while leaving GitHub's stored body intact for recovery. */
 function stripPublicationMarker(comment: DiscussionComment): DiscussionComment {
+  return { ...comment, body: withoutPublicationMarker(comment.body ?? "") };
+}
+
+/** A published body without its hidden receipt marker, as the reader wrote it. */
+export function withoutPublicationMarker(body: string): string {
+  return body.replace(publicationMarkerSuffix, "");
+}
+
+/** Return a GraphQL response's data, or throw the errors GitHub reported instead. */
+function graphqlData<T>(result: GraphqlResult<T>): T | undefined {
+  if (result.errors?.length)
+    throw new Error(result.errors.map((error) => error.message).join("; "));
+  return result.data;
+}
+
+/** A GitHub thread's resolution and what the viewer may change, as Biff stores it. */
+function threadResolution(thread: GitHubThread): NonNullable<DiscussionComment["reviewThread"]> {
   return {
-    ...comment,
-    body: (comment.body ?? "").replace(/\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/, ""),
+    id: thread.id,
+    resolved: thread.isResolved,
+    canResolve: thread.viewerCanResolve,
+    canReopen: thread.viewerCanUnresolve,
   };
 }
 
-/** Validate URL segments before they become gh endpoint arguments. */
+/** Validate a repository before it becomes part of a gh endpoint path, such as `repos/acme/app`. */
+function repoEndpoint(repo: string): string {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("Invalid GitHub repository or PR number.");
+  return `repos/${repo}`;
+}
+
+/** Validate a PR's repository and number before they become a gh endpoint path. */
 function pullEndpoint(repo: string, number: string): string {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[1-9]\d*$/.test(number))
-    throw new Error("Invalid GitHub repository or PR number.");
-  return `repos/${repo}/pulls/${number}`;
+  if (!/^[1-9]\d*$/.test(number)) throw new Error("Invalid GitHub repository or PR number.");
+  return `${repoEndpoint(repo)}/pulls/${number}`;
 }
 
 /** Transport failures do not say whether a write reached GitHub; HTTP validation errors are different. */

@@ -17,7 +17,7 @@ import type {
   ReviewLine,
 } from "../shared/types";
 import type { ReviewThread } from "../shared/discussion";
-import type { GitHub } from "./github";
+import { withoutPublicationMarker, type GitHub } from "./github";
 import type { Storage } from "./storage";
 import { recordPrHunks } from "./recordPrHunks";
 import { reviewReconciliation } from "./reviewReconciliation";
@@ -206,10 +206,7 @@ export class ThreadSync {
             root,
             ...comments.filter((entry) => entry.in_reply_to_id === root.id),
           ]) {
-            const publishedBody = comment.body.replace(
-              /\n\n<!-- biff:[a-f0-9-]+:[a-f0-9-]+ -->\s*$/,
-              "",
-            );
+            const publishedBody = withoutPublicationMarker(comment.body);
             let message = thread.messages.find(
               (entry) =>
                 entry.published?.id === comment.id ||
