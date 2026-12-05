@@ -1,7 +1,7 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
 import { Publication } from "../discussions/publication";
 import { ThreadSync } from "../discussions/threadSync";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import { Inbox } from "../inbox/inbox";
 import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
@@ -14,7 +14,7 @@ import { Workspaces } from "../workspaces/workspaces";
 /** What every procedure can use. `createServices` builds all of it. */
 export interface Services {
   storage: Storage;
-  github: GitHub;
+  github: GitHubClient;
   fileSources: FileSources;
   threadSync: ThreadSync;
   publication: Publication;
@@ -36,7 +36,7 @@ const drainTimeoutMs = 10_000;
  * different behavior. Nothing starts polling yet: the daemon calls `startServices` for that.
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
  */
-export function createServices(storage: Storage, github: GitHub, viewer: string): Services {
+export function createServices(storage: Storage, github: GitHubClient, viewer: string): Services {
   const fileSources = new FileSources(github);
   const threadSync = new ThreadSync(storage, github, fileSources);
   return {

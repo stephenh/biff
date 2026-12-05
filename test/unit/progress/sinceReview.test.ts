@@ -14,14 +14,14 @@ import {
 } from "../../../src/server/progress/sinceReview";
 import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
-import type { GitHubReview } from "../../../src/shared/types";
+import { GhClient } from "../../../src/server/github/githubClient";
+import type { PullRequestDiff } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 
 describe("sinceReview", () => {
   let storage: Storage;
-  let current: GitHubReview;
+  let current: PullRequestDiff;
   const scope = "example/repo/1";
   const firstHead = "a".repeat(40);
   const secondHead = "b".repeat(40);
@@ -206,7 +206,7 @@ describe("sinceReview", () => {
     // Given a submission held at GitHub
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
       if (args[2] !== "repos/example/repo/pulls/1/reviews")
         throw new Error(`Unexpected request: ${args.join(" ")}`);
@@ -249,7 +249,7 @@ describe("sinceReview", () => {
     await reconcile(secondHead, "replacement");
     const before = readSinceReview(storage.db, reviewIdFor(storage, scope), "me");
     // When GitHub rejects the next submission
-    const github = new GitHub(async () => {
+    const github = new GhClient(async () => {
       throw new Error("Submission rejected");
     });
     const api = createApi(testServices(storage, github, "me"));

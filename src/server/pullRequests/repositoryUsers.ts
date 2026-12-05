@@ -1,6 +1,6 @@
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/types";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import { queryPullRequestRow } from "./pullRequestStore";
 import { prAlias } from "../../shared/reviewAlias";
 import {
@@ -17,7 +17,7 @@ export class RepositoryUsers {
   private retryAfter = new Map<string, number>();
 
   constructor(
-    private github: Pick<GitHub, "mentionableUsers" | "pullRequest">,
+    private github: Pick<GitHubClient, "mentionableUsers" | "pullRequest">,
     private storage: Storage,
     private now: () => number = Date.now,
   ) {}

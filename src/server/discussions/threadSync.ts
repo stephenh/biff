@@ -16,12 +16,12 @@ import type {
   CommentAttachment,
   DiscussionComment,
   DraftComment,
-  GitHubReview,
+  PullRequestDiff,
   ReviewDraft,
   ReviewLine,
 } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
 import { recordPrHunks } from "../progress/recordPrHunks";
@@ -35,7 +35,7 @@ export class ThreadSync {
 
   constructor(
     private storage: Storage,
-    private github: Pick<GitHub, "pullRequest" | "patch">,
+    private github: Pick<GitHubClient, "pullRequest" | "patch">,
     private sources: Pick<FileSources, "contents">,
   ) {}
 
@@ -108,7 +108,7 @@ export class ThreadSync {
   refresh(
     repo: string,
     number: string,
-    review?: GitHubReview,
+    review?: PullRequestDiff,
     known?: { head: string; base: string },
   ): Promise<void> {
     const alias = prAlias(repo, number);
@@ -199,7 +199,7 @@ export class ThreadSync {
     repo: string,
     number: string,
     draft: ReviewDraft,
-    current: GitHubReview,
+    current: PullRequestDiff,
   ): Promise<DraftComment[]> {
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
     const hunks = await this.hunks(repo, current.pr.base.sha, current.pr.head.sha, current.patch);
@@ -228,7 +228,7 @@ export class ThreadSync {
   private async sync(
     repo: string,
     number: string,
-    supplied?: GitHubReview,
+    supplied?: PullRequestDiff,
     attempt = 0,
     known?: { head: string; base: string },
   ): Promise<void> {

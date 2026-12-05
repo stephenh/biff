@@ -4,7 +4,7 @@ import {
   stackPosition,
   type StackPullRequest,
 } from "../../../src/server/pullRequests/prStack";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
 
 describe("prStack", () => {
@@ -61,7 +61,7 @@ describe("prStack", () => {
 
   test("repository pagination includes later stack members", async () => {
     // Given stack members on different GitHub response pages
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (
         args[2] !== "repos/example/project/pulls?state=open&per_page=100" ||
         !args.includes("--paginate")

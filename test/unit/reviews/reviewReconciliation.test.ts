@@ -1,8 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
 import {
   reviewReconciliation,
   settleReviewReconciliations,
@@ -14,9 +14,8 @@ import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
-import type { GitHubReview } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
-import { offlineGitHub } from "../../support/testServices";
 import { testServices } from "../../support/testServices";
 
 describe("reviewReconciliation", () => {
@@ -37,8 +36,8 @@ describe("reviewReconciliation", () => {
     // Given a PR with two source-dependent import edits and a slow second file
     const review = fixture(head, base);
     const release = Promise.withResolvers<void>();
-    const github = new GitHub(offlineGitHub);
-    github.review = async () => review;
+    const github = new FakeGitHub();
+    github.pullRequestDiff = async () => review;
     github.pullRequest = async () => review.pr;
     github.setFileViewed = async () => {};
     github.contents = async (_repo, _head, _base, path) => {
@@ -159,7 +158,7 @@ async function until(ready: () => boolean) {
 }
 
 /** Include both import and business changes so early user approvals exercise finalization. */
-function fixture(head: string, base: string): GitHubReview {
+function fixture(head: string, base: string): PullRequestDiff {
   return {
     commit: "all",
     commits: [],

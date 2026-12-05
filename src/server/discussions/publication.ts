@@ -1,6 +1,11 @@
 import type { DiscussionComment, ReviewSubmission } from "../../shared/types";
 import type { Storage } from "../database/storage";
-import type { CommentKind, GitHub, InlineDraft, ThreadResolution } from "../github/github";
+import type {
+  CommentKind,
+  GitHubClient,
+  InlineDraft,
+  ThreadResolution,
+} from "../github/githubClient";
 import { isConnectionError } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
 import { findOrCreateReview } from "../reviews/reviews";
@@ -20,7 +25,7 @@ export class Publication {
   constructor(
     private storage: Storage,
     private github: Pick<
-      GitHub,
+      GitHubClient,
       | "postComment"
       | "postInlineComment"
       | "findPublishedComment"
@@ -45,7 +50,7 @@ export class Publication {
       number,
       replyTo === undefined ? "general" : "inline",
       requestId,
-      () => this.github.postComment(repo, number, body, replyTo, requestId),
+      () => this.github.postComment(repo, number, body, { replyTo, requestId }),
     );
     // An inline reply's receipt goes on its existing local message, which ThreadSync or the thread
     // publisher saves. Saving a second message here would race that save for the unique GitHub ID.

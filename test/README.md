@@ -4,7 +4,7 @@ Tests are grouped by what is real in them. Put a new test in the first directory
 
 | Directory  | Runner                              | What is real                                                                                              | What is faked                                |
 | ---------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `unit/`    | `bun test` (`bun run test:unit`)    | Server procedures and domain code, SQLite, jj and Git repositories, `src/client/` and `src/shared/` logic | GitHub (`gh` is stubbed per test)            |
+| `unit/`    | `bun test` (`bun run test:unit`)    | Server procedures and domain code, SQLite, jj and Git repositories, `src/client/` and `src/shared/` logic | GitHub (`FakeGitHub`)                        |
 | `browser/` | Playwright (`bun run test:browser`) | The UI in Chromium, served by Vite                                                                        | The whole API: `browser/fixtures/fakeApi.ts` |
 | `e2e/`     | `bun test` (`bun run test:e2e`)     | The UI in Chromium, a Biff server, SQLite, jj repositories                                                | GitHub                                       |
 
@@ -13,7 +13,7 @@ Tests are grouped by what is real in them. Put a new test in the first directory
 Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/discussions/`. Shared code sits beside them:
 
 - `support/`: helpers for `bun test`, such as `testServices`, `MemoryStorage`, `apiClient` and the preload `setup.ts`
-- `fakes/`: stand-ins for GitHub, such as `offlineGitHub` and `FakeInboxSource`
+- `fakes/`: `FakeGitHub`, a stateful stand-in for GitHub
 - `fixtures/`: diffs and sources that unit tests and specs both read
 - `browser/fixtures/`: the fake API and other Playwright helpers
 
@@ -21,7 +21,11 @@ Inside `unit/` and `browser/`, a test lives in the folder of the feature whose b
 
 Most behavior belongs here, because it is fast and exact. Call procedures with `createCaller` from `src/server/trpc/router.ts`, and domain functions directly. Use `apiClient` only to cover the HTTP layer itself: routing, host and origin checks, validation messages.
 
-Build services with `testServices(storage, gh)` from `support/testServices.ts`. It wires every service the way `src/server/daemon/index.ts` does, with `gh` answered by your fake instead of GitHub; `offlineGitHub` fails any call. Close with `stopServices(services)` so background work finishes before the database closes. Opening a PR starts background reconciliation, as in production, so a `gh` fake must answer what reconciliation reads: the PR's `changed_files` and file contents.
+Build services with `testServices(storage, github)` from `support/testServices.ts`. It wires every service the way `src/server/daemon/index.ts` does, with GitHub answered by `github`, a `GitHubClient`. Close with `stopServices(services)` so background work finishes before the database closes.
+
+Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Seed a PR with `github.add(summary, activity, options)`. The default `testServices` client is an empty `FakeGitHub`, so any GitHub read fails. Opening a PR starts background reconciliation, as in production, so give the PR its `changedFiles` and `files`.
+
+Only `unit/github/` drives `GhClient` and `GhCommand` through a scripted `gh` command, to check the real client's arguments and parsing.
 
 `reviewIdFor(storage, alias)` in `support/reviewIds.ts` stands in for a procedure's review lookup, such as `reviewIdFor(storage, "example/project/12")`.
 

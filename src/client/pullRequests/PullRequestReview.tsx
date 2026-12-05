@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import type { FileDiffContentsLoader } from "@pierre/diffs";
-import type { GitHubReview, PullRequestStatus, StackPosition } from "../../shared/types";
+import type { PullRequestDiff, PullRequestStatus, StackPosition } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { useResource, resourceLabel } from "../resources/api";
@@ -47,7 +47,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const alias = reviewAlias(pr);
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
-  const resource = useResource<GitHubReview>({
+  const resource = useResource<PullRequestDiff>({
     key: `${alias}/review?commit=${encodeURIComponent(commit)}`,
     label: resourceLabel("Load review", pr),
     load: (signal) => trpc.pr.review.query({ pr, commit }, { signal }),
@@ -198,7 +198,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
  */
 function PullRequestContent(props: {
   pr: PullRequestRef;
-  review: GitHubReview;
+  review: PullRequestDiff;
   status?: PullRequestStatus;
   source: string;
   updateTarget: HTMLSpanElement | null;

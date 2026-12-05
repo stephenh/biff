@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";
@@ -8,7 +8,7 @@ import { testServices } from "../../support/testServices";
 describe("failedChecks", () => {
   test("failed check runs retain provider job links and omit passing or pending runs", async () => {
     // Given a head with failed, timed-out, passing, and pending jobs
-    const github = new GitHub(
+    const github = new GhClient(
       checksFixture([
         checksPage([
           {
@@ -57,7 +57,7 @@ describe("failedChecks", () => {
 
   test("legacy failures on later pages are included", async () => {
     // Given legacy commit statuses on multiple GitHub pages
-    const github = new GitHub(
+    const github = new GhClient(
       checksFixture([
         checksPage([
           {
@@ -96,7 +96,7 @@ describe("failedChecks", () => {
 
   test("a check without a provider URL links to its GitHub result", async () => {
     // Given a failed GitHub check without an external details URL
-    const github = new GitHub(
+    const github = new GhClient(
       checksFixture([
         checksPage([
           {
@@ -119,7 +119,7 @@ describe("failedChecks", () => {
 
   test("unsafe provider links fall back to the PR checks page", async () => {
     // Given an untrusted status URL supplied by an external provider
-    const github = new GitHub(
+    const github = new GhClient(
       checksFixture([
         checksPage([
           {
@@ -143,7 +143,7 @@ describe("failedChecks", () => {
 
   test("partial GitHub errors do not present an incomplete failure list", async () => {
     // Given a later page failed to load
-    const github = new GitHub(
+    const github = new GhClient(
       checksFixture([checksPage([]), { errors: [{ message: "Checks unavailable" }] }]),
     );
 
@@ -158,16 +158,18 @@ describe("failedChecks", () => {
     // Given only a CI lookup fixture
     const services = testServices(
       new Storage(":memory:"),
-      checksFixture([
-        checksPage([
-          {
-            __typename: "StatusContext",
-            context: "ci/tests",
-            state: "FAILURE",
-            targetUrl: "https://ci.example/tests",
-          },
+      new GhClient(
+        checksFixture([
+          checksPage([
+            {
+              __typename: "StatusContext",
+              context: "ci/tests",
+              state: "FAILURE",
+              targetUrl: "https://ci.example/tests",
+            },
+          ]),
         ]),
-      ]),
+      ),
     );
 
     // When the failure chooser opens

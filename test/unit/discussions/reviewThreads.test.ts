@@ -10,7 +10,7 @@ import { needsFollowUpDiff } from "../../../src/server/progress/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import type { DiscussionComment, ReviewDraft } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
@@ -41,7 +41,7 @@ interface Fixture {
 describe("reviewThreads", () => {
   let directory: string;
   let storage: Storage;
-  let github: GitHub;
+  let github: GhClient;
   let services: Services;
   let threadSync: ThreadSync;
   let state: Fixture;
@@ -59,7 +59,7 @@ describe("reviewThreads", () => {
       inline: [],
       reviews: [],
     };
-    github = new GitHub((args, options) => runFixture(state, args, options));
+    github = new GhClient((args, options) => runFixture(state, args, options));
     services = testServices(storage, github);
     threadSync = services.threadSync;
   });
@@ -228,7 +228,7 @@ describe("reviewThreads", () => {
     // Given a draft whose unchanged hunk has moved since composing
     const sent = await threadSync.saveDraft("example/project", "12", draft());
     state.head = second;
-    const current = await github.review("example/project", "12", "all");
+    const current = await github.pullRequestDiff("example/project", "12", "all");
 
     // When translating its hunk-relative comments for publication
     const translated = await threadSync.submission("example/project", "12", sent, current);
@@ -531,7 +531,7 @@ describe("reviewThreads", () => {
     );
 
     // When the full review is loaded and processed
-    const review = await github.review("example/project", "12", "all");
+    const review = await github.pullRequestDiff("example/project", "12", "all");
     await threadSync.refresh("example/project", "12", review);
 
     // Then both kinds of review unit are present and unapproved

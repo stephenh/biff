@@ -5,7 +5,7 @@ import type {
   PullRequestStatus,
   PullRequestSync,
 } from "../../shared/types";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
 import { announceConversation, saveConversation } from "./conversationImport";
@@ -50,7 +50,7 @@ export class PullRequestReads {
 
   constructor(
     private storage: Storage,
-    private github: Pick<GitHub, "viewerLogin" | "pullRequest" | "status" | "fetchConversation">,
+    private github: Pick<GitHubClient, "viewer" | "pullRequest" | "status" | "conversation">,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
@@ -62,7 +62,7 @@ export class PullRequestReads {
     resource: R,
     force = false,
   ): Promise<CachedRead<CachedPrReads[R]>> {
-    const viewer = await this.github.viewerLogin();
+    const viewer = await this.github.viewer();
     const alias = prAlias(repo, number);
     const row = queryPullRequestRow(this.storage.db, alias);
     const failure = this.failures.get(alias);
@@ -138,11 +138,11 @@ export class PullRequestReads {
     const alias = prAlias(repo, number);
     const db = this.storage.db;
     const startedAt = Date.now();
-    const viewer = await this.github.viewerLogin();
+    const viewer = await this.github.viewer();
     const [metadata, status, discussion] = await Promise.allSettled([
       this.github.pullRequest(repo, number),
       this.github.status(repo, number),
-      this.github.fetchConversation(repo, number),
+      this.github.conversation(repo, number),
     ]);
     const saved = await this.storage.serialize("review", async () => {
       const now = this.now();

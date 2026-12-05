@@ -14,16 +14,15 @@ import { inboxMatches, type PullRequestRead } from "../../../src/shared/inbox/in
 import type { Conversation, PullRequestSummary } from "../../../src/shared/types";
 import type { TrackedPullRequest } from "../../../src/shared/inbox/inbox";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { apiClient } from "../../support/apiClient";
-import { offlineGitHub } from "../../support/testServices";
 import { testServices } from "../../support/testServices";
 import {
-  FakeInboxSource,
+  FakeGitHub,
   type FakeActivity,
   type FakePullRequest,
   idleThreadSync,
-} from "../../fakes/FakeInboxSource";
+} from "../../fakes/FakeGitHub";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 
@@ -45,12 +44,12 @@ describe("Inbox", () => {
   let now: number;
   let row: PullRequestSummary;
   let activity: FakeActivity;
-  let source: FakeInboxSource;
+  let source: FakeGitHub;
   let onGitHub: FakePullRequest;
   const id = "example/repo/1";
 
   /** GitHub reports the PR merged at `closedAt`, and its queue searches no longer find it. */
-  function merged(closedAt: number): FakeInboxSource {
+  function merged(closedAt: number): FakeGitHub {
     onGitHub.state = "MERGED";
     onGitHub.closedAt = new Date(closedAt).toISOString();
     onGitHub.discoverable = false;
@@ -77,7 +76,7 @@ describe("Inbox", () => {
       events: [],
     };
     storage = new Storage(join(directory, "inbox.sqlite"));
-    source = new FakeInboxSource();
+    source = new FakeGitHub();
     // GitHub and the inbox share one clock, so a request after an archive is newer than it.
     source.now = () => now;
     onGitHub = source.add(row, activity);
@@ -96,9 +95,9 @@ describe("Inbox", () => {
     await storage.close();
     now += 180_000;
     const remote = Promise.withResolvers<PullRequestRead[]>();
-    const reads = await source.dashboard("authored");
+    const reads = await source.searchPullRequests("authored");
     storage = new Storage(join(directory, "inbox.sqlite"));
-    source.dashboard = () => remote.promise;
+    source.searchPullRequests = () => remote.promise;
     inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
 
     // When the dashboard opens while GitHub is still responding
@@ -249,7 +248,7 @@ describe("Inbox", () => {
     await inbox.drain();
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
-    source.dashboard = async () => {
+    source.searchPullRequests = async () => {
       throw new Error("offline");
     };
     inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
@@ -264,7 +263,7 @@ describe("Inbox", () => {
   test("the public API persists Archive without removing the GitHub snapshot", async () => {
     // Given a populated inbox served by the local API
     await inbox.refresh("authored");
-    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
+    const api = createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox });
 
     // When the browser archives the PR through its normal procedures
     await apiClient(api).inbox.triage.mutate({
@@ -470,7 +469,7 @@ describe("Inbox", () => {
     // Given an open PR that has never appeared in any saved queue
     onGitHub.discoverable = false;
     inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
-    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
+    const api = createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox });
 
     // When the URL box registers it before opening the review
     await apiClient(api).inbox.track.mutate({ pr: { repo: "example/repo", number: 1 } });
@@ -721,7 +720,7 @@ describe("Inbox", () => {
     // Given an old, read review whose latest discussion cannot be loaded
     await inbox.refresh("requested");
     row.updatedAt = "2026-10-19T00:00:00Z";
-    merged(now - 30 * day).fetchConversation = async () => {
+    merged(now - 30 * day).conversation = async () => {
       throw new Error("offline");
     };
     inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
@@ -775,7 +774,7 @@ describe("Inbox", () => {
       { key: "inline:1", thread: "inline:1", actor: "reviewer", at: "", kind: "reply" },
     ];
     await inbox.refresh("authored");
-    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
+    const api = createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox });
 
     // When the reader acknowledges its exact displayed message
     await apiClient(api).review.saveCommentReads.mutate({
@@ -958,9 +957,9 @@ describe("Inbox", () => {
     // And closure metadata arrives before a held discussion refresh
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    const conversation = await source.fetchConversation("example/repo", "1");
+    const conversation = await source.conversation("example/repo", "1");
     row.updatedAt = new Date(now).toISOString();
-    merged(now).fetchConversation = () => {
+    merged(now).conversation = () => {
       started.resolve();
       return held.promise;
     };
@@ -987,7 +986,7 @@ describe("Inbox", () => {
       await inbox.refresh("requested");
       const held = Promise.withResolvers<string>();
       const started = Promise.withResolvers<void>();
-      const github = new GitHub(async (args, options) => {
+      const github = new GhClient(async (args, options) => {
         if (args[2] === "repos/example/repo/pulls/1")
           return JSON.stringify({ head: { sha: activity.head } });
         if (args[2] === "repos/example/repo/pulls/1/reviews" && options?.input) {
@@ -1035,7 +1034,7 @@ describe("Inbox", () => {
   test("a failed review leaves the saved request intact", async () => {
     // Given a saved review request and a GitHub rejection
     await inbox.refresh("requested");
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "repos/example/repo/pulls/1")
         return JSON.stringify({ head: { sha: activity.head } });
       throw new Error("Review rejected");
@@ -1122,7 +1121,7 @@ describe("Inbox", () => {
       updatedAt: "2026-10-26T00:00:00Z",
     };
     onGitHub.summary = row;
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       throw new Error("offline");
     };
     inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
@@ -1226,7 +1225,7 @@ describe("Inbox", () => {
   test("the full-state save used by the UI clears my GitHub request before acknowledging Archive", async () => {
     // Given an outstanding request served through the normal inbox API
     await inbox.refresh("requested");
-    const api = createApi({ ...testServices(storage, offlineGitHub, "me"), inbox });
+    const api = createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox });
 
     // When the browser saves its optimistic archived state
     const receipt = await apiClient(api, "http://localhost").inbox.triage.mutate({
@@ -1323,8 +1322,8 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
     const held = Promise.withResolvers<PullRequestRead[]>();
     const started = Promise.withResolvers<void>();
-    const oldDiscovery = await source.dashboard("requested");
-    source.dashboard = () => {
+    const oldDiscovery = await source.searchPullRequests("requested");
+    source.searchPullRequests = () => {
       started.resolve();
       return held.promise;
     };
@@ -1540,8 +1539,8 @@ describe("Inbox", () => {
   test("daemon startup refreshes both queues without a browser request", async () => {
     // Given a daemon-owned inbox with no mounted dashboard
     const discovered: string[] = [];
-    const discover = source.dashboard.bind(source);
-    source.dashboard = (view) => {
+    const discover = source.searchPullRequests.bind(source);
+    source.searchPullRequests = (view) => {
       discovered.push(view);
       return discover(view);
     };
@@ -1616,7 +1615,7 @@ describe("Inbox", () => {
     // Given a conversation fetch held in flight, which started before Biff's comment
     const response = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       started.resolve();
       await response.promise;
       return { comments: [], inline: [], reviews: [] };
@@ -1685,14 +1684,14 @@ describe("Inbox", () => {
 
   /** Hold the next discovery after it reads GitHub, until `release`; `started` resolves then. */
   function heldDiscovery() {
-    const load = source.dashboard.bind(source);
+    const load = source.searchPullRequests.bind(source);
     const gate = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    source.dashboard = async (tab) => {
+    source.searchPullRequests = async (tab) => {
       const reads = await load(tab);
       started.resolve();
       await gate.promise;
-      source.dashboard = load;
+      source.searchPullRequests = load;
       return reads;
     };
     return { started: started.promise, release: () => gate.resolve() };
@@ -1700,14 +1699,14 @@ describe("Inbox", () => {
 
   /** Hold the next conversation fetch after it reads GitHub, until `release`; `started` resolves then. */
   function heldConversation() {
-    const load = source.fetchConversation.bind(source);
+    const load = source.conversation.bind(source);
     const gate = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = async (repo, number) => {
+    source.conversation = async (repo, number) => {
       const conversation = await load(repo, number);
       started.resolve();
       await gate.promise;
-      source.fetchConversation = load;
+      source.conversation = load;
       return conversation;
     };
     return { started: started.promise, release: () => gate.resolve() };

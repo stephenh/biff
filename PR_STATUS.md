@@ -280,7 +280,7 @@ hunk/thread genuinely disappears.
 
 - [Types and filters](src/shared/inbox/inbox.ts)
 - [State, refresh, and archival](src/server/inbox/inbox.ts)
-- [GitHub discovery and current review requests](src/server/github/github.ts)
+- [GitHub discovery and current review requests](src/server/github/githubClient.ts)
 - [Relevant discussion messages](src/shared/discussions/commentActivity.ts)
 - [Dashboard actions and author hierarchy](src/client/inbox/PullRequests.tsx)
 - [Shared thread receipts](src/client/discussions/useCommentReads.ts)

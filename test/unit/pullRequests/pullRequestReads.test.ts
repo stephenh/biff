@@ -46,7 +46,7 @@ describe("pullRequestReads", () => {
       await held.promise;
     });
     // And all future remote reads are held
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       await held.promise;
       return conversation();
     };
@@ -69,7 +69,7 @@ describe("pullRequestReads", () => {
   it("cold reads report pending rather than inventing an empty conversation", async () => {
     // Given a PR with no saved snapshot and a held first fetch
     const held = Promise.withResolvers<Conversation>();
-    source.fetchConversation = () => held.promise;
+    source.conversation = () => held.promise;
     try {
       // When the conversation is requested
       const response = await reads.read("example/repo", "1", "conversation");
@@ -116,7 +116,7 @@ describe("pullRequestReads", () => {
     // Given a held first refresh
     const held = Promise.withResolvers<Conversation>();
     let calls = 0;
-    source.fetchConversation = () => {
+    source.conversation = () => {
       calls++;
       return held.promise;
     };
@@ -138,7 +138,7 @@ describe("pullRequestReads", () => {
     // Given a complete fresh snapshot
     await reads.refresh("example/repo", "1");
     let calls = 0;
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       calls++;
       return conversation();
     };
@@ -155,7 +155,7 @@ describe("pullRequestReads", () => {
   it("a failed discussion fetch retains the complete saved conversation", async () => {
     // Given saved feedback and a later GitHub failure
     await reads.refresh("example/repo", "1");
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       throw new Error("GitHub offline");
     };
     now += 120_001;
@@ -172,7 +172,7 @@ describe("pullRequestReads", () => {
   it("failed cold loads do not retry on every browser poll", async () => {
     // Given a failed initial request
     let calls = 0;
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       calls++;
       throw new Error("Unavailable");
     };
@@ -189,12 +189,12 @@ describe("pullRequestReads", () => {
 
   it("explicit Retry bypasses a failed refresh cooldown", async () => {
     // Given a failed cold load
-    source.fetchConversation = async () => {
+    source.conversation = async () => {
       throw new Error("Unavailable");
     };
     await reads.refresh("example/repo", "1");
     // And GitHub has recovered
-    source.fetchConversation = async () => conversation();
+    source.conversation = async () => conversation();
     // When the reader retries
     await reads.read("example/repo", "1", "conversation", true);
     await reads.drain();
@@ -226,7 +226,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", "1");
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = () => {
+    source.conversation = () => {
       started.resolve();
       return held.promise;
     };
@@ -247,7 +247,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", "1");
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = () => {
+    source.conversation = () => {
       started.resolve();
       return held.promise;
     };
@@ -280,7 +280,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", "1");
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = () => {
+    source.conversation = () => {
       started.resolve();
       return held.promise;
     };
@@ -313,7 +313,7 @@ describe("pullRequestReads", () => {
     reads = new PullRequestReads(storage, source, source.threadSync, () => now);
     try {
       await reads.refresh("example/repo", "1");
-      source.fetchConversation = async () => {
+      source.conversation = async () => {
         throw new Error("Offline");
       };
       await reads.refresh("example/repo", "1");
@@ -339,9 +339,9 @@ describe("pullRequestReads", () => {
     // Given cached permissions for the original account
     await reads.refresh("example/repo", "1");
     // And the daemon now uses another account
-    source.viewerLogin = async () => "other";
+    source.viewer = async () => "other";
     const held = Promise.withResolvers<Conversation>();
-    source.fetchConversation = () => held.promise;
+    source.conversation = () => held.promise;
     try {
       // When the other account reads saved text during revalidation
       const response = await reads.read("example/repo", "1", "conversation");
@@ -356,7 +356,7 @@ describe("pullRequestReads", () => {
     // Given a complete Comment review on the current head
     const discussion = conversation();
     discussion.reviews[0].state = "COMMENTED";
-    source.fetchConversation = async () => discussion;
+    source.conversation = async () => discussion;
     // When the PR page refreshes without the inbox being open
     await reads.refresh("example/repo", "1");
     // Then that refresh establishes the same durable author handoff
@@ -369,7 +369,7 @@ describe("pullRequestReads", () => {
       discussion.threads.push(localThread());
     });
     // And GitHub accepted it, but Biff never saved the response
-    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    source.conversation = async () => published(`Local note\n\n${marker}`);
     // When the PR refreshes
     await reads.refresh("example/repo", "1");
     // Then the local message carries GitHub's receipt
@@ -383,7 +383,7 @@ describe("pullRequestReads", () => {
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads.push(localThread());
     });
-    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    source.conversation = async () => published(`Local note\n\n${marker}`);
     await reads.refresh("example/repo", "1");
     // When the PR refreshes again
     await reads.refresh("example/repo", "1");
@@ -398,7 +398,7 @@ describe("pullRequestReads", () => {
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads.push(localThread());
     });
-    source.fetchConversation = async () => published(`Earlier note\n\n${marker}`);
+    source.conversation = async () => published(`Earlier note\n\n${marker}`);
     // When the PR refreshes
     await reads.refresh("example/repo", "1");
     // Then the edited text stays local, beside the GitHub thread holding the earlier text
@@ -427,7 +427,7 @@ describe("pullRequestReads", () => {
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads.push(localThread());
     });
-    source.fetchConversation = async () => published(`Local note\n\n${marker}`);
+    source.conversation = async () => published(`Local note\n\n${marker}`);
     await reads.refresh("example/repo", "1");
     // And an older full fetch, which still has the comment, held in flight
     const held = heldFetch();
@@ -475,7 +475,7 @@ describe("pullRequestReads", () => {
   function heldFetch() {
     const response = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    source.fetchConversation = () => {
+    source.conversation = () => {
       started.resolve();
       return response.promise;
     };
@@ -517,7 +517,7 @@ function published(body: string): Conversation {
 /** Keep the external boundary controllable while all persistence and API reads are real. */
 function fixture() {
   return {
-    viewerLogin: async () => "me",
+    viewer: async () => "me",
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",
@@ -536,7 +536,7 @@ function fixture() {
       approvers: ["me"],
       reviewRequested: false,
     }),
-    fetchConversation: async (): Promise<Conversation> => conversation(),
+    conversation: async (): Promise<Conversation> => conversation(),
     // Attachments need diffs, which these tests don't cover.
     threadSync: { refresh: async () => {} },
   };

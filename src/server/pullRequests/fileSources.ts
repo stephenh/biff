@@ -1,4 +1,4 @@
-import type { DiffContents, GitHub } from "../github/github";
+import type { DiffContents, GitHubClient } from "../github/githubClient";
 
 /**
  * The old and new files behind a PR or single-commit diff, shared by every reader.
@@ -9,7 +9,7 @@ import type { DiffContents, GitHub } from "../github/github";
 export class FileSources {
   private sources = new Map<string, Promise<DiffContents>>();
 
-  constructor(private github: Pick<GitHub, "contents">) {}
+  constructor(private github: Pick<GitHubClient, "contents">) {}
 
   /** Load the exact old/new files behind an immutable PR or single-commit diff. */
   contents(

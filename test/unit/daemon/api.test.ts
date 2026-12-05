@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
-import { offlineGitHub } from "../../support/testServices";
 import { testServices } from "../../support/testServices";
 
 const publicOrigin = "https://biff.draconian.app";
@@ -11,7 +11,7 @@ describe("api", () => {
   let services: Services;
 
   beforeEach(() => {
-    services = testServices(new Storage(":memory:"), offlineGitHub, "me");
+    services = testServices(new Storage(":memory:"), new FakeGitHub(), "me");
   });
   afterEach(async () => {
     await stopServices(services);

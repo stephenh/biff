@@ -11,7 +11,7 @@ import type {
   DiscussionComment,
   DraftComment,
   FileViewedState,
-  GitHubReview,
+  PullRequestDiff,
   LocalReview,
   ReviewDraft,
   ReviewSubmission,
@@ -4029,7 +4029,7 @@ function localReview(state: FixtureState): LocalReview {
 async function pullRequestReview(
   state: FixtureState,
   commit: string | undefined,
-): Promise<GitHubReview> {
+): Promise<PullRequestDiff> {
   return {
     pr: {
       number: 12,

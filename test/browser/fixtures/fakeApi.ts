@@ -5,7 +5,7 @@ import type { Discussion, ReviewThread } from "../../../src/shared/discussions/d
 import type { InboxList } from "../../../src/shared/inbox/inbox";
 import type {
   CachedRead,
-  GitHubReview,
+  PullRequestDiff,
   LocalReview,
   PullRequest,
   ReviewDraft,
@@ -408,8 +408,8 @@ type PullRequestFields = Partial<Omit<PullRequest, "head" | "base">> & {
 
 /** A PR review of `patch`, for all changes unless `commit` names one, with the fields a spec does not care about filled in. */
 export function prReviewFixture(
-  fields: Omit<Partial<GitHubReview>, "pr"> & { pr: PullRequestFields; patch: string },
-): GitHubReview {
+  fields: Omit<Partial<PullRequestDiff>, "pr"> & { pr: PullRequestFields; patch: string },
+): PullRequestDiff {
   const pr: PullRequest = {
     number: 1,
     title: "Fixture PR",

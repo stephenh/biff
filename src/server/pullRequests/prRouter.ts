@@ -22,7 +22,7 @@ import type {
   CachedRead,
   Conversation,
   FailedCheck,
-  GitHubReview,
+  PullRequestDiff,
   MentionUser,
   PullRequest,
   PullRequestStatus,
@@ -54,12 +54,16 @@ export const prRouter = router({
    */
   review: procedure
     .input(type({ pr: PullRequestRef, "commit?": "string <= 200" }))
-    .query(async (options): Promise<GitHubReview> => {
+    .query(async (options): Promise<PullRequestDiff> => {
       const services = options.ctx.services;
       const repo = options.input.pr.repo;
       const number = String(options.input.pr.number);
       const alias = prAlias(repo, number);
-      const review = await services.github.review(repo, number, options.input.commit || "all");
+      const review = await services.github.pullRequestDiff(
+        repo,
+        number,
+        options.input.commit || "all",
+      );
       await recordPullRequest(
         services.storage,
         alias,
@@ -164,7 +168,7 @@ export const prRouter = router({
       const storage = options.ctx.services.storage;
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
-      const viewer = await options.ctx.services.github.viewerLogin();
+      const viewer = await options.ctx.services.github.viewer();
       registerReviewChanges(storage.db, alias, viewer);
       const reviewId = await findAliasReviewId(options.ctx, alias);
       return reviewId
@@ -183,7 +187,7 @@ export const prRouter = router({
 async function recordComparison(
   services: Services,
   alias: string,
-  review: GitHubReview,
+  review: PullRequestDiff,
   reporter: ReconciliationReporter,
 ): Promise<void> {
   const storage = services.storage;
