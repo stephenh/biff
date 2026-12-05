@@ -9,15 +9,18 @@ import {
   findOrCreateReview,
   findReview,
   newReviewId,
-  reviewById,
   ReviewStore,
   type ReviewId,
   type StoredReview,
 } from "./reviewStore";
 import { readDraftState, draftIntent } from "./reviewDrafts";
 
-/** A discussion as the server reads it, whose identity carries the review's ReviewId. */
-export type StoredDiscussion = Discussion & { identity: StoredReview };
+/**
+ * A discussion as the server reads it, whose identity carries the review's ReviewId.
+ *
+ * `humanSequence` is the discussion version of the reader's last change, which wakes attached agents.
+ */
+export type StoredDiscussion = Discussion & { identity: StoredReview; humanSequence: number };
 
 const listeners = perStorage(() => new Set<() => void>());
 const publications = perStorage(() => new Map<string, Promise<void>>());
@@ -232,85 +235,49 @@ export function readDiscussion(storage: Storage, alias: string): Promise<StoredD
   );
 }
 
-/** Read a review's discussion by its ID, such as the review an agent session shares. */
-export function readReviewDiscussion(
-  storage: Storage,
-  reviewId: ReviewId,
-): Promise<StoredDiscussion> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => discussionOf(storage.db, existingReview(storage.db, reviewId)))(),
-  );
-}
-
 /**
  * Serialize discussion edits while completing network work outside the SQLite transaction.
  *
  * Only changed threads and read receipts are written. A failed callback never commits a partial
  * discussion or a newly allocated review; identity linking uses the same admission queue.
  */
-export function updateDiscussion(
+export async function updateDiscussion(
   storage: Storage,
   alias: string,
-  change: (discussion: StoredDiscussion) => void | Promise<void>,
-  importing = false,
-): Promise<StoredDiscussion> {
-  return editDiscussion(
-    storage,
-    (db) => findReview(db, alias) ?? { id: newReviewId(), closed: false },
-    // Linking a PR can move the alias to another review while the callback waits on GitHub.
-    (db, id) => findOrCreateReview(db, alias, id).id === id,
-    change,
-    importing,
-  );
-}
-
-/** `updateDiscussion` for a review the caller holds by ID, such as an agent session's. */
-export function updateReviewDiscussion(
-  storage: Storage,
-  reviewId: ReviewId,
-  change: (discussion: StoredDiscussion) => void | Promise<void>,
-): Promise<StoredDiscussion> {
-  return editDiscussion(
-    storage,
-    (db) => existingReview(db, reviewId),
-    (db) => reviewById(db, reviewId) !== undefined,
-    change,
-  );
-}
-
-/** Load, change, and commit one review's discussion; `current` rejects a review that changed meanwhile. */
-async function editDiscussion(
-  storage: Storage,
-  find: (db: Database) => StoredReview,
-  current: (db: Database, id: ReviewId) => boolean,
   change: (discussion: StoredDiscussion) => void | Promise<void>,
   importing = false,
 ): Promise<StoredDiscussion> {
   let changed = false;
   const result = await storage.serialize("review", async () => {
     const db = storage.db;
-    const identity = find(db);
+    const identity = findReview(db, alias) ?? { id: newReviewId(), closed: false };
     const row = db
-      .query<{ discussion_version: number }, [string]>(
-        "SELECT discussion_version FROM reviews WHERE id=?",
+      .query<{ discussion_version: number; human_sequence: number }, [string]>(
+        "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
       )
       .get(identity.id);
     const before = new DiscussionThreads(db).get(identity.id);
     const reads = new ReviewStore(db).reads(identity.id);
     const draft = readDraftState(db, identity.id);
+    // A review this edit allocates has no row yet, so it starts at version 0.
+    const humanSequence = row?.human_sequence ?? 0;
     const discussion: StoredDiscussion = {
       identity,
       version: row?.discussion_version ?? 0,
+      humanSequence,
       threads: structuredClone(before),
       commentReads: [...reads],
     };
     await change(discussion);
     discussion.commentReads = [...new Set(discussion.commentReads ?? [])];
+    // A new human stamp counts as a change even when it is all that changed.
     changed =
       !isDeepStrictEqual(before, discussion.threads) ||
-      !isDeepStrictEqual(reads, discussion.commentReads);
+      !isDeepStrictEqual(reads, discussion.commentReads) ||
+      discussion.humanSequence !== humanSequence;
     db.transaction(() => {
-      if (!current(db, identity.id))
+      // Linking a PR can move the alias to another review while the callback waits on GitHub.
+      if (findOrCreateReview(db, alias, identity.id).id !== identity.id)
         throw new Error("This review changed while saving. Retry your changes.");
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
@@ -331,9 +298,9 @@ async function editDiscussion(
         );
       }
       if (changed) {
-        db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(
-          identity.id,
-        );
+        db.query(
+          "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",
+        ).run(discussion.humanSequence, identity.id);
         // Remote imports/attachment reconciliation must not invalidate their own captured fetch.
         if (!importing)
           db.query(
@@ -469,9 +436,25 @@ export function hasSubmittedMessage(
   return true;
 }
 
-/** The sequence after every message in the thread and the reader's last human change. */
-export function nextSequence(thread: ReviewThread): number {
-  return Math.max(thread.humanSequence, ...thread.messages.map((message) => message.sequence)) + 1;
+/**
+ * The version an edit inside `updateDiscussion` commits, which stamps the messages it adds or edits.
+ *
+ * Any change raises `discussion_version` by one, so an edit of a discussion at version 7 commits 8.
+ * Stamps grow across the whole review, so they also order each thread's messages.
+ */
+export function editVersion(discussion: Pick<Discussion, "version">): number {
+  return discussion.version + 1;
+}
+
+/**
+ * Stamp the reader's change with the version this edit commits, so attached agents wake for it.
+ *
+ * The review keeps the stamp even when the change deletes `thread`, so a deletion wakes agents too.
+ * Agent replies don't call this, so they never wake the agent that wrote them.
+ */
+export function humanChange(discussion: StoredDiscussion, thread?: ReviewThread): void {
+  discussion.humanSequence = editVersion(discussion);
+  if (thread) thread.humanSequence = discussion.humanSequence;
 }
 
 /** Add read receipts to a discussion, keeping each key once. */
@@ -615,21 +598,15 @@ function messageFromRow(row: MessageRow): ReviewMessage {
 /** One review's threads, read receipts, and version. */
 function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
   const row = db
-    .query<{ discussion_version: number }, [string]>(
-      "SELECT discussion_version FROM reviews WHERE id=?",
+    .query<{ discussion_version: number; human_sequence: number }, [string]>(
+      "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
     )
     .get(identity.id)!;
   return {
     identity,
     version: row.discussion_version,
+    humanSequence: row.human_sequence,
     threads: new DiscussionThreads(db).get(identity.id),
     commentReads: new ReviewStore(db).reads(identity.id),
   };
-}
-
-/** Agent sessions only hold IDs of reviews that exist, so a missing one is an error. */
-function existingReview(db: Database, reviewId: ReviewId): StoredReview {
-  const review = reviewById(db, reviewId);
-  if (!review) throw new Error("Review not found");
-  return review;
 }

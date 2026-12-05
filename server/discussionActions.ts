@@ -1,14 +1,16 @@
 import type { Discussion, ReviewThread } from "../shared/discussion";
 import type { Storage } from "./storage";
 import {
+  editVersion,
   hasSubmittedMessage,
+  humanChange,
   markRead,
   newMessage,
-  nextSequence,
   readDiscussion,
   updateDiscussion,
   publishDiscussion,
   subscribeDiscussion,
+  type StoredDiscussion,
 } from "./discussionThreads";
 import { requireReviewSnapshot, reviewIdentity } from "./reviewStore";
 import { createHash } from "node:crypto";
@@ -88,28 +90,30 @@ export async function createThread(
     );
   }
 
-  const thread: ReviewThread = {
-    id: crypto.randomUUID(),
-    resolved: false,
-    humanSequence: 1,
-    anchor: {
-      path,
-      side,
-      line,
-      endLine,
-      commitId,
-      baseCommitId,
-      oldPath: contents.oldFile.name,
-      fileHash: fileHash(contents),
-      excerpt: commentExcerpt(contents, side, line, endLine),
-    },
-    messages: [newMessage("user", input.body, 1, input.submissionId)],
-    ...(hunk ? { hunk } : {}),
+  const anchor: ReviewThread["anchor"] = {
+    path,
+    side,
+    line,
+    endLine,
+    commitId,
+    baseCommitId,
+    oldPath: contents.oldFile.name,
+    fileHash: fileHash(contents),
+    excerpt: commentExcerpt(contents, side, line, endLine),
   };
   return updateDiscussion(storage, source.alias, (discussion) => {
     // Two copies of one submission can both pass the check above; the second finds the first here.
-    if (!hasSubmittedMessage(discussion.threads, input.submissionId))
-      discussion.threads.push(thread);
+    if (hasSubmittedMessage(discussion.threads, input.submissionId)) return;
+    const thread: ReviewThread = {
+      id: crypto.randomUUID(),
+      resolved: false,
+      humanSequence: 0,
+      anchor,
+      messages: [newMessage("user", input.body, editVersion(discussion), input.submissionId)],
+      ...(hunk ? { hunk } : {}),
+    };
+    humanChange(discussion, thread);
+    discussion.threads.push(thread);
   });
 }
 
@@ -130,24 +134,33 @@ export async function publishLocalThread(
   );
 }
 
-/** Add the reader's reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
+/**
+ * Add a reply to a local thread, which reopens it. A retried `submissionId` adds nothing.
+ *
+ * The reader's replies wake attached agents; an agent's replies don't.
+ */
 export function replyToThread(
   storage: Storage,
   alias: string,
   threadId: string,
   body: string,
   submissionId?: string,
+  author: "user" | "agent" = "user",
 ): Promise<Discussion> {
   return updateThread(storage, alias, threadId, (thread, discussion) => {
     if (hasSubmittedMessage(discussion.threads, submissionId, threadId)) return;
-    const message = newMessage("user", body, nextSequence(thread), submissionId);
-    thread.messages.push(message);
-    thread.humanSequence = message.sequence;
+    thread.messages.push(newMessage(author, body, editVersion(discussion), submissionId));
+    if (author === "user") humanChange(discussion, thread);
     thread.resolved = false;
   });
 }
 
-/** Edit a message, or delete it when `body` is undefined; published messages change on GitHub too. */
+/**
+ * Edit one of the reader's messages, or delete it when `body` is undefined.
+ *
+ * A published message changes on GitHub first, and the local message stays intact unless GitHub
+ * acknowledges the edit or deletion.
+ */
 export function changeThreadMessage(
   storage: Storage,
   github: GitHub,
@@ -157,53 +170,26 @@ export function changeThreadMessage(
   body: string | undefined,
 ): Promise<Discussion> {
   return updateThread(storage, alias, threadId, async (thread, discussion) => {
-    await changeDiscussionMessage(discussion.threads, thread.id, messageId, body, github);
+    const message = thread.messages.find((entry) => entry.id === messageId);
+    if (!message) throw new Error("Comment not found");
+    if (message.author !== "user") throw new Error("You can only change your own comments.");
+    if (thread.messages.some((entry) => entry.publicationPending))
+      throw new Error("Finish the pending publication before changing this thread.");
+    if (message.published) {
+      const { repo, number } = parsePrAlias(message.published.pr);
+      await github.changeComment(repo, number, message.published.id, "inline", body);
+    }
+    changeMessage(discussion, thread, messageId, body);
   });
 }
 
-/** Resolve or reopen a local thread; `keys` are the messages the reader saw, which become read. */
-export function resolveLocalThread(
-  storage: Storage,
-  github: GitHub,
-  alias: string,
-  threadId: string,
-  resolved: boolean,
-  keys: string[] | undefined,
-): Promise<Discussion> {
-  return updateThread(storage, alias, threadId, async (thread, discussion) => {
-    await resolveDiscussionThread(discussion, thread, { resolved, author: "user", keys }, github);
-  });
-}
-
-/** Apply ownership and publication rules before changing a local or published message. */
-export async function changeDiscussionMessage(
-  threads: ReviewThread[],
-  threadId: string,
-  messageId: string,
-  body: string | undefined,
-  github?: Pick<GitHub, "changeComment">,
-): Promise<ReviewThread> {
-  const thread = threads.find((entry) => entry.id === threadId);
-  if (!thread) throw new Error("Comment thread not found");
-  const message = thread.messages.find((entry) => entry.id === messageId);
-  if (!message) throw new Error("Comment not found");
-  if (message.author !== "user") throw new Error("You can only change your own comments.");
-  if (thread.messages.some((entry) => entry.publicationPending))
-    throw new Error("Finish the pending publication before changing this thread.");
-
-  // Keep the local message intact unless GitHub acknowledges the published edit or deletion.
-  if (message.published) {
-    if (!github) throw new Error("GitHub is required to change a published comment");
-    const { repo, number } = parsePrAlias(message.published.pr);
-    await github.changeComment(repo, number, message.published.id, "inline", body);
-  }
-  changeMessage(threads, thread, messageId, body);
-  return thread;
-}
-
-/** Delete empty threads along with their last message; other replies keep their anchors. */
+/**
+ * Edit or delete one of the reader's messages; deleting a thread's last message deletes the thread.
+ *
+ * Either way it is the reader's change, so attached agents wake even when the thread is gone.
+ */
 export function changeMessage(
-  threads: ReviewThread[],
+  discussion: StoredDiscussion,
   thread: ReviewThread,
   messageId: string,
   body?: string,
@@ -212,52 +198,52 @@ export function changeMessage(
   if (!message) throw new Error("Comment not found");
   if (body === undefined) {
     thread.messages = thread.messages.filter((entry) => entry.id !== messageId);
-    if (!thread.messages.length) threads.splice(threads.indexOf(thread), 1);
+    if (!thread.messages.length) discussion.threads.splice(discussion.threads.indexOf(thread), 1);
   } else {
     message.body = body;
-    message.sequence = nextSequence(thread);
-    if (message.author === "user") thread.humanSequence = message.sequence;
+    message.sequence = editVersion(discussion);
   }
-}
-
-interface Resolution {
-  resolved: boolean;
-  author: "user" | "agent";
-  /** The read keys of the messages the reader saw, which procedures validate with `ReadKeys`. */
-  keys?: string[];
+  humanChange(discussion, thread);
 }
 
 /**
- * Resolve the same local/published thread regardless of which UI or agent route received the action.
+ * Resolve or reopen a local thread, whichever view or agent asks; a published thread changes on GitHub first.
  *
- * GitHub must acknowledge published changes before local state advances. Agent actions never read human messages.
+ * When the reader resolves, `keys` are the messages they saw, which become read, and attached
+ * agents wake. An agent's resolution reads nothing and wakes nobody.
  */
-export async function resolveDiscussionThread(
-  discussion: Pick<Discussion, "commentReads">,
-  thread: ReviewThread,
-  action: Resolution,
-  github?: Pick<GitHub, "reviewThreads" | "resolveThread">,
-) {
-  const keys =
-    action.author === "user"
-      ? receiptSnapshot(
-          action.keys,
-          thread.messages.map((message) => `local:${message.id}`),
-        )
-      : [];
-  const published = thread.messages.find((message) => message.published)?.published;
-  if (published) {
-    if (!github) throw new Error("GitHub is required to resolve a published thread");
-    const { repo, number } = parsePrAlias(published.pr);
-    const remote = (await github.reviewThreads(repo, number)).find(
-      (entry) => entry.comments.nodes[0]?.databaseId === published.id,
-    );
-    if (!remote) throw new Error("Published thread not found on GitHub");
-    await github.resolveThread(repo, number, remote.id, action.resolved);
-  }
+export function resolveLocalThread(
+  storage: Storage,
+  github: GitHub,
+  alias: string,
+  threadId: string,
+  resolved: boolean,
+  keys: string[] | undefined,
+  author: "user" | "agent" = "user",
+): Promise<Discussion> {
+  return updateThread(storage, alias, threadId, async (thread, discussion) => {
+    const published = thread.messages.find((message) => message.published)?.published;
+    if (published) {
+      const { repo, number } = parsePrAlias(published.pr);
+      const remote = (await github.reviewThreads(repo, number)).find(
+        (entry) => entry.comments.nodes[0]?.databaseId === published.id,
+      );
+      if (!remote) throw new Error("Published thread not found on GitHub");
+      await github.resolveThread(repo, number, remote.id, resolved);
+    }
 
-  thread.resolved = action.resolved;
-  if (action.author === "user" && action.resolved) markRead(discussion, keys);
+    thread.resolved = resolved;
+    if (author === "agent") return;
+    humanChange(discussion, thread);
+    if (resolved)
+      markRead(
+        discussion,
+        receiptSnapshot(
+          keys,
+          thread.messages.map((message) => `local:${message.id}`),
+        ),
+      );
+  });
 }
 
 /**
@@ -346,7 +332,7 @@ function updateThread(
   storage: Storage,
   alias: string,
   threadId: string,
-  change: (thread: ReviewThread, discussion: Discussion) => void | Promise<void>,
+  change: (thread: ReviewThread, discussion: StoredDiscussion) => void | Promise<void>,
 ): Promise<Discussion> {
   return updateDiscussion(storage, alias, async (discussion) => {
     const thread = discussion.threads.find((entry) => entry.id === threadId);

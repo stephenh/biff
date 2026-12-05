@@ -1,13 +1,8 @@
 import { type } from "arktype";
-import { changeDiscussionMessage } from "../discussionActions";
-import { commentEndLine, commentExcerpt, fileHash } from "../discussionActions";
-import { hasSubmittedMessage, newMessage, updateReviewDiscussion } from "../discussionThreads";
+import { replyToThread, resolveLocalThread } from "../discussionActions";
 import { prepareLocalReview } from "../prepareLocalReview";
-import { commentReads } from "../reviewStore";
-import { resolveDiscussionThread } from "../discussionActions";
-import { CommentText, ReadKeys, RequiredSubmissionId, SubmissionId } from "./schemas";
+import { CommentText, SubmissionId } from "./schemas";
 import { procedure, router } from "./init";
-import type { ReviewThread } from "../../shared/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
 
 /** One agent review session, by the UUID `biff review start` printed. */
@@ -16,20 +11,18 @@ const SessionRef = type({ id: /^[a-f0-9-]{36}$/ });
 /** A filesystem path, revision, bookmark, or host session name sent by the CLI. */
 const Text = type("string.nonblank").and("string <= 65000");
 
-/** A delivery cursor; acknowledgments and waits count messages from zero. */
+/** A review's `humanSequence`, which agents wait past and acknowledge. */
 const Sequence = "number.integer >= 0";
 
-/** A thread or message in the session. */
+/** A thread in the session's review. */
 const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
-
-/** Who wrote a reply or resolution. The browser writes as the user, and `biff review` writes as the agent. */
-const Author = "'user' | 'agent'";
 
 /**
  * Agent review sessions: a coding agent's live review of its own working copy.
  *
- * `biff review` (the CLI that agents run), the OpenCode plugin, and the browser's collaboration view
- * all call these. Each change bumps the session's `sequence`, which agents wait on and acknowledge.
+ * `biff review` (the CLI that agents run) and the OpenCode plugin call these, and the browser's
+ * collaboration view follows `updates`. The reader comments through the review's ordinary discussion
+ * procedures; each change they make stamps the review's `humanSequence`, which agents wait on and acknowledge.
  */
 export const agentReviewRouter = router({
   /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
@@ -75,31 +68,42 @@ export const agentReviewRouter = router({
     ),
 
   /**
-   * Long-poll for user feedback after `after` (default: the acknowledged sequence).
+   * Long-poll for the reader's changes after `after` (default: the acknowledged sequence).
    *
    * Answers within about 25 seconds even with no news, so callers simply ask again.
    */
   wait: procedure
     .input(SessionRef.and({ "after?": Sequence }))
     .query((options): Promise<ReviewSession> => {
+      const after = options.input.after;
       return options.ctx.services.agentSessions.wait(
         options.input.id,
-        options.input.after,
+        (review) => review.humanSequence > (after ?? review.acknowledged),
         options.signal ?? new AbortController().signal,
       );
     }),
 
-  /** The session now and after every change, agent or user, until it finishes. A reconnect starts with current state. */
+  /**
+   * The session now, and again whenever it changes, such as a refreshed snapshot, until it finishes.
+   *
+   * The browser shows the review's threads from its own discussion stream, so a discussion change
+   * alone doesn't send the session again.
+   */
   updates: procedure
     .input(SessionRef)
     .subscription(async function* (options): AsyncGenerator<ReviewSession> {
       const sessions = options.ctx.services.agentSessions;
       const signal = options.signal ?? new AbortController().signal;
-      let after = -1;
+      let sent: string | undefined;
       while (!signal.aborted) {
-        const review = await sessions.wait(options.input.id, after, signal, true);
-        yield review;
-        after = review.sequence;
+        const review = await sessions.wait(
+          options.input.id,
+          (current) => current.updatedAt !== sent,
+          signal,
+        );
+        // A wait that times out returns the session the browser already has.
+        if (review.updatedAt !== sent) yield review;
+        sent = review.updatedAt;
         if (review.finished) return;
       }
     }),
@@ -123,193 +127,56 @@ export const agentReviewRouter = router({
     });
   }),
 
-  /** Record that the agent has received feedback up to `sequence`. */
+  /** Record that the agent has handled the reader's changes up to `sequence`, a `humanSequence` it received. */
   acknowledge: procedure
     .input(SessionRef.and({ sequence: Sequence }))
-    .mutation((options): Promise<ReviewSession> => {
-      return options.ctx.services.agentSessions.update(options.input.id, false, (review) => {
-        if (options.input.sequence > review.sequence - 1)
-          throw new Error("Cannot acknowledge unseen feedback");
-        review.acknowledged = Math.max(review.acknowledged, options.input.sequence);
-      });
-    }),
+    .mutation((options): Promise<ReviewSession> =>
+      options.ctx.services.agentSessions.acknowledge(options.input.id, options.input.sequence),
+    ),
 
-  /** Close the session; it stays readable but accepts no new comments. */
-  finish: procedure.input(SessionRef).mutation((options): Promise<ReviewSession> =>
-    options.ctx.services.agentSessions.update(options.input.id, true, (review) => {
-      review.finished = true;
-    }),
-  ),
+  /** Close the session; it stays readable but accepts no more agent replies. */
+  finish: procedure
+    .input(SessionRef)
+    .mutation((options): Promise<ReviewSession> =>
+      options.ctx.services.agentSessions.finish(options.input.id),
+    ),
 
   /**
-   * Start a thread on lines of the comparison the user saw.
+   * The agent's reply to a thread in the session's review, which reopens it.
    *
-   * The comparison must still be the session's current one; otherwise the line numbers may point elsewhere.
-   * A retried `submissionId` returns the session as its first attempt left it, even if the diff has since changed.
+   * It doesn't wake the agent. A retried `submissionId` adds nothing.
    */
-  createThread: procedure
-    .input(
-      SessionRef.and({
-        path: Text,
-        line: "number.integer > 0",
-        "endLine?": "number.integer > 0",
-        side: "'LEFT' | 'RIGHT'",
-        commitId: Text,
-        "baseCommitId?": Text,
-        body: CommentText,
-        ...RequiredSubmissionId,
-      }),
-    )
-    .mutation(async (options): Promise<ReviewSession> => {
-      const input = options.input;
-      const sessions = options.ctx.services.agentSessions;
-      const current = await sessions.get(input.id);
-      if (hasSubmittedMessage(current.threads, input.submissionId)) return current;
-      const baseCommitId =
-        current.snapshot.changes === "all" ? current.snapshot.base?.commit_id : undefined;
-      if (
-        input.baseCommitId !== baseCommitId ||
-        input.commitId !== current.snapshot.selected.commit_id
-      )
-        throw new Error("The diff changed. Refresh before posting this comment.");
-      const endLine = commentEndLine(input.line, input.endLine);
-
-      // Keep a few lines around the comment so the agent can read it without the file.
-      const contents = await options.ctx.services.workspaces.contents(
-        current.snapshot.workspace.id,
-        input.commitId,
-        input.path,
-        baseCommitId,
-      );
-      const excerpt = commentExcerpt(contents, input.side, input.line, endLine);
-
-      return sessions.update(input.id, true, (review) => {
-        // A concurrent copy of this submission may have saved it since the check above.
-        if (hasSubmittedMessage(review.threads, input.submissionId)) return false;
-        requireOpen(review);
-        if (review.snapshot.selected.commit_id !== input.commitId)
-          throw new Error("The diff changed. Refresh before posting this comment.");
-        if (
-          (review.snapshot.changes === "all" ? review.snapshot.base?.commit_id : undefined) !==
-          baseCommitId
-        )
-          throw new Error("The diff changed. Refresh before posting this comment.");
-        const anchor = {
-          path: input.path,
-          line: input.line,
-          endLine,
-          side: input.side,
-          commitId: input.commitId,
-          baseCommitId,
-          excerpt,
-          fileHash: fileHash(contents),
-          oldPath: contents.oldFile.name,
-        };
-        const thread: ReviewThread = {
-          id: crypto.randomUUID(),
-          anchor,
-          resolved: false,
-          humanSequence: review.sequence,
-          messages: [],
-        };
-        thread.messages.push(newMessage("user", input.body, review.sequence, input.submissionId));
-        review.threads.push(thread);
-      });
-    }),
-
-  /** Reply to a thread, which reopens it. `author` defaults to the user. A retried `submissionId` adds nothing. */
   reply: procedure
-    .input(ThreadRef.and({ body: CommentText, "author?": Author, ...SubmissionId }))
-    .mutation((options): Promise<ReviewSession> => {
-      const input = options.input;
-      const author = input.author ?? "user";
-      return options.ctx.services.agentSessions.update(input.id, author === "user", (review) => {
-        if (hasSubmittedMessage(review.threads, input.submissionId, input.threadId)) return false;
-        const thread = openThread(review, input.threadId);
-        if (author === "user") thread.humanSequence = review.sequence;
-        thread.messages.push(newMessage(author, input.body, review.sequence, input.submissionId));
-        thread.resolved = false;
-      });
-    }),
-
-  /** Resolve or reopen a thread. When the user resolves, `keys` are the displayed messages, which become read. */
-  resolve: procedure
-    .input(ThreadRef.and({ resolved: "boolean", "author?": Author, "keys?": ReadKeys }))
-    .mutation((options): Promise<ReviewSession> => {
-      const input = options.input;
-      const author = input.author ?? "user";
-      return options.ctx.services.agentSessions.update(
-        input.id,
-        author === "user",
-        async (review) => {
-          const thread = openThread(review, input.threadId);
-          if (author === "user") thread.humanSequence = review.sequence;
-          await resolveDiscussionThread(
-            review,
-            thread,
-            { resolved: input.resolved, author, keys: input.keys },
-            options.ctx.services.github,
-          );
-        },
-      );
-    }),
-
-  /** Edit or delete one of the user's messages; a published message changes on GitHub too. */
-  changeMessage: procedure
-    .input(
-      ThreadRef.and({
-        messageId: "0 < string <= 200",
-        action: "'edit' | 'delete'",
-        "body?": CommentText,
-      }),
-    )
+    .input(ThreadRef.and({ body: CommentText, ...SubmissionId }))
     .mutation(async (options): Promise<ReviewSession> => {
       const input = options.input;
-      if (input.action === "edit" && input.body === undefined)
-        throw new Error("Invalid comment text");
-      const value = input.action === "edit" ? input.body : undefined;
-      const services = options.ctx.services;
       const sessions = options.ctx.services.agentSessions;
-      const current = await sessions.get(input.id);
-      requireOpen(current);
-
-      // The session shares its review's discussion, so the change goes there.
-      await updateReviewDiscussion(services.storage, current.reviewId, async (discussion) => {
-        await changeDiscussionMessage(
-          discussion.threads,
-          input.threadId,
-          input.messageId,
-          value,
-          services.github,
-        );
-      });
+      await replyToThread(
+        options.ctx.services.storage,
+        sessions.openAlias(input.id),
+        input.threadId,
+        input.body,
+        input.submissionId,
+        "agent",
+      );
       return sessions.get(input.id);
     }),
 
-  /** Messages the user has read in this session's review; a session on a bookmark shares the bookmark's receipts. */
-  commentReads: procedure.input(SessionRef).query(async (options): Promise<string[]> => {
-    const session = await options.ctx.services.agentSessions.get(options.input.id);
-    return commentReads(options.ctx.services.storage, session.reviewId);
-  }),
-
-  /** Mark displayed messages read; replies that arrive later stay unread. */
-  saveCommentReads: procedure
-    .input(SessionRef.and({ keys: ReadKeys }))
-    .mutation(async (options): Promise<string[]> => {
-      const session = await options.ctx.services.agentSessions.get(options.input.id);
-      return commentReads(options.ctx.services.storage, session.reviewId, options.input.keys);
+  /** The agent resolves or reopens a thread; that reads none of the reader's messages. */
+  resolve: procedure
+    .input(ThreadRef.and({ resolved: "boolean" }))
+    .mutation(async (options): Promise<ReviewSession> => {
+      const input = options.input;
+      const sessions = options.ctx.services.agentSessions;
+      await resolveLocalThread(
+        options.ctx.services.storage,
+        options.ctx.services.github,
+        sessions.openAlias(input.id),
+        input.threadId,
+        input.resolved,
+        undefined,
+        "agent",
+      );
+      return sessions.get(input.id);
     }),
 });
-
-/** Keep completed reviews readable without accepting new work. */
-function requireOpen(review: ReviewSession) {
-  if (review.finished) throw new Error("Review is finished. Start a new review.");
-}
-
-/** A thread in an unfinished session. */
-function openThread(review: ReviewSession, threadId: string): ReviewThread {
-  requireOpen(review);
-  const thread = review.threads.find((entry) => entry.id === threadId);
-  if (!thread) throw new Error("Thread not found");
-  return thread;
-}

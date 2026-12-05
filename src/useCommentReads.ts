@@ -6,16 +6,13 @@ import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
 
-/** Whose receipts to read: a PR or local review, or an agent review session, which keeps its own. */
-export type CommentReadsOwner = ReviewRef | { session: string };
-
 /**
  * Explicit message receipts share one durable source across dashboard and thread views.
  *
  * Queue snapshots per thread, retaining optimistic intent across modal dismissal and navigation.
  */
 export function useCommentReads(
-  owner: CommentReadsOwner | undefined,
+  owner: ReviewRef | undefined,
   threads: LineThread[],
   receipts?: string[],
 ) {
@@ -69,17 +66,8 @@ export function useCommentReads(
   };
 }
 
-/** Agent review sessions keep receipts per session; PRs and local reviews keep them per review. */
-function commentReadsApi(owner: CommentReadsOwner) {
-  if ("session" in owner) {
-    const id = owner.session;
-    return {
-      key: `agent-session/${id}`,
-      label: "Load comment read state",
-      load: (signal: AbortSignal) => trpc.agentReview.commentReads.query({ id }, { signal }),
-      save: (keys: string[]) => trpc.agentReview.saveCommentReads.mutate({ id, keys }),
-    };
-  }
+/** PRs and local reviews keep receipts per review. */
+function commentReadsApi(owner: ReviewRef) {
   return {
     key: reviewAlias(owner),
     label: resourceLabel("Load comment read state", owner),

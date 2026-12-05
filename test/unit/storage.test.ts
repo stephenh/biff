@@ -1,6 +1,12 @@
 import { reviewIdFor } from "./reviewIds";
 import { commentReads, reviewIdentity } from "../../server/reviewStore";
-import { updateDiscussion, readDiscussion } from "../../server/discussionThreads";
+import {
+  editVersion,
+  humanChange,
+  newMessage,
+  readDiscussion,
+  updateDiscussion,
+} from "../../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
@@ -8,6 +14,7 @@ import { AgentSessions } from "../../server/agentSessions";
 import { Workspaces } from "../../server/workspaces";
 import { Inbox } from "../../server/inbox";
 import type { LocalReview } from "../../shared/types";
+import type { ReviewThread } from "../../shared/discussion";
 import { FakeInboxSource } from "./FakeInboxSource";
 
 describe("Storage", () => {
@@ -35,26 +42,35 @@ describe("Storage", () => {
     expect(entries.map((entry) => entry.name)).toEqual(["Project"]);
   });
 
-  test("session delivery cursors survive closing and reopening the database", async () => {
-    // Given a session with acknowledged human feedback
+  test("session acknowledgements survive closing and reopening the database", async () => {
+    // Given a session whose agent acknowledged the reader's comment
     const reviews = new AgentSessions(storage);
     const session = await reviews.start(snapshot(directory), "agent-session");
-    await reviews.update(session.id, true, () => {});
-    await reviews.update(session.id, false, (review) => {
-      review.acknowledged = review.humanSequence;
+    await updateDiscussion(storage, reviews.openAlias(session.id), (discussion) => {
+      const thread: ReviewThread = {
+        id: "thread",
+        resolved: false,
+        humanSequence: 0,
+        anchor: {
+          path: "file.ts",
+          side: "RIGHT",
+          line: 1,
+          endLine: 1,
+          commitId: "head",
+          excerpt: "code",
+        },
+        messages: [newMessage("user", "Feedback", editVersion(discussion))],
+      };
+      humanChange(discussion, thread);
+      discussion.threads.push(thread);
     });
+    const delivered = await reviews.acknowledge(session.id, 1);
 
     // When a fresh daemon reads the session
     await reopen();
-    const restored = await new AgentSessions(storage).get(session.id);
 
-    // Then it retains the independent delivery counters
-    expect(restored).toMatchObject({
-      agentSession: "agent-session",
-      sequence: 2,
-      humanSequence: 1,
-      acknowledged: 1,
-    });
+    // Then it has the same feedback and acknowledgement
+    expect(await new AgentSessions(storage).get(session.id)).toEqual(delivered);
   });
 
   test("independent read acknowledgements share the database write queue", async () => {
@@ -214,42 +230,6 @@ describe("Storage", () => {
         .all()
         .map((key) => key.table),
     ).toEqual(["reviews"]);
-  });
-
-  test("reopening canonical session feedback does not deliver the same message again", async () => {
-    // Given feedback with a persisted session-local delivery sequence
-    const reviews = new AgentSessions(storage);
-    const session = await reviews.start(snapshot(directory), "agent-session");
-    const delivered = await reviews.update(session.id, true, (review) => {
-      review.threads.push({
-        id: "thread",
-        resolved: false,
-        humanSequence: review.sequence,
-        anchor: {
-          path: "file.ts",
-          side: "RIGHT",
-          line: 1,
-          endLine: 1,
-          commitId: "head",
-          excerpt: "code",
-        },
-        messages: [
-          {
-            id: "message",
-            author: "user",
-            body: "Feedback",
-            createdAt: "today",
-            sequence: review.sequence,
-          },
-        ],
-      });
-    });
-
-    // When both database connection and session service restart
-    await reopen();
-
-    // Then reconstructing the shared message preserves the original delivery state exactly
-    expect(await new AgentSessions(storage).get(session.id)).toEqual(delivered);
   });
 
   /** Exercise real connection teardown rather than just constructing a new service. */

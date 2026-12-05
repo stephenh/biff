@@ -216,7 +216,7 @@ export const prCommentProcedures = {
           // changeMessage can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {
             const message = thread.messages.find((entry) => entry.published?.id === input.id);
-            if (message) changeMessage(discussion.threads, thread, message.id, value);
+            if (message) changeMessage(discussion, thread, message.id, value);
           }
         });
       } else await github.changeComment(repo, number, input.id, input.kind, value);

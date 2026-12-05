@@ -431,9 +431,9 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const caller = createCaller(services);
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
-    await caller.agentReview.createThread({
+    await caller.review.createThread({
       submissionId: crypto.randomUUID(),
-      id: review.id,
+      review: { workspace: review.snapshot.workspace.id, id: review.reviewId },
       path: "example.ts",
       side: "RIGHT",
       line: 1,
@@ -540,7 +540,7 @@ describe("gitWorkspaces", () => {
     expect(await git("for-each-ref", "--format=%(refname) %(objectname)")).toBe(before);
   });
 
-  test("stale working-tree comments are rejected through the agent API", async () => {
+  test("stale working-tree comments in an agent review are rejected", async () => {
     // Given an agent's live review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const caller = createCaller(services);
@@ -548,9 +548,9 @@ describe("gitWorkspaces", () => {
     // And that file changes before a comment is submitted
     await writeFile(join(repo, "example.ts"), "different content\n");
     // When a comment is submitted against the old diff
-    const result = caller.agentReview.createThread({
+    const result = caller.review.createThread({
       submissionId: crypto.randomUUID(),
-      id: review.id,
+      review: { workspace: review.snapshot.workspace.id, id: review.reviewId },
       path: "example.ts",
       side: "RIGHT",
       line: 1,
@@ -699,15 +699,15 @@ describe("gitWorkspaces", () => {
     await git("commit", "-m", "Feature change");
   }
 
-  test("an agent comment past a file's final newline is outside the file", async () => {
+  test("a comment in an agent review past a file's final newline is outside the file", async () => {
     // Given an agent review of a one-line file that ends with a newline
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const caller = createCaller(services);
     const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
-    // When the agent comments on line 2, after the final newline
-    const created = caller.agentReview.createThread({
+    // When the reader comments on line 2, after the final newline
+    const created = caller.review.createThread({
       submissionId: crypto.randomUUID(),
-      id: review.id,
+      review: { workspace: review.snapshot.workspace.id, id: review.reviewId },
       path: "example.ts",
       side: "RIGHT",
       line: 2,

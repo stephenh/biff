@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { Workspaces } from "../../server/workspaces";
 import { runCommand } from "../../server/commands";
 import { createCaller } from "../../server/trpc/router";
-import { AgentSessions } from "../../server/agentSessions";
+import { acceptSnapshot } from "../../server/reviewSnapshots";
 import { Storage } from "../../server/storage";
 import { stopServices, type Services } from "../../server/services";
 import { testServices } from "./testServices";
@@ -340,9 +340,11 @@ describe("bookmarkReview", () => {
     await jj("new");
     const caller = collaborationCaller();
     const session = await inferredSession();
-    await new AgentSessions(storage).update(session.id, false, (review) => {
-      delete review.snapshot.followWorkingCopy;
-    });
+    const legacy = { ...session.snapshot };
+    delete legacy.followWorkingCopy;
+    storage.db
+      .query("UPDATE agent_sessions SET snapshot_id=? WHERE id=?")
+      .run(acceptSnapshot(storage.db, legacy).snapshotId!, session.id);
 
     // When the agent edits @ and refreshes that existing session
     await writeFile(`${directory}/file.ts`, "updatedLegacyReview();\n");

@@ -4,7 +4,7 @@ import type { LocalReview, Revision } from "../shared/types";
 import type { WorkspaceReviewRef } from "../server/trpc/refs";
 import { useResource } from "./api";
 import { trpc } from "./trpc";
-import { Viewer, type ViewerComments, type ViewerProps } from "./Viewer";
+import { Viewer, type ViewerProps } from "./Viewer";
 import { LocalReviewOptions } from "./LocalReviewOptions";
 import { useDocumentTitle } from "./reactHooks";
 import {
@@ -46,8 +46,8 @@ export function WorkspaceReviewView(props: {
   error?: string;
   controls?: ReactNode;
   children?: ReactNode;
-  /** An agent session's threads, which replace the review's local discussion. */
-  comments?: ViewerComments;
+  /** The review whose local discussion to show, such as an agent session's review of a single commit. */
+  discussion?: WorkspaceReviewRef;
 }) {
   const [, navigate] = useLocation();
   const data = props.data;
@@ -59,7 +59,7 @@ export function WorkspaceReviewView(props: {
   };
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;
-  const local = useLocalDiscussion(props.comments ? undefined : logical, {
+  const local = useLocalDiscussion(props.discussion ?? logical, {
     commitId: data?.selected.commit_id,
     baseCommitId: data?.base?.commit_id,
   });
@@ -99,27 +99,23 @@ export function WorkspaceReviewView(props: {
           reconciliation={data.reconciliation}
           comparisonBase={data.base?.commit_id}
           historical={Boolean(logical && data.changes === "all" && !data.baseOverride)}
-          reviewStateReady={
-            !data.reconciliation || !data.identity || Boolean(props.comments) || local.ready
-          }
+          reviewStateReady={!data.reconciliation || !data.identity || local.ready}
           key={`${props.id}:${data.selected.commit_id}:${data.base?.commit_id}:${data.changes}`}
-          comments={
-            props.comments ?? {
-              inlineThreads: local.threads,
-              threads: local.allThreads,
-              content: local.activeThreadId && <LocalThreadComposer local={local} />,
-              activeId: local.activeThreadId,
-              onRead: local.markRead,
-              onResolve: local.resolveThread,
-              scopes: [local.scope],
-              onOpen: data.identity ? local.open : undefined,
-              onOpenFollowUpThread: (id) => {
-                if (id.startsWith("local:")) local.openFollowUp(id);
-                else if (data.identity?.pr)
-                  navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`);
-              },
-            }
-          }
+          comments={{
+            inlineThreads: local.threads,
+            threads: local.allThreads,
+            content: local.activeThreadId && <LocalThreadComposer local={local} />,
+            activeId: local.activeThreadId,
+            onRead: local.markRead,
+            onResolve: local.resolveThread,
+            scopes: [local.scope],
+            onOpen: local.review ? local.open : undefined,
+            onOpenFollowUpThread: (id) => {
+              if (id.startsWith("local:")) local.openFollowUp(id);
+              else if (data.identity?.pr)
+                navigate(`/pr/${data.identity.pr}?followUp=${encodeURIComponent(id)}`);
+            },
+          }}
           review={review}
           progressHead={data.selected.commit_id}
           patch={data.patch}

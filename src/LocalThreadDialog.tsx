@@ -10,7 +10,6 @@ import { CommentHeader } from "./CommentHeader";
 import { CommentMessages } from "./CommentMessages";
 import { EditableComment } from "./EditableComment";
 import { FollowUpButton } from "./FollowUpButton";
-import { Markdown } from "./Markdown";
 
 /**
  * Show one local thread with a reply composer, for local reviews, PR views, and agent sessions.
@@ -30,8 +29,6 @@ export function LocalThreadDialog(props: {
   selection: CommentSelection;
   thread?: ReviewThread;
   outdated: boolean;
-  /** A finished agent session shows its messages but takes no new ones. */
-  finished?: boolean;
   followUpReview?: ReviewRef;
   /** Reviews that can publish pass the PR to publish to, which is missing until the PR is open in Biff. */
   publication?: { pr?: string; onPublish(): Promise<void> };
@@ -130,80 +127,64 @@ export function LocalThreadDialog(props: {
         <CommentMessages thread={props.readThread} reads={props.reads}>
           {props.thread?.messages.map((message) => (
             <article className="discussion-comment" key={message.id}>
-              {props.finished ? (
-                <>
-                  <div className="comment-author">
+              <EditableComment
+                scope={`${props.messageScope}:${message.id}`}
+                own={message.author === "user"}
+                header={
+                  <>
                     <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
                     <MessagePublication message={message} />
-                  </div>
-                  <Markdown body={message.body} />
-                </>
-              ) : (
-                <EditableComment
-                  scope={`${props.messageScope}:${message.id}`}
-                  own={message.author === "user"}
-                  header={
-                    <>
-                      <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
-                      <MessagePublication message={message} />
-                    </>
-                  }
-                  body={message.body}
-                  onEdit={(body) => props.onEdit(message.id, body)}
-                  onDelete={() => props.onDelete(message.id)}
-                />
-              )}
+                  </>
+                }
+                body={message.body}
+                onEdit={(body) => props.onEdit(message.id, body)}
+                onDelete={() => props.onDelete(message.id)}
+              />
             </article>
           ))}
         </CommentMessages>
         <ActivityScope scope={key} />
-        {props.finished ? (
-          followUp && <div className="comment-actions">{followUp}</div>
-        ) : (
-          <>
-            <label className="comment-composer">
-              {props.thread ? "Local reply" : "Local comment"}
-              <textarea
-                ref={composer}
-                placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
-                aria-label={props.thread ? "Thread reply" : "Inline comment"}
-                value={body}
-                onChange={(event) => {
-                  setBody(event.target.value);
-                  try {
-                    localStorage.setItem(key, event.target.value);
-                    setDraftError("");
-                  } catch {
-                    setDraftError(
-                      "Draft could not be saved in this browser. Keep the dialog open until saving.",
-                    );
-                  }
-                }}
-              />
-            </label>
-            {draftError && <p role="alert">{draftError}</p>}
-            <div className="comment-actions">
-              <button
-                className="primary"
-                disabled={busy || !body.trim() || (!props.thread && props.outdated)}
-                onClick={() => act("save")}
-              >
-                Save locally
-              </button>
-              {props.thread && !props.selection.embedded && (
-                <button
-                  onClick={() => {
-                    props.onResolve();
-                    props.onClose();
-                  }}
-                >
-                  {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
-                </button>
-              )}
-              {followUp}
-            </div>
-          </>
-        )}
+        <label className="comment-composer">
+          {props.thread ? "Local reply" : "Local comment"}
+          <textarea
+            ref={composer}
+            placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
+            aria-label={props.thread ? "Thread reply" : "Inline comment"}
+            value={body}
+            onChange={(event) => {
+              setBody(event.target.value);
+              try {
+                localStorage.setItem(key, event.target.value);
+                setDraftError("");
+              } catch {
+                setDraftError(
+                  "Draft could not be saved in this browser. Keep the dialog open until saving.",
+                );
+              }
+            }}
+          />
+        </label>
+        {draftError && <p role="alert">{draftError}</p>}
+        <div className="comment-actions">
+          <button
+            className="primary"
+            disabled={busy || !body.trim() || (!props.thread && props.outdated)}
+            onClick={() => act("save")}
+          >
+            Save locally
+          </button>
+          {props.thread && !props.selection.embedded && (
+            <button
+              onClick={() => {
+                props.onResolve();
+                props.onClose();
+              }}
+            >
+              {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
+            </button>
+          )}
+          {followUp}
+        </div>
         {props.publication && props.thread && pending > 0 && (
           <div className="publication-action">
             {props.publication.pr ? (

@@ -6,12 +6,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ## Open
 
-### C1/B3 — Agent sessions change threads through their own model
-
-- **Today:** a review opened with `/biff` has an agent session. Its browser UI and the `biff review` CLI change threads through `server/trpc/agentReview.ts` and `AgentSessions`, which copy threads out of the review's discussion and merge edits back (`syncDiscussion`, `mergeThreadEdits` in `server/agentSessions.ts`). A review without an agent changes the same threads through `server/trpc/reviewDiscussion.ts` and `discussionActions.ts`. Resolve and edit/delete already share code; replies, and the session's copy of the threads, don't.
-- **Goal:** one way to change a thread. The session keeps only what is specific to it, such as which messages the agent has been sent and acknowledged.
-- **Done when:** replying, resolving and editing behave the same with or without an agent, and a crash between the discussion save and the session save can't lose or resend feedback.
-
 ### C2 — Reading a thread marks only the messages the reader saw
 
 - **Today:** `receiptSnapshot` in `server/discussionActions.ts` treats a request with no message keys as "every message in the thread". If a reply arrives between loading the thread and pressing Space, it is marked read without being seen.
@@ -64,7 +58,8 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 
 ## Done
 
-- **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone. The agent-session part continues in C1/B3.
+- **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
+- **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes stamp `reviews.human_sequence` in the same transaction as the change.
 - **B5 (most):** `createServices` builds every service once for the daemon and for tests; `Services` and `InboxSource` have no optional members; SIGTERM/SIGINT drain work and close SQLite.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.
 - **B7:** schema changes are ordered migrations in `server/migrations.ts`.

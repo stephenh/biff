@@ -280,6 +280,28 @@ export function recordPrChangeIds(storage: Storage, observations: PrHeadChange[]
   );
 }
 
+/**
+ * The review of a single commit, which an agent session on that commit keeps as its own.
+ *
+ * A bookmark's review comes from `localReview`; a single commit has none. Naming it like any local
+ * review lets the browser show its discussion, and recording the commit lets comments on it pass
+ * `requireReviewSnapshot`. A refreshed session passes its existing `id` to keep the same review.
+ */
+export function commitReview(
+  storage: Storage,
+  workspace: string,
+  commitId: string,
+  id: ReviewId = newReviewId(),
+): Promise<ReviewId> {
+  return storage.serialize("review", async () =>
+    storage.db.transaction(() => {
+      findOrCreateReview(storage.db, reviewAlias({ workspace, id }), id);
+      addCommits(storage.db, id, "commit_position", [commitId]);
+      return id;
+    })(),
+  );
+}
+
 /** Closing a PR ends its review without changing old bookmark snapshot aliases. */
 export function closeReview(storage: Storage, reviewId: ReviewId): Promise<void> {
   return storage.serialize("review", async () =>
@@ -412,7 +434,9 @@ function discoverLinks(storage: Storage): void {
 function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
   db.query(`UPDATE reviews SET pr=(SELECT pr FROM reviews WHERE id=?),
-    discussion_version=max(discussion_version,(SELECT discussion_version FROM reviews WHERE id=?))+1 WHERE id=?`).run(
+    discussion_version=max(discussion_version,(SELECT discussion_version FROM reviews WHERE id=?))+1,
+    human_sequence=max(human_sequence,(SELECT human_sequence FROM reviews WHERE id=?)) WHERE id=?`).run(
+    from,
     from,
     from,
     to,
