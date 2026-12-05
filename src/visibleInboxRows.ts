@@ -73,6 +73,9 @@ export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, n
     )
     .map((login) => ({ login, prs: byAuthor.get(login)! }));
   const requested = selection.requestedAuthor;
+  // Only Needs Review has author tabs; other tabs use "" for no author filter.
+  // In Needs Review, keep "all" or a requested author who has PRs here. Otherwise
+  // fall back to the first author tab, or "" when no PR matches the status filter.
   const author =
     tab === "requested"
       ? requested === "all" || byAuthor.has(requested)
@@ -80,6 +83,7 @@ export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, n
         : (authors[0]?.login ?? "")
       : "";
 
+  // "" keeps every author, "all" keeps every human, and a login keeps that author.
   const rows = matching.filter(
     (pr) =>
       inboxMatches(pr, mode, now) &&
@@ -92,6 +96,9 @@ export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, n
   });
 
   // Status counts span human authors, while the separate Dependabot tab counts bot work only.
+  // `isDependabot` is false for "all" and "", so those count human PRs. I.e. on the
+  // alice tab the counts cover every human; on the dependabot tab, only Dependabot.
+  // Other tabs count every matching PR.
   const counted =
     tab === "requested"
       ? matching.filter((pr) => isDependabot(pr.author.login) === isDependabot(author))

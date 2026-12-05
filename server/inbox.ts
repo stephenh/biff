@@ -415,6 +415,8 @@ export class Inbox {
     const discovered = await this.source.dashboard(tab);
     const discoveredIds = new Set(discovered.map(prId));
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
+    // `remembered` is this tab's tracked PRs that discovery did not return, least
+    // recently checked first (never checked counts as 0, so those lead).
     const remembered = this.db
       .query<
         { id: string; state: string; checked_at_ms: number | null },
@@ -427,6 +429,10 @@ export class Inbox {
       );
     // Retain all history locally, but rotate at most one batch of completed PRs per cycle.
     // This still discovers old replies without making every saved PR a two-minute subscription.
+    // A closed or merged PR is due when its last check was 30 or more minutes ago (or a
+    // refresh is forced). The 25 least recently checked due PRs form this cycle's
+    // batch, so the batch rotates. I.e. with 60 due PRs, one cycle checks 25 and the
+    // next due cycle starts with the 35 that waited.
     const completed = remembered
       .filter(
         (row) =>
@@ -434,6 +440,8 @@ export class Inbox {
           (force || this.now() - (row.checked_at_ms ?? 0) >= completedInterval),
       )
       .slice(0, 25);
+    // The remembered PRs to read from GitHub this cycle. Showing archived PRs reads
+    // every remembered PR. Otherwise read every open one plus the closed batch.
     const missing = (
       includeArchived
         ? remembered
@@ -447,6 +455,8 @@ export class Inbox {
       for (const row of rows) this.saveSummary(row);
       // A URL submission may finish while GitHub is loading. Include its newly
       // registered membership instead of overwriting it with the older snapshot.
+      // The queue is the PRs read now, plus every unarchived PR tracked in this tab.
+      // That also keeps closed PRs that were not due this cycle in the list.
       const ids = new Set([
         ...rows.map(prId),
         ...this.db
@@ -471,6 +481,8 @@ export class Inbox {
     })();
     this.retryAt.delete(tab);
     // Bound GitHub subprocesses even when a tab contains a hundred PRs.
+    // Start up to three workers that each take the next PR from a shared list until
+    // it is empty, so at most three refreshes run at once. Fewer PRs start fewer workers.
     const remaining = [...rows];
     await Promise.all(
       Array.from({ length: Math.min(3, rows.length) }, async () => {
@@ -639,6 +651,8 @@ export class Inbox {
   private saveTracking(result: TrackedPullRequest) {
     const id = prId(result.pr);
     const timestamp = Date.parse(result.closedAt ?? "");
+    // An open PR has no closure time. A closed one uses GitHub's time when it parses.
+    // Without one, keep the time saved earlier, or start the clock now the first time.
     const closedAt =
       result.state === "OPEN"
         ? null
@@ -665,6 +679,9 @@ export class Inbox {
       for (const id of refreshed) {
         const tracked = this.tracked(id);
         const item = this.item(id);
+        // Decide only from activity fetched for the PR's current GitHub update.
+        // `fetchActivity` sets `activity_updated` to that `updatedAt` only when its
+        // snapshot saved cleanly, and to null when a newer discussion change won.
         if (
           !tracked ||
           !item?.activity ||
@@ -675,13 +692,19 @@ export class Inbox {
         const approved = item.activity.approvers?.some(
           (login) => login.toLowerCase() === this.viewer.toLowerCase(),
         );
+        // Closed at least seven days ago. An open PR has no closure time, and
+        // `now + 7 days` is never in the past, so it is never old enough.
         const oldEnough = this.now() >= (tracked.closed_at_ms ?? this.now()) + 7 * day;
+        // Archive a closed PR with nothing unread, no follow-ups and no active
+        // restore, once the viewer approved it or a week has passed. I.e. a PR
+        // merged 3 days ago archives now if the viewer approved it, otherwise on day 7.
         const archive =
           tracked.state !== "OPEN" &&
           !item.unread &&
           item.followUpCount === 0 &&
           item.personal.restoredUntil <= this.now() &&
           Boolean(approved || oldEnough);
+        // Keep the first archive time; clear it when the PR no longer qualifies.
         this.db
           .query("UPDATE inbox_tracked_prs SET archived_at_ms=? WHERE id=?")
           .run(archive ? (tracked.archived_at_ms ?? this.now()) : null, id);
