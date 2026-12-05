@@ -328,6 +328,10 @@ function addCommits(
   role: "commit_position" | "bookmark_tip_position" | "pr_head_position",
   commits: string[],
 ): void {
+  // A new commit gets the next position in this role: one past the review's highest,
+  // or 0 for the first. A commit the review already has keeps any position it holds
+  // in this role. I.e. recording head C after heads A and B (positions 0 and 1)
+  // gives C position 2.
   for (const sha of commits)
     db.query(`INSERT INTO review_commits (review_id,commit_sha,${role})
     SELECT ?,?,COALESCE(max(${role})+1,0) FROM review_commits WHERE review_id=?
@@ -346,6 +350,10 @@ function addCommits(
  */
 function discoverLinks(storage: Storage): void {
   const db = storage.db;
+  // Each pair joins a remote review `r` to a local review `l`:
+  // - `r` has a PR, no workspace, is open, and has no JJ changes.
+  // - `rh` is one of `r`'s PR heads; `lh` is a bookmark tip of `l` with the same SHA.
+  // - `l` has a workspace, no PR yet, and is open.
   const pairs = db
     .query<{ local: ReviewId; remote: ReviewId }, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
     FROM reviews r JOIN review_commits rh ON rh.review_id=r.id AND rh.pr_head_position IS NOT NULL
@@ -355,6 +363,8 @@ function discoverLinks(storage: Storage): void {
       AND NOT EXISTS (SELECT 1 FROM review_changes WHERE review_id=r.id)
       AND l.local_workspace IS NOT NULL AND l.pr IS NULL AND l.closed=0`)
     .all();
+  // Merge only one-to-one matches. If a local review matches two PRs, or a PR
+  // matches two local reviews, the evidence is ambiguous and nothing merges.
   for (const pair of pairs) {
     if (
       pairs.filter((other) => other.local === pair.local).length !== 1 ||
@@ -373,6 +383,9 @@ function discoverLinks(storage: Storage): void {
  */
 function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
+  // `to` takes over `from`'s PR. Its discussion version moves past both reviews'
+  // versions, so clients reload the merged discussion. I.e. versions 3 and 7 become 8.
+  // `human_sequence` keeps the later of the two reviews' stamps.
   db.query(`UPDATE reviews SET pr=(SELECT pr FROM reviews WHERE id=?),
     discussion_version=max(discussion_version,(SELECT discussion_version FROM reviews WHERE id=?))+1,
     human_sequence=max(human_sequence,(SELECT human_sequence FROM reviews WHERE id=?)) WHERE id=?`).run(
@@ -388,6 +401,10 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
     >(`SELECT COALESCE(max(commit_position)+1,0) AS commits,
     COALESCE(max(bookmark_tip_position)+1,0) AS tips,COALESCE(max(pr_head_position)+1,0) AS heads FROM review_commits WHERE review_id=?`)
     .get(to)!;
+  // `offsets` holds one past `to`'s highest position in each role, or 0 when `to`
+  // has none. Adding it puts `from`'s history after `to`'s. I.e. if `to` has commit
+  // positions 0–4 and `from` has 0–2, `from`'s become 5–7. The aggregate always
+  // returns one row, so the `!` is safe.
   for (const row of db
     .query<CommitRow & { id: number }, [string]>("SELECT * FROM review_commits WHERE review_id=?")
     .all(from)) {
@@ -401,6 +418,9 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
       row.bookmark_tip_position === null ? null : row.bookmark_tip_position + offsets.tips,
       row.pr_head_position === null ? null : row.pr_head_position + offsets.heads,
     ];
+    // `to` already has this SHA: fill only the roles it lacks, since COALESCE
+    // keeps `to`'s own values. Then drop `from`'s copy.
+    // Otherwise move `from`'s row to `to` with the shifted positions.
     if (target) {
       db.query(`UPDATE review_commits SET commit_position=COALESCE(commit_position,?),bookmark_tip_position=COALESCE(bookmark_tip_position,?),
         pr_head_position=COALESCE(pr_head_position,?) WHERE id=?`).run(...positions, target.id);
@@ -410,12 +430,16 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
         "UPDATE review_commits SET review_id=?,commit_position=?,bookmark_tip_position=?,pr_head_position=? WHERE id=?",
       ).run(to, ...positions, row.id);
   }
+  // Read receipts: drop `from`'s receipts that `to` already has, then move the rest
+  // after `to`'s highest position, the same way as commit positions.
   db.query(
     `DELETE FROM review_comment_reads WHERE review_id=? AND receipt_key IN (SELECT receipt_key FROM review_comment_reads WHERE review_id=?)`,
   ).run(from, to);
   db.query(
     `UPDATE review_comment_reads SET review_id=?,position=position+(SELECT COALESCE(max(position)+1,0) FROM review_comment_reads WHERE review_id=?) WHERE review_id=?`,
   ).run(to, to, from);
+  // When both reviews have a draft, `from`'s replaces `to`'s. When only `to` has
+  // one, nothing is inserted and it stays. Draft receipts are a union.
   db.query(`INSERT INTO review_draft_state (review_id,version,body,commit_id) SELECT ?,version,body,commit_id FROM review_draft_state WHERE review_id=?
     ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(
     to,

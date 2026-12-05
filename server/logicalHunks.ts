@@ -34,14 +34,24 @@ export interface LogicalHunk {
   seen_at: string | null;
 }
 
-/** Share identity between approvals, comment anchors, and flags, including non-text review units. */
+/**
+ * Share identity between approvals, comment anchors, and flags, including non-text review units.
+ *
+ * Returns the ID of the row that matches `change`, creating one if none does.
+ * I.e. a unique edit that moved from new line 10 to 40 reuses its line-10 row, while
+ * a duplicate edit at line 40 only reuses a row recorded at line 40.
+ */
 export function logicalHunk(db: Database, review: ReviewId, change: ChangeIdentity): string {
+  // Rows with the same path and hash that `matchesChange` accepts. When either side
+  // is a duplicate, that means the same old and new line too.
   const candidates = db
     .query<LogicalHunk, [string, string, string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
     )
     .all(review, change.path, change.hash)
     .filter((row) => matchesChange(hunkIdentity(row), change));
+  // Prefer a row at the same coordinates. Otherwise take the first match, which
+  // only happens for unique content that moved; any such row is the same edit.
   const existing =
     candidates.find((row) => row.old_line === change.oldLine && row.new_line === change.newLine) ??
     candidates[0];
@@ -126,6 +136,9 @@ export function reviewHunk(
   head: string,
   reviewedAt: string | null,
 ): void {
+  // First clear the approval on every row that matches this change. The WHERE is
+  // `matchesChange` in SQL: when the row and the change are both unique, any
+  // coordinates match; otherwise the old and new lines must be equal.
   db.query(`UPDATE logical_hunks SET reviewed_head=NULL,reviewed_at=NULL
     WHERE review_id=? AND path=? AND hash=? AND kind=? AND ((duplicate=0 AND ?=0) OR (old_line=? AND new_line=?))`).run(
     review,
@@ -136,6 +149,7 @@ export function reviewHunk(
     change.oldLine,
     change.newLine,
   );
+  // Then find or create the one row this change maps to. An approval records the head and time on it.
   const id = logicalHunk(db, review, change);
   // Unreviewing is the clear above; the row exists so comments and follow-ups can refer to it.
   if (reviewedAt === null) return;
@@ -284,13 +298,17 @@ export function recordLatestHunks(
       // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as `owner/name/12`.
       const pr = reviewPr(db, reviewId) ?? "";
       if (!currentReconciliation(storage, reviewId, source, token)) return false;
+      // Which presence column this source owns.
       const column = source === "local" ? "local_head" : "pr_head";
+      // The PR reconciliation before this one, read before it is overwritten below.
       const previous = db
         .query<
           { pr_reconciled_head: string | null; pr_reconciled_base: string | null; closed: number },
           [string]
         >("SELECT pr_reconciled_head,pr_reconciled_base,closed FROM reviews WHERE id=?")
         .get(reviewId);
+      // The reviewable units at the previous PR head. A reviewable unit outside this
+      // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = new Set(
         db
           .query<{ id: string }, [string, string | null]>(
@@ -305,6 +323,8 @@ export function recordLatestHunks(
         )
         .get(pr)?.changes_viewer;
       if (source === "pr" && viewer) invalidateSinceReview(db, reviewId, viewer);
+      // Truthy when the viewer has submitted a review with a known base. Then hunks
+      // seen for the first time are marked as new since that review.
       const hasSubmittedReview =
         source === "pr" && viewer && latestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
       // Completion must include units nobody has interacted with yet.
@@ -313,6 +333,8 @@ export function recordLatestHunks(
       const observedAt = new Date().toISOString();
       for (const block of blocks) {
         const id = logicalHunk(db, reviewId, block);
+        // With a base, record a full observation of this comparison. Without one,
+        // only keep the first text seen for the hunk.
         if (block.text) {
           if (base !== undefined) observeHunk(db, id, head, base, block.text, observedAt);
           else
@@ -327,6 +349,7 @@ export function recordLatestHunks(
             "UPDATE logical_hunks SET since_review='new' WHERE id=? AND since_review IS NULL",
           ).run(id);
         if (block.reviewable && !previousUnits.has(id)) newReviewableChanges = true;
+        // Only a classified PR diff sets `reviewable`; otherwise leave the stored flag.
         if (source === "pr" && block.reviewable !== undefined)
           db.query("UPDATE logical_hunks SET pr_reviewable=? WHERE id=?").run(
             Number(block.reviewable),
@@ -336,19 +359,28 @@ export function recordLatestHunks(
       for (const row of db
         .query<LogicalHunk, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
         .all(reviewId)) {
+        // Present hunks point at this head; every other hunk is gone from this source.
         db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(
           present.has(row.id) ? head : null,
           row.id,
         );
       }
+      // A hunk gone from both sources can no longer be followed up.
       db.query(
         "UPDATE logical_hunks SET follow_up=0 WHERE review_id=? AND local_head IS NULL AND pr_head IS NULL",
       ).run(reviewId);
       const cursor = source === "local" ? "local_reconciled_head" : "pr_reconciled_head";
       db.query(`UPDATE reviews SET ${cursor}=? WHERE id=?`).run(head, reviewId);
+      // Only `recordPrHunks` passes a base for PR runs; a PR run without one clears it.
       if (source === "pr")
         db.query("UPDATE reviews SET pr_reconciled_base=? WHERE id=?").run(base ?? null, reviewId);
       // Only complete, classified PR comparisons can create attention. A first inventory is not a change.
+      // All five must hold:
+      // - the diff is the PR's, not a local one;
+      // - it has a base, which only the classified comparison in `recordPrHunks` passes;
+      // - the previous PR run also had a base, so this is not the first inventory;
+      // - the PR was open before this run;
+      // - a reviewable unit appeared that the previous PR head did not have.
       if (
         source === "pr" &&
         base &&
