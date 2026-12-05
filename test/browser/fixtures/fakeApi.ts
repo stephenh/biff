@@ -130,7 +130,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
       state.reads = [...new Set([...state.reads, ...input.keys])];
       return state.reads;
     },
-    "pr.resolveComment": (input) => ({ resolved: input.resolved, version: 1 }),
+    "pr.resolveComment": (input) => ({ resolved: input.resolved }),
     // Like the server, resolving reads exactly the displayed messages the browser names, and their keys are required.
     "pr.resolveThread": (input) => {
       if (!Array.isArray(input.keys)) throw new Error("Invalid keys");
@@ -141,7 +141,6 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         comments: [],
         inline: [],
         reviews: [],
-        version: 1,
         commentReads: state.reads,
       };
     },

@@ -129,7 +129,7 @@ test.describe("File comments", () => {
         target.resolved = resolved;
         if (resolved || input.complete)
           commentReads = [...new Set([...commentReads, ...input.keys])];
-        return { ...conversation, version: 1, commentReads };
+        return { ...conversation, commentReads };
       },
       "review.saveCommentReads": (input) => {
         commentReads = [...new Set([...commentReads, ...input.keys])];

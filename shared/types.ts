@@ -136,7 +136,6 @@ export interface DiscussionComment {
   reviewThread?: { id: string; resolved: boolean; canResolve: boolean; canReopen: boolean };
 }
 export interface Conversation {
-  version?: number;
   commentReads?: string[];
   viewer?: string;
   comments: DiscussionComment[];

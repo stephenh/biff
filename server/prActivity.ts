@@ -217,7 +217,6 @@ export class PrActivity {
       inline,
       reviews,
       viewer,
-      version: this.version(pr),
       commentReads: commentReadsByAlias(storage, pr),
     };
   }
@@ -701,14 +700,17 @@ export class PrActivity {
       .run(pr, comment.id, id);
   }
 
-  /** Store explicit bot reopens as well as resolutions; remote refreshes leave this flag alone. */
-  resolveComment(pr: string, id: number, resolved: boolean): void {
+  /**
+   * Store explicit bot reopens as well as resolutions; remote refreshes leave this flag alone.
+   *
+   * Returns whether the PR has that comment.
+   */
+  resolveComment(pr: string, id: number, resolved: boolean): boolean {
     const result = this.db
       .query(`UPDATE review_messages SET biff_resolved=?
       WHERE github_pr=? AND github_kind='issue_comment' AND github_id=? AND remote_deleted_at IS NULL`)
       .run(Number(resolved), pr, id);
-    if (!result.changes) throw new Error("Comment not found in this PR");
-    this.markDiscussionChanged(pr);
+    return result.changes > 0;
   }
 
   /**

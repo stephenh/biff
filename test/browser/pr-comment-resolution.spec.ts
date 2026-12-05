@@ -44,7 +44,7 @@ test.describe("PR comment resolution", () => {
         if (fail) throw new Error("Resolution unavailable");
         choices.set(input.id, input.resolved);
         writes.push(input.resolved);
-        return { resolved: input.resolved, version: writes.length };
+        return { resolved: input.resolved };
       },
       "pr.metadata": () =>
         cachedRead({

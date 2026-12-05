@@ -599,7 +599,7 @@ export class GitHub {
       await this.threadSync.refresh(repo, number);
     }
     const attached = await this.threadSync.attach(repo, number, inline.map(stripPublicationMarker));
-    return { ...conversation, inline: attached, version: activities.version(alias) };
+    return { ...conversation, inline: attached };
   }
 
   /**
