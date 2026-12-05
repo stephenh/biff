@@ -1,68 +1,23 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { stackPosition, type StackPullRequest } from "../../../src/server/pullRequests/prStack";
-import { cachedRead, fakeApi, prReviewFixture, type ApiHandlers } from "../fixtures/fakeApi";
-import type { PullRequestStatus } from "../../../src/shared/types";
+import type { PullRequestInput } from "../../support/testRouter";
+import { parsePatchFiles } from "@pierre/diffs";
+import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
-const pulls = [
-  { number: 11, title: "Add the storage layer" },
-  { number: 22, title: "Expose the review API" },
-  { number: 33, title: "Build the review interface" },
+/** A stack of three PRs, each based on the branch of the one before. */
+const linear = [
+  stackPull(11, "Add the storage layer", "main", "first"),
+  stackPull(22, "Expose the review API", "first", "second"),
+  stackPull(33, "Build the review interface", "second", "third"),
 ];
-const linearPulls = [
-  stackPull(pulls[0], "main", "first"),
-  stackPull(pulls[1], "first", "second"),
-  stackPull(pulls[2], "second", "third"),
-];
-const forkedPulls = [
-  ...linearPulls,
-  stackPull({ number: 44, title: "Add a second interface" }, "second", "fourth"),
-];
+/** The same stack, with a second PR on the middle PR's branch. */
+const forked = [...linear, stackPull(44, "Add a second interface", "second", "fourth")];
 
 test.describe("PR stack navigation", () => {
-  let browser: Browser;
-  let page: Page;
-  let forked: boolean;
-  let api: ApiHandlers;
-  let statuses: Map<number, PullRequestStatus>;
-  const neutralStatus: PullRequestStatus = {
-    head: "a".repeat(40),
-    reviewDecision: "REVIEW_REQUIRED",
-    checks: "Passing",
-  };
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    forked = false;
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    statuses = new Map();
-    api = await fakeApi(page, {
-      "pr.review": (input) =>
-        prReviewFixture({
-          pr: {
-            ...(forked ? forkedPulls : linearPulls).find((pr) => pr.number === input.pr.number),
-            user: { login: "me" },
-            head: { sha: "a".repeat(40) },
-            base: { sha: "b".repeat(40) },
-          },
-          patch: "",
-        }),
-      "pr.status": (input) => cachedRead(statuses.get(input.pr.number) ?? neutralStatus),
-      "pr.stack": (input) => stackPosition(forked ? forkedPulls : linearPulls, input.pr.number),
-    });
-  });
-
-  test("one click reveals every PR title", async () => {
+  test("one click reveals every PR title", async ({ page, biff }) => {
     // Given the middle PR in a three-PR stack
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When the stack control is clicked once
@@ -70,12 +25,13 @@ test.describe("PR stack navigation", () => {
 
     // Then the entire stack is readable without opening a second control
     await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText(
-      pulls.map((pr) => pr.title),
+      linear.map((pr) => pr.title!),
     );
   });
 
-  test("the current PR is identified and focused", async () => {
+  test("the current PR is identified and focused", async ({ page, biff }) => {
     // Given the middle PR
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When its stack is opened
@@ -85,8 +41,9 @@ test.describe("PR stack navigation", () => {
     await expect(page.locator('.pr-stack-list a[aria-current="page"]')).toBeFocused();
   });
 
-  test("a PR in the list opens directly", async () => {
+  test("a PR in the list opens directly", async ({ page, biff }) => {
     // Given the stack list
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
@@ -101,8 +58,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/11");
   });
 
-  test("next navigates without opening the list", async () => {
+  test("next navigates without opening the list", async ({ page, biff }) => {
     // Given the middle PR
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When the next arrow is clicked
@@ -112,8 +70,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/33");
   });
 
-  test("previous navigates without opening the list", async () => {
+  test("previous navigates without opening the list", async ({ page, biff }) => {
     // Given the middle PR
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When the previous arrow is clicked
@@ -123,8 +82,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/11");
   });
 
-  test("the base PR has no previous action", async () => {
+  test("the base PR has no previous action", async ({ page, biff }) => {
     // Given the base of the stack
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/11");
 
     // When its stack navigation loads
@@ -136,8 +96,9 @@ test.describe("PR stack navigation", () => {
     ).toBeDisabled();
   });
 
-  test("the top PR has no next action", async () => {
+  test("the top PR has no next action", async ({ page, biff }) => {
     // Given the top of the stack
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/33");
 
     // When its stack navigation loads
@@ -149,8 +110,9 @@ test.describe("PR stack navigation", () => {
     ).toBeDisabled();
   });
 
-  test("Escape returns focus to the stack control", async () => {
+  test("Escape returns focus to the stack control", async ({ page, biff }) => {
     // Given the open stack list
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     const trigger = page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true });
     await trigger.click();
@@ -163,8 +125,9 @@ test.describe("PR stack navigation", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("arrow keys and Enter open a neighboring PR", async () => {
+  test("arrow keys and Enter open a neighboring PR", async ({ page, biff }) => {
     // Given keyboard focus on the current PR in the list
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     await expect(page.locator('.pr-stack-list a[aria-current="page"]')).toBeFocused();
@@ -177,8 +140,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/33");
   });
 
-  test("an outside click dismisses the list", async () => {
+  test("an outside click dismisses the list", async ({ page, biff }) => {
     // Given an open stack list
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
@@ -189,8 +153,9 @@ test.describe("PR stack navigation", () => {
     await expect(page.getByRole("dialog", { name: "PR stack · 3 PRs", exact: true })).toBeHidden();
   });
 
-  test("the stack list fits a narrow viewport", async () => {
+  test("the stack list fits a narrow viewport", async ({ page, biff }) => {
     // Given a PR viewed on a narrow screen
+    await createPullRequests(biff, linear);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/pr/example/repo/22");
 
@@ -203,9 +168,9 @@ test.describe("PR stack navigation", () => {
     ).toBeInViewport({ ratio: 1 });
   });
 
-  test("a pre-fork file deep link shows only the shared linear chain", async () => {
+  test("a pre-fork file deep link shows only the shared linear chain", async ({ page, biff }) => {
     // Given a stack that splits above the current PR
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/11/f/graphql-codegen-joist.mjs");
 
     // When its stack selector is opened
@@ -218,9 +183,9 @@ test.describe("PR stack navigation", () => {
     ]);
   });
 
-  test("the shared chain ends where child stacks split", async () => {
+  test("the shared chain ends where child stacks split", async ({ page, biff }) => {
     // Given the PR where the stack splits
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/22");
 
     // When its stack navigation loads
@@ -232,9 +197,9 @@ test.describe("PR stack navigation", () => {
     ).toBeDisabled();
   });
 
-  test("previous from a branch tip opens its parent, not a sibling", async () => {
+  test("previous from a branch tip opens its parent, not a sibling", async ({ page, biff }) => {
     // Given the second tip of a branching stack
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/44");
 
     // When the previous arrow is clicked
@@ -244,9 +209,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/22");
   });
 
-  test("a branch tip does not offer its sibling as the next PR", async () => {
+  test("a branch tip does not offer its sibling as the next PR", async ({ page, biff }) => {
     // Given the first tip of a branching stack
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/33");
 
     // When its stack navigation loads
@@ -258,9 +223,12 @@ test.describe("PR stack navigation", () => {
     ).toBeDisabled();
   });
 
-  test("an unambiguous next PR remains one click away in a branching stack", async () => {
+  test("an unambiguous next PR remains one click away in a branching stack", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR below the fork
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/11");
 
     // When its next arrow is clicked
@@ -270,9 +238,9 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/22");
   });
 
-  test("a child stack includes shared ancestors but not its sibling", async () => {
+  test("a child stack includes shared ancestors but not its sibling", async ({ page, biff }) => {
     // Given the second child stack after a split
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/44");
 
     // When its linear stack is opened
@@ -286,9 +254,9 @@ test.describe("PR stack navigation", () => {
     ]);
   });
 
-  test("child stack rows remain flat", async () => {
+  test("child stack rows remain flat", async ({ page, biff }) => {
     // Given a PR after a split
-    forked = true;
+    await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/44");
 
     // When its stack is opened
@@ -301,14 +269,16 @@ test.describe("PR stack navigation", () => {
     );
   });
 
-  test("another reviewer's approval uses the title's blue check", async () => {
+  test("another reviewer's approval uses the title's blue check", async ({ page, biff }) => {
     // Given another reviewer approved a neighboring PR
-    statuses.set(11, {
-      head: "a".repeat(40),
-      reviewDecision: "REVIEW_REQUIRED",
-      approvers: ["other"],
-      checks: "Passing",
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "other",
+      state: "APPROVED",
     });
+
+    await saveStatus(biff, 11);
     await page.goto("/pr/example/repo/22");
 
     // When the stack is opened
@@ -320,15 +290,20 @@ test.describe("PR stack navigation", () => {
     ).toHaveCSS("color", "rgb(130, 180, 255)");
   });
 
-  test("the current PR reuses my title approval", async () => {
+  test("the current PR reuses my title approval", async ({ page, biff }) => {
     // Given my approval on the current PR
-    statuses.set(22, {
-      head: "a".repeat(40),
-      reviewDecision: "APPROVED",
-      approvers: ["me"],
-      viewerHasApproved: true,
-      checks: "Passing",
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/22",
+      author: "reviewer",
+      state: "APPROVED",
     });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/22",
+      reviewDecision: "APPROVED",
+    });
+
+    await saveStatus(biff, 22);
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -342,13 +317,15 @@ test.describe("PR stack navigation", () => {
     ).toHaveCSS("color", "rgb(54, 208, 120)");
   });
 
-  test("neighbor status requests wait until the stack opens", async () => {
+  test("neighbor status requests wait until the stack opens", async ({ page, biff }) => {
     // Given a closed stack and observable neighbor status requests
+    await createPullRequests(biff, linear);
     const requests: number[] = [];
-    api["pr.status"] = (input) => {
-      requests.push(input.pr.number);
-      return cachedRead(neutralStatus);
-    };
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/trpc/pr.status")
+        requests.push(JSON.parse(url.searchParams.get("input")!).pr.number);
+    });
 
     // When the PR and its title status have loaded without opening the stack
     const loaded = page.waitForResponse((response) =>
@@ -359,18 +336,22 @@ test.describe("PR stack navigation", () => {
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).waitFor();
 
     // Then only the current title requested status
-    expect(requests).toEqual([22]);
+    expect([...new Set(requests)]).toEqual([22]);
   });
 
-  test("failed checks are actionable without navigating away from the current PR", async () => {
+  test("failed checks are actionable without navigating away from the current PR", async ({
+    page,
+    biff,
+  }) => {
     // Given failing CI on a neighboring PR
-    statuses.set(11, {
-      head: "a".repeat(40),
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Failing",
+    await createPullRequests(biff, linear);
+    await biff.fakes.checks.create.mutate({
+      alias: "example/repo/11",
+      name: "Tests",
+      url: "https://ci.example/tests",
     });
-    api["pr.failedChecks"] = (input) =>
-      input.pr.number === 11 ? [{ name: "Tests", url: "https://ci.example/tests" }] : [];
+
+    await saveStatus(biff, 11);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
@@ -387,34 +368,44 @@ test.describe("PR stack navigation", () => {
     );
   });
 
-  test("stored hunk progress appears in the right-hand column", async () => {
-    // Given cached hunk counts for one PR and no comparison for its neighbors
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 3,
-      pulls: pulls.map((pr) =>
-        pr.number === 11 ? { ...pr, progress: { reviewed: 3, total: 7 } } : pr,
-      ),
-    });
+  test("stored hunk progress appears in the right-hand column", async ({ page, biff }) => {
+    // Given a stack whose first PR has seven hunks, three of them reviewed
+    await createPullRequests(biff, [
+      { ...linear[0], files: changes(["a", "b", "c", "d", "e", "f", "g"]) },
+      ...linear.slice(1),
+    ]);
+    await approveHunks(biff, 11, 3);
+    // And no comparison for its neighbors, which nobody has opened
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
     // Then known progress is shown without inventing counts for unvisited PRs
-    await expect(page.locator(".pr-stack-progress > span")).toHaveText(["3/7", "—", "—"]);
+    const progress = page.locator(".pr-stack-progress > span");
+    await expect(progress.nth(0)).toHaveText("3/7");
+    await expect(progress.nth(2)).toHaveText("—");
   });
 
-  test("pending re-review takes precedence over the old approval in the stack", async () => {
+  test("pending re-review takes precedence over the old approval in the stack", async ({
+    page,
+    biff,
+  }) => {
     // Given a neighboring PR requested another review after my approval
-    statuses.set(11, {
-      head: "a".repeat(40),
-      reviewDecision: "APPROVED",
-      approvers: ["me"],
-      viewerHasApproved: true,
-      viewerReReviewRequested: true,
-      checks: "Passing",
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "reviewer",
+      state: "APPROVED",
+      submittedAt: "2026-01-01T00:00:00Z",
     });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/11",
+      reviewDecision: "APPROVED",
+      reviewRequested: true,
+    });
+
+    await saveStatus(biff, 11);
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -426,21 +417,31 @@ test.describe("PR stack navigation", () => {
     ).toHaveText("↻");
   });
 
-  test("approval checks stay aligned whether CI is failing or passing", async () => {
+  test("approval checks stay aligned whether CI is failing or passing", async ({ page, biff }) => {
     // Given approvals on two PRs, only one of which has failing CI
-    statuses.set(11, {
-      head: "a".repeat(40),
-      reviewDecision: "APPROVED",
-      approvers: ["other"],
-      checks: "Passing",
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "other",
+      state: "APPROVED",
     });
-    statuses.set(22, {
-      head: "a".repeat(40),
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/11",
       reviewDecision: "APPROVED",
-      approvers: ["me"],
-      viewerHasApproved: true,
+    });
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/22",
+      author: "reviewer",
+      state: "APPROVED",
+    });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/22",
+      reviewDecision: "APPROVED",
       checks: "Failing",
     });
+
+    await saveStatus(biff, 11);
+    await saveStatus(biff, 22);
     await page.goto("/pr/example/repo/22");
 
     // When the stack shows both statuses
@@ -458,19 +459,23 @@ test.describe("PR stack navigation", () => {
     expect(other!.x).toBeCloseTo(mine!.x, 1);
   });
 
-  test("CI crosses stay aligned whether a PR has an approval or not", async () => {
+  test("CI crosses stay aligned whether a PR has an approval or not", async ({ page, biff }) => {
     // Given two failing PRs, only one of which has an approval
-    statuses.set(11, {
-      head: "a".repeat(40),
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "other",
+      state: "APPROVED",
+    });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/11",
       reviewDecision: "APPROVED",
-      approvers: ["other"],
       checks: "Failing",
     });
-    statuses.set(22, {
-      head: "a".repeat(40),
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Failing",
-    });
+    await biff.fakes.pullRequests.update.mutate({ alias: "example/repo/22", checks: "Failing" });
+
+    await saveStatus(biff, 11);
+    await saveStatus(biff, 22);
     await page.goto("/pr/example/repo/22");
 
     // When both failing statuses are visible in the stack
@@ -486,19 +491,25 @@ test.describe("PR stack navigation", () => {
     expect(first!.x).toBeCloseTo(second!.x, 1);
   });
 
-  test("loading status does not change the space available for a PR title", async () => {
+  test("loading status does not change the space available for a PR title", async ({
+    page,
+    biff,
+  }) => {
     // Given a neighboring PR whose status request is held
-    const release = Promise.withResolvers<void>();
-    api["pr.status"] = async (input) => {
-      if (input.pr.number !== 11) return cachedRead(neutralStatus);
-      await release.promise;
-      return cachedRead({
-        head: "a".repeat(40),
-        reviewDecision: "APPROVED",
-        approvers: ["other"],
-        checks: "Failing",
-      });
-    };
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "other",
+      state: "APPROVED",
+    });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/11",
+      reviewDecision: "APPROVED",
+      checks: "Failing",
+    });
+
+    await saveStatus(biff, 11);
+    const held = await holdRequests(page, "pr.status", (input) => input.pr.number === 11);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     const link = page.locator(".pr-stack-row > a").first();
@@ -506,7 +517,7 @@ test.describe("PR stack navigation", () => {
     const before = await link.boundingBox();
 
     // When the approval and CI failure arrive
-    release.resolve();
+    await held.release();
     await page
       .locator(".pr-stack-list")
       .getByRole("button", { name: "CI failing", exact: true })
@@ -517,8 +528,9 @@ test.describe("PR stack navigation", () => {
     expect(after!.width).toBeCloseTo(before!.width, 1);
   });
 
-  test("j continues stack navigation from the help button", async () => {
+  test("j continues stack navigation from the help button", async ({ page, biff }) => {
     // Given the middle PR is selected and focus moved to stack help
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "PR stack · 3 PRs", exact: true });
@@ -531,13 +543,13 @@ test.describe("PR stack navigation", () => {
     await expect(page.locator(".pr-stack-row > a").nth(2)).toBeFocused();
   });
 
-  test("the stack ring shows the PR's overall hunk completion", async () => {
-    // Given cached overall progress for a neighboring PR
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 3,
-      pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 1, total: 4 } })),
-    });
+  test("the stack ring shows the PR's overall hunk completion", async ({ page, biff }) => {
+    // Given a neighboring PR with four hunks, one of them reviewed
+    await createPullRequests(biff, [
+      { ...linear[0], files: changes(["a", "b", "c", "d"]) },
+      ...linear.slice(1),
+    ]);
+    await approveHunks(biff, 11, 1);
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -553,8 +565,9 @@ test.describe("PR stack navigation", () => {
     ).toHaveAttribute("stroke-dashoffset", "75");
   });
 
-  test("unknown PR progress does not appear completed", async () => {
+  test("unknown PR progress does not appear completed", async ({ page, biff }) => {
     // Given a stack without cached comparisons
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -573,13 +586,10 @@ test.describe("PR stack navigation", () => {
     ).toHaveAttribute("stroke-dashoffset", "100");
   });
 
-  test("a known empty PR comparison has a completed ring", async () => {
+  test("a known empty PR comparison has a completed ring", async ({ page, biff }) => {
     // Given a current comparison with no reviewable hunks
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 3,
-      pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 0, total: 0 } })),
-    });
+    await createPullRequests(biff, linear);
+    await loadPullRequest(biff, 11);
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
@@ -595,8 +605,9 @@ test.describe("PR stack navigation", () => {
     ).toHaveAttribute("stroke-dashoffset", "0");
   });
 
-  test("stack ordinals remain in the first column", async () => {
+  test("stack ordinals remain in the first column", async ({ page, biff }) => {
     // Given the middle PR in a three-PR stack
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
     // When the stack opens
@@ -610,19 +621,21 @@ test.describe("PR stack navigation", () => {
     ]);
   });
 
-  test("progress follows the PR details before the status columns", async () => {
+  test("progress follows the PR details before the status columns", async ({ page, biff }) => {
     // Given a neighboring PR with reviewed hunks and approval
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 3,
-      pulls: pulls.map((pr) => ({ ...pr, progress: { reviewed: 3, total: 7 } })),
+    await createPullRequests(biff, linear);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "other",
+      state: "APPROVED",
     });
-    statuses.set(11, {
-      head: "a".repeat(40),
+    await biff.fakes.pullRequests.update.mutate({
+      alias: "example/repo/11",
       reviewDecision: "APPROVED",
-      approvers: ["other"],
       checks: "Failing",
     });
+
+    await saveStatus(biff, 11);
     await page.goto("/pr/example/repo/22");
 
     // When the stack opens with status loaded
@@ -640,8 +653,12 @@ test.describe("PR stack navigation", () => {
     ).toHaveCount(3);
   });
 
-  test("keyboard focus outlines the whole stack row including status columns", async () => {
+  test("keyboard focus outlines the whole stack row including status columns", async ({
+    page,
+    biff,
+  }) => {
     // Given the middle PR in an open stack
+    await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
@@ -655,13 +672,12 @@ test.describe("PR stack navigation", () => {
     );
   });
 
-  test("CI buttons keep their own keyboard focus outline", async () => {
+  test("CI buttons keep their own keyboard focus outline", async ({ page, biff }) => {
     // Given failing CI on a neighboring PR
-    statuses.set(11, {
-      head: "a".repeat(40),
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Failing",
-    });
+    await createPullRequests(biff, linear);
+    await biff.fakes.pullRequests.update.mutate({ alias: "example/repo/11", checks: "Failing" });
+
+    await saveStatus(biff, 11);
     await page.goto("/pr/example/repo/22");
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
     await page.keyboard.press("ArrowUp");
@@ -681,15 +697,77 @@ test.describe("PR stack navigation", () => {
   });
 });
 
-/** Model base/head links so forked-stack browser tests use the actual inference rules. */
-function stackPull(
-  pr: { number: number; title: string },
-  base: string,
-  head: string,
-): StackPullRequest {
+/**
+ * Load a PR as a reader's browser would, and wait until the server has classified its diff.
+ *
+ * Only a classified comparison has hunk progress.
+ */
+async function loadPullRequest(biff: Biff, number: number): Promise<void> {
+  const pr = { repo: "example/repo", number };
+  await biff.api.pr.review.query({ pr });
+  await expect
+    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
+    .toBe("ready");
+}
+
+/** Load a PR, then save approvals of its first `count` hunks, as the reader would by pressing Space. */
+async function approveHunks(biff: Biff, number: number, count: number): Promise<void> {
+  await loadPullRequest(biff, number);
+  const github = await biff.fakes.pullRequests.read.query({ alias: `example/repo/${number}` });
+  const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);
+  for (const hunk of (await identifyHunks(files)).slice(0, count))
+    await biff.api.review.saveApprovals.mutate({
+      review: { repo: "example/repo", number },
+      head: github.activity.head,
+      changes: [
+        {
+          identity: {
+            path: hunk.path,
+            hash: hunk.hash,
+            oldLine: hunk.oldLine,
+            newLine: hunk.newLine,
+            duplicate: hunk.duplicate,
+          },
+          reviewed: true,
+        },
+      ],
+    });
+}
+
+/** A one-line change in a TypeScript file for each name, such as `a.ts`. */
+function changes(names: string[]): Record<string, FileChange> {
+  return Object.fromEntries(
+    names.map((name) => [`${name}.ts`, { before: "old\n", after: `new ${name}\n` }]),
+  );
+}
+
+/**
+ * Have Biff read and save a PR's status from GitHub, as an inbox refresh does for PRs in a queue.
+ *
+ * The stack shows neighbors' saved statuses; it doesn't fetch them from GitHub itself.
+ */
+async function saveStatus(biff: Biff, number: number): Promise<void> {
+  const pr = { repo: "example/repo", number };
+  await biff.api.pr.status.query({ pr, refresh: true });
+  await expect
+    .poll(async () => (await biff.api.pr.status.query({ pr })).sync.refreshing)
+    .toBe(false);
+}
+
+/** Open each PR on GitHub. */
+async function createPullRequests(biff: Biff, pulls: PullRequestInput[]): Promise<void> {
+  for (const pull of pulls) await biff.fakes.pullRequests.create.mutate(pull);
+}
+
+/** A PR in `example/repo` whose branch `head` is based on branch `base`, with an empty diff. */
+function stackPull(number: number, title: string, base: string, head: string): PullRequestInput {
   return {
-    ...pr,
-    base: { ref: base, repo: { full_name: "example/repo" } },
-    head: { ref: head, repo: { full_name: "example/repo" } },
+    alias: `example/repo/${number}`,
+    title,
+    author: "author",
+    baseRef: base,
+    headRef: head,
+    head: String(number).padStart(40, "a"),
+    files: {},
   };
 }

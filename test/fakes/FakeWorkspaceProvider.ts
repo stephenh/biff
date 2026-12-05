@@ -15,6 +15,8 @@ export interface FileChange {
 export interface FakeWorkingCopy {
   workspace: WorkingCopy;
   bookmark: string;
+  /** The base bookmark's name, such as `main`, which the review's toolbar shows. */
+  baseLabel: string;
   base: Revision;
   selected: Revision;
   /** Each changed file by path, in the order the patch lists them. */
@@ -29,6 +31,7 @@ export interface FakeWorkingCopyOptions {
   files: Record<string, FileChange>;
   name?: string;
   bookmark?: string;
+  baseLabel?: string;
   description?: string;
   /** A hand-written patch, for shapes `files` can't express, such as a rename. */
   patch?: string;
@@ -59,6 +62,7 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
         vcs: "jj",
       },
       bookmark: options.bookmark ?? "feature",
+      baseLabel: options.baseLabel ?? "main",
       base: revision("0".repeat(40), "l".repeat(32), "Base"),
       selected: revision(
         generation.toString(16).padStart(8, "0") + "a".repeat(32),
@@ -104,6 +108,7 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
       bookmark: copy.bookmark,
       bookmarks: [copy.bookmark],
       base: copy.base,
+      baseLabel: copy.baseLabel,
       tip: copy.selected,
       bookmarkTip: copy.selected,
       changes,

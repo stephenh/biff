@@ -6,7 +6,7 @@ import { defineConfig } from "@playwright/test";
  * The rest still answer the API with the fake in test/browser/fixtures/fakeApi.ts; each feature
  * folder moves here as it is converted. See test/README.md.
  */
-const serverSpecs = ["**/progress/*.spec.ts"];
+const serverSpecs = ["**/progress/*.spec.ts", "**/pullRequests/*.spec.ts"];
 
 export default defineConfig({
   testDir: "./test/browser",
