@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxPR, inboxQueue } from "./inbox-fixture";
-import type { InboxPR, QueueView } from "../../shared/inbox";
+import { inboxPR, inboxList } from "./inbox-fixture";
+import type { InboxPR, InboxTab } from "../../shared/inbox";
 import { fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
 
 test.describe("Navigation shortcuts", () => {
@@ -91,7 +91,7 @@ test.describe("Navigation shortcuts", () => {
   test("g n switches to Needs Review with a PR focused", async () => {
     // Given the authored PR queue
     await mockPullRequests(page, api);
-    serveQueue(api, [inboxPR(3, "Requested PR")], "requested");
+    serveList(api, [inboxPR(3, "Requested PR")], "requested");
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
 
@@ -324,7 +324,7 @@ async function mockAuthors(page: Page, api: ApiHandlers) {
     createdAt: new Date(now.getTime() - 3_600_000).toISOString(),
     unread: true,
   };
-  serveQueue(api, [old, recent, bot], "requested");
+  serveList(api, [old, recent, bot], "requested");
 }
 
 /** Supply a stable queue without requiring GitHub credentials. */
@@ -332,14 +332,13 @@ async function mockPullRequests(page: Page, api: ApiHandlers) {
   await page.route("**/api/github/pr/**", (route) =>
     route.fulfill({ status: 503, json: { error: "Review unavailable in queue fixture" } }),
   );
-  serveQueue(api, [inboxPR(1, "First PR"), inboxPR(2, "Second PR")]);
+  serveList(api, [inboxPR(1, "First PR"), inboxPR(2, "Second PR")]);
 }
 
-/** Answer one queue view, or every view, with these PRs. A later call wins, as a later route would. */
-function serveQueue(api: ApiHandlers, items: InboxPR[], view?: QueueView) {
-  const read = api["inbox.queue"];
+/** Answer one inbox tab, or every tab, with these PRs. A later call wins, as a later route would. */
+function serveList(api: ApiHandlers, prs: InboxPR[], tab?: InboxTab) {
+  const read = api["inbox.list"];
   const refresh = api["inbox.refresh"];
-  api["inbox.queue"] = (input) => (!view || input.view === view ? inboxQueue(items) : read(input));
-  api["inbox.refresh"] = (input) =>
-    !view || input.view === view ? inboxQueue(items) : refresh(input);
+  api["inbox.list"] = (input) => (!tab || input.tab === tab ? inboxList(prs) : read(input));
+  api["inbox.refresh"] = (input) => (!tab || input.tab === tab ? inboxList(prs) : refresh(input));
 }

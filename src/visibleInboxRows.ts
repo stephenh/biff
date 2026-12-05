@@ -1,4 +1,4 @@
-import { inboxMatches, type InboxFilter, type InboxPR, type QueueView } from "../shared/inbox";
+import { inboxMatches, type InboxFilter, type InboxPR, type InboxTab } from "../shared/inbox";
 
 export const inboxFilters: InboxFilter[] = [
   "todo",
@@ -9,9 +9,9 @@ export const inboxFilters: InboxFilter[] = [
   "all",
 ];
 
-/** What the reader chose to see in one inbox queue. */
+/** What the reader chose to see in one inbox list. */
 export interface InboxSelection {
-  view: QueueView;
+  tab: InboxTab;
   mode: InboxFilter;
   repository: string;
   search: string;
@@ -37,19 +37,19 @@ export interface InboxAuthor {
  * I.e. alice opened a PR three days ago and bob one a day ago, so the tabs are All, alice, bob,
  * dependabot; requesting "carol" selects alice.
  */
-export function inboxView(queue: InboxPR[], selection: InboxSelection, now: number) {
-  const { view, mode, repository } = selection;
+export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, now: number) {
+  const { tab, mode, repository } = selection;
 
   // Restoring a PR shows it in the inbox for a week, even if GitHub still reports it archived.
-  const items = queue.map((pr) => ({
+  const prs = listed.map((pr) => ({
     ...pr,
     archivedAt: pr.personal.restoredUntil > now ? undefined : pr.archivedAt,
   }));
-  const sorted = [...new Set(items.map((pr) => pr.repository.nameWithOwner))].sort();
+  const sorted = [...new Set(prs.map((pr) => pr.repository.nameWithOwner))].sort();
   // A saved repository with no PRs stays selectable, so the reader can see why the list is empty.
   const repositories = [...new Set([...sorted, ...(repository ? [repository] : [])])];
   const search = selection.search.trim().toLowerCase();
-  const matching = items.filter(
+  const matching = prs.filter(
     (pr) =>
       (!repository || pr.repository.nameWithOwner === repository) &&
       `${pr.title} ${pr.repository.nameWithOwner} ${pr.number} ${pr.author.login}`
@@ -74,7 +74,7 @@ export function inboxView(queue: InboxPR[], selection: InboxSelection, now: numb
     .map((login) => ({ login, prs: byAuthor.get(login)! }));
   const requested = selection.requestedAuthor;
   const author =
-    view === "requested"
+    tab === "requested"
       ? requested === "all" || byAuthor.has(requested)
         ? requested
         : (authors[0]?.login ?? "")
@@ -88,12 +88,12 @@ export function inboxView(queue: InboxPR[], selection: InboxSelection, now: numb
   rows.sort((a, b) => {
     // Review older work first, but keep the author's newest work on top; old snapshots may lack creation dates.
     const opened = openedAt(a) - openedAt(b);
-    return (view === "requested" ? opened : -opened) || a.id.localeCompare(b.id);
+    return (tab === "requested" ? opened : -opened) || a.id.localeCompare(b.id);
   });
 
   // Status counts span human authors, while the separate Dependabot tab counts bot work only.
   const counted =
-    view === "requested"
+    tab === "requested"
       ? matching.filter((pr) => isDependabot(pr.author.login) === isDependabot(author))
       : matching;
   const counts = Object.fromEntries(
@@ -103,7 +103,7 @@ export function inboxView(queue: InboxPR[], selection: InboxSelection, now: numb
     ]),
   ) as Record<InboxFilter, number>;
 
-  return { items, repositories, authors, author, rows, counts };
+  return { prs, repositories, authors, author, rows, counts };
 }
 
 /** Older snapshots use activity dates until GitHub supplies creation dates on refresh. */
@@ -111,7 +111,7 @@ function openedAt(pr: InboxPR): number {
   return Date.parse(pr.createdAt ?? pr.updatedAt);
 }
 
-/** Keep Dependabot's separate review queue consistent across login spellings. */
+/** Keep Dependabot's separate review list consistent across login spellings. */
 function isDependabot(login: string): boolean {
   return /^dependabot(?:\[bot\])?$/i.test(login);
 }

@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox } from "../../server/inbox";
 import { Storage } from "../../server/storage";
-import { inboxMatches, type PullActivity } from "../../shared/inbox";
+import { inboxMatches, type PullTimeline } from "../../shared/inbox";
 import type { PullRequestSummary } from "../../shared/types";
 import type { TrackedPullRequest } from "../../shared/inbox";
 import { createApi } from "../../server/api";
@@ -35,7 +35,7 @@ describe("Inbox", () => {
   let storage: Storage;
   let now: number;
   let row: PullRequestSummary;
-  let activity: PullActivity;
+  let activity: PullTimeline;
   let source: FakeInboxSource;
   let onGitHub: FakePullRequest;
   const id = "example/repo/1";
@@ -91,11 +91,11 @@ describe("Inbox", () => {
     inbox = new Inbox(storage, "me", source, () => now);
 
     // When the dashboard opens while GitHub is still responding
-    const saved = inbox.queue("authored");
+    const saved = inbox.list("authored");
     remote.resolve([row]);
 
     // Then the persisted title is already available
-    expect(saved.items.map((pr) => pr.title)).toEqual(["A PR"]);
+    expect(saved.prs.map((pr) => pr.title)).toEqual(["A PR"]);
   });
 
   test("manual archive survives new replies, new commits, and server restarts", async () => {
@@ -119,7 +119,7 @@ describe("Inbox", () => {
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
     inbox = new Inbox(storage, "me", source, () => now);
-    const pr = inbox.queue("authored").items[0]!;
+    const pr = inbox.list("authored").prs[0]!;
 
     // Then it remains in history and All, not active work
     expect(
@@ -138,7 +138,7 @@ describe("Inbox", () => {
     now += 86_400_001;
 
     // Then it returns to the active queue
-    expect(inboxMatches(inbox.queue("authored").items[0]!, "all", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("authored").prs[0]!, "all", now)).toEqual(true);
   });
 
   test("a new reply preserves the snooze deadline", async () => {
@@ -157,7 +157,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then it stays snoozed until the original deadline
-    expect(inbox.queue("authored").items[0]!.personal.snoozeUntil).toEqual(now + 86_400_000);
+    expect(inbox.list("authored").prs[0]!.personal.snoozeUntil).toEqual(now + 86_400_000);
   });
 
   test("a new commit does not wake a snoozed PR", async () => {
@@ -171,7 +171,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then it remains snoozed
-    expect(inboxMatches(inbox.queue("authored").items[0]!, "snoozed", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("authored").prs[0]!, "snoozed", now)).toEqual(true);
   });
 
   test("new commits do not create unread messages", async () => {
@@ -184,7 +184,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then commit state is not confused with unread discussion
-    expect(inbox.queue("authored").items[0]!.unread).toEqual(false);
+    expect(inbox.list("authored").prs[0]!.unread).toEqual(false);
   });
 
   test("new replies exclude the authenticated person's own comments", async () => {
@@ -200,7 +200,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then only the teammate's reply needs attention
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(1);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(1);
   });
 
   test("opening the queue does not acknowledge new activity", async () => {
@@ -212,11 +212,11 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // When its queue is read repeatedly
-    inbox.queue("authored");
-    inbox.queue("authored");
+    inbox.list("authored");
+    inbox.list("authored");
 
     // Then it remains unread
-    expect(inbox.queue("authored").items[0]!.unread).toEqual(true);
+    expect(inbox.list("authored").prs[0]!.unread).toEqual(true);
   });
 
   test("undo restores an archived PR across both queues", async () => {
@@ -229,7 +229,7 @@ describe("Inbox", () => {
     inbox.act(id, { action: "undo", token: receipt.undo! });
 
     // Then the review-requested copy is restored too
-    expect(inbox.queue("requested").items[0]!.personal.archived).toEqual(false);
+    expect(inbox.list("requested").prs[0]!.personal.archived).toEqual(false);
   });
 
   test("undo cannot overwrite a newer personal choice", async () => {
@@ -262,7 +262,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then the last saved PR remains available
-    expect(inbox.queue("authored").items.map((pr) => pr.title)).toEqual(["A PR"]);
+    expect(inbox.list("authored").prs.map((pr) => pr.title)).toEqual(["A PR"]);
   });
 
   test("the public API persists Archive without removing the GitHub snapshot", async () => {
@@ -275,10 +275,10 @@ describe("Inbox", () => {
       pr: { repo: "example/repo", number: 1 },
       change: { action: "archive" },
     });
-    const queue = await apiClient(api).inbox.queue.query({ view: "authored" });
+    const list = await apiClient(api).inbox.list.query({ tab: "authored" });
 
     // Then the snapshot remains available for the Archived filter
-    expect(queue.items[0]).toMatchObject({ id, title: "A PR", personal: { archived: true } });
+    expect(list.prs[0]).toMatchObject({ id, title: "A PR", personal: { archived: true } });
   });
 
   test("read acknowledgments consume only the displayed discussion IDs", async () => {
@@ -302,7 +302,7 @@ describe("Inbox", () => {
     await commentReads(storage, reviewIdFor(storage, id), ["github:1"]);
 
     // Then the second reply remains unread
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(1);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(1);
   });
 
   test("unrelated bot comments do not mark a read PR unread", async () => {
@@ -330,7 +330,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then unrelated comments produce neither a reply badge nor unread activity
-    expect(inbox.queue("authored").items[0]).toMatchObject({ unreadThreads: 0, unread: false });
+    expect(inbox.list("authored").prs[0]).toMatchObject({ unreadThreads: 0, unread: false });
   });
 
   test("replies in other people's threads do not count without viewer participation", async () => {
@@ -355,7 +355,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then the reply does not need the viewer's attention
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(0);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(0);
   });
 
   test("replies count in threads the viewer joined without starting", async () => {
@@ -377,7 +377,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then participation in the saved discussion qualifies the reply
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(1);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(1);
   });
 
   test("an existing review queue survives cleared requests and a restart", async () => {
@@ -407,7 +407,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the known open review remains in the queue
-    expect(inbox.queue("requested").items.map((pr) => pr.id)).toEqual([id]);
+    expect(inbox.list("requested").prs.map((pr) => pr.id)).toEqual([id]);
   });
 
   test.each(["CLOSED", "MERGED"] as const)(
@@ -426,8 +426,8 @@ describe("Inbox", () => {
       // Then it moves to locally searchable history instead of disappearing
       expect(
         inbox
-          .queue("requested")
-          .items.filter((pr) => inboxMatches(pr, "archived", now))
+          .list("requested")
+          .prs.filter((pr) => inboxMatches(pr, "archived", now))
           .map((pr) => pr.id),
       ).toEqual([id]);
     },
@@ -447,7 +447,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then its last saved entry is retained for retry
-    expect(inbox.queue("requested").items.map((pr) => pr.id)).toEqual([id]);
+    expect(inbox.list("requested").prs.map((pr) => pr.id)).toEqual([id]);
   });
 
   test("retained reviews preserve personal archive and snooze choices", async () => {
@@ -463,7 +463,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then refresh does not reset the user's queue choices
-    expect(inbox.queue("requested").items[0].personal).toMatchObject({
+    expect(inbox.list("requested").prs[0].personal).toMatchObject({
       archived: true,
       snoozeUntil: now + 86_400_000,
     });
@@ -480,7 +480,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the recovered review survives the next discovery search
-    expect(inbox.queue("requested").items.map((pr) => pr.id)).toEqual([id]);
+    expect(inbox.list("requested").prs.map((pr) => pr.id)).toEqual([id]);
   });
 
   test("manual recovery during a refresh is not overwritten by the older snapshot", async () => {
@@ -502,14 +502,14 @@ describe("Inbox", () => {
 
     // When another PR is manually recovered before that status check finishes
     await inbox.track("example/repo", "2");
-    remote.resolve([{ pr: row, state: "OPEN", view: "requested" }]);
+    remote.resolve([{ pr: row, state: "OPEN", tab: "requested" }]);
     await refresh;
 
     // Then the older refresh preserves both memberships
     expect(
       inbox
-        .queue("requested")
-        .items.map((pr) => pr.id)
+        .list("requested")
+        .prs.map((pr) => pr.id)
         .sort(),
     ).toEqual([id, "example/repo/2"]);
   });
@@ -526,7 +526,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then all 101 reviews remain available
-    expect(inbox.queue("requested").items).toHaveLength(101);
+    expect(inbox.list("requested").prs).toHaveLength(101);
   });
 
   test("a recently merged read PR remains active for seven days", async () => {
@@ -538,7 +538,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then it remains in the active inbox with its merged status
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       id,
       state: "MERGED",
       archivedAt: undefined,
@@ -559,9 +559,9 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the newly unread PR stays active beyond the ordinary seven-day window
-    expect(
-      inbox.queue("requested").items.filter((pr) => inboxMatches(pr, "todo", now)),
-    ).toMatchObject([{ id, unread: true }]);
+    expect(inbox.list("requested").prs.filter((pr) => inboxMatches(pr, "todo", now))).toMatchObject(
+      [{ id, unread: true }],
+    );
   });
 
   test("unread replies never time out into archival", async () => {
@@ -579,8 +579,8 @@ describe("Inbox", () => {
     // Then unread discussion keeps it in Todo instead of timing out
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "todo", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "todo", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -598,7 +598,7 @@ describe("Inbox", () => {
 
     // Then the follow-up remains in the active queue
     expect(
-      inbox.queue("requested").items.filter((pr) => inboxMatches(pr, "follow-ups", now)),
+      inbox.list("requested").prs.filter((pr) => inboxMatches(pr, "follow-ups", now)),
     ).toMatchObject([{ id, followUpCount: 1 }]);
   });
 
@@ -616,8 +616,8 @@ describe("Inbox", () => {
     // Then the completed work moves to Archived
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "archived", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "archived", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -634,8 +634,8 @@ describe("Inbox", () => {
     // Then reading history does not undo automatic archival
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "archived", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "archived", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -658,8 +658,8 @@ describe("Inbox", () => {
     // Then reloading an active review has not extended its recovery window
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "archived", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "archived", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -678,7 +678,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the archived snapshot was not fetched in the background
-    expect(inbox.queue("requested").items[0].title).toBe("A PR");
+    expect(inbox.list("requested").prs[0].title).toBe("A PR");
   });
 
   test("explicit history refresh updates archived snapshots", async () => {
@@ -693,7 +693,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested", true);
 
     // Then the archived record receives the fresh GitHub data
-    expect(inbox.queue("requested").items[0].title).toBe("Changed remotely");
+    expect(inbox.list("requested").prs[0].title).toBe("Changed remotely");
   });
 
   test("archived records remain searchable after a year and a restart", async () => {
@@ -712,8 +712,8 @@ describe("Inbox", () => {
     // Then history is retained without returning it to the active queue
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "archived", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "archived", now))
         .map((pr) => pr.title),
     ).toEqual(["A PR"]);
   });
@@ -730,7 +730,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then Biff preserves active visibility until unread state can be established
-    expect(inbox.queue("requested").items[0].archivedAt).toEqual(undefined);
+    expect(inbox.list("requested").prs[0].archivedAt).toEqual(undefined);
   });
 
   test("a new local follow-up reactivates an already archived PR", async () => {
@@ -745,8 +745,8 @@ describe("Inbox", () => {
     // Then local queue polling restores its active follow-up visibility
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "follow-ups", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "follow-ups", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -765,7 +765,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then approvals without text add no conversation to read
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(2);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(2);
   });
 
   test("thread acknowledgements through the public API update the dashboard", async () => {
@@ -784,7 +784,7 @@ describe("Inbox", () => {
     });
 
     // Then the dashboard uses that same persisted receipt immediately
-    expect(inbox.queue("authored").items[0]!.unreadThreads).toEqual(0);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(0);
   });
 
   test("a reply arriving after acknowledgement reopens only its conversation", async () => {
@@ -808,7 +808,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the unrelated thread does not contribute to my queue
-    expect(inbox.queue("requested").items[0]!.unreadThreads).toEqual(1);
+    expect(inbox.list("requested").prs[0]!.unreadThreads).toEqual(1);
   });
 
   test("a review request stays Todo after its last reply is read", async () => {
@@ -823,7 +823,7 @@ describe("Inbox", () => {
     await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then the review request alone keeps it in Todo
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
   });
 
   test("clearing a review request leaves a read PR only in All", async () => {
@@ -840,7 +840,7 @@ describe("Inbox", () => {
     // Then read history is kept without being treated as outstanding work
     expect(
       (["todo", "waiting", "follow-ups", "archived", "all"] as const).filter((filter) =>
-        inboxMatches(inbox.queue("requested").items[0], filter, now),
+        inboxMatches(inbox.list("requested").prs[0], filter, now),
       ),
     ).toEqual(["all"]);
   });
@@ -856,7 +856,7 @@ describe("Inbox", () => {
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
 
     // Then the remembered work belongs in Todo
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
   });
 
   test("my approval archives a completed PR immediately", async () => {
@@ -869,7 +869,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then approval skips the seven-day wait
-    expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(true);
   });
 
   test("another reviewer's approval does not skip my seven-day wait", async () => {
@@ -882,7 +882,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then it has not automatically archived
-    expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(false);
   });
 
   test("approval never auto-archives an open PR", async () => {
@@ -893,7 +893,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then it remains outside Archived
-    expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(false);
   });
 
   test("reading the last reply allows immediate archival of my approved merged PR", async () => {
@@ -911,7 +911,7 @@ describe("Inbox", () => {
     await commentReads(storage, reviewIdFor(storage, id), ["github:2"]);
 
     // Then local polling moves the completed PR to Archived
-    expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(true);
   });
 
   test("a new reply reactivates an automatically archived PR", async () => {
@@ -935,7 +935,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the reply brings it back to Todo
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
   });
 
   test("manual archive overrides a local follow-up", async () => {
@@ -947,7 +947,7 @@ describe("Inbox", () => {
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", flaggedBlock, "head", true);
 
     // Then manual intent still hides it from Todo
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(false);
   });
 
   test("closure metadata cannot archive a PR before its new discussion arrives", async () => {
@@ -955,7 +955,7 @@ describe("Inbox", () => {
     activity.approvers = ["me"];
     await inbox.refresh("requested");
     // And closure metadata arrives before a held discussion refresh
-    const held = Promise.withResolvers<PullActivity>();
+    const held = Promise.withResolvers<PullTimeline>();
     const started = Promise.withResolvers<void>();
     row.updatedAt = new Date(now).toISOString();
     merged(now).dashboardActivity = () => {
@@ -967,12 +967,12 @@ describe("Inbox", () => {
     await started.promise;
 
     // When local polling runs while GitHub discussion is still loading
-    const snapshot = inbox.queue("requested");
+    const snapshot = inbox.list("requested");
     held.resolve(activity);
     await refresh;
 
     // Then the in-flight snapshot does not prematurely archive completed work
-    expect(snapshot.items[0].archivedAt).toEqual(undefined);
+    expect(snapshot.prs[0].archivedAt).toEqual(undefined);
   });
   for (const [event, state, decision, approvers] of [
     ["COMMENT", "COMMENTED", "REVIEW_REQUIRED", ["other", "me"]],
@@ -1065,7 +1065,7 @@ describe("Inbox", () => {
       .catch(() => undefined);
 
     // Then local review state is unchanged
-    expect(inbox.queue("requested").items[0].activity).toEqual({
+    expect(inbox.list("requested").prs[0].activity).toEqual({
       ...activity,
       approvers: [],
       changeRequesters: [],
@@ -1078,7 +1078,7 @@ describe("Inbox", () => {
   test("an in-flight refresh cannot undo an acknowledged review", async () => {
     // Given a stored PR and a held refresh with the old review request
     await inbox.refresh("requested");
-    const held = Promise.withResolvers<PullActivity>();
+    const held = Promise.withResolvers<PullTimeline>();
     const started = Promise.withResolvers<void>();
     source.dashboardActivity = () => {
       started.resolve();
@@ -1101,7 +1101,7 @@ describe("Inbox", () => {
     await refresh;
 
     // Then the published approval survives the stale snapshot
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       needsReview: false,
       activity: { reviewDecision: "APPROVED", approvers: ["me"] },
     });
@@ -1148,7 +1148,7 @@ describe("Inbox", () => {
     inbox = new Inbox(storage, "me", source, () => now);
 
     // Then the new summary and old activity are both available through the inbox API
-    expect(inbox.queue("authored").items[0]).toMatchObject({
+    expect(inbox.list("authored").prs[0]).toMatchObject({
       ...row,
       activity,
       activityError: "offline",
@@ -1167,7 +1167,7 @@ describe("Inbox", () => {
     await storage.close();
     storage = new Storage(join(directory, "inbox.sqlite"));
     inbox = new Inbox(storage, "different-account", source, () => now);
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the old account's participation does not create unread replies for the new account
     expect(pr.unreadThreads).toEqual(0);
@@ -1188,7 +1188,7 @@ describe("Inbox", () => {
     });
 
     // Then the receipt clears the user's review request
-    expect(inbox.queue("requested").items[0].needsReview).toEqual(false);
+    expect(inbox.list("requested").prs[0].needsReview).toEqual(false);
   });
 
   test("cached queue approvals identify the viewer regardless of login casing", async () => {
@@ -1197,7 +1197,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When the queue is projected from its saved activity
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the list can distinguish my approval from other approvals
     expect(pr.activity?.viewerHasApproved).toEqual(true);
@@ -1211,7 +1211,7 @@ describe("Inbox", () => {
 
     // When a different account reads the same saved queue
     inbox = new Inbox(storage, "different-account", source, () => now);
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the previous account's approval is not presented as personal approval
     expect(pr.activity?.viewerHasApproved).toEqual(false);
@@ -1232,7 +1232,7 @@ describe("Inbox", () => {
     });
 
     // Then the next local snapshot uses my full-green approval state
-    expect(inbox.queue("requested").items[0].activity?.viewerHasApproved).toEqual(true);
+    expect(inbox.list("requested").prs[0].activity?.viewerHasApproved).toEqual(true);
   });
 
   test("the full-state save used by the UI clears my GitHub request before acknowledging Archive", async () => {
@@ -1268,8 +1268,8 @@ describe("Inbox", () => {
     // Then Biff retains the review in its archive
     expect(
       inbox
-        .queue("requested")
-        .items.filter((pr) => inboxMatches(pr, "archived", now))
+        .list("requested")
+        .prs.filter((pr) => inboxMatches(pr, "archived", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -1286,7 +1286,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the fresh request returns to active work instead of remaining snoozed or archived
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: false, snoozeUntil: 0 },
       needsReview: true,
     });
@@ -1308,7 +1308,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the saved absent-request baseline distinguishes it from the old request
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo", now)).toEqual(true);
   });
 
   test("new commits and replies do not wake an archive with a cleared review request", async () => {
@@ -1325,7 +1325,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested", true);
 
     // Then only a new review request can wake this archive
-    expect(inboxMatches(inbox.queue("requested").items[0], "archived", now)).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "archived", now)).toEqual(true);
   });
 
   test("a discovery started before Archive cannot treat the old request as a re-request", async () => {
@@ -1349,7 +1349,7 @@ describe("Inbox", () => {
     await refresh;
 
     // Then the stale request cannot undo the acknowledged archive
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: true },
       activity: { reviewRequested: false },
     });
@@ -1358,7 +1358,7 @@ describe("Inbox", () => {
   test("an activity fetch started before Archive cannot undo its removal receipt", async () => {
     // Given a held activity fetch containing my old request
     await inbox.refresh("requested");
-    const held = Promise.withResolvers<PullActivity>();
+    const held = Promise.withResolvers<PullTimeline>();
     const started = Promise.withResolvers<void>();
     const oldActivity = structuredClone(activity);
     source.dashboardActivity = () => {
@@ -1375,7 +1375,7 @@ describe("Inbox", () => {
     await refresh;
 
     // Then the old request cannot overwrite the absent-request baseline
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: true },
       activity: { reviewRequested: false },
     });
@@ -1393,7 +1393,7 @@ describe("Inbox", () => {
     await inbox.save(id, { action: "archive" }).catch(() => {});
 
     // Then the server has not claimed either the archive or the removal succeeded
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: false },
       activity: { reviewRequested: true },
     });
@@ -1416,7 +1416,7 @@ describe("Inbox", () => {
     await inbox.save(id, { action: "archive" });
 
     // Then the successful attempt acknowledges the intended archive
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: true },
       activity: { reviewRequested: false },
     });
@@ -1443,7 +1443,7 @@ describe("Inbox", () => {
     await Promise.all([archive, restore]);
 
     // Then Restore wins without issuing a new GitHub review request
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       personal: { archived: false },
       activity: { reviewRequested: false },
     });
@@ -1474,7 +1474,7 @@ describe("Inbox", () => {
     // When the server restarts and reads the cached inbox before another GitHub refresh
     storage = new Storage(join(directory, "inbox.sqlite"));
     inbox = new Inbox(storage, "me", source, () => now);
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the cached PR already identifies the pending re-review
     expect(pr.activity).toMatchObject({
@@ -1499,7 +1499,7 @@ describe("Inbox", () => {
     });
 
     // Then the old approval is retained but there is no pending re-review
-    expect(inbox.queue("requested").items[0].activity).toMatchObject({
+    expect(inbox.list("requested").prs[0].activity).toMatchObject({
       reviewRequested: false,
       viewerHasApproved: true,
       viewerReReviewRequested: false,
@@ -1515,7 +1515,7 @@ describe("Inbox", () => {
     await inbox.save(id, { action: "archive" });
 
     // Then the archived PR keeps my approval without a re-review indicator
-    expect(inbox.queue("requested").items[0].activity).toMatchObject({
+    expect(inbox.list("requested").prs[0].activity).toMatchObject({
       reviewRequested: false,
       viewerHasApproved: true,
       viewerReReviewRequested: false,
@@ -1529,7 +1529,7 @@ describe("Inbox", () => {
 
     // When a different authenticated account projects the saved PR
     inbox = new Inbox(storage, "different-account", source, () => now);
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then my earlier approval is not treated as that account's re-review
     expect(pr.activity?.viewerReReviewRequested).toEqual(false);
@@ -1553,7 +1553,7 @@ describe("Inbox", () => {
     // When the cached PR is read after restart, before fetching GitHub again
     storage = new Storage(join(directory, "inbox.sqlite"));
     inbox = new Inbox(storage, "me", source, () => now);
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the list can name the approver and distinguish my requested changes
     expect(pr.activity).toMatchObject({
@@ -1575,7 +1575,7 @@ describe("Inbox", () => {
     });
 
     // When the local inbox projects my personal status
-    const pr = inbox.queue("requested").items[0];
+    const pr = inbox.list("requested").prs[0];
 
     // Then the overall decision alone does not invent a request from me
     expect(pr.activity?.viewerRequestedChanges).toEqual(false);
@@ -1640,7 +1640,7 @@ describe("Inbox", () => {
     }
     onGitHub.state = "MERGED";
     for (let number = 2; number <= 31; number++)
-      source.add({ ...row, number }, activity, { state: "MERGED", view: "authored" });
+      source.add({ ...row, number }, activity, { state: "MERGED", tab: "authored" });
     const batches: string[][] = [];
     const lookUp = source.trackedPullRequests.bind(source);
     source.trackedPullRequests = (ids) => {

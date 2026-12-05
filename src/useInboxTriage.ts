@@ -64,7 +64,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   /** Undo only the action recorded by this notification. */
   function undoAction() {
     if (!undo) return;
-    const current = resource.data?.items.find((pr) => pr.id === undo.id);
+    const current = resource.data?.prs.find((pr) => pr.id === undo.id);
     if (!current) return;
     const previous = undo.previous;
     const token = undo.token;
@@ -108,11 +108,11 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
     setUndo(undefined);
   }
 
-  /** Change one row of the displayed queue before the server confirms it. */
+  /** Change one row of the displayed list before the server confirms it. */
   function updateItem(id: string, change: (item: InboxPR) => InboxPR) {
-    resource.update((queue) => ({
-      ...queue,
-      items: queue.items.map((item) => (item.id === id ? change(item) : item)),
+    resource.update((list) => ({
+      ...list,
+      prs: list.prs.map((item) => (item.id === id ? change(item) : item)),
     }));
   }
 

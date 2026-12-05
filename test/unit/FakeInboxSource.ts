@@ -1,6 +1,6 @@
 import type { InboxSource } from "../../server/inbox";
 import type { ActivitySnapshot } from "../../server/prActivity";
-import type { PullActivity, QueueView, TrackedPullRequest } from "../../shared/inbox";
+import type { PullTimeline, InboxTab, TrackedPullRequest } from "../../shared/inbox";
 import { prAlias } from "../../shared/reviewAlias";
 import type { PullRequestSummary } from "../../shared/types";
 
@@ -8,13 +8,13 @@ import type { PullRequestSummary } from "../../shared/types";
 export interface FakePullRequest {
   /** Held by reference, so a test can edit the PR between refreshes, as someone would on GitHub. */
   summary: PullRequestSummary;
-  activity: PullActivity;
+  activity: PullTimeline;
   state: TrackedPullRequest["state"];
   closedAt?: string | null;
   /** Whether GitHub's queue searches find this PR while it is open. A PR opened only by URL is not. */
   discoverable: boolean;
   /** The queue a tracked-PR lookup reports for this PR. */
-  view: QueueView;
+  tab: InboxTab;
   /** The PR's diff, which follow-up refreshes read. */
   patch: string;
 }
@@ -37,7 +37,7 @@ export class FakeInboxSource implements InboxSource {
    */
   add(
     summary: PullRequestSummary,
-    activity: PullActivity,
+    activity: PullTimeline,
     options: Partial<Omit<FakePullRequest, "summary" | "activity">> = {},
   ): FakePullRequest {
     const pr: FakePullRequest = {
@@ -45,7 +45,7 @@ export class FakeInboxSource implements InboxSource {
       activity,
       state: "OPEN",
       discoverable: true,
-      view: "requested",
+      tab: "requested",
       patch: "",
       ...options,
     };
@@ -53,14 +53,14 @@ export class FakeInboxSource implements InboxSource {
     return pr;
   }
 
-  /** Open, discoverable PRs; the requested queue finds only PRs that still request the viewer's review. */
-  async dashboard(view: string): Promise<PullRequestSummary[]> {
+  /** Open, discoverable PRs; Needs Review finds only PRs that still request the viewer's review. */
+  async dashboard(tab: string): Promise<PullRequestSummary[]> {
     return this.pullRequests
       .filter(
         (pr) =>
           pr.state === "OPEN" &&
           pr.discoverable &&
-          (view !== "requested" || pr.activity.reviewRequested),
+          (tab !== "requested" || pr.activity.reviewRequested),
       )
       .map((pr) => structuredClone(pr.summary));
   }
@@ -78,7 +78,7 @@ export class FakeInboxSource implements InboxSource {
         pr: structuredClone(pr.summary),
         state: pr.state,
         ...(pr.closedAt === undefined ? {} : { closedAt: pr.closedAt }),
-        view: pr.view,
+        tab: pr.tab,
       };
     });
   }
@@ -95,7 +95,7 @@ export class FakeInboxSource implements InboxSource {
     return { patch: pr.patch, commits: [head] };
   }
 
-  /** Clear the viewer's review request, so the requested queue's discovery no longer finds the PR. */
+  /** Clear the viewer's review request, so Needs Review's discovery no longer finds the PR. */
   async removeReviewRequest(repo: string, number: string): Promise<void> {
     this.find(prAlias(repo, number)).activity.reviewRequested = false;
   }

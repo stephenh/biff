@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxPR, inboxQueue } from "./inbox-fixture";
+import { inboxPR, inboxList } from "./inbox-fixture";
 import { cachedRead, fakeApi } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
@@ -30,8 +30,8 @@ test.describe("PR comment resolution", () => {
     fail = false;
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     await fakeApi(page, {
-      "inbox.queue": () =>
-        inboxQueue([
+      "inbox.list": () =>
+        inboxList([
           {
             ...inboxPR(1, "My change"),
             repository: { nameWithOwner: "example/repo" },

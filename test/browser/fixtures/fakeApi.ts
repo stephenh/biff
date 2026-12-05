@@ -2,7 +2,7 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
 import type { AppRouter } from "../../../server/trpc/router";
 import type { Discussion, ReviewThread } from "../../../shared/discussion";
-import type { InboxQueue } from "../../../shared/inbox";
+import type { InboxList } from "../../../shared/inbox";
 import type {
   CachedRead,
   GitHubReview,
@@ -226,8 +226,8 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         html_url: "",
       };
     },
-    "inbox.queue": () => emptyQueue(),
-    "inbox.refresh": () => emptyQueue(),
+    "inbox.list": () => emptyList(),
+    "inbox.refresh": () => emptyList(),
     "inbox.savePreferences": (input) => ({ repository: input.repository }),
     "inbox.track": () => {},
     "inbox.triage": () => ({
@@ -413,9 +413,9 @@ function revisionFixture(fields: RevisionFields): Revision {
   };
 }
 
-/** An inbox queue with no PRs that has just synced. */
-function emptyQueue(): InboxQueue {
-  return { items: [], updatedAt: Date.now(), refreshing: false, truncated: false };
+/** An inbox list with no PRs that has just synced. */
+function emptyList(): InboxList {
+  return { prs: [], updatedAt: Date.now(), refreshing: false, truncated: false };
 }
 
 /** A saved PR projection that is fresh and not refreshing, as the server answers once GitHub has been read. */

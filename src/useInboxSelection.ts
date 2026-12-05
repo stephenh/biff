@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
-import type { InboxFilter, QueueView } from "../shared/inbox";
-import { inboxFilters } from "./inboxView";
+import type { InboxFilter, InboxTab } from "../shared/inbox";
+import { inboxFilters } from "./visibleInboxRows";
 
 /**
- * Read a queue's status filter and author tab from the URL, falling back to the last visit's.
+ * Read a list's status filter and author tab from the URL, falling back to the last visit's.
  *
- * Each queue remembers its filter, author, and search in browser storage. A URL with any query
+ * Each list remembers its filter, author, and search in browser storage. A URL with any query
  * parameter is an explicit selection, so missing parameters mean the defaults, not the
  * remembered values.
  */
-export function useInboxSelection(view: QueueView) {
+export function useInboxSelection(tab: InboxTab) {
   const params = new URLSearchParams(useSearch());
-  const [remembered] = useState(() => readInboxSelection(view));
+  const [remembered] = useState(() => readInboxSelection(tab));
   const requestedAuthor =
-    view === "requested" ? (params.get("author") ?? (params.size ? "" : remembered.author)) : "";
+    tab === "requested" ? (params.get("author") ?? (params.size ? "" : remembered.author)) : "";
   const selectedMode = params.get("filter") ?? (params.size ? "todo" : remembered.mode);
   const mode = inboxFilters.includes(selectedMode as InboxFilter)
     ? (selectedMode as InboxFilter)
@@ -24,13 +24,13 @@ export function useInboxSelection(view: QueueView) {
   useEffect(() => {
     try {
       localStorage.setItem(
-        `biff:inbox-selection:${view}`,
+        `biff:inbox-selection:${tab}`,
         JSON.stringify({ mode, author: requestedAuthor, search }),
       );
     } catch {
       /* Storage may be disabled; the current selection still works in this tab. */
     }
-  }, [view, mode, requestedAuthor, search]);
+  }, [tab, mode, requestedAuthor, search]);
 
   return { mode, requestedAuthor, search, setSearch };
 }
@@ -45,9 +45,9 @@ export function inboxLink(path: string, mode: InboxFilter, author: string): stri
 }
 
 /** Treat missing, disabled, or obsolete browser storage as the default inbox selection. */
-function readInboxSelection(view: string): { mode: InboxFilter; author: string; search: string } {
+function readInboxSelection(tab: string): { mode: InboxFilter; author: string; search: string } {
   try {
-    const value = JSON.parse(localStorage.getItem(`biff:inbox-selection:${view}`) ?? "null");
+    const value = JSON.parse(localStorage.getItem(`biff:inbox-selection:${tab}`) ?? "null");
     return {
       mode: inboxFilters.includes(value?.mode) ? value.mode : "todo",
       author: typeof value?.author === "string" ? value.author : "",

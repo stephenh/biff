@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { findOrCreateReview } from "./reviewStore";
-import type { Activity, PullActivity } from "../shared/inbox";
+import type { PullEvent, PullTimeline } from "../shared/inbox";
 import type {
   CommentAttachment,
   Conversation,
@@ -15,7 +15,7 @@ import { prAlias } from "../shared/reviewAlias";
 import { withoutPublicationMarker } from "./github";
 import { createGitHubThread } from "./discussionThreads";
 
-export interface ActivitySnapshot extends PullActivity {
+export interface ActivitySnapshot extends PullTimeline {
   conversation?: Conversation;
   reuseDiscussion?: boolean;
   discussionVersion?: number;
@@ -227,10 +227,10 @@ export class PrActivity {
   }
 
   /** Reconstruct the API snapshot without persisting another copy of its events. */
-  get(pr: string): PullActivity | undefined {
+  get(pr: string): PullTimeline | undefined {
     const status = this.status(pr);
     if (!status) return;
-    const events: Activity[] = this.db
+    const events: PullEvent[] = this.db
       .query<
         MessageRow,
         [string]
@@ -264,7 +264,7 @@ export class PrActivity {
   }
 
   /** Status polling does not need to scan, serialize, or send the complete discussion event list. */
-  status(pr: string): Omit<PullActivity, "events"> | undefined {
+  status(pr: string): Omit<PullTimeline, "events"> | undefined {
     const row = this.db
       .query<StatusRow, [string]>(
         "SELECT head_sha,head_author,review_decision,review_requested,checks FROM prs WHERE id=?",
@@ -381,7 +381,7 @@ export class PrActivity {
    *
    * Known messages may be newer than the old inbox cache; retain their author and publication date.
    */
-  private events(pr: string, events: Activity[]) {
+  private events(pr: string, events: PullEvent[]) {
     for (const event of events) {
       const id = Number(event.key.slice(event.key.indexOf(":") + 1));
       if (event.kind === "review") {

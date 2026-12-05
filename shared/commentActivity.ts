@@ -1,14 +1,14 @@
 import { autoReadCommentAuthors } from "../src/config";
-import type { Activity } from "./inbox";
+import type { PullEvent } from "./inbox";
 import type { Conversation, DiscussionComment } from "./types";
 
 /** Use the same message identities in dashboard snapshots and every discussion view. */
-export function commentReadKey(event: Activity): string {
+export function commentReadKey(event: PullEvent): string {
   return event.key.replace(/^inline:/, "github:");
 }
 
 /** General comments form one conversation; review summaries have no reply API. */
-export function conversationActivity(conversation: Conversation): Activity[] {
+export function conversationActivity(conversation: Conversation): PullEvent[] {
   return [
     ...conversation.comments.map((comment) => ({
       key: `general:${comment.id}`,
@@ -37,7 +37,7 @@ export function conversationActivity(conversation: Conversation): Activity[] {
 }
 
 /** Authors read all feedback; reviewers read replies to conversations they joined. */
-export function relevantComments(events: Activity[], viewer: string, author: string): Activity[] {
+export function relevantComments(events: PullEvent[], viewer: string, author: string): PullEvent[] {
   const login = viewer.toLowerCase();
   const participated = new Set(
     events

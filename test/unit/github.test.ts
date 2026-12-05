@@ -648,7 +648,7 @@ describe("github", () => {
     const [result] = await service.trackedPullRequests(["example/project/12"]);
 
     // Then it returns to the shared review queue
-    expect(result.view).toBe("requested");
+    expect(result.tab).toBe("requested");
   });
 
   test("tracked merged PRs report their GitHub merge time for retention", async () => {

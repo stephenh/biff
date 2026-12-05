@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import type { InboxPR } from "../../shared/inbox";
-import { inboxView, type InboxSelection } from "../../src/inboxView";
+import { visibleInboxRows, type InboxSelection } from "../../src/visibleInboxRows";
 
 const now = Date.parse("2026-10-20T00:00:00Z");
 
-describe("inboxView", () => {
+describe("visibleInboxRows", () => {
   it("orders author tabs by their oldest PR, with Dependabot last", () => {
     // Given dependabot's PR is oldest, then alice's, then bob's
     const prs = [pr(1, "bob", "2026-10-19"), pr(2, "dependabot[bot]", "2026-10-01")];
@@ -12,7 +12,7 @@ describe("inboxView", () => {
     prs.push(pr(3, "alice", "2026-10-18"), pr(4, "alice", "2026-10-10"));
 
     // When Needs Review groups them by author
-    const shown = inboxView(prs, selection({ view: "requested" }), now);
+    const shown = visibleInboxRows(prs, selection({ tab: "requested" }), now);
 
     // Then humans come first by their oldest PR, and Dependabot comes last
     expect(shown.authors.map((author) => author.login)).toEqual([
@@ -27,7 +27,11 @@ describe("inboxView", () => {
     const prs = [pr(1, "alice", "2026-10-10"), pr(2, "bob", "2026-10-15")];
 
     // When the URL asks for carol
-    const shown = inboxView(prs, selection({ view: "requested", requestedAuthor: "carol" }), now);
+    const shown = visibleInboxRows(
+      prs,
+      selection({ tab: "requested", requestedAuthor: "carol" }),
+      now,
+    );
 
     // Then alice's tab is selected
     expect(shown.author).toEqual("alice");
@@ -38,7 +42,11 @@ describe("inboxView", () => {
     const prs = [pr(1, "alice", "2026-10-10"), pr(2, "dependabot", "2026-10-15")];
 
     // When the All author tab is selected
-    const shown = inboxView(prs, selection({ view: "requested", requestedAuthor: "all" }), now);
+    const shown = visibleInboxRows(
+      prs,
+      selection({ tab: "requested", requestedAuthor: "all" }),
+      now,
+    );
 
     // Then only alice's PR is listed
     expect(shown.rows.map((row) => row.number)).toEqual([1]);
@@ -51,9 +59,9 @@ describe("inboxView", () => {
     const prs = [archived, pr(2, "alice", "2026-10-15")];
 
     // When the Dependabot tab is selected under All
-    const shown = inboxView(
+    const shown = visibleInboxRows(
       prs,
-      selection({ view: "requested", mode: "all", requestedAuthor: "dependabot" }),
+      selection({ tab: "requested", mode: "all", requestedAuthor: "dependabot" }),
       now,
     );
 
@@ -73,7 +81,11 @@ describe("inboxView", () => {
     const prs = [pr(1, "alice", "2026-10-15"), pr(2, "alice", "2026-10-10")];
 
     // When Needs Review lists alice's PRs
-    const shown = inboxView(prs, selection({ view: "requested", requestedAuthor: "alice" }), now);
+    const shown = visibleInboxRows(
+      prs,
+      selection({ tab: "requested", requestedAuthor: "alice" }),
+      now,
+    );
 
     // Then the older PR comes first
     expect(shown.rows.map((row) => row.number)).toEqual([2, 1]);
@@ -84,7 +96,7 @@ describe("inboxView", () => {
     const prs = [pr(1, "me", "2026-10-10"), pr(2, "me", "2026-10-15")];
 
     // When My PRs lists them
-    const shown = inboxView(prs, selection({ view: "authored" }), now);
+    const shown = visibleInboxRows(prs, selection({ tab: "authored" }), now);
 
     // Then the newer PR comes first
     expect(shown.rows.map((row) => row.number)).toEqual([2, 1]);
@@ -95,7 +107,7 @@ describe("inboxView", () => {
     const prs = [pr(1, "alice", "2026-10-10"), pr(2, "bob", "2026-10-15")];
 
     // When searching for Bob in capitals
-    const shown = inboxView(prs, selection({ view: "authored", search: " BOB " }), now);
+    const shown = visibleInboxRows(prs, selection({ tab: "authored", search: " BOB " }), now);
 
     // Then only bob's PR is listed
     expect(shown.rows.map((row) => row.number)).toEqual([2]);
@@ -108,7 +120,7 @@ describe("inboxView", () => {
     restored.personal.restoredUntil = now + 86_400_000;
 
     // When My PRs shows Todo
-    const shown = inboxView([restored], selection({ view: "authored" }), now);
+    const shown = visibleInboxRows([restored], selection({ tab: "authored" }), now);
 
     // Then the PR is listed
     expect(shown.rows.map((row) => row.number)).toEqual([1]);
@@ -119,7 +131,11 @@ describe("inboxView", () => {
     const prs = [pr(1, "me", "2026-10-10")];
 
     // When the saved repository filter is example/other
-    const shown = inboxView(prs, selection({ view: "authored", repository: "example/other" }), now);
+    const shown = visibleInboxRows(
+      prs,
+      selection({ tab: "authored", repository: "example/other" }),
+      now,
+    );
 
     // Then both repositories can be chosen
     expect(shown.repositories).toEqual(["example/repo", "example/other"]);
@@ -128,7 +144,7 @@ describe("inboxView", () => {
 
 function selection(overrides: Partial<InboxSelection>): InboxSelection {
   return {
-    view: "authored",
+    tab: "authored",
     mode: "todo",
     repository: "",
     search: "",

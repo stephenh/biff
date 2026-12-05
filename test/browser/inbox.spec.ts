@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { InboxPR, PersonalState } from "../../shared/inbox";
-import { inboxPR, inboxQueue } from "./inbox-fixture";
+import { inboxPR, inboxList } from "./inbox-fixture";
 import { cachedRead, fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 
@@ -28,8 +28,8 @@ test.describe("Personal PR inbox", () => {
     refreshError = undefined;
     const receipts = new Map<string, PersonalState>();
     api = await fakeApi(page, {
-      "inbox.queue": () => ({ ...inboxQueue(items), error: refreshError }),
-      "inbox.refresh": () => ({ ...inboxQueue(items), error: refreshError }),
+      "inbox.list": () => ({ ...inboxList(items), error: refreshError }),
+      "inbox.refresh": () => ({ ...inboxList(items), error: refreshError }),
       "inbox.triage": (input) => {
         const pr = items.find((entry) => entry.number === input.pr.number)!;
         const change = input.change;
@@ -473,8 +473,8 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/needs-review?filter=todo");
     const saved = page.waitForResponse(
       async (response) =>
-        response.url().includes("/api/trpc/inbox.queue") &&
-        (await response.json()).result.data.items[0].personal.archived,
+        response.url().includes("/api/trpc/inbox.list") &&
+        (await response.json()).result.data.prs[0].personal.archived,
     );
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
     await page.keyboard.press("a");
@@ -638,7 +638,7 @@ test.describe("Personal PR inbox", () => {
       .getByRole("button", { name: "Activity: Saved", exact: true })
       .waitFor();
     const refreshed = page.waitForResponse((response) =>
-      response.url().includes("/api/trpc/inbox.queue"),
+      response.url().includes("/api/trpc/inbox.list"),
     );
     await page.keyboard.press("Escape");
     await refreshed;
@@ -732,13 +732,13 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/prs");
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     const reads: string[] = [];
-    api["inbox.queue"] = () => {
+    api["inbox.list"] = () => {
       reads.push("queue");
-      return inboxQueue(items);
+      return inboxList(items);
     };
     api["inbox.refresh"] = () => {
       reads.push("refresh");
-      return inboxQueue(items);
+      return inboxList(items);
     };
     // When focus repeatedly returns to the tab
     await page.evaluate(() => {
