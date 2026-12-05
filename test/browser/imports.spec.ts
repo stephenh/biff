@@ -83,7 +83,7 @@ test.describe("Import folding", () => {
     expect(heights.every((height) => height >= 35)).toBe(true);
   });
 
-  test("imports can be collapsed again without folding the following business change", async () => {
+  test("imports can be collapsed again without folding the following business hunk", async () => {
     // Given an expanded import stanza
     await page.goto("/workspaces/fixture");
     const button = page.getByRole("button", { name: "5 Import changes", exact: true });
@@ -98,12 +98,12 @@ test.describe("Import folding", () => {
     ).toBeVisible();
   });
 
-  test("change navigation never moves back into folded imports", async () => {
-    // Given the initial cursor on the first business change
+  test("hunk navigation never moves back into folded imports", async () => {
+    // Given the initial cursor on the first business hunk
     await page.goto("/workspaces/fixture");
     await page.getByRole("button", { name: "5 Import changes", exact: true }).waitFor();
 
-    // When the preceding change is requested
+    // When the preceding hunk is requested
     await page.keyboard.press("p");
 
     // Then the cursor stays outside the folded import edits
@@ -252,8 +252,8 @@ test.describe("Import folding", () => {
     ).toBeVisible();
   });
 
-  test("the initial selection starts at the first non-import change", async () => {
-    // Given a file with several import changes before a business change
+  test("the initial selection starts at the first non-import hunk", async () => {
+    // Given a file with several import hunks before a business hunk
     // When the review first loads
     await page.goto("/workspaces/fixture");
 
@@ -284,7 +284,7 @@ test.describe("Import folding", () => {
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the reader advances to that change
+    // When the reader advances to that hunk
     await page.keyboard.press("n");
 
     // Then its business code is selected rather than skipping the entire hunk

@@ -13,7 +13,7 @@ describe("followUpPersistence", () => {
   let storage: Storage;
   const review = "a".repeat(64) as ReviewId;
   const pr = "example/project/12";
-  const change = { path: "file.ts", hash: "hash", oldLine: 1, newLine: 1, duplicate: false };
+  const hunk = { path: "file.ts", hash: "hash", oldLine: 1, newLine: 1, duplicate: false };
 
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-follow-up-persistence-");
@@ -34,7 +34,7 @@ describe("followUpPersistence", () => {
           commitId: "local-head",
           excerpt: "line",
         },
-        hunk: { change, offset: 0, text: "line" },
+        hunk: { hunk, offset: 0, text: "line" },
         messages: [
           {
             id: "message",
@@ -50,7 +50,7 @@ describe("followUpPersistence", () => {
       storage,
       reviewIdFor(storage, "jj/workspace/local"),
       "local",
-      change,
+      hunk,
       "local-head",
       true,
     );

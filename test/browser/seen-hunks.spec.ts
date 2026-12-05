@@ -133,9 +133,9 @@ test.describe("Seen hunks", () => {
   });
 
   test("j/k retain an entered hunk without marking it reviewed", async () => {
-    // Given a local review focused on the first change
+    // Given a local review focused on the first hunk
     await open("local");
-    // When keyboard reading reaches the second change
+    // When keyboard reading reaches the second hunk
     await page.keyboard.press("j");
     await page.keyboard.press("j");
     await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1, 3]);
@@ -221,7 +221,7 @@ test.describe("Seen hunks", () => {
     // When the reader focuses only the intervening context line
     await page.keyboard.press("j");
     await page.locator("[data-biff-focused]").filter({ hasText: "middle" }).waitFor();
-    // Then context navigation has not retained the next change
+    // Then context navigation has not retained the next hunk
     expect(seen.map((unit) => unit.newLine)).toEqual([1]);
   });
 

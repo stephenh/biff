@@ -262,7 +262,7 @@ test.describe("Progress saves", () => {
     // When approving matching hunks and then the next distinct edit
     await page.keyboard.press("Shift+Space");
     await expect(
-      page.getByRole("progressbar", { name: "Change review progress", exact: true }),
+      page.getByRole("progressbar", { name: "Hunk review progress", exact: true }),
     ).toHaveAttribute("aria-valuenow", "2");
     await page.keyboard.press("Space");
 

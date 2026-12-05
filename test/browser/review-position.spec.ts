@@ -59,7 +59,7 @@ test.describe("Review position", () => {
   });
 
   test("reload restores a selected line after its hunk and commit change", async () => {
-    // Given an individual context line selected below the second change
+    // Given an individual context line selected below the second hunk
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -89,7 +89,7 @@ test.describe("Review position", () => {
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed470 = 470;" })
       .waitFor();
-    // And that change disappears from the patch
+    // And that hunk disappears from the patch
     newLines[469] = oldLines[469];
     head = "b".repeat(40);
 
@@ -101,7 +101,7 @@ test.describe("Review position", () => {
   });
 
   test("reload centers the restored source line", async () => {
-    // Given a selected change far below the first hunk
+    // Given a selected hunk far below the first hunk
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -120,7 +120,7 @@ test.describe("Review position", () => {
   });
 
   test("reload saves hydrated context using source numbers rather than renderer indexes", async () => {
-    // Given expanded context around the second change
+    // Given expanded context around the second hunk
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -167,7 +167,7 @@ test.describe("Review position", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const previous470 = 470;");
   });
 
-  test("ordinary file navigation still starts at the first pending change", async () => {
+  test("ordinary file navigation still starts at the first pending hunk", async () => {
     // Given a later line selected in the current file
     await page.keyboard.press("n");
     await page

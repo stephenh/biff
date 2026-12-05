@@ -404,7 +404,16 @@ export function Viewer(props: ViewerProps) {
   });
   // Pierre treats changed callback identities as option changes, which would rebuild rows on cursor movement.
   const onDiffTiming = useMemo<NonNullable<FileDiffOptions<undefined, undefined>["onDiffTiming"]>>(
-    () => (timing) => recordFileTiming(file, timing),
+    () => (timing) => {
+      // Pierre's patch reports the @@ section as `hunk` and the run inside it as `block`.
+      // Store them as Biff names them: `section` and `hunk`.
+      const { hunk: section, block: hunk, ...rest } = timing;
+      recordFileTiming(file, {
+        ...rest,
+        ...(section === undefined ? {} : { section }),
+        ...(hunk === undefined ? {} : { hunk }),
+      });
+    },
     [file],
   );
   const resolveFoldedRanges = useMemo<
@@ -2106,13 +2115,13 @@ function FileHunkProgress(props: {
     <span
       className="hunk-progress"
       role="progressbar"
-      aria-label="Change review progress"
+      aria-label="Hunk review progress"
       aria-valuemin={0}
       aria-valuemax={Math.max(1, props.total)}
       aria-valuenow={props.ready ? props.reviewed : undefined}
       aria-valuetext={
         props.ready
-          ? `${props.reviewed} of ${props.total} changes reviewed`
+          ? `${props.reviewed} of ${props.total} hunks reviewed`
           : "Loading review progress"
       }
     >

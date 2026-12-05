@@ -30,7 +30,7 @@ GitHub only tracks "have you viewed _this entire file_", but in PRs with either 
 
 Biff tracks every hunk as reviewed/not-reviewed, mark hunks reviewed with `space`, `n` moves to "next unreviewed hunk":
 
-[![Reviewed code dimmed above an unreviewed change in OneToManyCollection.ts, with per-file and PR hunk progress counters](docs/screenshots/review-progress.png)](docs/screenshots/review-progress.png)
+[![Reviewed code dimmed above an unreviewed hunk in OneToManyCollection.ts, with per-file and PR hunk progress counters](docs/screenshots/review-progress.png)](docs/screenshots/review-progress.png)
 
 Biff still sets GitHub's file Viewed checkbox, derived from "have you reviewed all hunks". It never reads it back, so marks you make on github.com don't change Biff's progress.
 
@@ -44,9 +44,9 @@ To avoid this, hunk identity is `file path + hash(diff contents)`, ignoring lead
 
 A new file or a large addition can show up as one giant hunk, but really I want to read it incrementally, and only have to re-review smaller chunks of it that change while iterating.
 
-Biff automatically breaks add-only and delete-only changes into smaller review chunks at blank lines. A replacement with at most four removed lines and at least twenty added lines can split too: the removals stay with the first chunk, and the added tail gets its own review stops. Each chunk has its own progress:
+Biff automatically breaks add-only and delete-only hunks into smaller hunks at blank lines. A replacement with at most four removed lines and at least twenty added lines can split too: the removals stay with the first hunk, and the added tail gets its own hunks. Each smaller hunk has its own progress:
 
-[![A new EntityManager.visibility.test.ts file split into smaller review chunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
+[![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
 
 ### 5. Actually Useful PR Inbox
 

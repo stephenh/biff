@@ -233,20 +233,20 @@ describe("logicalHunks", () => {
 });
 
 /** Give the edit a real anchor before approval state is attached to it. */
-function thread(change: HunkIdentity): ReviewThread {
+function thread(hunk: HunkIdentity): ReviewThread {
   return {
     id: "thread",
     resolved: false,
     humanSequence: 0,
     anchor: {
-      path: change.path,
+      path: hunk.path,
       side: "RIGHT",
-      line: change.newLine,
-      endLine: change.newLine,
+      line: hunk.newLine,
+      endLine: hunk.newLine,
       commitId: "head",
       excerpt: "after();",
     },
-    hunk: { change, offset: 0, text: "after();" },
+    hunk: { hunk, offset: 0, text: "after();" },
     messages: [
       { id: "message", author: "user", body: "Question", sequence: 1, createdAt: "today" },
     ],

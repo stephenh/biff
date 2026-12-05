@@ -240,7 +240,7 @@ test.describe("Historical diff", () => {
     ).toBeVisible();
   });
   test("opening Historical selects the old hunk nearest the current line", async () => {
-    // Given current and old changes at widely separated source lines
+    // Given current and old hunks at widely separated source lines
     await distantHunks();
     await page.keyboard.press("n");
     await page.locator("[data-biff-focused]").filter({ hasText: "currentFar" }).waitFor();

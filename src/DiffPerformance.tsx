@@ -47,8 +47,8 @@ export function DiffPerformance() {
         <p>
           Times are measured work, not total PR load time. Files are highlighted when opened.
           Inclusive totals overlap child phases; do not add them together. Native renderer cache
-          hits do not repeat highlighting. Hunk/block numbers are native patch positions, not
-          navigation stops.
+          hits do not repeat highlighting. Section/hunk numbers are positions in Git's @@ sections,
+          not navigation stops.
         </p>
         <p>
           DOM commit includes HTML serialization. Layout-read timings include browser style/layout
@@ -69,7 +69,7 @@ export function DiffPerformance() {
   );
 }
 
-/** Show review phase totals, slow file phases, and individual hunk/block work without mixing units. */
+/** Show review phase totals, slow file phases, and individual section/hunk work without mixing units. */
 function ReviewPerformance(props: { review: ReviewTimings }) {
   const review = props.review;
   const rendered = new Set(
@@ -84,8 +84,8 @@ function ReviewPerformance(props: { review: ReviewTimings }) {
   )
     .sort((a, b) => b.total - a.total)
     .slice(0, 60);
-  const hunks = review.samples
-    .filter((sample) => sample.hunk !== undefined)
+  const sections = review.samples
+    .filter((sample) => sample.section !== undefined)
     .sort((a, b) => b.durationMs - a.durationMs)
     .slice(0, 60);
   const mountedRows = review.samples
@@ -115,22 +115,22 @@ function ReviewPerformance(props: { review: ReviewTimings }) {
         <TimingTable entries={files} />
       </details>
       <details>
-        <summary>Slowest hunk/block samples (up to 60)</summary>
+        <summary>Slowest section/hunk samples (up to 60)</summary>
         <table>
           <thead>
             <tr>
-              <th>File / hunk / block</th>
+              <th>File / section / hunk</th>
               <th>Phase / pass</th>
               <th>Time</th>
               <th>Outcome</th>
             </tr>
           </thead>
           <tbody>
-            {hunks.map((sample, index) => (
+            {sections.map((sample, index) => (
               <tr key={index}>
                 <td>
-                  {sample.file} · H{sample.hunk! + 1}
-                  {sample.block === undefined ? "" : ` · B${sample.block + 1}`}
+                  {sample.file} · S{sample.section! + 1}
+                  {sample.hunk === undefined ? "" : ` · H${sample.hunk + 1}`}
                 </td>
                 <td>
                   {sample.phase} / {sample.pass ?? "—"}

@@ -43,9 +43,9 @@ test.describe("Automatically reviewed files", () => {
       "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
     });
     await page.goto("/workspaces/fixture");
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "0 of 1 changes reviewed",
+      "0 of 1 hunks reviewed",
     );
   });
 
@@ -70,7 +70,7 @@ test.describe("Automatically reviewed files", () => {
 
   test("nested schema files still require review", async () => {
     // Given generated root files precede a nested schema file
-    // When the viewer chooses the first unreviewed change
+    // When the viewer chooses the first unreviewed hunk
     // Then it skips the root files but keeps the nested file in the review
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "src/schema.graphql");
   });

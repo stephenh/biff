@@ -331,7 +331,7 @@ test.describe("File navigation", () => {
   });
 
   test("y can copy an empty line", async () => {
-    // Given clipboard access and the blank line after the first change selected
+    // Given clipboard access and the blank line after the first hunk selected
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.evaluate(() => navigator.clipboard.writeText("previous clipboard"));
     await page.keyboard.press("j");
@@ -415,7 +415,7 @@ test.describe("File navigation", () => {
   test("reading keys leave the URL unchanged", async () => {
     // Given a checkpoint before ordinary reading
     const url = page.url();
-    // When the reader moves by lines and changes
+    // When the reader moves by lines and hunks
     await page.keyboard.press("j");
     await page.keyboard.press("k");
     await page.keyboard.press("n");
@@ -426,7 +426,7 @@ test.describe("File navigation", () => {
   test("reading and scrolling do not add history entries", async () => {
     // Given the browser's history length before ordinary reading
     const length = await page.evaluate(() => history.length);
-    // When the reader moves lines, changes, and the scroll position
+    // When the reader moves lines, hunks, and the scroll position
     await page.keyboard.press("j");
     await page.keyboard.press("k");
     await page.keyboard.press("n");

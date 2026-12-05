@@ -913,17 +913,17 @@ test.describe("integration", () => {
       page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
   });
-  test("Space saves the current edit and advances to the next unreviewed change", async () => {
-    // Given the first selected change of a PR
+  test("Space saves the current edit and advances to the next unreviewed hunk", async () => {
+    // Given the first selected hunk of a PR
     await page.goto(`${url}/pr/example/project/12`);
     await page.locator("[data-biff-focused]").waitFor();
     // When it is completed with Space
     await page.keyboard.press("Space");
-    // Then the next business change is selected
+    // Then the next business hunk is selected
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
   });
 
-  test("review progress survives reload and skips the completed initial change", async () => {
+  test("review progress survives reload and skips the completed initial hunk", async () => {
     // Given a PR with a completed first edit
     await page.goto(`${url}/pr/example/project/12`);
     await page.locator("[data-biff-focused]").waitFor();
@@ -941,7 +941,7 @@ test.describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Space");
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-    // When change navigation goes backwards
+    // When hunk navigation goes backwards
     await page.keyboard.press("p");
     // Then it stays on the first unreviewed edit
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
@@ -957,14 +957,14 @@ test.describe("integration", () => {
     // When Space attempts to persist completion
     await page.keyboard.press("Space");
     await activityFailure(page, "Disk unavailable");
-    // Then Space has already advanced, and the failed change is unreviewed again for retry
-    await expect(page.getByLabel("Change review progress")).toHaveAttribute(
+    // Then Space has already advanced, and the failed hunk is unreviewed again for retry
+    await expect(page.getByLabel("Hunk review progress")).toHaveAttribute(
       "aria-valuetext",
-      "0 of 3 changes reviewed",
+      "0 of 3 hunks reviewed",
     );
   });
 
-  test("completing a change preserves rendered rows during the smooth scroll", async () => {
+  test("completing a hunk preserves rendered rows during the smooth scroll", async () => {
     // Given normal motion and the current diff already rendered
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(`${url}/pr/example/project/12`);
@@ -981,7 +981,7 @@ test.describe("integration", () => {
         .shadowRoot!.querySelector("[data-line]")!;
       row.setAttribute("data-preserve-test", "original");
     });
-    // When completing the change applies reviewed styling and starts navigation
+    // When completing the hunk applies reviewed styling and starts navigation
     await page.keyboard.press("Space");
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
     // Then Pierre has kept the original rendered row instead of rebuilding the code
@@ -989,7 +989,7 @@ test.describe("integration", () => {
   });
 
   test("lowercase line navigation still enters reviewed code", async () => {
-    // Given a completed first edit and a later change selected
+    // Given a completed first edit and a later hunk selected
     await page.goto(`${url}/pr/example/project/12`);
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Space");
@@ -1048,12 +1048,12 @@ test.describe("integration", () => {
     ).toBeVisible();
   });
   test("completing the last hunk checks the single Reviewed flag", async () => {
-    // Given a file with one reviewable change
+    // Given a file with one reviewable hunk
     state.patch =
       "diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -1 +1 @@\n-old value\n+new value\n";
     await page.goto(`${url}/pr/example/project/12`);
     await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-    // Space acts on the focused change, which can appear after the file controls are ready.
+    // Space acts on the focused hunk, which can appear after the file controls are ready.
     await page.locator("[data-biff-focused]").waitFor();
 
     // When the reader completes its only hunk
@@ -1442,9 +1442,9 @@ test.describe("integration", () => {
   test("flagging a hunk advances and uppercase navigation returns to it after reload", async () => {
     // Given a fully loaded PR review
     await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "0 of 3 changes reviewed",
+      "0 of 3 hunks reviewed",
     );
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader flags the first hunk and reloads
@@ -1457,9 +1457,9 @@ test.describe("integration", () => {
     await page.keyboard.press("N");
     // Then follow-up navigation reaches the reviewed hunk
     await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 1" })).toBeVisible();
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "1 of 3 changes reviewed",
+      "1 of 3 hunks reviewed",
     );
   });
   test("semantic hunk navigation skips folded imports and selects the next function", async () => {
@@ -1492,9 +1492,7 @@ test.describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     for (let count = 1; count <= 10; count++) {
       await page.keyboard.press("Space");
-      await page
-        .locator(`[aria-label="Change review progress"][aria-valuenow="${count}"]`)
-        .waitFor();
+      await page.locator(`[aria-label="Hunk review progress"][aria-valuenow="${count}"]`).waitFor();
     }
     // And approvals are durable before reloading; the counter above is optimistic.
     await expect.poll(() => fake.approvals.length).toBe(10);
@@ -1510,9 +1508,9 @@ test.describe("integration", () => {
     await page.reload();
 
     // Then the existing UI retains the other nine hunk approvals
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "9 of 10 changes reviewed",
+      "9 of 10 hunks reviewed",
     );
   });
 
@@ -2491,7 +2489,7 @@ test.describe("integration", () => {
     await page.locator("[data-biff-focused]").waitFor();
     // And the first function has been marked reviewed
     await page.keyboard.press("Space");
-    await page.locator('.hunk-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
+    await page.locator('.hunk-progress[aria-valuetext="1 of 2 hunks reviewed"]').waitFor();
 
     // When opening the file picker
     await page.keyboard.press("Control+p");
@@ -2508,7 +2506,7 @@ test.describe("integration", () => {
     await page.goto(`${url}/workspaces/project`);
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Space");
-    await page.locator('.hunk-progress[aria-valuetext="1 of 2 changes reviewed"]').waitFor();
+    await page.locator('.hunk-progress[aria-valuetext="1 of 2 hunks reviewed"]').waitFor();
     await page.keyboard.press("Control+p");
 
     // When filtering to only the second file
@@ -2779,7 +2777,7 @@ test.describe("integration", () => {
     );
   });
 
-  test("timing exports include the measured block result and its coordinates", async () => {
+  test("timing exports include the measured hunk result and its coordinates", async () => {
     // Given a reformatted replacement rendered in the browser
     state.patch = createTwoFilesPatch(
       "file.ts",
@@ -2801,10 +2799,10 @@ test.describe("integration", () => {
       await readFile((await download.path())!, "utf8"),
     );
 
-    // Then hunk/block attribution and the fallback outcome survive export
+    // Then section/hunk attribution and the fallback outcome survive export
     expect(
       report.reviews.at(-1)?.samples.find((sample) => sample.phase === "block word comparison"),
-    ).toMatchObject({ file: "file.ts", hunk: 0, block: 0, outcome: "highlighted" });
+    ).toMatchObject({ file: "file.ts", section: 0, hunk: 0, outcome: "highlighted" });
   });
 
   test("new comment phrases have continuous highlights across their spaces", async () => {
@@ -2919,9 +2917,9 @@ test.describe("integration", () => {
     await page.keyboard.press("Space");
 
     // Then the second chunk is still independently unreviewed
-    await expect(page.getByRole("progressbar", { name: "Change review progress" })).toHaveAttribute(
+    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "1 of 2 changes reviewed",
+      "1 of 2 hunks reviewed",
     );
   });
 

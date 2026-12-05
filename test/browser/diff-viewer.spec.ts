@@ -119,13 +119,13 @@ test.describe("viewer", () => {
     expect(await rowHeights(deletions)).toEqual([35, 35, 35, 35]);
   });
 
-  test("n scrolls to the next change within the same file", async () => {
-    // Given the demo's first change, inside a patch hunk containing three edits
+  test("n scrolls to the next hunk within the same file", async () => {
+    // Given the demo's first hunk, inside an @@ section containing three edits
 
     // When the reader moves forward one hunk
     await page!.keyboard.press("n");
 
-    // Then the second change in reviews.ts is selected and visually centered
+    // Then the second hunk in reviews.ts is selected and visually centered
     expect(await page!.getByLabel("Current file").textContent()).toBe("reviews.ts");
     const hunk = page!.locator("[data-line][data-biff-focused]");
     await hunk.waitFor({ state: "attached" });
@@ -137,8 +137,8 @@ test.describe("viewer", () => {
     ).toBeLessThan(2);
   });
 
-  test("n crosses the last change into the next file", async () => {
-    // Given the demo's first file at its third and final change
+  test("n crosses the last hunk into the next file", async () => {
+    // Given the demo's first file at its third and final hunk
     await page!.keyboard.press("n");
     await page!.keyboard.press("n");
 
@@ -150,8 +150,8 @@ test.describe("viewer", () => {
     await expect(page!.locator("[data-biff-focused]")).toHaveText("status: ReviewStatus!");
   });
 
-  test("p crosses the first change into the previous file's last change", async () => {
-    // Given the demo's second file at its first change
+  test("p crosses the first hunk into the previous file's last hunk", async () => {
+    // Given the demo's second file at its first hunk
     await page!.keyboard.press("l");
 
     // When the reader moves backward one hunk
@@ -165,7 +165,7 @@ test.describe("viewer", () => {
   });
 
   test("l skips remaining hunks and opens the next file", async () => {
-    // Given the demo's first file still at its first change
+    // Given the demo's first file still at its first hunk
 
     // When the reader requests the next file
     await page!.keyboard.press("l");
@@ -187,8 +187,8 @@ test.describe("viewer", () => {
     await expect(page!.locator("[data-biff-focused]")).toHaveText("const PAGE_SIZE = 50;");
   });
 
-  test("p centers the first change even near the beginning of a file", async () => {
-    // Given the second change in reviews.ts
+  test("p centers the first hunk even near the beginning of a file", async () => {
+    // Given the second hunk in reviews.ts
     await page!.keyboard.press("n");
 
     // When the reader navigates backward
@@ -202,14 +202,14 @@ test.describe("viewer", () => {
     );
   });
 
-  test("the last change can be centered near the end of a file", async () => {
-    // Given the second change in reviews.ts
+  test("the last hunk can be centered near the end of a file", async () => {
+    // Given the second hunk in reviews.ts
     await page!.keyboard.press("n");
 
-    // When the reader navigates to its final change
+    // When the reader navigates to its final hunk
     await page!.keyboard.press("n");
 
-    // Then the final change is centered rather than clamped to the viewport bottom
+    // Then the final hunk is centered rather than clamped to the viewport bottom
     const line = await page!.locator("[data-biff-focused]").boundingBox();
     const viewport = await page!.locator("main").boundingBox();
     expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
@@ -250,7 +250,7 @@ test.describe("viewer", () => {
   });
 
   test("line navigation skips an entire collapsed deletion block", async () => {
-    // Given focus on the context before the second change's deletion block
+    // Given focus on the context before the second hunk's deletion block
     await page!.keyboard.press("n");
     await page!.keyboard.press("k");
 
@@ -484,7 +484,7 @@ test.describe("viewer", () => {
   });
 
   test("opening nearby deletions preserves an off-center selected line", async () => {
-    // Given the second change with the selection manually scrolled off-center
+    // Given the second hunk with the selection manually scrolled off-center
     await page!.keyboard.press("n");
     await page!.locator("main").evaluate((element) => {
       element.scrollTop += 80;
@@ -519,7 +519,7 @@ test.describe("viewer", () => {
   });
 
   test("hover expansion above the selection keeps that line anchored", async () => {
-    // Given focus on the second change
+    // Given focus on the second hunk
     await page!.keyboard.press("n");
     const focused = page!.locator("[data-biff-focused]");
     const before = await focused.boundingBox();
@@ -556,7 +556,7 @@ test.describe("viewer", () => {
   });
 
   test("u reveals nearby unmodified lines without opening deletions", async () => {
-    // Given collapsed context around the first change
+    // Given collapsed context around the first hunk
     await openLongContext(page!);
     await page!.locator("main").focus();
     await page!.mouse.move(0, 0);
@@ -591,7 +591,7 @@ test.describe("viewer", () => {
   });
 
   test("u recenters the selected line after expanding context", async () => {
-    // Given collapsed context and an off-center selected change
+    // Given collapsed context and an off-center selected hunk
     await openLongContext(page!);
     await page!.locator("main").focus();
     await page!.mouse.move(0, 0);
