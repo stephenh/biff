@@ -4,8 +4,8 @@ import {
   diffMetrics,
   measureFileTiming,
   recordFileTiming,
-} from "../../src/diffMetrics";
-import { parseInput } from "../../src/patches";
+} from "../../src/client/viewer/diffMetrics";
+import { parseInput } from "../../src/client/viewer/patches";
 import { createTwoFilesPatch } from "diff";
 
 describe("diffMetrics", () => {

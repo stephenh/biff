@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { Conversation } from "../../shared/types";
+import type { Conversation } from "../../src/shared/types";
 import { inboxPR, inboxList } from "./inbox-fixture";
 import {
   cachedRead,

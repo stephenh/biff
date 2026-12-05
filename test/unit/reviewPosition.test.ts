@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { RenderedHunk } from "../../shared/hunkIdentity";
-import { initialReviewStop } from "../../src/reviewPosition";
+import type { RenderedHunk } from "../../src/shared/diffs/hunkIdentity";
+import { initialReviewStop } from "../../src/client/navigation/reviewPosition";
 
 describe("reviewPosition", () => {
   it("opens at the first hunk that needs review", () => {

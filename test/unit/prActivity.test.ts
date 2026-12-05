@@ -1,9 +1,9 @@
 import { reviewIdFor } from "./reviewIds";
-import { markCommentsRead } from "../../server/reviewStore";
+import { markCommentsRead } from "../../src/server/reviews/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { PrActivity } from "../../server/prActivity";
-import type { DiscussionComment } from "../../shared/types";
+import { Storage } from "../../src/server/database/storage";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import type { DiscussionComment } from "../../src/shared/types";
 
 describe("PrActivity", () => {
   let storage: Storage;

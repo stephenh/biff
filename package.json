@@ -2,16 +2,16 @@
   "name": "biff",
   "private": true,
   "bin": {
-    "biff": "./bin/biff.ts"
+    "biff": "./src/cli/biff.ts"
   },
   "type": "module",
-  "main": "server/index.ts",
+  "main": "src/server/daemon/index.ts",
   "scripts": {
     "test": "bun test",
     "test:unit": "bun test test/unit",
     "test:e2e": "bun test test/e2e",
     "test:browser": "playwright test",
-    "dev": "bun server/dev.ts",
+    "dev": "bun src/server/daemon/dev.ts",
     "start": "bun .",
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint --deny-warnings",

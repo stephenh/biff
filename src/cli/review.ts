@@ -1,0 +1,90 @@
+import { createHash } from "node:crypto";
+import type { ReviewSession } from "../shared/reviewSession";
+import { runCommand } from "../server/daemon/commands";
+import { biffClient } from "./client";
+
+/** Expose structured feedback without coupling the review store to an agent host. */
+export async function reviewCommand(args: string[], origin: string) {
+  const biff = biffClient(origin).agentReview;
+  const action = args[0];
+  const id = args[1];
+  let review: ReviewSession;
+  if (action === "start") {
+    review = await biff.start.mutate({
+      path: process.cwd(),
+      revision: option(args, "--rev"),
+      bookmark: option(args, "--bookmark"),
+      agentSession: option(args, "--session"),
+    });
+    const url = `${origin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`;
+    console.log(JSON.stringify({ ...review, url }));
+    if (!args.includes("--no-open"))
+      await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
+    return;
+  }
+
+  if (!id || !/^[a-f0-9-]{36}$/.test(id))
+    throw new Error("Expected a review ID; run biff review start first");
+  if (action === "get") review = await biff.get.query({ id });
+  else if (action === "wait") {
+    // Long polls answer within about 25 seconds and can safely be repeated after disconnects.
+    const after = option(args, "--after");
+    review = await biff.wait.query({ id, after: after === undefined ? undefined : Number(after) });
+  } else if (action === "reply") {
+    const body = option(args, "--body");
+    if (!body || !args[2]) throw new Error("Usage: biff review reply ID THREAD --body TEXT");
+    review = await biff.reply.mutate({
+      id,
+      threadId: args[2],
+      body,
+      submissionId: replySubmissionId(id, args[2], body),
+    });
+  } else if (action === "resolve" || action === "reopen") {
+    if (!args[2]) throw new Error(`Usage: biff review ${action} ID THREAD`);
+    review = await biff.resolve.mutate({
+      id,
+      threadId: args[2],
+      resolved: action === "resolve",
+    });
+  } else if (action === "ack") {
+    const value = Number(args[2]);
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw new Error("Usage: biff review ack ID SEQUENCE");
+    review = await biff.acknowledge.mutate({ id, sequence: value });
+  } else if (action === "refresh") review = await biff.refresh.mutate({ id });
+  else if (action === "finish") review = await biff.finish.mutate({ id });
+  else
+    throw new Error(
+      "Unknown review command. Use start, get, wait, reply, resolve, reopen, ack, refresh, or finish.",
+    );
+  console.log(JSON.stringify(review));
+}
+
+/**
+ * A submission ID that stays the same whenever an agent reruns this exact reply.
+ *
+ * An agent that reruns `biff review reply` after a lost response sends the same ID, so the server
+ * adds the message once. The cost is that posting identical text to one thread twice on purpose
+ * also adds it once.
+ *
+ * The ID hashes the session, thread and text, then shapes the first 32 hex digits as a UUID, which
+ * `SubmissionId` requires. The version digit becomes 8, which RFC 9562 reserves for custom IDs, and
+ * the variant digit keeps its low two bits and sets the high bits to `10`, so it is 8, 9, a or b.
+ * I.e. hash `0123456789abcdef0123…` becomes `01234567-89ab-8def-8123-…`.
+ */
+function replySubmissionId(session: string, thread: string, body: string): string {
+  const hex = createHash("sha256")
+    .update(JSON.stringify([session, thread, body]))
+    .digest("hex");
+  const variant = ((parseInt(hex[16], 16) & 0b0011) | 0b1000).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Parse value flags without accidentally treating the next flag as their value. */
+function option(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  if (index < 0) return undefined;
+  if (!args[index + 1] || args[index + 1].startsWith("--"))
+    throw new Error(`Missing value for ${name}`);
+  return args[index + 1];
+}

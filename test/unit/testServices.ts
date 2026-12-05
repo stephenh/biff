@@ -1,12 +1,12 @@
-import type { RunCommand } from "../../server/commands";
-import { GitHub } from "../../server/github";
-import { createServices, type Services } from "../../server/services";
-import type { Storage } from "../../server/storage";
+import type { RunCommand } from "../../src/server/daemon/commands";
+import { GitHub } from "../../src/server/github/github";
+import { createServices, type Services } from "../../src/server/daemon/services";
+import type { Storage } from "../../src/server/database/storage";
 
 /**
  * Every service the daemon builds, over `storage`, with `gh` answered by `github`.
  *
- * Tests get the same wiring as `server/index.ts`, so none can leave a service out and see
+ * Tests get the same wiring as `src/server/daemon/index.ts`, so none can leave a service out and see
  * different behavior. Nothing polls: a test drives background work itself. Close with
  * `stopServices` instead of `storage.close()`, so admitted background work finishes first.
  *

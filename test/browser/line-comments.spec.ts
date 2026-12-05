@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewThread, Discussion } from "../../shared/discussion";
-import type { ReviewSession } from "../../shared/reviewSession";
-import type { ReviewId } from "../../server/reviewStore";
+import type { ReviewThread, Discussion } from "../../src/shared/discussions/discussion";
+import type { ReviewSession } from "../../src/shared/reviewSession";
+import type { ReviewId } from "../../src/server/reviews/reviewStore";
 import {
   holdUntil,
   localReviewFixture,

@@ -3,22 +3,22 @@ import {
   commentReadsByAlias,
   markCommentsRead,
   findOrCreateReview,
-} from "../../server/reviewStore";
+} from "../../src/server/reviews/reviewStore";
 import {
   editVersion,
   humanChange,
   newMessage,
   readDiscussion,
   updateDiscussion,
-} from "../../server/discussionThreads";
+} from "../../src/server/discussions/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { AgentSessions } from "../../server/agentSessions";
-import { Workspaces } from "../../server/workspaces";
-import { Inbox } from "../../server/inbox";
-import type { LocalReview } from "../../shared/types";
-import type { ReviewThread } from "../../shared/discussion";
+import { Storage } from "../../src/server/database/storage";
+import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { Inbox } from "../../src/server/inbox/inbox";
+import type { LocalReview } from "../../src/shared/types";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
 import { FakeInboxSource } from "./FakeInboxSource";
 
 describe("Storage", () => {

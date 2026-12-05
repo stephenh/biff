@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import type { FollowUp } from "../../shared/followUps";
-import { parseInput } from "../../src/patches";
-import { placeFollowUps } from "../../src/FollowUpList";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import type { FollowUp } from "../../src/shared/progress/followUps";
+import { parseInput } from "../../src/client/viewer/patches";
+import { placeFollowUps } from "../../src/client/progress/FollowUpList";
 
 const patch = [
   "diff --git a/a.ts b/a.ts",

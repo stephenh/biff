@@ -1,4 +1,4 @@
-import type { InboxPR, InboxList } from "../../shared/inbox";
+import type { InboxPR, InboxList } from "../../src/shared/inbox/inbox";
 
 /** Give browser tests the same persisted inbox shape as the local API. */
 export function inboxPR(number: number, title: string): InboxPR {

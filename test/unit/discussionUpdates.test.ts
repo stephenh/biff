@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { discussionUpdates } from "../../server/discussionActions";
-import { updateDiscussion } from "../../server/discussionThreads";
-import { Storage } from "../../server/storage";
-import type { Discussion, ReviewThread } from "../../shared/discussion";
+import { discussionUpdates } from "../../src/server/discussions/discussionActions";
+import { updateDiscussion } from "../../src/server/discussions/discussionThreads";
+import { Storage } from "../../src/server/database/storage";
+import type { Discussion, ReviewThread } from "../../src/shared/discussions/discussion";
 
 describe("discussionUpdates", () => {
   const scope = "example/repo/1";

@@ -1,7 +1,12 @@
-import type { InboxSource } from "../../server/inbox";
-import type { InboxTab, PullEvent, PullRequestRead, TrackedPullRequest } from "../../shared/inbox";
-import { prAlias } from "../../shared/reviewAlias";
-import type { Conversation, PullRequestStatus, PullRequestSummary } from "../../shared/types";
+import type { InboxSource } from "../../src/server/inbox/inbox";
+import type {
+  InboxTab,
+  PullEvent,
+  PullRequestRead,
+  TrackedPullRequest,
+} from "../../src/shared/inbox/inbox";
+import { prAlias } from "../../src/shared/reviewAlias";
+import type { Conversation, PullRequestStatus, PullRequestSummary } from "../../src/shared/types";
 
 /**
  * A PR's status and discussion as tests describe them.

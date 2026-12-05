@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { Conversation, DiscussionComment } from "../../shared/types";
+import type { Conversation, DiscussionComment } from "../../src/shared/types";
 import { cachedRead, fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 

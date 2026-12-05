@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewedHunk } from "../../shared/hunkProgress";
-import { matchesHunk } from "../../shared/hunkIdentity";
+import type { ReviewedHunk } from "../../src/shared/progress/hunkProgress";
+import { matchesHunk } from "../../src/shared/diffs/hunkIdentity";
 import { localReviewFixture, fakeApi } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 

@@ -6,8 +6,8 @@ import {
   type FileDiffMetadata,
   type FileDiffOptions,
 } from "@pierre/diffs";
-import { deletionFolds } from "../../../src/deletionFolds";
-import { parseInput } from "../../../src/patches";
+import { deletionFolds } from "../../../src/client/folds/deletionFolds";
+import { parseInput } from "../../../src/client/viewer/patches";
 
 const rendererOptions: FileDiffOptions<undefined, undefined> = {
   diffStyle: "unified",

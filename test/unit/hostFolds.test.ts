@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer } from "@pierre/diffs";
-import { parseInput } from "../../src/patches";
-import { firstNonImportHunk, importGroups } from "../../src/importFolds";
-import { deletionFolds } from "../../src/deletionFolds";
+import { parseInput } from "../../src/client/viewer/patches";
+import { firstNonImportHunk, importGroups } from "../../src/client/folds/importFolds";
+import { deletionFolds } from "../../src/client/folds/deletionFolds";
 
 const patch =
   'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-import Old from "old";\n+import New from "new";\n \n-const value = 1;\n+const value = 2;\n';

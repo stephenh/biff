@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { Inbox } from "../../server/inbox";
-import { PrActivity } from "../../server/prActivity";
+import { Storage } from "../../src/server/database/storage";
+import { Inbox } from "../../src/server/inbox/inbox";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
 import {
   recordReviewableChanges,
   reviewChangesStatus,
   reviewWaitingStatus,
-} from "../../server/reviewChanges";
+} from "../../src/server/inbox/reviewChanges";
 import { FakeInboxSource } from "./FakeInboxSource";
 
 describe("inboxPersistence", () => {

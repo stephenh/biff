@@ -1,12 +1,12 @@
 import { reviewIdFor } from "./reviewIds";
-import { updateHunkApprovals, hunkApprovals } from "../../server/logicalHunks";
+import { updateHunkApprovals, hunkApprovals } from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { identifyHunks, identifyMetadata, matchesHunk } from "../../shared/hunkIdentity";
-import { fileReviewed } from "../../shared/hunkProgress";
-import { parseInput } from "../../src/patches";
+import { Storage } from "../../src/server/database/storage";
+import { identifyHunks, identifyMetadata, matchesHunk } from "../../src/shared/diffs/hunkIdentity";
+import { fileReviewed } from "../../src/shared/progress/hunkProgress";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("hunkApprovals", () => {
   let directory: string;

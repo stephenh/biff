@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fileRouteNames, reviewFileRoute } from "../../src/fileRoute";
+import { fileRouteNames, reviewFileRoute } from "../../src/client/navigation/fileRoute";
 
 describe("fileRoute", () => {
   test("unique basenames do not include their directories", () => {

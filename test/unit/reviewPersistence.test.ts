@@ -1,9 +1,13 @@
-import type { ReviewIdentity } from "../../shared/hunkProgress";
+import type { ReviewIdentity } from "../../src/shared/progress/hunkProgress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { recordPullRequest, findOrCreateReview, type ReviewId } from "../../server/reviewStore";
-import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
-import type { ReviewThread } from "../../shared/discussion";
+import { Storage } from "../../src/server/database/storage";
+import {
+  recordPullRequest,
+  findOrCreateReview,
+  type ReviewId,
+} from "../../src/server/reviews/reviewStore";
+import { readDiscussion, updateDiscussion } from "../../src/server/discussions/discussionThreads";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
 import { seedReview } from "./seedReview";
 
 describe("reviewPersistence", () => {

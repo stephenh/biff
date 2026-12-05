@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseInput } from "../../src/patches";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("patches", () => {
   test("loads every file from a multi-file patch in source order", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { fileCommentShortcuts, groupFileComments } from "../../src/FileComments";
-import type { LineThread } from "../../src/lineComments";
+import { fileCommentShortcuts, groupFileComments } from "../../src/client/discussions/FileComments";
+import type { LineThread } from "../../src/client/discussions/lineComments";
 
 describe("fileComments", () => {
   it("groups renamed paths under the current file name", () => {

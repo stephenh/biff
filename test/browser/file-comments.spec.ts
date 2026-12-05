@@ -1,8 +1,8 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { Conversation } from "../../shared/types";
+import type { Conversation } from "../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
 import {
   cachedRead,
   holdUntil,

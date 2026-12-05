@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { InboxPR } from "../../shared/inbox";
-import { visibleInboxRows, type InboxSelection } from "../../src/visibleInboxRows";
+import type { InboxPR } from "../../src/shared/inbox/inbox";
+import { visibleInboxRows, type InboxSelection } from "../../src/client/inbox/visibleInboxRows";
 
 const now = Date.parse("2026-10-20T00:00:00Z");
 

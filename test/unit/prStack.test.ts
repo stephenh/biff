@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { stackPosition, type StackPullRequest } from "../../server/prStack";
-import { GitHub } from "../../server/github";
-import { Storage } from "../../server/storage";
+import { stackPosition, type StackPullRequest } from "../../src/server/pullRequests/prStack";
+import { GitHub } from "../../src/server/github/github";
+import { Storage } from "../../src/server/database/storage";
 
 describe("prStack", () => {
   test("numbers the middle of a stack from the bottom regardless of API ordering", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
-import { deletionFolds, revealedDeletions } from "../../src/deletionFolds";
-import { importGroups } from "../../src/importFolds";
-import { parseInput } from "../../src/patches";
+import { deletionFolds, revealedDeletions } from "../../src/client/folds/deletionFolds";
+import { importGroups } from "../../src/client/folds/importFolds";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("deletionFolds", () => {
   test("standalone deletions do not become folds", () => {

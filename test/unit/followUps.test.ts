@@ -4,28 +4,28 @@ import {
   followUpHunk,
   followUpThread,
   reconcileFollowUpThreads,
-} from "../../server/followUps";
+} from "../../src/server/progress/followUps";
 import {
   hunkApprovals,
   beginHunkReconciliation,
   needsFollowUpDiff,
   parsePatchHunks,
   recordLatestHunks,
-} from "../../server/logicalHunks";
+} from "../../src/server/progress/logicalHunks";
 import {
   findOrCreateReview,
   findOrCreateLocalReview,
   recordPullRequest,
-} from "../../server/reviewStore";
-import { updateDiscussion } from "../../server/discussionThreads";
+} from "../../src/server/reviews/reviewStore";
+import { updateDiscussion } from "../../src/server/discussions/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { identifyHunks, type HunkIdentity } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import type { LocalReview } from "../../shared/types";
-import type { ReviewThread } from "../../shared/discussion";
-import { createCaller } from "../../server/trpc/router";
-import { stopServices } from "../../server/services";
+import { Storage } from "../../src/server/database/storage";
+import { identifyHunks, type HunkIdentity } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import type { LocalReview } from "../../src/shared/types";
+import type { ReviewThread } from "../../src/shared/discussions/discussion";
+import { createCaller } from "../../src/server/trpc/router";
+import { stopServices } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 const patch =

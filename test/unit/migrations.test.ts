@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Storage } from "../../server/storage";
-import { migrate, schemaMigrations } from "../../server/migrations";
+import { Storage } from "../../src/server/database/storage";
+import { migrate, schemaMigrations } from "../../src/server/database/migrations";
 import { Database } from "bun:sqlite";
-import { createSchema } from "../../server/schema";
+import { createSchema } from "../../src/server/database/schema";
 import { createHash } from "node:crypto";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
-import { captureHunkTexts } from "../../shared/hunkText";
-import { hunkApprovals, findOrCreateLogicalHunk } from "../../server/logicalHunks";
-import { findOrCreateReviewInTransaction } from "../../server/reviewStore";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
+import { captureHunkTexts } from "../../src/shared/diffs/hunkText";
+import { hunkApprovals, findOrCreateLogicalHunk } from "../../src/server/progress/logicalHunks";
+import { findOrCreateReviewInTransaction } from "../../src/server/reviews/reviewStore";
 
 describe("migrations", () => {
   let directory: string;

@@ -1,14 +1,14 @@
 import { reviewIdFor } from "./reviewIds";
-import { hunkApprovals } from "../../server/logicalHunks";
+import { hunkApprovals } from "../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "./updateHunkApproval";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { isAutoReviewedFile } from "../../shared/hunkProgress";
-import { identifyHunks, isImportOnly, matchesHunk } from "../../shared/hunkIdentity";
-import { findImportGroups } from "../../shared/importGroups";
-import { parseInput } from "../../src/patches";
-import { Storage } from "../../server/storage";
-import { createCaller } from "../../server/trpc/router";
+import { isAutoReviewedFile } from "../../src/shared/progress/hunkProgress";
+import { identifyHunks, isImportOnly, matchesHunk } from "../../src/shared/diffs/hunkIdentity";
+import { findImportGroups } from "../../src/shared/diffs/importGroups";
+import { parseInput } from "../../src/client/viewer/patches";
+import { Storage } from "../../src/server/database/storage";
+import { createCaller } from "../../src/server/trpc/router";
 import { testServices } from "./testServices";
 
 describe("progress", () => {

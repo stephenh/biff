@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { GitHub } from "../../server/github";
-import { Storage } from "../../server/storage";
-import { createCaller } from "../../server/trpc/router";
-import { stopServices } from "../../server/services";
+import { GitHub } from "../../src/server/github/github";
+import { Storage } from "../../src/server/database/storage";
+import { createCaller } from "../../src/server/trpc/router";
+import { stopServices } from "../../src/server/daemon/services";
 import { testServices } from "./testServices";
 
 describe("failedChecks", () => {

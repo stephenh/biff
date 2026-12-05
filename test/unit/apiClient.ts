@@ -1,6 +1,6 @@
 import { createTRPCClient, httpLink } from "@trpc/client";
-import type { createApi } from "../../server/api";
-import type { AppRouter } from "../../server/trpc/router";
+import type { createApi } from "../../src/server/daemon/api";
+import type { AppRouter } from "../../src/server/trpc/router";
 
 /**
  * A typed tRPC client that sends real HTTP requests into a test's `createApi` handler.

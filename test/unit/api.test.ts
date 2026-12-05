@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createApi } from "../../server/api";
-import { stopServices, type Services } from "../../server/services";
-import { Storage } from "../../server/storage";
+import { createApi } from "../../src/server/daemon/api";
+import { stopServices, type Services } from "../../src/server/daemon/services";
+import { Storage } from "../../src/server/database/storage";
 import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 
@@ -284,7 +284,7 @@ describe("api", () => {
 
     try {
       // When the CLI is run with the public-origin setting too
-      const cli = new URL("../../bin/biff.ts", import.meta.url).pathname;
+      const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
       const child = Bun.spawn([process.execPath, cli, "--dashboard", "--no-open"], {
         env: { ...process.env, BIFF_PORT: String(server.port), BIFF_PUBLIC_ORIGIN: publicOrigin },
         stdout: "pipe",

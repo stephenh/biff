@@ -1,9 +1,9 @@
-import { commentReadsByAlias } from "../../server/reviewStore";
+import { commentReadsByAlias } from "../../src/server/reviews/reviewStore";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
-import { Storage } from "../../server/storage";
-import type { DiscussionComment } from "../../shared/types";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
+import { Storage } from "../../src/server/database/storage";
+import type { DiscussionComment } from "../../src/shared/types";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
 

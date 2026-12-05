@@ -38,7 +38,7 @@ Any supplied Origin must exactly match the requested authority's expected origin
 
 ## CLI and browser URLs
 
-`biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon, whether started by the CLI or systemd. If no Biff daemon answers, it starts `server/index.ts` using the CLI's Bun executable, inherits the CLI environment, and appends logs to `$BIFF_DATA_DIR/daemon.log`.
+`biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon, whether started by the CLI or systemd. If no Biff daemon answers, it starts `src/server/daemon/index.ts` using the CLI's Bun executable, inherits the CLI environment, and appends logs to `$BIFF_DATA_DIR/daemon.log`.
 
 - API calls, workspace registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
 - Printed/opened browser URLs also **stay on loopback**, including `biff review start`'s JSON `url`. `BIFF_PUBLIC_ORIGIN` is a server-side security setting, not a URL-generation setting. For a remote browser, replace `http://127.0.0.1:4567` with `https://biff.draconian.app`, preserving the entire path and query.
@@ -99,7 +99,7 @@ biff-deploy <revision> # deploy another commit deliberately, such as a branch un
 A deploy:
 
 1. Resolves the revision to a commit and builds it once in `releases/<sha>` (`bun install --frozen-lockfile`, then `bun run build`). A failed build leaves the live release untouched.
-2. Backs up the database with SQLite's online `.backup` when the release changes `server/migrations.ts`. Ordinary deploys skip this, because the database is large.
+2. Backs up the database with SQLite's online `.backup` when the release changes `src/server/database/migrations.ts` (`server/migrations.ts` before the folder move). Ordinary deploys skip this, because the database is large.
 3. Switches `current` atomically and restarts the service.
 4. Waits up to 30 seconds for `/api/health`. If it never answers, `current` goes back to the previous release and the service restarts on it.
 5. Keeps the three newest releases, never deleting the live or previous one.
@@ -112,9 +112,9 @@ SQLite uses WAL mode: **never delete `inbox.sqlite`, `inbox.sqlite-wal`, or `inb
 
 ## Database schema upgrades
 
-`server/schema.ts` creates the version-19 baseline for new databases. The sole deployed database has already applied versions 1–19, so their upgrade bodies were removed; the existing `schema_migrations` records remain intact.
+`src/server/database/schema.ts` creates the version-19 baseline for new databases. The sole deployed database has already applied versions 1–19, so their upgrade bodies were removed; the existing `schema_migrations` records remain intact.
 
-Add future upgrades to `server/migrations.ts`, starting at version 20. Each upgrade and its version record commit in one transaction; completed versions are skipped on restart. Keep the baseline fixed when adding an upgrade so both new and existing databases run it.
+Add future upgrades to `src/server/database/migrations.ts`, starting at version 20. Each upgrade and its version record commit in one transaction; completed versions are skipped on restart. Keep the baseline fixed when adding an upgrade so both new and existing databases run it.
 
 Backups older than version 19 must first be opened with commit `00040252`, which still contains the historical upgrades, before running the current application.
 

@@ -1,8 +1,8 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { AnyProcedure, inferProcedureInput, inferProcedureOutput } from "@trpc/server";
-import type { AppRouter } from "../../../server/trpc/router";
-import type { Discussion, ReviewThread } from "../../../shared/discussion";
-import type { InboxList } from "../../../shared/inbox";
+import type { AppRouter } from "../../../src/server/trpc/router";
+import type { Discussion, ReviewThread } from "../../../src/shared/discussions/discussion";
+import type { InboxList } from "../../../src/shared/inbox/inbox";
 import type {
   CachedRead,
   GitHubReview,
@@ -11,10 +11,10 @@ import type {
   ReviewDraft,
   Revision,
   WorkingCopy,
-} from "../../../shared/types";
-import type { FollowUp } from "../../../shared/followUps";
-import type { ReviewedHunk } from "../../../shared/hunkProgress";
-import { matchesHunk } from "../../../shared/hunkIdentity";
+} from "../../../src/shared/types";
+import type { FollowUp } from "../../../src/shared/progress/followUps";
+import type { ReviewedHunk } from "../../../src/shared/progress/hunkProgress";
+import { matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 
 /** Each procedure in the router, keyed by its dotted path such as `pr.stack`. */
 type Procedures = {
@@ -536,7 +536,7 @@ export function rejectWith(api: ApiHandlers, path: keyof ApiHandlers, message: s
 }
 
 /**
- * Speak tRPC's non-batched HTTP protocol, which `httpLink` in src/trpc.ts uses.
+ * Speak tRPC's non-batched HTTP protocol, which `httpLink` in src/client/resources/trpc.ts uses.
  *
  * I.e. `GET /api/trpc/pr.stack?input={"repo":"a/b","number":1}` answers `{ "result": { "data": … } }`,
  * and a thrown error answers `{ "error": { "message": … } }`, which the client raises with that message.

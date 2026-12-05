@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { PullRequestStatus } from "../../shared/types";
+import type { PullRequestStatus } from "../../src/shared/types";
 import { cachedRead, fakeApi, prReviewFixture, type ApiHandlers } from "./fixtures/fakeApi";
 import { activity } from "./fixtures/activity";
 

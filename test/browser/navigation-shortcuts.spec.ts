@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { inboxPR, inboxList } from "./inbox-fixture";
-import type { InboxPR, InboxTab } from "../../shared/inbox";
+import type { InboxPR, InboxTab } from "../../src/shared/inbox/inbox";
 import { fakeApi, type ApiHandlers } from "./fixtures/fakeApi";
 
 test.describe("Navigation shortcuts", () => {

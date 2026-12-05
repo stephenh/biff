@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { findImportGroups, importSourceMayHelp } from "../../shared/importGroups";
-import { parseInput } from "../../src/patches";
+import { findImportGroups, importSourceMayHelp } from "../../src/shared/diffs/importGroups";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("importGroups", () => {
   test("multiple import edits and unchanged imports form one stanza", () => {

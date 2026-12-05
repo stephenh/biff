@@ -1,9 +1,9 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, matchesHunk } from "../../shared/hunkIdentity";
-import type { SinceReview } from "../../shared/sinceReview";
-import { captureHunkTexts } from "../../shared/hunkText";
-import type { HunkObservation } from "../../shared/hunkHistory";
+import { identifyHunks, matchesHunk } from "../../src/shared/diffs/hunkIdentity";
+import type { SinceReview } from "../../src/shared/progress/sinceReview";
+import { captureHunkTexts } from "../../src/shared/diffs/hunkText";
+import type { HunkObservation } from "../../src/shared/progress/hunkHistory";
 import { fakeApi, prReviewFixture } from "./fixtures/fakeApi";
 
 test.describe("Historical diff", () => {

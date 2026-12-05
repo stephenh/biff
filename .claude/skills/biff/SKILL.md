@@ -5,7 +5,7 @@ description: Open Biff's local diff-review UI and address the user's inline revi
 
 # Biff review
 
-Use the existing Biff daemon and CLI to discuss the current JJ working copy with the user. Run commands in the working copy being reviewed. `biff` must be installed (`bun link` from the Biff checkout); inside the Biff checkout, `bun bin/biff.ts` also works.
+Use the existing Biff daemon and CLI to discuss the current JJ working copy with the user. Run commands in the working copy being reviewed. `biff` must be installed (`bun link` from the Biff checkout); inside the Biff checkout, `bun src/cli/biff.ts` also works.
 
 ## Start or resume
 

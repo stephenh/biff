@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { Workspaces } from "../../server/workspaces";
-import type { WorkspaceProvider } from "../../server/workspaceProvider";
-import type { LocalReview, WorkingCopy } from "../../shared/types";
-import { readSnapshot } from "../../server/reviewSnapshots";
+import { Storage } from "../../src/server/database/storage";
+import { Workspaces } from "../../src/server/workspaces/workspaces";
+import type { WorkspaceProvider } from "../../src/server/workspaces/workspaceProvider";
+import type { LocalReview, WorkingCopy } from "../../src/shared/types";
+import { readSnapshot } from "../../src/server/reviews/reviewSnapshots";
 
 describe("workspaceProvider", () => {
   let storage: Storage;

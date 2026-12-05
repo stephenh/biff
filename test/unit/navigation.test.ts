@@ -7,9 +7,9 @@ import {
   lineText,
   nextHunk,
   unreviewedCandidates,
-} from "../../src/navigation";
-import { parseInput } from "../../src/patches";
-import { identifyHunks } from "../../shared/hunkIdentity";
+} from "../../src/client/navigation/navigation";
+import { parseInput } from "../../src/client/viewer/patches";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
 
 describe("navigation", () => {
   let files: FileDiffMetadata[];

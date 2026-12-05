@@ -6,9 +6,9 @@ import {
   type LineDiffTypes,
 } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
-import { parseInput } from "../../src/patches";
-import type { DiffTiming } from "../../src/diffMetrics";
-import { diffHighlightOptions } from "../../src/config";
+import { parseInput } from "../../src/client/viewer/patches";
+import type { DiffTiming } from "../../src/client/viewer/diffMetrics";
+import { diffHighlightOptions } from "../../src/shared/preferences";
 
 type DiffNode = NonNullable<HunksRenderResult["unifiedContentAST"]>[number];
 const before =

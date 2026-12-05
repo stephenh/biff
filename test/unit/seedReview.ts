@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewMetadata } from "../../server/reviewStore";
+import type { ReviewMetadata } from "../../src/server/reviews/reviewStore";
 
 /**
  * Write a review's rows directly, so a test can start from saved history without running the linking it covers.

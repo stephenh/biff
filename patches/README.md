@@ -11,7 +11,7 @@ upstream-supported API.
 ## Responsibility split
 
 - Biff parses TypeScript and caches import regions by source/metadata version in
-  `src/importFolds.ts`. Expansion state uses original old/new source coordinates.
+  `src/client/folds/importFolds.ts`. Expansion state uses original old/new source coordinates.
 - `resolveFoldedRanges(file)` supplies sorted, non-overlapping inclusive **unified
   indexes** for the renderer's actual metadata. This callback also runs after native
   full-source hydration; cached classification makes repeated calls inexpensive.

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
-import { Storage } from "../../server/storage";
-import { PrActivity } from "../../server/prActivity";
-import { isCommentResolved } from "../../shared/commentActivity";
-import type { DiscussionComment } from "../../shared/types";
-import { createCaller } from "../../server/trpc/router";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
+import { Storage } from "../../src/server/database/storage";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import { isCommentResolved } from "../../src/shared/discussions/commentActivity";
+import type { DiscussionComment } from "../../src/shared/types";
+import { createCaller } from "../../src/server/trpc/router";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
 

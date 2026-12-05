@@ -1,23 +1,23 @@
 import { reviewIdFor } from "./reviewIds";
-import { markCommentsRead, commentReadsByAlias } from "../../server/reviewStore";
-import { followUpHunk } from "../../server/followUps";
+import { markCommentsRead, commentReadsByAlias } from "../../src/server/reviews/reviewStore";
+import { followUpHunk } from "../../src/server/progress/followUps";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { Inbox } from "../../server/inbox";
-import { PrActivity } from "../../server/prActivity";
-import { Storage } from "../../server/storage";
-import { inboxMatches, type PullRequestRead } from "../../shared/inbox";
-import type { Conversation, PullRequestSummary } from "../../shared/types";
-import type { TrackedPullRequest } from "../../shared/inbox";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
+import { Inbox } from "../../src/server/inbox/inbox";
+import { PrActivity } from "../../src/server/pullRequests/prActivity";
+import { Storage } from "../../src/server/database/storage";
+import { inboxMatches, type PullRequestRead } from "../../src/shared/inbox/inbox";
+import type { Conversation, PullRequestSummary } from "../../src/shared/types";
+import type { TrackedPullRequest } from "../../src/shared/inbox/inbox";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
 import { apiClient } from "./apiClient";
 import { offlineGitHub } from "./testServices";
 import { testServices } from "./testServices";
 import { FakeInboxSource, type FakeActivity, type FakePullRequest } from "./FakeInboxSource";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
 
 const day = 86_400_000;
 const followUpPatch =

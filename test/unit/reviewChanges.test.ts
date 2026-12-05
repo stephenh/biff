@@ -1,25 +1,28 @@
 import { reviewIdFor } from "./reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Storage } from "../../server/storage";
-import { Inbox } from "../../server/inbox";
+import { Storage } from "../../src/server/database/storage";
+import { Inbox } from "../../src/server/inbox/inbox";
 import {
   beginHunkReconciliation,
   hunkApprovals,
   updateHunkApprovals,
-} from "../../server/logicalHunks";
-import { recordPrHunks } from "../../server/recordPrHunks";
-import { recordPullRequest, findReview } from "../../server/reviewStore";
-import { acknowledgeReviewChanges, reviewChangesStatus } from "../../server/reviewChanges";
-import { inboxMatches } from "../../shared/inbox";
-import type { DiscussionComment, GitHubReview, PullRequestSummary } from "../../shared/types";
-import { createApi } from "../../server/api";
-import { GitHub } from "../../server/github";
+} from "../../src/server/progress/logicalHunks";
+import { recordPrHunks } from "../../src/server/progress/recordPrHunks";
+import { recordPullRequest, findReview } from "../../src/server/reviews/reviewStore";
+import {
+  acknowledgeReviewChanges,
+  reviewChangesStatus,
+} from "../../src/server/inbox/reviewChanges";
+import { inboxMatches } from "../../src/shared/inbox/inbox";
+import type { DiscussionComment, GitHubReview, PullRequestSummary } from "../../src/shared/types";
+import { createApi } from "../../src/server/daemon/api";
+import { GitHub } from "../../src/server/github/github";
 import { apiClient } from "./apiClient";
 import { testServices } from "./testServices";
 import { FakeInboxSource, type FakeActivity, type FakePullRequest } from "./FakeInboxSource";
-import { followUpHunk } from "../../server/followUps";
-import { identifyHunks } from "../../shared/hunkIdentity";
-import { parseInput } from "../../src/patches";
+import { followUpHunk } from "../../src/server/progress/followUps";
+import { identifyHunks } from "../../src/shared/diffs/hunkIdentity";
+import { parseInput } from "../../src/client/viewer/patches";
 
 describe("reviewChanges", () => {
   let storage: Storage;

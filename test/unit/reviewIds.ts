@@ -1,5 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { findOrCreateReviewInTransaction, type ReviewId } from "../../server/reviewStore";
+import {
+  findOrCreateReviewInTransaction,
+  type ReviewId,
+} from "../../src/server/reviews/reviewStore";
 
 /**
  * The review an alias names, created on first use, as a procedure's `findOrCreateReviewId` would.

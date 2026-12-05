@@ -1,8 +1,8 @@
-import { updateHunkApprovals } from "../../server/logicalHunks";
-import type { ReviewId } from "../../server/reviewStore";
-import type { Storage } from "../../server/storage";
-import type { ReviewedHunk } from "../../shared/hunkProgress";
-import type { HunkIdentity } from "../../shared/hunkIdentity";
+import { updateHunkApprovals } from "../../src/server/progress/logicalHunks";
+import type { ReviewId } from "../../src/server/reviews/reviewStore";
+import type { Storage } from "../../src/server/database/storage";
+import type { ReviewedHunk } from "../../src/shared/progress/hunkProgress";
+import type { HunkIdentity } from "../../src/shared/diffs/hunkIdentity";
 
 /** Mark one hunk or metadata unit, as the browser does when the reader toggles a single hunk. */
 export function updateHunkApproval(
