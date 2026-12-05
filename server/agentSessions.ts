@@ -5,7 +5,7 @@ import {
   updateReviewDiscussion,
 } from "./discussionThreads";
 import { reviewIdentity, ReviewStore, type ReviewId } from "./reviewStore";
-import type { Storage } from "./storage";
+import { perStorage, type Storage } from "./storage";
 import type { LocalReview } from "../shared/types";
 import type { ReviewThread } from "../shared/discussion";
 import type { ReviewSession } from "../shared/reviewSession";
@@ -19,7 +19,7 @@ import {
   threadFingerprint,
 } from "./agentSessionStore";
 
-const refreshes = new WeakMap<Storage, Map<string, number>>();
+const refreshes = perStorage(() => new Map<string, number>());
 
 /** Persist independent agent sessions with per-session ordering and shared canonical discussions. */
 export class AgentSessions {
@@ -253,11 +253,7 @@ export class AgentSessions {
     id: string,
     load: (previous: LocalReview) => Promise<LocalReview>,
   ): Promise<ReviewSession> {
-    let versions = refreshes.get(this.storage);
-    if (!versions) {
-      versions = new Map();
-      refreshes.set(this.storage, versions);
-    }
+    const versions = refreshes(this.storage);
     const generation = (versions.get(id) ?? 0) + 1;
     versions.set(id, generation);
     const previous = await this.get(id);
