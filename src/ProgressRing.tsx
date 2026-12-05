@@ -1,15 +1,21 @@
-/** Draw the same review-completion ring in file and PR lists. */
-export function ProgressRing(props: { label: string; fraction: number }) {
+/**
+ * Draw the same review-completion ring in file and PR lists.
+ *
+ * A ring without a label is decoration inside a control that names itself, so it stays hidden from
+ * assistive technology.
+ */
+export function ProgressRing(props: { label?: string; fraction: number }) {
   return (
     <svg
       className="file-progress"
       width="16"
       height="16"
       viewBox="0 0 20 20"
-      role="img"
+      role={props.label ? "img" : undefined}
       aria-label={props.label}
+      aria-hidden={props.label ? undefined : true}
     >
-      <title>{props.label}</title>
+      {props.label && <title>{props.label}</title>}
       <circle className="progress-track" cx="10" cy="10" r="7" />
       <circle
         className="progress-fill"

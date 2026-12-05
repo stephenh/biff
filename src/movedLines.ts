@@ -1,4 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+import { rowLineIndex } from "./rowLineIndex";
 
 interface MatchingLines {
   deleted: number[];
@@ -66,10 +67,7 @@ export function highlightMovedLines(container: HTMLElement, file: FileDiffMetada
   for (const row of root.querySelectorAll<HTMLElement>(
     "[data-content] > [data-line], [data-gutter] > [data-line-index]",
   )) {
-    row.toggleAttribute(
-      "data-biff-moved",
-      indices.has(Number(row.dataset.lineIndex!.split(",")[0])),
-    );
+    row.toggleAttribute("data-biff-moved", indices.has(rowLineIndex(row)));
   }
 }
 

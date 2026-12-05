@@ -1,6 +1,7 @@
 import type { FileDiffMetadata, VirtualizedFileDiff, Virtualizer } from "@pierre/diffs";
 import type { ReviewLine } from "../shared/types";
 import { lineLocation } from "./navigation";
+import { rowLineIndex } from "./rowLineIndex";
 
 /** Source coordinates survive native context hydration; unified renderer indexes do not. */
 export function findDiffLine(
@@ -9,11 +10,7 @@ export function findDiffLine(
   location: ReviewLine,
 ): HTMLElement | undefined {
   return Array.from(root?.querySelectorAll<HTMLElement>("[data-line]") ?? []).find((row) => {
-    const candidate = lineLocation(
-      file,
-      Number(row.dataset.lineIndex!.split(",")[0]),
-      location.side,
-    );
+    const candidate = lineLocation(file, rowLineIndex(row), location.side);
     return candidate?.line === location.line && candidate.side === location.side;
   });
 }

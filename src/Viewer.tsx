@@ -10,7 +10,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "./shortcuts";
-import { ModalHeader } from "./ModalHeader";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { viewerShortcuts, progressShortcuts } from "./shortcutDefinitions";
 import { parseInput } from "./patches";
@@ -57,9 +56,12 @@ import { FileSearch } from "./FileSearch";
 import { paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { useFollowUps } from "./useFollowUps";
 import { followUpKey, type FollowUp } from "../shared/followUps";
+import { placeFollowUps } from "./placeFollowUps";
+import { FollowUpList } from "./FollowUpList";
 import { fileReviewed, isAutoReviewedFile, matchesChange } from "../shared/progress";
 import { ActivityScope, ActivityStatus } from "./ActivityStatus";
 import { ReviewProgress, ReviewProgressTarget } from "./ReviewProgress";
+import { ProgressRing } from "./ProgressRing";
 import { FileComments } from "./FileComments";
 import { fileRouteNames, reviewFileRoute } from "./fileRoute";
 import { inheritDiffTracking, measureFileTiming, recordFileTiming } from "./diffMetrics";
@@ -71,9 +73,8 @@ import { findDiffLine, revealDiffLine } from "./diffViewport";
 import { canLoadDiffSource, fullSourceDiff } from "./fullSourceDiff";
 import { readReviewPosition, saveReviewPosition } from "./reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
-import { useResource, resourceLabel } from "./api";
-import type { SinceReview } from "../shared/sinceReview";
 import { useHunkHistory } from "./useHunkHistory";
+import { useSinceReview } from "./useSinceReview";
 import { useReviewSymbols, type ReviewSymbolSource } from "./useReviewSymbols";
 import { SymbolPicker } from "./SymbolPicker";
 import { SymbolNavigationContext } from "./useDiffSymbols";
@@ -82,7 +83,7 @@ import type { ReviewSymbol } from "../shared/symbols";
 import { useReviewNavigation, type ReviewNavigationTarget } from "./useReviewNavigation";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
-import { trpc } from "./trpc";
+import { rowLineIndex } from "./rowLineIndex";
 
 /** Review pages host Find in their source toolbar; standalone viewers keep it in the diff toolbar. */
 export const SearchControlTarget = createContext<HTMLElement | null>(null);
@@ -185,37 +186,13 @@ export function Viewer(props: ViewerProps) {
     props.comparisonBase ?? "",
     reconciliation.complete,
   );
-  // Only GitHub records when the reader last submitted a review.
-  const sinceReviewPr = props.review && "repo" in props.review ? props.review : undefined;
-  // The head and base only make the key unique per comparison; the server reads the latest review.
-  const sinceReview = useResource<SinceReview>(
-    sinceReviewPr && reconciliation.complete
-      ? {
-          key: `${alias}/since-review?head=${props.progressHead}&base=${props.comparisonBase}`,
-          label: resourceLabel("Load changes since your review", sinceReviewPr),
-          load: (signal) => trpc.pr.sinceReview.query({ pr: sinceReviewPr }, { signal }),
-        }
-      : null,
+  const sinceReview = useSinceReview(
+    props.review,
+    props.progressHead,
+    props.comparisonBase,
+    reconciliation.complete,
   );
-  const historicalHunks =
-    sinceReview.data &&
-    sinceReview.data.head === props.progressHead &&
-    sinceReview.data.base === props.comparisonBase
-      ? sinceReview.data.hunks
-      : [];
-  useEffect(() => {
-    if (!sinceReviewPr) return;
-    /** Submission receipts refresh history without moving the reader's current position. */
-    function refreshHistory(event: Event) {
-      if ((event as CustomEvent<string>).detail === alias) sinceReview.refresh();
-    }
-    window.addEventListener("biff-review-submitted", refreshHistory);
-    const timer = window.setInterval(sinceReview.refreshQuiet, 5000);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("biff-review-submitted", refreshHistory);
-    };
-  }, [sinceReviewPr && alias, sinceReview.refresh, sinceReview.refreshQuiet]);
+  const historicalHunks = sinceReview.hunks;
   const [nearbyOpen, setNearbyOpen] = useState(false);
   const [deletionPeek, setDeletionPeek] = useState(false);
   const [unmodifiedOpen, setUnmodifiedOpen] = useState(false);
@@ -256,10 +233,7 @@ export function Viewer(props: ViewerProps) {
       if (!pendingScroll.current && !openAtFileStart.current && renderedFile.current === file) {
         // Resizing may replace the mounted window. Keep the latest navigation
         // intent, rather than reviving a row selected before the last keypress.
-        focusRequest.current ??= lineLocation(
-          activeDiff.current,
-          position.lineIndex ?? hunks[position.hunkIndex],
-        );
+        focusRequest.current ??= lineLocation(activeDiff.current, cursorLineIndex());
         pendingScroll.current = true;
       }
     });
@@ -330,7 +304,7 @@ export function Viewer(props: ViewerProps) {
     (unit) => unit.path === file.name && !unit.present,
   ).length;
   const fileImportGroups = importGroups(file, sourceContents.current.get(file));
-  const selectedLocation = lineLocation(file, position.lineIndex ?? hunks[position.hunkIndex]);
+  const selectedLocation = lineLocation(file, cursorLineIndex());
   const deletions = useDeletionFolds(
     file,
     collapseOld,
@@ -355,39 +329,10 @@ export function Viewer(props: ViewerProps) {
     }
     return counts;
   }, [files, reviewableBlocks, progress.reviewed]);
-  const followUpTargets = followUps.items
-    .flatMap<{ item: FollowUp; fileIndex: number; line: number }>((item) => {
-      if (item.type === "hunk") {
-        const block = progress.blocks.find((entry) => matchesChange(item, entry));
-        return block
-          ? [
-              {
-                item,
-                block,
-                fileIndex: block.fileIndex,
-                line: lineLocation(files[block.fileIndex], block.selected)?.line ?? block.newLine,
-              },
-            ]
-          : [];
-      }
-      const fileIndex = files.findIndex(
-        (entry) => entry.name === item.location.path || entry.prevName === item.location.path,
-      );
-      return [
-        {
-          item,
-          block: undefined,
-          fileIndex: fileIndex < 0 ? files.length : fileIndex,
-          line: item.location.line,
-        },
-      ];
-    })
-    .sort(
-      (a, b) =>
-        a.fileIndex - b.fileIndex ||
-        a.line - b.line ||
-        followUpKey(a.item).localeCompare(followUpKey(b.item)),
-    );
+  const followUpTargets = useMemo(
+    () => placeFollowUps(followUps.items, progress.blocks, files),
+    [followUps.items, progress.blocks, files],
+  );
   const followUpIndex = followUpTargets.findIndex(
     (target) => followUpKey(target.item) === selectedFollowUp,
   );
@@ -446,7 +391,7 @@ export function Viewer(props: ViewerProps) {
       }
     }
     return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; }` : ""}`;
-  }, [progress.blocks, progress.reviewed, index, file, sinceReview.data]);
+  }, [progress.blocks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // classification job feeds background totals and GitHub Viewed sync, so the file never waits for it.
   const sourceReady =
@@ -496,13 +441,8 @@ export function Viewer(props: ViewerProps) {
     // The spring targets the old layout. Retry navigation after Pierre restores
     // its anchor, even if the new cursor is already painted outside the viewport.
     if (scrolling.current?.cancel() === "navigation") pendingScroll.current = true;
-    const location =
-      focusRequest.current ?? lineLocation(diff, position.lineIndex ?? hunks[position.hunkIndex]);
-    return readLineAnchor(
-      viewport.current?.querySelector("diffs-container")?.shadowRoot,
-      diff,
-      location,
-    );
+    const location = focusRequest.current ?? lineLocation(diff, cursorLineIndex());
+    return readLineAnchor(diffRoot(), diff, location);
   });
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
@@ -563,7 +503,7 @@ export function Viewer(props: ViewerProps) {
   );
 
   useLayoutEffect(() => {
-    const container = viewport.current?.querySelector<HTMLElement>("diffs-container");
+    const container = diffContainer();
     if (container) paintFileSearch(container, fileSearchQuery);
   }, [file, fileSearchQuery]);
 
@@ -575,7 +515,7 @@ export function Viewer(props: ViewerProps) {
   );
 
   useLayoutEffect(() => {
-    const container = viewport.current?.querySelector<HTMLElement>("diffs-container");
+    const container = diffContainer();
     if (container) syncReviewedStyle(container);
   }, [reviewedCSS, followUps.items, file]);
 
@@ -977,7 +917,7 @@ export function Viewer(props: ViewerProps) {
     if (!followUpTargets.length) return;
     let next = followUpIndex;
     if (next < 0) {
-      const line = lineLocation(file, position.lineIndex ?? hunks[position.hunkIndex])?.line ?? 0;
+      const line = lineLocation(file, cursorLineIndex())?.line ?? 0;
       next =
         direction === 1
           ? followUpTargets.findIndex(
@@ -1038,7 +978,7 @@ export function Viewer(props: ViewerProps) {
   /** Context expansion can unmount the selected row; reveal its source coordinate after rendering. */
   function anchorUnmodified() {
     scrolling.current?.cancel();
-    const lineIndex = position.lineIndex ?? hunks[position.hunkIndex];
+    const lineIndex = cursorLineIndex();
     // An import-only file has no visible cursor. Expanding context must not turn
     // its folded first change into an explicit request to reveal imports.
     if (!foldedImportAt(currentImportGroups(), expanded, lineIndex)) {
@@ -1076,9 +1016,7 @@ export function Viewer(props: ViewerProps) {
   function currentNavigationTarget(): ReviewNavigationTarget {
     return {
       path: file.name,
-      line:
-        focusRequest.current ??
-        lineLocation(activeDiff.current, position.lineIndex ?? hunks[position.hunkIndex]),
+      line: focusRequest.current ?? lineLocation(activeDiff.current, cursorLineIndex()),
     };
   }
 
@@ -1131,7 +1069,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Seed slash-search from selected code without changing the cross-file query. */
   function openFileSearch() {
-    const root = viewport.current?.querySelector("diffs-container")?.shadowRoot;
+    const root = diffRoot();
     const selection = window.getSelection();
     const text =
       selection?.anchorNode && root?.contains(selection.anchorNode)
@@ -1166,11 +1104,9 @@ export function Viewer(props: ViewerProps) {
 
   /** Capture source identity and reveal state without handing review focus to the reference. */
   function freezeLine() {
-    const row = viewport.current
-      ?.querySelector("diffs-container")
-      ?.shadowRoot?.querySelector<HTMLElement>("[data-biff-focused]");
+    const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
     if (!row) return;
-    const lineIndex = Number(row.dataset.lineIndex!.split(",")[0]);
+    const lineIndex = rowLineIndex(row);
     const location = lineLocation(activeDiff.current, lineIndex);
     if (!location) return;
     const original = lineLocation(file, lineIndex);
@@ -1204,7 +1140,7 @@ export function Viewer(props: ViewerProps) {
     setFrozen(undefined);
     setHistorical({
       path: file.name,
-      location: lineLocation(activeDiff.current, position.lineIndex ?? hunks[position.hunkIndex]),
+      location: lineLocation(activeDiff.current, cursorLineIndex()),
       request: (historical?.request ?? 0) + 1,
     });
     viewport.current?.focus({ preventScroll: true });
@@ -1277,11 +1213,7 @@ export function Viewer(props: ViewerProps) {
     // Binary and metadata-only files still need review when no unreviewed text hunks remain.
     const fileIndex = block?.fileIndex ?? pendingFiles.findIndex(Boolean);
     if (fileIndex < 0) return;
-    if (
-      fileIndex === index &&
-      (!block || (position.lineIndex ?? hunks[position.hunkIndex]) === block.selected)
-    )
-      return;
+    if (fileIndex === index && (!block || cursorLineIndex() === block.selected)) return;
     if (fileIndex !== index) selectFile(fileIndex, false);
     if (block) {
       openAtFileStart.current = false;
@@ -1319,7 +1251,7 @@ export function Viewer(props: ViewerProps) {
     focusRequest.current = undefined;
     // Keyboard reading resumes even at a file boundary; Space must not click a stale toolbar button.
     viewport.current?.focus({ preventScroll: true });
-    const root = viewport.current?.querySelector("diffs-container")?.shadowRoot;
+    const root = diffRoot();
     const rows = Array.from(root?.querySelectorAll<HTMLElement>("[data-line]") ?? []);
     const current = rows.findIndex((row) => row.hasAttribute("data-biff-focused"));
     let next = current + direction;
@@ -1334,7 +1266,7 @@ export function Viewer(props: ViewerProps) {
       const hiddenDeletions = resolveFoldedRanges(diff).filter(
         (range) => range.kind === "deletion" && !range.expanded,
       );
-      let candidate = (position.lineIndex ?? hunks[position.hunkIndex]) + direction;
+      let candidate = cursorLineIndex() + direction;
       for (; candidate >= 0 && candidate < diff.unifiedLineCount; candidate += direction) {
         const location = lineLocation(diff, candidate);
         if (!location || foldedImportAt(currentImportGroups(), expanded, candidate)) continue;
@@ -1353,7 +1285,7 @@ export function Viewer(props: ViewerProps) {
       return;
     }
 
-    const lineIndex = Number(target.dataset.lineIndex!.split(",")[0]);
+    const lineIndex = rowLineIndex(target);
     selectLine(lineIndex, true, true);
   }
 
@@ -1397,14 +1329,14 @@ export function Viewer(props: ViewerProps) {
       return;
     if (needsImportSource && !sourceContents.current.has(file) && !sourceFailures.current.has(file))
       return;
-    const lineIndex = position.lineIndex ?? changeStarts(file)[position.hunkIndex];
+    const lineIndex = cursorLineIndex();
     if (lineIndex === undefined) {
       scrolling.current?.cancel();
       element.scrollTop = 0;
       pendingScroll.current = false;
       return;
     }
-    const root = element.querySelector("diffs-container")?.shadowRoot;
+    const root = diffRoot();
     if (!root) return;
     // Explicit comment/search targets win over resuming at an unreviewed hunk.
     if (
@@ -1432,7 +1364,7 @@ export function Viewer(props: ViewerProps) {
       if (revealImportLocation(request)) return;
       const match = findDiffLine(root, activeDiff.current, request);
       if (match) {
-        const matchedIndex = Number(match.dataset.lineIndex!.split(",")[0]);
+        const matchedIndex = rowLineIndex(match);
         if (position.lineIndex !== matchedIndex) {
           // Pierre can render again before React commits the remapped cursor.
           // Retain the file coordinate until the new renderer index is in state.
@@ -1456,9 +1388,7 @@ export function Viewer(props: ViewerProps) {
         for (const previous of root!.querySelectorAll("[data-biff-focused]"))
           previous.removeAttribute("data-biff-focused");
         element.scrollTop +=
-          element.querySelector("diffs-container")!.getBoundingClientRect().top -
-          element.getBoundingClientRect().top -
-          8;
+          diffContainer()!.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
         lastScrolledFile.current = file;
         pendingScroll.current = false;
       }
@@ -1494,7 +1424,7 @@ export function Viewer(props: ViewerProps) {
     const smooth =
       lastScrolledFile.current === file && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const openingAtStart = lastScrolledFile.current !== file && openAtFileStart.current;
-    const content = element.querySelector("diffs-container")!;
+    const content = diffContainer()!;
     // Skip the centering spacer on file load so code starts beside the picker.
     const top = openingAtStart
       ? measureFileTiming(
@@ -1553,7 +1483,7 @@ export function Viewer(props: ViewerProps) {
   ]);
 
   useEffect(() => {
-    const container = viewport.current?.querySelector<HTMLElement>("diffs-container");
+    const container = diffContainer();
     if (container && renderedFile.current === file)
       syncLineComments(
         container,
@@ -1571,12 +1501,10 @@ export function Viewer(props: ViewerProps) {
 
   /** Copy the trimmed source line without line numbers, diff markers, or comment previews. */
   async function yankLine() {
-    const row = viewport.current
-      ?.querySelector("diffs-container")
-      ?.shadowRoot?.querySelector<HTMLElement>("[data-biff-focused]");
+    const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
     if (!row) return;
     const diff = activeDiff.current;
-    const location = lineLocation(diff, Number(row.dataset.lineIndex!.split(",")[0]));
+    const location = lineLocation(diff, rowLineIndex(row));
     const text = location && lineText(diff, location);
     if (text === undefined) return;
     try {
@@ -1768,9 +1696,9 @@ export function Viewer(props: ViewerProps) {
         event.preventDefault();
         if (!event.repeat) setFileCommentsOpen(true);
       } else if (event.key === "c" && props.onOpenComments) {
-        const root = viewport.current?.querySelector("diffs-container")?.shadowRoot ?? undefined;
+        const root = diffRoot();
         const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
-        const location = row && lineLocation(file, Number(row.dataset.lineIndex!.split(",")[0]));
+        const location = row && lineLocation(file, rowLineIndex(row));
         if (row && location) {
           event.preventDefault();
           if (!event.repeat) {
@@ -1915,31 +1843,10 @@ export function Viewer(props: ViewerProps) {
           <section className="filebar" aria-label="File navigation">
             <div className="file-navigation">
               <div className="file-position">
-                <svg
-                  className="file-progress"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 20 20"
-                  role="img"
-                  aria-label={`${reviewedFileCount} of ${files.length} files reviewed`}
-                >
-                  <title>
-                    {reviewedFileCount} of {files.length} files reviewed
-                  </title>
-                  <circle className="progress-track" cx="10" cy="10" r="7" />
-                  <circle
-                    className="progress-fill"
-                    cx="10"
-                    cy="10"
-                    r="7"
-                    pathLength="100"
-                    strokeDasharray="100"
-                    strokeDashoffset={
-                      100 - (files.length ? (reviewedFileCount / files.length) * 100 : 0)
-                    }
-                    transform="rotate(-90 10 10)"
-                  />
-                </svg>
+                <ProgressRing
+                  label={`${reviewedFileCount} of ${files.length} files reviewed`}
+                  fraction={files.length ? reviewedFileCount / files.length : 0}
+                />
                 <span aria-label={`File ${index + 1} of ${files.length}`}>
                   <strong>{index + 1}</strong> / {files.length}
                 </span>
@@ -1956,97 +1863,37 @@ export function Viewer(props: ViewerProps) {
                 }}
                 currentReviewToggle={
                   props.review && (
-                    <button
-                      type="button"
-                      className="file-review-toggle"
-                      aria-label="File reviewed"
-                      aria-pressed={sourceReady && isFileReviewed(index)}
-                      disabled={!progress.ready || !sourceReady || isAutoReviewedFile(file.name)}
-                      onClick={() => progress.saveFile(index, !isFileReviewed(index))}
-                      title={
-                        isAutoReviewedFile(file.name)
-                          ? "Auto-reviewed; excluded from hunk totals"
-                          : !sourceReady
-                            ? "Loading…"
-                            : isFileReviewed(index)
-                              ? "Mark file unreviewed"
-                              : "Mark whole file reviewed"
+                    <FileReviewToggle
+                      path={file.name}
+                      reviewed={sourceReady && isFileReviewed(index)}
+                      ready={progress.ready && sourceReady}
+                      loading={!sourceReady}
+                      fraction={
+                        fileBlocks.length ? reviewedBlockCount / fileBlocks.length : undefined
                       }
-                    >
-                      <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
-                        <circle className="progress-track" cx="10" cy="10" r="7" />
-                        <circle
-                          className="progress-fill"
-                          cx="10"
-                          cy="10"
-                          r="7"
-                          pathLength="100"
-                          strokeDasharray="100"
-                          strokeDashoffset={
-                            100 -
-                            (fileBlocks.length
-                              ? (reviewedBlockCount / fileBlocks.length) * 100
-                              : sourceReady && isFileReviewed(index)
-                                ? 100
-                                : 0)
-                          }
-                          transform="rotate(-90 10 10)"
-                        />
-                      </svg>
-                    </button>
+                      onToggle={() => progress.saveFile(index, !isFileReviewed(index))}
+                    />
                   )
                 }
                 currentProgress={
-                  props.review &&
-                  (isAutoReviewedFile(file.name) ? (
-                    // Generated files have no reviewable hunks; "0/0" would read like an unfinished file.
-                    <span className="change-progress" title="Excluded from hunk totals">
-                      Auto-reviewed
-                    </span>
-                  ) : (
-                    <span
-                      className="change-progress"
-                      role="progressbar"
-                      aria-label="Change review progress"
-                      aria-valuemin={0}
-                      aria-valuemax={Math.max(1, fileBlocks.length)}
-                      aria-valuenow={progress.ready ? reviewedBlockCount : undefined}
-                      aria-valuetext={
-                        progress.ready
-                          ? `${reviewedBlockCount} of ${fileBlocks.length} changes reviewed`
-                          : "Loading review progress"
-                      }
-                    >
-                      <span aria-hidden="true">
-                        {progress.ready ? `${reviewedBlockCount}/${fileBlocks.length}` : "…"}
-                      </span>
-                    </span>
-                  ))
+                  props.review && (
+                    <FileHunkProgress
+                      path={file.name}
+                      reviewed={reviewedBlockCount}
+                      total={fileBlocks.length}
+                      ready={progress.ready}
+                    />
+                  )
                 }
               />
               {!searchControlTarget && (
                 <div className="file-search">
-                  <button
-                    onClick={openReviewSearch}
-                    title="Find files and symbols (Ctrl/Cmd+F)"
-                    aria-label="Find in review"
-                  >
-                    ⌕ Find
-                  </button>
+                  <FindButton onClick={openReviewSearch} />
                 </div>
               )}
             </div>
             {searchControlTarget &&
-              createPortal(
-                <button
-                  onClick={openReviewSearch}
-                  title="Find files and symbols (Ctrl/Cmd+F)"
-                  aria-label="Find in review"
-                >
-                  ⌕ Find
-                </button>,
-                searchControlTarget,
-              )}
+              createPortal(<FindButton onClick={openReviewSearch} />, searchControlTarget)}
             <nav className="file-toolbar" aria-label="File review controls">
               <div className="file-status">
                 {props.symbolSource && (
@@ -2100,10 +1947,7 @@ export function Viewer(props: ViewerProps) {
               file={file}
               query={fileSearchQuery}
               request={fileSearch.request}
-              location={lineLocation(
-                activeDiff.current,
-                position.lineIndex ?? hunks[position.hunkIndex],
-              )}
+              location={lineLocation(activeDiff.current, cursorLineIndex())}
               loadContents={props.loadDiffFiles ? loadSearchContents : undefined}
               onQueryChange={(query) =>
                 setFileSearch((current) => current && { ...current, query })
@@ -2125,44 +1969,15 @@ export function Viewer(props: ViewerProps) {
           {props.historical && <ActivityScope scope={history.scope} />}
           <ActivityScope scope={followUps.scope} />
           {followUpsOpen && (
-            <aside
-              className="follow-up-list"
-              data-modal-scope
-              aria-label="Follow-ups"
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setFollowUpsOpen(false);
+            <FollowUpList
+              targets={followUpTargets}
+              onOpen={openFollowUp}
+              onClear={(item) => {
+                if (item.type === "thread") followUps.thread(item.id, false);
+                else if (props.progressHead) followUps.hunk(item, props.progressHead, false);
               }}
-            >
-              <ModalHeader
-                title={`Follow-ups (${followUpTargets.length})`}
-                closeLabel="Close follow-ups"
-                onClose={() => setFollowUpsOpen(false)}
-              />
-              {!followUpTargets.length && (
-                <p>
-                  No follow-ups in this review. Press <kbd>!</kbd> on a hunk, or flag a thread.
-                </p>
-              )}
-              {followUpTargets.map((target) => (
-                <div className="follow-up-entry" key={followUpKey(target.item)}>
-                  <button onClick={() => openFollowUp(target.item)}>
-                    {target.item.type === "hunk"
-                      ? `${target.item.path}:${target.line} · Hunk`
-                      : `${target.item.location.path}:${target.line} · ${target.item.label}`}
-                  </button>
-                  <button
-                    aria-label="Clear follow-up"
-                    onClick={() => {
-                      if (target.item.type === "thread") followUps.thread(target.item.id, false);
-                      else if (props.progressHead)
-                        followUps.hunk(target.item, props.progressHead, false);
-                    }}
-                  >
-                    Clear
-                  </button>
-                </div>
-              ))}
-            </aside>
+              onClose={() => setFollowUpsOpen(false)}
+            />
           )}
 
           {error && (
@@ -2213,7 +2028,7 @@ export function Viewer(props: ViewerProps) {
               historical && props.historical && props.review ? (
                 <SymbolNavigationContext.Provider value={undefined}>
                   <HistoricalDiff
-                    key={`${historical.path}:${historical.request}:${sinceReview.data?.review?.id ?? ""}`}
+                    key={`${historical.path}:${historical.request}:${sinceReview.reviewId ?? ""}`}
                     review={props.review}
                     comparisonQuery={history.query}
                     path={historical.path}
@@ -2379,6 +2194,21 @@ export function Viewer(props: ViewerProps) {
     </SymbolNavigationContext.Provider>
   );
 
+  /** The unified row the cursor is on: its explicit line, or the first change of its hunk. */
+  function cursorLineIndex(): number {
+    return position.lineIndex ?? hunks[position.hunkIndex];
+  }
+
+  /** Pierre's custom element for the mounted file, whose shadow root holds the diff rows. */
+  function diffContainer() {
+    return viewport.current?.querySelector<HTMLElement>("diffs-container") ?? undefined;
+  }
+
+  /** The shadow root that holds the mounted file's diff rows. */
+  function diffRoot() {
+    return diffContainer()?.shadowRoot ?? undefined;
+  }
+
   /**
    * Load omitted context while retaining the selected file coordinate.
    *
@@ -2408,11 +2238,9 @@ export function Viewer(props: ViewerProps) {
    */
   function preserveSourceLocation() {
     if (focusRequest.current || renderedFile.current !== file) return;
-    const root = viewport.current?.querySelector("diffs-container")?.shadowRoot;
+    const root = diffRoot();
     const selected = root?.querySelector<HTMLElement>("[data-biff-focused]");
-    const location =
-      selected &&
-      lineLocation(activeDiff.current, Number(selected.dataset.lineIndex!.split(",")[0]));
+    const location = selected && lineLocation(activeDiff.current, rowLineIndex(selected));
     if (!location || !selected) return;
     scrolling.current?.cancel();
     focusRequest.current = location;
@@ -2445,4 +2273,90 @@ function focusedChange(
       newLine += content.additions;
     }
   }
+}
+
+/** Open the review-wide search for files and symbols. */
+function FindButton(props: { onClick(): void }) {
+  return (
+    <button
+      onClick={props.onClick}
+      title="Find files and symbols (Ctrl/Cmd+F)"
+      aria-label="Find in review"
+    >
+      ⌕ Find
+    </button>
+  );
+}
+
+/**
+ * Mark the whole current file reviewed or unreviewed, showing how many of its hunks are done.
+ *
+ * Files without reviewable hunks fill the ring once the file is reviewed. Auto-reviewed files,
+ * such as lockfiles, cannot be toggled.
+ */
+function FileReviewToggle(props: {
+  path: string;
+  reviewed: boolean;
+  /** Progress and the file's import source have loaded. */
+  ready: boolean;
+  loading: boolean;
+  /** The share of reviewed hunks; missing when the file has none. */
+  fraction?: number;
+  onToggle(): void;
+}) {
+  const auto = isAutoReviewedFile(props.path);
+  return (
+    <button
+      type="button"
+      className="file-review-toggle"
+      aria-label="File reviewed"
+      aria-pressed={props.reviewed}
+      disabled={!props.ready || auto}
+      onClick={props.onToggle}
+      title={
+        auto
+          ? "Auto-reviewed; excluded from hunk totals"
+          : props.loading
+            ? "Loading…"
+            : props.reviewed
+              ? "Mark file unreviewed"
+              : "Mark whole file reviewed"
+      }
+    >
+      <ProgressRing fraction={props.fraction ?? (props.reviewed ? 1 : 0)} />
+    </button>
+  );
+}
+
+/** Count the current file's reviewed hunks, such as "3/5". */
+function FileHunkProgress(props: {
+  path: string;
+  reviewed: number;
+  total: number;
+  ready: boolean;
+}) {
+  // Generated files have no reviewable hunks; "0/0" would read like an unfinished file.
+  if (isAutoReviewedFile(props.path))
+    return (
+      <span className="change-progress" title="Excluded from hunk totals">
+        Auto-reviewed
+      </span>
+    );
+  return (
+    <span
+      className="change-progress"
+      role="progressbar"
+      aria-label="Change review progress"
+      aria-valuemin={0}
+      aria-valuemax={Math.max(1, props.total)}
+      aria-valuenow={props.ready ? props.reviewed : undefined}
+      aria-valuetext={
+        props.ready
+          ? `${props.reviewed} of ${props.total} changes reviewed`
+          : "Loading review progress"
+      }
+    >
+      <span aria-hidden="true">{props.ready ? `${props.reviewed}/${props.total}` : "…"}</span>
+    </span>
+  );
 }

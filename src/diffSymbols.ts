@@ -4,6 +4,7 @@ import { symbolWords } from "../shared/symbols";
 import { wordAtPoint } from "./diffTextSelection";
 import { selectedSourceText } from "./selectedSourceText";
 import { lineLocation } from "./navigation";
+import { rowLineIndex } from "./rowLineIndex";
 
 export type SymbolLookup = Map<string, ReviewSymbol[]>;
 type SourcePointer = Pick<MouseEvent, "clientX" | "clientY" | "composedPath">;
@@ -221,7 +222,7 @@ export function installDiffSymbols(
         return;
       }
       prepared.set(row, generation);
-      const location = lineLocation(file(), Number(row.dataset.lineIndex?.split(",")[0]));
+      const location = lineLocation(file(), rowLineIndex(row));
       if (!location) continue;
       const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
         acceptNode: (node) =>

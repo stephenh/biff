@@ -17,6 +17,7 @@ import { textSelectionShortcuts } from "./shortcutDefinitions";
 import type { ReviewRef } from "../server/trpc/refs";
 import { reviewAlias } from "../shared/reviewAlias";
 import { trpc } from "./trpc";
+import { rowLineIndex } from "./rowLineIndex";
 
 /** Show previously seen hunks without assigning ancestors to today's hunks. */
 export function HistoricalDiff(props: {
@@ -199,7 +200,7 @@ function HistoricalGroup(props: {
             const origin = event.nativeEvent.composedPath()[0];
             const row =
               origin instanceof Element ? origin.closest<HTMLElement>("[data-line-index]") : null;
-            const line = row && lineLocation(file, Number(row.dataset.lineIndex!.split(",")[0]));
+            const line = row && lineLocation(file, rowLineIndex(row));
             if (line) props.onSelectHunk(line);
           }}
         >
