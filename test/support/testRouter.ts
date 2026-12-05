@@ -73,6 +73,8 @@ export interface PullRequestUpdate {
   checks?: string;
   /** Whether GitHub requests the viewer's review; turning it on dates a new request now. */
   reviewRequested?: boolean;
+  /** Viewed checkboxes the viewer set on github.com, by path. Other paths keep their marks. */
+  viewed?: Record<string, boolean>;
 }
 
 /** A review submitted on GitHub. */
@@ -241,7 +243,8 @@ export const testRouter = t.router({
       }),
 
     /**
-     * Change what GitHub reports about a PR: its title, review decision, CI summary or review request.
+     * Change what GitHub reports about a PR: its title, review decision, CI summary, review request or
+     * Viewed marks.
      *
      * Moving the base is a rebase onto a newer base: files keep their old text there, so the diff
      * stays the same.
@@ -257,6 +260,7 @@ export const testRouter = t.router({
         if (input.checks !== undefined) pr.activity.checks = input.checks;
         if (input.reviewRequested !== undefined)
           pr.activity.reviewRequested = input.reviewRequested;
+        if (input.viewed !== undefined) pr.viewed = { ...pr.viewed, ...input.viewed };
         if (input.base !== undefined) {
           pr.files[input.base] = pr.files[pr.base];
           pr.base = input.base;
