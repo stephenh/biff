@@ -96,12 +96,17 @@ export function reviewById(db: Database, id: ReviewId): StoredReview | undefined
 }
 
 /**
- * The review an alias names, creating it if there isn't one.
+ * The review an alias names, creating it if there isn't one, inside the caller's transaction.
  *
- * Creating writes two rows, the review and its alias. Call this inside the caller's transaction, so a failure
- * between the two inserts rolls back the review too, rather than leaving a review that no alias names.
+ * Creating writes two rows, the review and its alias. The caller's transaction makes a failure between
+ * the two inserts roll back the review too, rather than leaving a review that no alias names. Callers
+ * outside a transaction use `findOrCreateReview`, which also waits behind other review writes.
  */
-export function findOrCreateReview(db: Database, alias: string, id?: string): StoredReview {
+export function findOrCreateReviewInTransaction(
+  db: Database,
+  alias: string,
+  id?: string,
+): StoredReview {
   const existing = findReview(db, alias);
   if (existing) return existing;
   id ??= newReviewId();
@@ -123,21 +128,23 @@ export function newReviewId(): ReviewId {
   return createHash("sha256").update(crypto.randomUUID()).digest("hex") as ReviewId;
 }
 
-/** Return identity after earlier admitted review mutations have committed. */
-export function reviewIdentity(storage: Storage, alias: string): Promise<StoredReview> {
+/** The review an alias names, creating it if there isn't one, after earlier admitted review writes have committed. */
+export function findOrCreateReview(storage: Storage, alias: string): Promise<StoredReview> {
   return storage.serialize("review", async () =>
-    storage.db.transaction(() => findOrCreateReview(storage.db, alias))(),
+    storage.db.transaction(() => findOrCreateReviewInTransaction(storage.db, alias))(),
   );
 }
 
 /**
- * Follow JJ change/commit identities or Git branches while retaining old snapshot aliases.
+ * The review a bookmark snapshot belongs to, creating it if needed, and record the snapshot's commits and changes.
+ *
+ * It follows JJ change/commit identities or Git branches while retaining old snapshot aliases.
  *
  * In JJ, a reused bookmark alone is not continuity: disjoint change/commit histories or an ended
  * review create a new review. Only an observed bookmark tip can link to a PR, when its exact commit
  * is a PR head Biff has seen.
  */
-export function localReview(
+export function findOrCreateLocalReview(
   storage: Storage,
   snapshot: LocalReview,
   fresh = false,
@@ -170,7 +177,11 @@ export function localReview(
         const id = newReviewId();
         // Keep the historical local alias prefix for both backends so existing aliases stay valid.
         review = {
-          ...findOrCreateReview(db, reviewAlias({ workspace: snapshot.workspace.id, id }), id),
+          ...findOrCreateReviewInTransaction(
+            db,
+            reviewAlias({ workspace: snapshot.workspace.id, id }),
+            id,
+          ),
           commits: [],
           changes: [],
         };
@@ -212,7 +223,7 @@ export function recordPullRequest(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const review = findOrCreateReview(db, pr);
+      const review = findOrCreateReviewInTransaction(db, pr);
       db.query("UPDATE reviews SET pr=?,closed=closed OR ? WHERE id=?").run(
         pr,
         Number(closed),
@@ -229,7 +240,7 @@ export function recordPullRequest(
 /**
  * The review of a single commit, which an agent session on that commit keeps as its own.
  *
- * A bookmark's review comes from `localReview`; a single commit has none. Naming it like any local
+ * A bookmark's review comes from `findOrCreateLocalReview`; a single commit has none. Naming it like any local
  * review lets the browser show its discussion, and recording the commit lets comments on it pass
  * `requireReviewSnapshot`. A refreshed session passes its existing `id` to keep the same review.
  */
@@ -241,7 +252,7 @@ export function commitReview(
 ): Promise<ReviewId> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      findOrCreateReview(storage.db, reviewAlias({ workspace, id }), id);
+      findOrCreateReviewInTransaction(storage.db, reviewAlias({ workspace, id }), id);
       addCommits(storage.db, id, "commit_position", [commitId]);
       return id;
     })(),
@@ -287,11 +298,15 @@ export function addCommentReads(db: Database, review: ReviewId, keys: string[]):
     );
 }
 
-/** Remember individual messages so new replies never inherit a thread's read state. */
-export function commentReads(
+/**
+ * Mark messages read, and return the review's receipts after the write.
+ *
+ * Receipts name individual messages, so new replies never inherit a thread's read state.
+ */
+export function markCommentsRead(
   storage: Storage,
   reviewId: ReviewId,
-  keys: string[] = [],
+  keys: string[],
 ): Promise<string[]> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
@@ -302,7 +317,7 @@ export function commentReads(
 }
 
 /** Read receipts by alias, such as `owner/name/12`. Dashboard reads do not allocate reviews for unseen PRs. */
-export function commentReadSnapshot(storage: Storage, alias: string): string[] {
+export function commentReadsByAlias(storage: Storage, alias: string): string[] {
   const review = findReview(storage.db, alias);
   return review ? new ReviewStore(storage.db).reads(review.id) : [];
 }
@@ -313,12 +328,13 @@ export async function autoReadComments(
   pr: string,
   events: PullEvent[],
 ): Promise<void> {
-  const saved = new Set(commentReadSnapshot(storage, pr));
+  const saved = new Set(commentReadsByAlias(storage, pr));
   const keys = events
     .filter((event) => isAutoReadAuthor(event.actor))
     .map(commentReadKey)
     .filter((key) => !saved.has(key));
-  if (keys.length) await commentReads(storage, (await reviewIdentity(storage, pr)).id, keys);
+  if (keys.length)
+    await markCommentsRead(storage, (await findOrCreateReview(storage, pr)).id, keys);
 }
 
 /** Append observations without rewriting other commit roles or their synthetic IDs. */

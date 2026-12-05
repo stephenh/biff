@@ -1,7 +1,7 @@
 import type { ReviewIdentity } from "../../shared/progress";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
-import { recordPullRequest, reviewIdentity, type ReviewId } from "../../server/reviewStore";
+import { recordPullRequest, findOrCreateReview, type ReviewId } from "../../server/reviewStore";
 import { readDiscussion, updateDiscussion } from "../../server/discussionThreads";
 import type { ReviewThread } from "../../shared/discussion";
 import { seedReview } from "./seedReview";
@@ -108,7 +108,7 @@ describe("reviewPersistence", () => {
     await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared").catch(() => {});
 
     // Then all ownership changes rolled back with the redirect
-    expect<ReviewIdentity>(await reviewIdentity(storage, "example/repo/1")).toEqual({
+    expect<ReviewIdentity>(await findOrCreateReview(storage, "example/repo/1")).toEqual({
       id: "remote",
       pr: "example/repo/1",
       closed: false,

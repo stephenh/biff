@@ -1,6 +1,11 @@
 import type { Database } from "bun:sqlite";
 import type { FollowUp, ThreadFollowUp } from "../shared/followUps";
-import { hunkIdentity, logicalHunk, reviewHunk, type LogicalHunk } from "./logicalHunks";
+import {
+  hunkIdentity,
+  findOrCreateLogicalHunk,
+  reviewHunk,
+  type LogicalHunk,
+} from "./logicalHunks";
 import type { Storage } from "./storage";
 import { matchesChange, type ChangeIdentity } from "../shared/progress";
 import type { ReviewId } from "./reviewStore";
@@ -80,7 +85,7 @@ export function followUpHunk(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const id = logicalHunk(db, reviewId, block);
+      const id = findOrCreateLogicalHunk(db, reviewId, block);
       const column = source === "local" ? "local_head" : "pr_head";
       db.query(`UPDATE logical_hunks SET follow_up=?,${column}=? WHERE id=?`).run(
         Number(enabled),

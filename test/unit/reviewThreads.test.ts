@@ -1,7 +1,7 @@
 import { reviewIdFor } from "./reviewIds";
 import { readReviewDraft, acknowledgeReview } from "../../server/reviewDrafts";
 import { updateDiscussion, readDiscussion } from "../../server/discussionThreads";
-import { localReview, reviewIdentity } from "../../server/reviewStore";
+import { findOrCreateLocalReview, findOrCreateReview } from "../../server/reviewStore";
 import { followUpHunk, followUps, followUpThread } from "../../server/followUps";
 import { needsFollowUpDiff } from "../../server/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -491,7 +491,7 @@ describe("reviewThreads", () => {
   });
   test("a PR refresh observes flagged hunks even without any comment threads", async () => {
     // Given a local-only flag sharing the PR's review identity
-    const identity = await reviewIdentity(storage, scope);
+    const identity = await findOrCreateReview(storage, scope);
     const local = `jj/workspace/${identity.id}`;
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(local, identity.id);
     const [block] = (await commentHunks(patch(10))).blocks;
@@ -648,7 +648,7 @@ describe("reviewThreads", () => {
         timestamp: "2026-10-30T12:00:00Z",
       },
     };
-    const local = await localReview(storage, {
+    const local = await findOrCreateLocalReview(storage, {
       workspace: { id: "workspace", name: "project", path: "/project" },
       revisions: [revision],
       selected: revision,

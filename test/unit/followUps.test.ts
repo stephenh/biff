@@ -12,7 +12,11 @@ import {
   parsePatchHunks,
   recordLatestHunks,
 } from "../../server/logicalHunks";
-import { reviewIdentity, localReview, recordPullRequest } from "../../server/reviewStore";
+import {
+  findOrCreateReview,
+  findOrCreateLocalReview,
+  recordPullRequest,
+} from "../../server/reviewStore";
 import { updateDiscussion } from "../../server/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
@@ -148,7 +152,7 @@ describe("followUps", () => {
     // Given a local flag sharing a review
     const storage = new Storage(":memory:");
     try {
-      const identity = await reviewIdentity(storage, "example/project/12");
+      const identity = await findOrCreateReview(storage, "example/project/12");
       storage.db
         .query("INSERT INTO review_aliases VALUES (?, ?)")
         .run("jj/workspace/local", identity.id);
@@ -258,7 +262,7 @@ describe("relational followUps", () => {
       newLine: change.newLine,
       duplicate: change.duplicate,
     };
-    const identity = await reviewIdentity(storage, pr);
+    const identity = await findOrCreateReview(storage, pr);
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(local, identity.id);
   });
   afterEach(async () => {
@@ -393,7 +397,7 @@ describe("relational followUps", () => {
 
   test("linking reviews merges presence and redirects comment anchors", async () => {
     // Given separate local and PR identities with comments on the same edit
-    const localIdentity = await localReview(storage, snapshot());
+    const localIdentity = await findOrCreateLocalReview(storage, snapshot());
     const localScope = `jj/workspace/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => {
       discussion.threads.push(thread("local-thread", block));

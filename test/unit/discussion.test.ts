@@ -589,7 +589,7 @@ describe("discussion", () => {
     const thread = discussion.threads[0];
 
     // When the user edits the local message
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "edit",
       threadId: thread.id,
@@ -613,7 +613,7 @@ describe("discussion", () => {
     });
 
     // When that comment is edited
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "edit",
       threadId: thread.id,
@@ -637,7 +637,7 @@ describe("discussion", () => {
     });
 
     // When the user deletes it, and with it the thread
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "delete",
       threadId: thread.id,
@@ -657,7 +657,7 @@ describe("discussion", () => {
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
 
     // When the user edits it
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "edit",
       threadId: thread.id,
@@ -703,7 +703,7 @@ describe("discussion", () => {
 
     // When the edit fails
     try {
-      await client().review.changeThreadMessage.mutate({
+      await client().review.editOrDeleteMessage.mutate({
         review: local,
         action: "edit",
         threadId: thread.id,
@@ -776,7 +776,7 @@ describe("discussion", () => {
     const current = await client().review.discussion.query({ review: local });
 
     // When the user attempts to edit that reply
-    const result = client().review.changeThreadMessage.mutate({
+    const result = client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "edit",
       threadId: current.threads[0].id,
@@ -805,7 +805,7 @@ describe("discussion", () => {
     const current = await client().review.discussion.query({ review: local });
 
     // When the user attempts to delete that reply
-    const result = client().review.changeThreadMessage.mutate({
+    const result = client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "delete",
       threadId: current.threads[0].id,
@@ -949,7 +949,7 @@ describe("discussion", () => {
     const thread = session.threads[0];
 
     // When the reader deletes that message
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "delete",
       threadId: thread.id,
@@ -968,7 +968,7 @@ describe("discussion", () => {
 
     // When the reader attempts an edit
     await client()
-      .review.changeThreadMessage.mutate({
+      .review.editOrDeleteMessage.mutate({
         review: local,
         action: "edit",
         threadId: thread.id,
@@ -1200,7 +1200,7 @@ describe("discussion", () => {
       .review.publishThread.mutate({ review: local, threadId: thread.id })
       .catch(() => {});
     // And the reader then edits the still-local message
-    await client().review.changeThreadMessage.mutate({
+    await client().review.editOrDeleteMessage.mutate({
       review: local,
       action: "edit",
       threadId: thread.id,

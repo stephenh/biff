@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { findOrCreateReview } from "./reviewStore";
+import { findOrCreateReviewInTransaction } from "./reviewStore";
 import type { PullEvent, PullTimeline } from "../shared/inbox";
 import type {
   CommentAttachment,
@@ -8,7 +8,7 @@ import type {
   PullRequest,
   PullRequestSummary,
 } from "../shared/types";
-import { commentReadSnapshot } from "./reviewStore";
+import { commentReadsByAlias } from "./reviewStore";
 import { findReview } from "./reviewStore";
 import type { Storage } from "./storage";
 import { prAlias } from "../shared/reviewAlias";
@@ -212,7 +212,7 @@ export class PrActivity {
       reviews,
       viewer,
       version: this.version(pr),
-      commentReads: commentReadSnapshot(storage, pr),
+      commentReads: commentReadsByAlias(storage, pr),
     };
   }
 
@@ -458,7 +458,7 @@ export class PrActivity {
       return existing.id;
     }
     const review = this.db.transaction(() => {
-      const identity = findOrCreateReview(this.db, pr);
+      const identity = findOrCreateReviewInTransaction(this.db, pr);
       this.db.query("UPDATE reviews SET pr=COALESCE(pr,?) WHERE id=?").run(pr, identity.id);
       return identity;
     })();

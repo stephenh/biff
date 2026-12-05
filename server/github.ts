@@ -1,4 +1,4 @@
-import { findReview, reviewIdentity } from "./reviewStore";
+import { findReview, findOrCreateReview } from "./reviewStore";
 import type {
   Commit,
   Conversation,
@@ -277,8 +277,8 @@ export class GitHub {
     };
   }
 
-  /** Verify completeness and the current head before allowing destructive follow-up reconciliation. */
-  async followUpSnapshot(
+  /** The PR's diff at `head`, verified complete and still current before follow-up reconciliation clears flags. */
+  async verifiedPrDiff(
     repo: string,
     number: string,
     head: string,
@@ -585,7 +585,7 @@ export class GitHub {
         const [tracked] = await this.trackedPullRequests([alias]);
         activities.summary(tracked.pr);
       }
-      const review = await reviewIdentity(this.storage, alias);
+      const review = await findOrCreateReview(this.storage, alias);
       if (version === activities.version(alias)) {
         activities.conversation(alias, { comments, inline, reviews });
         this.storage.db
@@ -836,7 +836,7 @@ export class GitHub {
     // Inline receipts are attached to their existing local message by ThreadSync/the publisher.
     // Allocating a second message here would race that acknowledgement's GitHub-ID constraint.
     if (replyTo === undefined) {
-      await reviewIdentity(this.storage, prAlias(repo, number));
+      await findOrCreateReview(this.storage, prAlias(repo, number));
       this.storage.db.transaction(() =>
         new PrActivity(this.storage.db).comment(prAlias(repo, number), comment, "issue_comment"),
       )();

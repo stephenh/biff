@@ -1,9 +1,9 @@
 import { reviewIdFor } from "./reviewIds";
 import {
   recordPullRequest,
-  commentReads,
-  localReview,
-  reviewIdentity,
+  commentReadsByAlias,
+  findOrCreateLocalReview,
+  findOrCreateReview,
   ReviewStore,
 } from "../../server/reviewStore";
 import { hunkApprovals } from "../../server/logicalHunks";
@@ -406,9 +406,9 @@ describe("reviewIdentity", () => {
     services = testServices(storage, githubFixture);
 
     // Then the message retains its read receipt
-    expect(
-      await commentReads(storage, reviewIdFor(storage, `jj/${id}/${snapshot.progressScope}`)),
-    ).toEqual(["local:message-one"]);
+    expect(commentReadsByAlias(storage, `jj/${id}/${snapshot.progressScope}`)).toEqual([
+      "local:message-one",
+    ]);
   });
 
   test("linking reviews merges comment read receipts from both views", async () => {
@@ -454,13 +454,13 @@ describe("reviewIdentity", () => {
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "create", "child");
     const child = await workspaces.bookmarkReview(id, "child", "all", "main");
-    const identity = await localReview(storage, child);
+    const identity = await findOrCreateLocalReview(storage, child);
 
     // When the parent PR is opened
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then ancestor overlap does not associate the child with the parent PR
-    expect((await reviewIdentity(storage, identity.id)).pr).toBeUndefined();
+    expect((await findOrCreateReview(storage, identity.id)).pr).toBeUndefined();
   });
 
   test("a parent PR recorded first does not adopt a later child range", async () => {
@@ -472,7 +472,7 @@ describe("reviewIdentity", () => {
     await jj("bookmark", "create", "child");
 
     // When the child is recorded against main
-    const child = await localReview(
+    const child = await findOrCreateLocalReview(
       storage,
       await workspaces.bookmarkReview(id, "child", "all", "main"),
     );
@@ -486,7 +486,7 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/agent.ts`, "agent();\n");
     const snapshot = await workspaces.bookmarkReview(id);
-    const identity = await localReview(storage, snapshot);
+    const identity = await findOrCreateLocalReview(storage, snapshot);
 
     // When the PR for the bookmark is opened
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
@@ -583,7 +583,7 @@ describe("reviewIdentity", () => {
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then only a PR head, not an arbitrary PR commit, can establish the association
-    expect((await reviewIdentity(storage, parent.identity!.id)).pr).toBeUndefined();
+    expect((await findOrCreateReview(storage, parent.identity!.id)).pr).toBeUndefined();
   });
 
   test("local JJ history survives working-commit rewrites without a GitHub review", async () => {

@@ -83,8 +83,8 @@ export class FakeInboxSource implements InboxSource {
     });
   }
 
-  /** The PR's diff at `head`, which fails if the PR has moved on, as `GitHub.followUpSnapshot` does. */
-  async followUpSnapshot(
+  /** The PR's diff at `head`, which fails if the PR has moved on, as `GitHub.verifiedPrDiff` does. */
+  async verifiedPrDiff(
     repo: string,
     number: string,
     head: string,

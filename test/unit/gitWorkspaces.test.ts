@@ -5,7 +5,7 @@ import { Workspaces } from "../../server/workspaces";
 import { Storage } from "../../server/storage";
 import { runCommand } from "../../server/commands";
 import { parseInput } from "../../src/patches";
-import { localReview } from "../../server/reviewStore";
+import { findOrCreateLocalReview } from "../../server/reviewStore";
 import { createApi } from "../../server/api";
 import { identifyChanges } from "../../shared/changeProgress";
 import { createCaller } from "../../server/trpc/router";
@@ -325,11 +325,17 @@ describe("gitWorkspaces", () => {
     // Given a branch review containing only local edits
     await writeFile(join(repo, "example.ts"), "first edit\n");
     const workspace = await workspaces.add(repo);
-    const first = await localReview(storage, await workspaces.bookmarkReview(workspace.id));
+    const first = await findOrCreateLocalReview(
+      storage,
+      await workspaces.bookmarkReview(workspace.id),
+    );
     // And a later edit on the same branch
     await writeFile(join(repo, "example.ts"), "second edit\n");
     // When the range is refreshed
-    const second = await localReview(storage, await workspaces.bookmarkReview(workspace.id));
+    const second = await findOrCreateLocalReview(
+      storage,
+      await workspaces.bookmarkReview(workspace.id),
+    );
     // Then comments and progress retain the same review
     expect(second.id).toBe(first.id);
   });
@@ -382,12 +388,18 @@ describe("gitWorkspaces", () => {
     // Given a branch review containing uncommitted edits
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const workspace = await workspaces.add(repo);
-    const first = await localReview(storage, await workspaces.bookmarkReview(workspace.id));
+    const first = await findOrCreateLocalReview(
+      storage,
+      await workspaces.bookmarkReview(workspace.id),
+    );
     // And those exact edits become a normal Git commit
     await git("add", ".");
     await git("commit", "-m", "Commit reviewed edits");
     // When the branch review is refreshed
-    const second = await localReview(storage, await workspaces.bookmarkReview(workspace.id));
+    const second = await findOrCreateLocalReview(
+      storage,
+      await workspaces.bookmarkReview(workspace.id),
+    );
     // Then the capture's comments remain in the same review
     expect(second.id).toBe(first.id);
   });

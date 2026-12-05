@@ -1,7 +1,7 @@
 import { reviewIdFor } from "./reviewIds";
 import { updateDiscussion } from "../../server/discussionThreads";
 import { followUpHunk, followUpThread, followUps } from "../../server/followUps";
-import { commentReads, type ReviewId } from "../../server/reviewStore";
+import { markCommentsRead, type ReviewId } from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../server/storage";
@@ -104,7 +104,7 @@ describe("followUpPersistence", () => {
     // Given a GitHub flag with anchor evidence but no fetched message
 
     // When another user action saves the review
-    await commentReads(storage, reviewIdFor(storage, pr), ["general:1"]);
+    await markCommentsRead(storage, reviewIdFor(storage, pr), ["general:1"]);
     await reopen();
 
     // Then the flag remains actionable using its preserved location and label
@@ -137,7 +137,7 @@ describe("followUpPersistence", () => {
       },
       "inline_comment",
     );
-    await commentReads(storage, reviewIdFor(storage, pr), ["inline:42"]);
+    await markCommentsRead(storage, reviewIdFor(storage, pr), ["inline:42"]);
 
     // Then publication, flag, and current label share the same thread
     expect(

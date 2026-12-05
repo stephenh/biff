@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewSymbol, SymbolFile, SymbolIndex } from "../shared/symbols";
 import { runCommand } from "./commands";
-import { findReview, reviewIdentity } from "./reviewStore";
+import { findReview, findOrCreateReview } from "./reviewStore";
 import type { Storage } from "./storage";
 
 export interface SymbolSource {
@@ -118,7 +118,7 @@ export class SymbolIndexes {
       this.version = undefined;
       throw error;
     }));
-    await reviewIdentity(this.storage, source.alias);
+    await findOrCreateReview(this.storage, source.alias);
     for (const file of source.files) {
       try {
         let review = findReview(this.storage.db, source.alias)!;

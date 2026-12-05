@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { prepareLocalReview } from "../prepareLocalReview";
 import { acceptSnapshot } from "../reviewSnapshots";
-import { localReview } from "../reviewStore";
+import { findOrCreateLocalReview } from "../reviewStore";
 import { PathOrRevision } from "./schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "./init";
@@ -107,7 +107,7 @@ export const workspacesRouter = router({
         options.input.id,
         options.input.bookmark,
       );
-      return localReview(options.ctx.services.storage, snapshot, true);
+      return findOrCreateLocalReview(options.ctx.services.storage, snapshot, true);
     }),
 
   /** Forget a working copy by removing its registration; its files stay on disk. */

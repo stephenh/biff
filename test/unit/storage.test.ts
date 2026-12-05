@@ -1,5 +1,9 @@
 import { reviewIdFor } from "./reviewIds";
-import { commentReads, reviewIdentity } from "../../server/reviewStore";
+import {
+  commentReadsByAlias,
+  markCommentsRead,
+  findOrCreateReview,
+} from "../../server/reviewStore";
 import {
   editVersion,
   humanChange,
@@ -78,15 +82,12 @@ describe("Storage", () => {
 
     // When independent tabs acknowledge messages concurrently
     await Promise.all([
-      commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:1"]),
-      commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:2"]),
+      markCommentsRead(storage, reviewIdFor(storage, "example/repo/1"), ["github:1"]),
+      markCommentsRead(storage, reviewIdFor(storage, "example/repo/1"), ["github:2"]),
     ]);
 
     // Then neither saved read marker is lost
-    expect(await commentReads(storage, reviewIdFor(storage, "example/repo/1"))).toEqual([
-      "github:1",
-      "github:2",
-    ]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
   });
 
   test("an alias write failure rolls back its newly allocated review record", async () => {
@@ -96,7 +97,7 @@ describe("Storage", () => {
     );
 
     // When a review cannot be committed completely
-    await reviewIdentity(storage, "example/repo/1").catch(() => {});
+    await findOrCreateReview(storage, "example/repo/1").catch(() => {});
 
     // Then no orphan review record remains
     expect(storage.db.query("SELECT id FROM reviews").all()).toEqual([]);
@@ -104,18 +105,16 @@ describe("Storage", () => {
 
   test("failed asynchronous discussion edits do not poison later saves", async () => {
     // Given an established review
-    await reviewIdentity(storage, "example/repo/1");
+    await findOrCreateReview(storage, "example/repo/1");
 
     // When one asynchronous edit fails and a later read marker is saved
     await updateDiscussion(storage, "example/repo/1", async () => {
       throw new Error("GitHub unavailable");
     }).catch(() => {});
-    await commentReads(storage, reviewIdFor(storage, "example/repo/1"), ["github:3"]);
+    await markCommentsRead(storage, reviewIdFor(storage, "example/repo/1"), ["github:3"]);
 
     // Then the later mutation is durable
-    expect(await commentReads(storage, reviewIdFor(storage, "example/repo/1"))).toEqual([
-      "github:3",
-    ]);
+    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:3"]);
   });
 
   test("personal state survives subsequent restarts", async () => {

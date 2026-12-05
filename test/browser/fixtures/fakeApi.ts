@@ -216,7 +216,7 @@ export function defaultApi(state: FakeState = fakeState()): ApiHandlers {
         });
         thread.resolved = false;
       }),
-    "review.changeThreadMessage": (input) =>
+    "review.editOrDeleteMessage": (input) =>
       changeThread(input.threadId, (thread) => {
         const message = thread.messages.find((entry) => entry.id === input.messageId)!;
         if (input.action === "edit") message.body = input.body!;

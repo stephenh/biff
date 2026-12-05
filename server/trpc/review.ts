@@ -13,7 +13,7 @@ import {
   waitForReviewComparison,
   waitForReviewState,
 } from "../reviewReconciliation";
-import { commentReads, reviewIdentity } from "../reviewStore";
+import { markCommentsRead, findOrCreateReview } from "../reviewStore";
 import { readSinceReview } from "../sinceReview";
 import type { Storage } from "../storage";
 import type { ReviewId } from "../reviewStore";
@@ -65,7 +65,7 @@ export const reviewRouter = router({
   saveCommentReads: procedure
     .input(type({ review: ReviewRef, keys: ReadKeys }))
     .mutation(async (options): Promise<string[]> => {
-      return commentReads(
+      return markCommentsRead(
         options.ctx.services.storage,
         await findOrCreateReviewId(options.ctx, options.input.review),
         options.input.keys,
@@ -77,7 +77,7 @@ export const reviewRouter = router({
   identity: procedure
     .input(type({ review: DurableReviewRef }))
     .query(async (options): Promise<ReviewIdentity> => {
-      return reviewIdentity(
+      return findOrCreateReview(
         options.ctx.services.storage,
         await requestAlias(options.ctx, options.input.review),
       );

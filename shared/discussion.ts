@@ -2,7 +2,8 @@ import type { ReviewIdentity } from "./progress";
 import type { CommentHunkAnchor, ReviewLine } from "./types";
 
 export interface Discussion {
-  identity: ReviewIdentity;
+  /** Absent until the review exists: reading a discussion never creates its review. */
+  identity?: ReviewIdentity;
   version: number;
   threads: ReviewThread[];
   commentReads?: string[];

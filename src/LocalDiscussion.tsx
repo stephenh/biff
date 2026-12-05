@@ -199,7 +199,7 @@ export function useLocalDiscussion(
   /** Edit one of the reader's messages in the open thread. */
   function editMessage(messageId: string, body: string): Promise<void> {
     return mutate((ref) =>
-      trpc.review.changeThreadMessage.mutate({
+      trpc.review.editOrDeleteMessage.mutate({
         review: ref,
         threadId: openThread().id,
         messageId,
@@ -212,7 +212,7 @@ export function useLocalDiscussion(
   /** Delete one of the reader's messages; deleting the only message closes its thread. */
   async function deleteMessage(messageId: string): Promise<void> {
     await mutate((ref) =>
-      trpc.review.changeThreadMessage.mutate({
+      trpc.review.editOrDeleteMessage.mutate({
         review: ref,
         threadId: openThread().id,
         messageId,
@@ -343,7 +343,7 @@ export function LocalThreadComposer(props: { local: LocalDiscussion }) {
   const thread = local.thread;
   if (!review || !active) return null;
   const alias = reviewAlias(review);
-  const reviewId = local.data?.identity.id ?? alias;
+  const reviewId = local.data?.identity?.id ?? alias;
   return (
     <LocalThreadDialog
       key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
@@ -355,7 +355,7 @@ export function LocalThreadComposer(props: { local: LocalDiscussion }) {
       thread={thread}
       outdated={Boolean(thread && local.outdated(thread))}
       followUpReview={review}
-      publication={{ pr: local.data?.identity.pr, onPublish: local.publish }}
+      publication={{ pr: local.data?.identity?.pr, onPublish: local.publish }}
       onClose={local.close}
       onSave={(body, submissionId) => local.save(active, body, submissionId)}
       onResolve={local.toggleResolved}
@@ -386,7 +386,7 @@ function localAuthor(message: ReviewMessage, thread: ReviewThread): string {
 
 /** Linking a review changes its canonical owner; revisions are ordered only within that owner. */
 function latestDiscussion(current: Discussion | undefined, incoming: Discussion): Discussion {
-  return current?.identity.id === incoming.identity.id
+  return current?.identity?.id === incoming.identity?.id
     ? latestVersion(current, incoming)
     : incoming;
 }

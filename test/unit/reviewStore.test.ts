@@ -1,7 +1,7 @@
 import { reviewIdFor } from "./reviewIds";
 import {
-  commentReads,
-  commentReadSnapshot,
+  markCommentsRead,
+  commentReadsByAlias,
   closeReview,
   type ReviewId,
 } from "../../server/reviewStore";
@@ -52,11 +52,11 @@ describe("reviewStore", () => {
     // Given existing receipts for inline comments, submitted reviews, and general comments
 
     // When a duplicate and a new acknowledgement are saved through the PR alias
-    await commentReads(storage, reviewIdFor(storage, metadata.pr), ["inline:42", "general:2"]);
+    await markCommentsRead(storage, reviewIdFor(storage, metadata.pr), ["inline:42", "general:2"]);
     await reopen();
 
     // Then the synchronous dashboard projection sees each receipt exactly once
-    expect(commentReadSnapshot(storage, metadata.pr)).toEqual([
+    expect(commentReadsByAlias(storage, metadata.pr)).toEqual([
       ...metadata.commentReads,
       "general:2",
     ]);
@@ -85,7 +85,7 @@ describe("reviewStore", () => {
     );
 
     // When the review cannot persist its first acknowledgements
-    await commentReads(storage, reviewId, ["general:2", "general:3"]).catch(() => {});
+    await markCommentsRead(storage, reviewId, ["general:2", "general:3"]).catch(() => {});
 
     // Then none of them is committed
     expect(

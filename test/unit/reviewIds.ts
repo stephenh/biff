@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { findOrCreateReview, type ReviewId } from "../../server/reviewStore";
+import { findOrCreateReviewInTransaction, type ReviewId } from "../../server/reviewStore";
 
 /**
  * The review an alias names, created on first use, as a procedure's `findOrCreateReviewId` would.
@@ -8,5 +8,5 @@ import { findOrCreateReview, type ReviewId } from "../../server/reviewStore";
  */
 export function reviewIdFor(target: { db: Database } | Database, alias: string): ReviewId {
   const db = "db" in target ? target.db : target;
-  return db.transaction(() => findOrCreateReview(db, alias))().id;
+  return db.transaction(() => findOrCreateReviewInTransaction(db, alias))().id;
 }

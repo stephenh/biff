@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import { findReview, reviewIdentity, type ReviewId } from "../reviewStore";
+import { findReview, findOrCreateReview, type ReviewId } from "../reviewStore";
 import { reviewAlias } from "../../shared/reviewAlias";
 import type { ApiContext, ProcedureContext } from "./init";
 
@@ -76,7 +76,7 @@ export async function findOrCreateAliasReviewId(
   ctx: ProcedureContext,
   alias: string,
 ): Promise<ReviewId> {
-  const review = await reviewIdentity(ctx.services.storage, alias);
+  const review = await findOrCreateReview(ctx.services.storage, alias);
   ctx.resolvedReviews.add(review.id);
   return review.id;
 }

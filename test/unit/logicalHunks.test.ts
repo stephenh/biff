@@ -1,5 +1,5 @@
 import { reviewIdFor } from "./reviewIds";
-import { reviewIdentity } from "../../server/reviewStore";
+import { findOrCreateReview } from "../../server/reviewStore";
 import { updateDiscussion, readDiscussion } from "../../server/discussionThreads";
 import { followUpHunk, followUps } from "../../server/followUps";
 import {
@@ -36,7 +36,7 @@ describe("logicalHunks", () => {
       newLine: change.newLine,
       duplicate: change.duplicate,
     };
-    await reviewIdentity(storage, scope);
+    await findOrCreateReview(storage, scope);
   });
   afterEach(async () => {
     await storage.close();

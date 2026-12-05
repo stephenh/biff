@@ -1,5 +1,5 @@
 import { reviewIdFor } from "./reviewIds";
-import { commentReads } from "../../server/reviewStore";
+import { markCommentsRead } from "../../server/reviewStore";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../server/storage";
 import { PrActivity } from "../../server/prActivity";
@@ -65,7 +65,7 @@ describe("PrActivity", () => {
     });
 
     // When an unrelated read acknowledgement saves the same review
-    await commentReads(storage, reviewIdFor(storage, pr), ["general:1"]);
+    await markCommentsRead(storage, reviewIdFor(storage, pr), ["general:1"]);
 
     // Then both messages remain in the single general thread without a fake file anchor
     expect(

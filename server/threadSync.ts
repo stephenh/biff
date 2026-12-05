@@ -1,7 +1,7 @@
 import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "./logicalHunks";
-import { findReview, recordPullRequest, reviewIdentity } from "./reviewStore";
+import { findReview, recordPullRequest, findOrCreateReview } from "./reviewStore";
 import {
   anchorComment,
   commentHunks,
@@ -81,7 +81,7 @@ export class ThreadSync {
     }
     await saveReviewDraft(
       this.storage,
-      (await reviewIdentity(this.storage, alias)).id,
+      (await findOrCreateReview(this.storage, alias)).id,
       draft,
       threads,
       addOnly,
@@ -95,7 +95,7 @@ export class ThreadSync {
       );
     }
     // The refresh made GitHub calls, so look the review up again in case it was merged meanwhile.
-    return readReviewDraft(this.storage, (await reviewIdentity(this.storage, alias)).id);
+    return readReviewDraft(this.storage, (await findOrCreateReview(this.storage, alias)).id);
   }
 
   /** Queue polling and open-PR work per PR; a later head always gets a fresh pass after earlier work. */
@@ -231,46 +231,55 @@ export class ThreadSync {
     // The foreground review job owns classification. Attachments can be prepared
     // independently, without waiting for every file's import source.
     const managed = reviewReconciliation(this.storage, alias)?.state === "running";
+    // A PR without a review yet has no logical hunks and no recorded comparison.
+    const review = discussion.identity;
     if (
       !supplied &&
       !discussion.threads.length &&
-      !this.storage.db
-        .query("SELECT id FROM logical_hunks WHERE review_id=? LIMIT 1")
-        .get(discussion.identity.id) &&
+      !(
+        review &&
+        this.storage.db
+          .query("SELECT id FROM logical_hunks WHERE review_id=? LIMIT 1")
+          .get(review.id)
+      ) &&
       !this.storage.db
         .query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL")
         .get(alias)
     )
       return;
-    const previous = this.storage.db
-      .query<{ head: string; base: string }, [string]>(
-        "SELECT head,base FROM thread_comparisons WHERE review_id=?",
-      )
-      .get(discussion.identity.id);
+    const previous = review
+      ? this.storage.db
+          .query<{ head: string; base: string }, [string]>(
+            "SELECT head,base FROM thread_comparisons WHERE review_id=?",
+          )
+          .get(review.id)
+      : undefined;
     // The queue already fetched both SHAs in its batched GraphQL query. Unchanged
     // comparisons need neither another metadata request nor another diff download.
     if (
       known &&
+      review &&
       previous?.head === known.head &&
       previous.base === known.base &&
       attachmentsReady(discussion.threads, known.head, known.base) &&
-      !needsPrComparison(this.storage, discussion.identity.id, known.head, known.base)
+      !needsPrComparison(this.storage, review.id, known.head, known.base)
     )
       return;
     const pr = supplied?.pr ?? (await this.github.pullRequest(repo, number));
     if (
+      review &&
       previous?.head === pr.head.sha &&
       previous.base === pr.base.sha &&
       attachmentsReady(discussion.threads, pr.head.sha, pr.base.sha) &&
-      (managed ||
-        !needsPrComparison(this.storage, discussion.identity.id, pr.head.sha, pr.base.sha))
+      (managed || !needsPrComparison(this.storage, review.id, pr.head.sha, pr.base.sha))
     )
       return;
     await recordPullRequest(this.storage, alias, [pr.head.sha], pr.state === "closed", pr.head.sha);
+    // recordPullRequest created the review if it was missing, so this read has an identity.
     discussion = await readDiscussion(this.storage, alias);
     const reconciliation = managed
       ? undefined
-      : beginHunkReconciliation(this.storage, discussion.identity.id, "pr");
+      : beginHunkReconciliation(this.storage, discussion.identity!.id, "pr");
     const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
     const current = comparison.hunks;
     if (reconciliation)
