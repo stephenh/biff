@@ -634,16 +634,29 @@ export function Viewer(props: ViewerProps) {
    * Navigate pending blocks, finishing the completed file before moving to later files.
    *
    * Explicit next/previous navigation stays directional and does not wrap.
+   *
+   * `progress.blocks` is in review order: by file, then by row. Completing a block
+   * passes it in `exclude`, which also turns on the reorder below. I.e. with blocks
+   * A1 A2 A3 B1 in files A and B, completing A2 tries A3, then A1, then B1.
    */
   function nextUnreviewed(direction: 1 | -1, exclude: ChangeBlock[] = []) {
+    // The cursor's block in review order, or -1 when the cursor is on no block,
+    // such as a file without text changes.
     const current = progress.blocks.findIndex(
       (block) => block.fileIndex === index && block.hunkIndex === position.hunkIndex,
     );
+    // Forward: every block after the cursor. With `current` -1, slice(0) is the
+    // whole review, so Next starts at the first block.
+    // Backward: every block before the cursor, nearest first. The max turns -1
+    // into slice(0, 0), so Previous from no block finds nothing.
     const following =
       direction === 1
         ? progress.blocks.slice(current + 1)
         : progress.blocks.slice(0, Math.max(0, current)).reverse();
     // A completed hunk must not strand earlier pending work in this file.
+    // After a completion, try the rest of this file, then this file's earlier blocks,
+    // then later files. Completion needs a current block, so `current` is at least 0.
+    // Plain navigation keeps strict direction.
     const candidates =
       exclude.length && direction === 1
         ? [
@@ -653,10 +666,14 @@ export function Viewer(props: ViewerProps) {
           ]
         : following;
     for (const block of candidates) {
+      // Skip blocks just completed, already reviewed, or made only of imports.
       if (exclude.includes(block) || progress.reviewed(block)) continue;
       const targetFile = files[block.fileIndex];
       const definitions = importGroups(targetFile, sources.contentsOf(targetFile));
       if (isImportOnly(block, definitions)) continue;
+      // `visible` is this block's first row outside a folded import group. The check
+      // above leaves a row outside every group, so `visible` should land in this
+      // block; the hunkIndex comparison only guards against a later block.
       const keys = folds.expandedIn(targetFile.name);
       const visible = firstNonImportChange(targetFile, definitions, keys, block.hunkIndex);
       if (!visible || visible.hunkIndex !== block.hunkIndex) continue;
@@ -716,12 +733,23 @@ export function Viewer(props: ViewerProps) {
     }
   }
 
-  /** Follow-up traversal wraps across the entire review in file/line order. */
+  /**
+   * Follow-up traversal wraps across the entire review in file/line order.
+   *
+   * `followUpTargets` is sorted by file index, then line. I.e. with targets at
+   * a.ts:5, a.ts:40 and b.ts:2 and nothing selected, Next from a.ts:10 opens a.ts:40
+   * and Previous opens a.ts:5. With b.ts:2 selected, Next wraps to a.ts:5.
+   */
   function moveFollowUp(direction: 1 | -1) {
     if (!followUpTargets.length) return;
+    // The selected follow-up's position, or -1 when none is selected.
     let next = followUpIndex;
     if (next < 0) {
+      // Nothing selected: start from the cursor. A row without a source line,
+      // such as a collapsed row in a partial patch, counts as line 0.
       const line = lineLocation(file, cursorLineIndex())?.line ?? 0;
+      // Forward: the first target after the cursor, or -1 if none.
+      // Backward: `reduce` keeps the last target before the cursor, or -1 if none.
       next =
         direction === 1
           ? followUpTargets.findIndex(
@@ -735,8 +763,12 @@ export function Viewer(props: ViewerProps) {
                   : found,
               -1,
             );
+      // Nothing lies that way, so wrap to the first or last target.
       if (next < 0) next = direction === 1 ? 0 : followUpTargets.length - 1;
-    } else next = (next + direction + followUpTargets.length) % followUpTargets.length;
+    }
+    // Step from the selection and wrap. Adding the length keeps -1 positive:
+    // with 3 targets, Previous from 0 gives (0 - 1 + 3) % 3 = 2.
+    else next = (next + direction + followUpTargets.length) % followUpTargets.length;
     openFollowUp(followUpTargets[next]!.item);
   }
 
@@ -1048,12 +1080,17 @@ export function Viewer(props: ViewerProps) {
     // Keyboard reading resumes even at a file boundary; Space must not click a stale toolbar button.
     viewport.current?.focus({ preventScroll: true });
     const root = diffRoot();
+    // `rows` holds only the mounted source rows, in display order. `current` is the
+    // focused row's position among them, or -1 when it is outside the mounted window.
     const rows = Array.from(root?.querySelectorAll<HTMLElement>("[data-line]") ?? []);
     const current = rows.findIndex((row) => row.hasAttribute("data-biff-focused"));
     let next = current + direction;
     // Only measure candidate rows, rather than every line in a large PR on each repeat.
     // Collapsed deletion folds contain no source rows, so they are not reading stops.
     while (rows[next] && rows[next].getBoundingClientRect().height === 0) next += direction;
+    // Use the DOM only when the cursor is mounted; with `current` -1, `next` would
+    // be the first mounted row, not the row after the cursor. `rows[next]` is also
+    // undefined when the step runs off the mounted window.
     const target = current >= 0 ? rows[next] : undefined;
     if (!target) {
       // A viewport edge is not a file edge. Locate the next source row before
@@ -1062,10 +1099,15 @@ export function Viewer(props: ViewerProps) {
       const hiddenDeletions = resolveFoldedRanges(diff).filter(
         (range) => range.kind === "deletion" && !range.expanded,
       );
+      // Walk unified rows from the cursor until one is a readable stop.
       let candidate = cursorLineIndex() + direction;
       for (; candidate >= 0 && candidate < diff.unifiedLineCount; candidate += direction) {
+        // Skip rows without source (omitted lines in a partial patch) and folded imports.
         const location = lineLocation(diff, candidate);
         if (!location || foldedImportAt(folds.currentImportGroups(), expanded, candidate)) continue;
+        // Jump to the far edge of a collapsed deletion strip. The loop's step then
+        // moves one past it. I.e. moving down into a fold at rows 20–24 sets
+        // `candidate` to 24, and the next row tried is 25.
         const hidden = hiddenDeletions.find(
           (range) => candidate >= range.start && candidate <= range.end,
         );
@@ -1073,6 +1115,7 @@ export function Viewer(props: ViewerProps) {
           candidate = direction === 1 ? hidden.end : hidden.start;
           continue;
         }
+        // Skip new-side lines Pierre cannot render in the current layout.
         if (location.side === "RIGHT" && !diffInstance.current?.isLineRenderable(location.line))
           continue;
         selectLine(candidate, true, true);
@@ -1093,10 +1136,16 @@ export function Viewer(props: ViewerProps) {
 
     // Deleted rows belong to their replacement's block even though its preferred
     // navigation stop is the first addition, several rows further down.
+    // The line belongs to the last block that starts at or above it. `following` is
+    // the first block starting below the line, or -1 when none does, which means
+    // the last block. The max puts lines above the first block, and files with no
+    // blocks, in block 0. I.e. with starts [3, 10, 17], row 12 is block 1, row 1
+    // is block 0 and row 20 is block 2.
     const starts = changeStarts(file, false);
     const following = starts.findIndex((start) => start > lineIndex);
     const hunkIndex = Math.max(0, (following < 0 ? starts.length : following) - 1);
     pendingScroll.current = center;
+    // Return the same object when the cursor is already here, so React skips the render.
     setPosition((current) =>
       current.fileIndex === index && current.lineIndex === lineIndex
         ? current
@@ -1109,7 +1158,15 @@ export function Viewer(props: ViewerProps) {
     measureFileTiming(file, "scroll and layout (inclusive)", scrollToHunkNow);
   }
 
-  /** Use rendered row positions because wrapping and collapsed deletions change heights. */
+  /**
+   * Use rendered row positions because wrapping and collapsed deletions change heights.
+   *
+   * This runs after Pierre renders, and from an effect when the cursor, the file
+   * or the shown context changes. Most early returns wait for one of those later calls: the right
+   * file, source or layout is not mounted yet.
+   * The steps are: wait until ready, maybe move the cursor (resume, focus request,
+   * folded import), then mark the cursor's row and scroll to it if a scroll is pending.
+   */
   function scrollToHunkNow() {
     const element = viewport.current;
     if (!element) return;
@@ -1117,13 +1174,17 @@ export function Viewer(props: ViewerProps) {
     if (renderedFile.current !== file || activeDiff.current.name !== file.name) return;
     // Asynchronous context expansion can leave the previous source layout mounted.
     if (pendingLayoutRender.current) return;
+    // A focus request for another file means the file switch has not landed yet.
     if (
       focusRequest.current &&
       focusRequest.current.path !== file.name &&
       focusRequest.current.path !== file.prevName
     )
       return;
+    // Wait for full source while it may still fold imports and move rows.
+    // A failed lookup stops waiting and shows the patch as it is.
     if (needsImportSource && !sources.contentsOf(file) && !sources.failed(file)) return;
+    // The file has no change stops, such as a mode-only change: show its top.
     const lineIndex = cursorLineIndex();
     if (lineIndex === undefined) {
       scrolling.current?.cancel();
@@ -1131,9 +1192,13 @@ export function Viewer(props: ViewerProps) {
       pendingScroll.current = false;
       return;
     }
+    // Pierre has not rendered this file's rows yet.
     const root = diffRoot();
     if (!root) return;
     // Explicit comment/search targets win over resuming at an unreviewed hunk.
+    // On the first scroll of a newly opened file in a review, move the cursor to
+    // the first unreviewed block that is not inside a folded import group. The
+    // position change renders again and lands back here with the new cursor.
     if (
       !focusRequest.current &&
       props.review &&
@@ -1152,10 +1217,13 @@ export function Viewer(props: ViewerProps) {
         return;
       }
     }
+    // Resolve a focus request (a comment, search hit or restored line) to a row.
     if (focusRequest.current && root) {
       const request = focusRequest.current;
+      // Unmodified lines were requested but full source is still loading.
       if ((unmodifiedOpen || unmodifiedPeek) && activeDiff.current.isPartial && props.loadDiffFiles)
         return;
+      // The target is inside a folded import group; this expands it, then renders again.
       if (folds.revealImportLocation(request)) return;
       const match = findDiffLine(root, activeDiff.current, request);
       if (match) {
@@ -1166,14 +1234,20 @@ export function Viewer(props: ViewerProps) {
           selectLine(matchedIndex, pendingScroll.current, followLine.current);
           return;
         }
+        // The cursor is already on the target, so the request is done.
         focusRequest.current = undefined;
       }
+      // Not mounted: ask Pierre to mount it, then render again.
       if (!match && revealVirtualLine(request)) return;
+      // Rows are mounted but none matches, so the line is not in this diff. With
+      // no rows mounted yet, keep the request for a later render.
       if (!match && root.querySelector("[data-line]")) {
         focusRequest.current = undefined;
         setError("That line is outside the context included in this diff.");
       }
     }
+    // The cursor sits inside a folded import group. Move it to the next visible
+    // change, or with none left, clear the highlight and show the top of the diff.
     if (foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
       const next = firstNonImportChange(
         file,
@@ -1187,6 +1261,8 @@ export function Viewer(props: ViewerProps) {
       } else {
         for (const previous of root!.querySelectorAll("[data-biff-focused]"))
           previous.removeAttribute("data-biff-focused");
+        // Scroll the diff's top to 8px below the viewport's top, past the centering
+        // spacer. The 8px is a small visual gap, as in the file-start scroll below.
         element.scrollTop +=
           diffContainer()!.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
         lastScrolledFile.current = file;
@@ -1197,6 +1273,8 @@ export function Viewer(props: ViewerProps) {
     const sourceLine = root.querySelector<HTMLElement>(
       `[data-line][data-line-index^="${lineIndex},"], [data-line][data-line-index="${lineIndex}"]`,
     );
+    // The cursor's row is outside the mounted window. Only a pending scroll asks
+    // Pierre to mount it; otherwise leave the viewport where the user put it.
     if (!sourceLine) {
       if (pendingScroll.current) {
         const location = lineLocation(activeDiff.current, lineIndex);
@@ -1215,6 +1293,7 @@ export function Viewer(props: ViewerProps) {
       const block = focusedChange(file, progress.blocks, location);
       if (block) history.see(block);
     }
+    // The row is marked and remembered. Only scroll when a caller asked to.
     if (!pendingScroll.current) return;
     const bounds = measureFileTiming(file, "selected-row layout read", () =>
       line.getBoundingClientRect(),
@@ -1226,6 +1305,12 @@ export function Viewer(props: ViewerProps) {
     const openingAtStart = lastScrolledFile.current !== file && openAtFileStart.current;
     const content = diffContainer()!;
     // Skip the centering spacer on file load so code starts beside the picker.
+    // Both branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
+    // is the scrollTop that puts that rect's top at the viewport's top.
+    // - File start: that position for the diff, minus an 8px gap above the code.
+    // - Centering: add half the row's height and subtract half the viewport's.
+    //   I.e. scrollTop 1000, viewport top 50 and height 800, row top 650 and
+    //   height 20: 1000 + 650 + 10 - 50 - 400 = 1210, which centers the row.
     const top = openingAtStart
       ? measureFileTiming(
           file,
@@ -2082,7 +2167,10 @@ function useResizeAnchor(
   viewport: RefObject<HTMLElement | null>,
   options: { canAnchor(): boolean; cancelScroll(): void },
 ) {
+  // Despite its name, this holds the viewport's `clientHeight` (its visible height)
+  // from the last measurement, not `element.scrollHeight`. Undefined until measured.
   const scrollHeight = useRef<number | undefined>(undefined);
+  // The fraction of a pixel the browser dropped from the last anchored scroll.
   const resizeRemainder = useRef(0);
 
   useEffect(() => {
@@ -2091,9 +2179,15 @@ function useResizeAnchor(
     const observer = new ResizeObserver(() => {
       const next = element.clientHeight;
       const height = scrollHeight.current;
+      // Anchor only when there is an earlier height, the viewer allows it, and the
+      // height really changed. The first observation only records the height.
       if (height !== undefined && options.canAnchor() && next !== height) {
         options.cancelScroll();
         // scrollTop rounds to pixels; retain half-pixels across successive layout changes.
+        // The spacer is half the viewport, so the code moves by half the change.
+        // Scroll by that half plus any dropped fraction, clamped to 0 through the
+        // maximum scrollTop. I.e. growing from 800px to 851px at scrollTop 1000
+        // targets 1025.5. If the browser keeps 1025, the 0.5 is added next time.
         const target = Math.max(
           0,
           Math.min(

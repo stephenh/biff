@@ -221,11 +221,24 @@ function symbolKey(symbol: ReviewSymbol): string {
   ]);
 }
 
-/** Rank contiguous matches first without allocating a regular expression per declaration. */
+/**
+ * Rank contiguous matches first without allocating a regular expression per declaration.
+ *
+ * Lower is better, and -1 means no match. The bands are:
+ * - 0: an exact match, or an empty needle, which ties everything.
+ * - 1 + position: the needle appears whole; a prefix scores 1.
+ * - 100 + end: the needle's characters appear in order with gaps. `end` is just
+ *   past the last matched character, so a tighter match scores lower.
+ * The 100 keeps whole matches ahead for names under 99 characters.
+ * I.e. for needle "load": "load" is 0, "loadfile" is 1, "reload" is 3,
+ * "listofaddresses" is 100 + 8 = 108 (its "d" is at 7), and "lookupdata" is -1
+ * because no "d" follows its first "a".
+ */
 function matchScore(name: string, needle: string): number {
   if (!needle || name === needle) return 0;
   const contiguous = name.indexOf(needle);
   if (contiguous >= 0) return 1 + contiguous;
+  // Match each needle character after the previous match.
   let cursor = 0;
   for (const character of needle) {
     const next = name.indexOf(character, cursor);
