@@ -1,15 +1,17 @@
 import type { PullRequestStatus, PullRequestSummary } from "./types";
 
-export type QueueView = "authored" | "requested";
+/** Which inbox tab: My PRs ("authored") or Needs Review ("requested"). */
+export type InboxTab = "authored" | "requested";
 export interface TrackedPullRequest {
   pr: PullRequestSummary;
   state: "OPEN" | "CLOSED" | "MERGED";
   closedAt?: string | null;
-  view: QueueView;
+  tab: InboxTab;
 }
 
 export type InboxFilter = "todo" | "waiting" | "follow-ups" | "snoozed" | "archived" | "all";
-export interface Activity {
+/** A reply or review on a PR, which the inbox counts toward unread work. */
+export interface PullEvent {
   key: string;
   actor: string;
   at: string;
@@ -17,10 +19,11 @@ export interface Activity {
   thread?: string;
   hasBody?: boolean;
 }
-export interface PullActivity extends PullRequestStatus {
+/** A PR's review status with its head and the reply and review events since. */
+export interface PullTimeline extends PullRequestStatus {
   head: string;
   headAuthor: string;
-  events: Activity[];
+  events: PullEvent[];
 }
 export interface PersonalState {
   archived: boolean;
@@ -32,7 +35,7 @@ export interface InboxPR extends PullRequestSummary {
   state?: TrackedPullRequest["state"];
   closedAt?: number;
   archivedAt?: number;
-  activity?: PullActivity;
+  activity?: PullTimeline;
   personal: PersonalState;
   /** Outstanding review request, or an open authored PR on My PRs. */
   needsReview?: boolean;
@@ -44,8 +47,9 @@ export interface InboxPR extends PullRequestSummary {
   activityError?: string;
   followUpCount: number;
 }
-export interface InboxQueue {
-  items: InboxPR[];
+/** One inbox tab's PRs, with the state of their refresh from GitHub. */
+export interface InboxList {
+  prs: InboxPR[];
   updatedAt: number | null;
   refreshing: boolean;
   error?: string;

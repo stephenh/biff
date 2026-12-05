@@ -18,7 +18,7 @@ import type { RunCommand } from "./commands";
 import { hideWhitespace } from "../shared/hideWhitespace";
 import { stackPosition, type StackPullRequest } from "./prStack";
 import { RepositoryUsers } from "./repositoryUsers";
-import type { PullActivity, TrackedPullRequest } from "../shared/inbox";
+import type { PullTimeline, TrackedPullRequest } from "../shared/inbox";
 import type { Storage } from "./storage";
 import { PrActivity, type ActivitySnapshot } from "./prActivity";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -86,7 +86,7 @@ export class GitHub {
   private commentWrites = new Map<string, Promise<DiscussionComment>>();
   private reviewWrites = new Map<string, Promise<DiscussionComment>>();
   readonly threadSync: ThreadSync;
-  private dashboardMetadata = new Map<string, Omit<PullActivity, "events">>();
+  private dashboardMetadata = new Map<string, Omit<PullTimeline, "events">>();
   private dashboardComparisons = new Map<string, { head: string; base: string }>();
   private users: RepositoryUsers;
   private sources = new Map<string, ReturnType<GitHub["loadContents"]>>();
@@ -221,7 +221,7 @@ export class GitHub {
           pr: this.rememberDashboardPR(pr, viewer),
           state: pr.state,
           closedAt: pr.mergedAt ?? pr.closedAt,
-          view: pr.author?.login === viewer ? "authored" : "requested",
+          tab: pr.author?.login === viewer ? "authored" : "requested",
         });
       }
     }
@@ -236,7 +236,7 @@ export class GitHub {
   async dashboardActivity(
     repo: string,
     number: string,
-    previous?: PullActivity,
+    previous?: PullTimeline,
   ): Promise<ActivitySnapshot> {
     const alias = prAlias(repo, number);
     const activities = new PrActivity(this.storage.db);

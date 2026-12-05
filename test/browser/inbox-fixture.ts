@@ -1,4 +1,4 @@
-import type { InboxPR, InboxQueue } from "../../shared/inbox";
+import type { InboxPR, InboxList } from "../../shared/inbox";
 
 /** Give browser tests the same persisted inbox shape as the local API. */
 export function inboxPR(number: number, title: string): InboxPR {
@@ -25,6 +25,6 @@ export function inboxPR(number: number, title: string): InboxPR {
   };
 }
 
-export function inboxQueue(items: InboxPR[]): InboxQueue {
-  return { items, updatedAt: Date.now(), refreshing: false, truncated: false };
+export function inboxList(prs: InboxPR[]): InboxList {
+  return { prs, updatedAt: Date.now(), refreshing: false, truncated: false };
 }

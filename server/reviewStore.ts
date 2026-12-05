@@ -7,7 +7,7 @@ import { mergeLogicalHunks } from "./logicalHunks";
 import { mergeViewedSync } from "./viewedFiles";
 import { invalidateReconciliations } from "./reconciliation";
 import { parsePrAlias, reviewAlias } from "../shared/reviewAlias";
-import type { Activity } from "../shared/inbox";
+import type { PullEvent } from "../shared/inbox";
 import { commentReadKey, isAutoReadAuthor } from "../shared/commentActivity";
 
 export interface ReviewMetadata extends ReviewIdentity {
@@ -343,7 +343,7 @@ export function commentReadSnapshot(storage: Storage, alias: string): string[] {
 export async function autoReadComments(
   storage: Storage,
   pr: string,
-  events: Activity[],
+  events: PullEvent[],
 ): Promise<void> {
   const saved = new Set(commentReadSnapshot(storage, pr));
   const keys = events

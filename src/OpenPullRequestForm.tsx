@@ -14,7 +14,7 @@ export function OpenPullRequestForm() {
   );
   const path = match ? `/pr/${match[1]}/${match[2]}/${match[3]}` : undefined;
 
-  /** Remember URL-opened reviews before navigating so they survive the next queue refresh. */
+  /** Remember URL-opened reviews before navigating so they survive the next inbox refresh. */
   async function openPR() {
     if (!match || !path || busy) return;
     setBusy(true);

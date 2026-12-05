@@ -6,7 +6,7 @@ import { UnreadThreadBadge } from "./UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
 import { ActivityScope } from "./ActivityStatus";
 import { age } from "./age";
-import { inboxFilters, inboxView } from "./inboxView";
+import { inboxFilters, visibleInboxRows } from "./visibleInboxRows";
 import { InboxRow } from "./InboxRow";
 import { OpenPullRequestForm } from "./OpenPullRequestForm";
 import { useDocumentTitle } from "./useDocumentTitle";
@@ -26,15 +26,15 @@ export function PullRequests() {
   return <InboxView key={location} />;
 }
 
-/** Keep each queue's browser preferences separate when switching between inbox routes. */
+/** Keep each tab's browser preferences separate when switching between inbox routes. */
 function InboxView() {
   const [location, navigate] = useLocation();
-  const view = location === "/needs-review" ? "requested" : "authored";
-  const title = view === "authored" ? "My PRs" : "Needs Review";
-  const selection = useInboxSelection(view);
+  const tab = location === "/needs-review" ? "requested" : "authored";
+  const title = tab === "authored" ? "My PRs" : "Needs Review";
+  const selection = useInboxSelection(tab);
   const mode = selection.mode;
-  const resource = useInbox(view, mode === "archived");
-  const { repository, saveRepository } = useInboxRepository(view, resource.data);
+  const resource = useInbox(tab, mode === "archived");
+  const { repository, saveRepository } = useInboxRepository(tab, resource.data);
   const triage = useInboxTriage(resource);
   const [discussion, setDiscussion] = useState<{
     pr: InboxPR;
@@ -42,10 +42,10 @@ function InboxView() {
     unreadOnly: boolean;
   }>();
   const list = useRef<HTMLDivElement>(null);
-  const shown = inboxView(
-    resource.data?.items ?? [],
+  const shown = visibleInboxRows(
+    resource.data?.prs ?? [],
     {
-      view,
+      tab,
       mode,
       repository,
       search: selection.search,
@@ -56,8 +56,8 @@ function InboxView() {
   const author = shown.author;
   const { rows, focus, rememberFocus } = useInboxRows(shown.rows, {
     list,
-    orderKey: `${view}:${mode}:${repository}:${selection.search}:${author}`,
-    focusKey: `${view}:${mode}:${author}`,
+    orderKey: `${tab}:${mode}:${repository}:${selection.search}:${author}`,
+    focusKey: `${tab}:${mode}:${author}`,
     holding: Boolean(discussion),
   });
   useDocumentTitle(title);
@@ -94,7 +94,7 @@ function InboxView() {
     list,
     rows,
     focus,
-    authors: view === "requested" ? shown.authors.map((entry) => entry.login) : undefined,
+    authors: tab === "requested" ? shown.authors.map((entry) => entry.login) : undefined,
     author,
     onAuthor: (login) => navigate(inboxLink(location, mode, login)),
     onTriage: act,
@@ -155,7 +155,7 @@ function InboxView() {
           ))}
         </select>
       </div>
-      {view === "requested" && (
+      {tab === "requested" && (
         <nav className="tabs author-tabs" aria-label="Review authors">
           <Link
             className={author === "all" ? "active" : ""}
@@ -249,7 +249,7 @@ function InboxView() {
       {discussion && (
         <InboxDiscussion
           key={discussion.pr.id}
-          item={shown.items.find((pr) => pr.id === discussion.pr.id) ?? discussion.pr}
+          item={shown.prs.find((pr) => pr.id === discussion.pr.id) ?? discussion.pr}
           onMarkReviewed={(head) => triage.markReviewed(discussion.pr, head)}
           view={discussion.view}
           unreadOnly={discussion.unreadOnly}

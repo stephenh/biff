@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxQueue } from "./inbox-fixture";
+import { inboxList } from "./inbox-fixture";
 import {
   holdUntil,
   fakeApi,
@@ -106,9 +106,9 @@ test.describe("Activity", () => {
   test("routine inbox polls do not animate the activity slot", async () => {
     // Given an inbox whose initial snapshot has loaded
     let polls = 0;
-    api["inbox.queue"] = () => {
+    api["inbox.list"] = () => {
       polls++;
-      return inboxQueue([]);
+      return inboxList([]);
     };
     await page.goto("/prs");
     const indicator = page.locator(".shell-nav > .activity-slot");

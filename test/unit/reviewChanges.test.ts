@@ -137,7 +137,7 @@ describe("reviewChanges", () => {
   test("first inventory is not new work", () => {
     // Given a tracked PR whose first complete comparison is known
     // When its Todo eligibility is read without an outstanding request
-    const item = inbox.queue("requested").items[0];
+    const item = inbox.list("requested").prs[0];
 
     // Then initial discovery does not invent work
     expect(inboxMatches(item, "todo")).toEqual(false);
@@ -152,7 +152,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then this is new work independently of requests, messages, or follow-ups
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(true);
   });
 
   test("an unchanged rebase does not return a reviewed PR to Todo", async () => {
@@ -164,14 +164,14 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then unchanged unchecked hunks do not become new work
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(false);
   });
 
   test("auto-reviewed file changes do not wake snooze", async () => {
     // Given a completed review and a snoozed PR
     publish();
     inbox.act(id, { action: "snooze" });
-    const deadline = inbox.queue("requested").items[0].personal.snoozeUntil;
+    const deadline = inbox.list("requested").prs[0].personal.snoozeUntil;
 
     // When the next comparison adds only a lockfile change
     current = {
@@ -182,7 +182,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then the snooze remains intact
-    expect(inbox.queue("requested").items[0].personal.snoozeUntil).toEqual(deadline);
+    expect(inbox.list("requested").prs[0].personal.snoozeUntil).toEqual(deadline);
   });
 
   test("new reviewable changes unsnooze the PR", async () => {
@@ -195,7 +195,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then it is active immediately
-    expect(inbox.queue("requested").items[0].personal.snoozeUntil).toEqual(0);
+    expect(inbox.list("requested").prs[0].personal.snoozeUntil).toEqual(0);
   });
 
   test("manual archive still hides new code", async () => {
@@ -208,7 +208,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then new changes do not override the manual archive
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(false);
   });
 
   test("code changes after requested changes get their own attention", async () => {
@@ -235,7 +235,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then Todo includes the newly changed code
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(true);
   });
 
   test("new code without a previous completed review does not create attention", async () => {
@@ -245,7 +245,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then tracking alone does not make its pushes my responsibility
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(false);
   });
 
   test("a comment-only review clears existing new-change attention", async () => {
@@ -377,13 +377,13 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     inbox.act(id, { action: "snooze" });
-    const deadline = inbox.queue("requested").items[0].personal.snoozeUntil;
+    const deadline = inbox.list("requested").prs[0].personal.snoozeUntil;
 
     // When the same comparison is refreshed again
     await inbox.refresh("requested");
 
     // Then the existing flag alone does not repeatedly wake the snooze
-    expect(inbox.queue("requested").items[0].personal.snoozeUntil).toEqual(deadline);
+    expect(inbox.list("requested").prs[0].personal.snoozeUntil).toEqual(deadline);
   });
 
   test("implicit empty reviews from standalone inline comments do not clear attention", async () => {
@@ -435,7 +435,7 @@ describe("reviewChanges", () => {
     // Given a snoozed reviewed PR
     publish();
     inbox.act(id, { action: "snooze" });
-    const deadline = inbox.queue("requested").items[0].personal.snoozeUntil;
+    const deadline = inbox.list("requested").prs[0].personal.snoozeUntil;
 
     // When a truncated diff omits one of GitHub's reported changed files
     current = {
@@ -445,7 +445,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then incomplete evidence cannot wake the review
-    expect(inbox.queue("requested").items[0].personal.snoozeUntil).toEqual(deadline);
+    expect(inbox.list("requested").prs[0].personal.snoozeUntil).toEqual(deadline);
   });
 
   test("a historical hunk becoming present again is new work without a new row", async () => {
@@ -514,7 +514,7 @@ describe("reviewChanges", () => {
     // When I submit a Comment review
     publish("COMMENTED");
     // Then the author handoff uses the existing latest-review timestamp
-    expect(inbox.queue("requested").items[0]).toMatchObject({
+    expect(inbox.list("requested").prs[0]).toMatchObject({
       waitingOnAuthor: true,
       waitingSince: "2026-11-06T10:00:00Z",
     });
@@ -525,14 +525,14 @@ describe("reviewChanges", () => {
     // When I request changes
     publish("CHANGES_REQUESTED");
     // Then it is available as work waiting on the author
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("Waiting alone is not Todo", () => {
     // Given my review has handed the PR back to the author
     publish("COMMENTED");
     // When the queue checks my remaining work
-    const item = inbox.queue("requested").items[0];
+    const item = inbox.list("requested").prs[0];
     // Then a handoff does not itself need my attention
     expect(inboxMatches(item, "todo")).toEqual(false);
   });
@@ -543,7 +543,7 @@ describe("reviewChanges", () => {
     // When I approve the PR
     publish("APPROVED");
     // Then the previous handoff is complete
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("an unchanged rebase retains Waiting", async () => {
@@ -553,7 +553,7 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "after");
     await inbox.refresh("requested");
     // Then the author still owns the next step
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("new reviewable changes end Waiting", async () => {
@@ -563,7 +563,7 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // Then the previous waiting cycle has ended
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("a re-review request ends Waiting without a push", async () => {
@@ -573,7 +573,7 @@ describe("reviewChanges", () => {
     reviewRequested = true;
     await inbox.refresh("requested");
     // Then GitHub's request returns responsibility to me
-    expect(inboxMatches(inbox.queue("requested").items[0], "todo")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "todo")).toEqual(true);
   });
 
   test("removing a re-review request cannot resurrect the old handoff", async () => {
@@ -586,7 +586,7 @@ describe("reviewChanges", () => {
     reviewRequested = false;
     await inbox.refresh("requested");
     // Then the same cached Comment review cannot re-enter Waiting
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("acknowledging new changes and replaying a review cannot resurrect Waiting", async () => {
@@ -600,7 +600,7 @@ describe("reviewChanges", () => {
     inbox.recordReview(id, reviews[0]);
     await inbox.refresh("requested");
     // Then an old review cannot start a new handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("a fresh review of the updated version starts another waiting cycle", async () => {
@@ -612,7 +612,7 @@ describe("reviewChanges", () => {
     // When I submit a Comment review covering that version
     publish("COMMENTED", nextHead, 1);
     // Then the new review establishes a new handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("a stale review receipt cannot establish Waiting over newer changes", async () => {
@@ -624,7 +624,7 @@ describe("reviewChanges", () => {
     // When a held Comment review of the old version succeeds
     publish("COMMENTED", firstHead, 0);
     // Then the newer work cannot be handed back to the author unseen
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("a remote Comment review establishes Waiting on discussion refresh", async () => {
@@ -640,7 +640,7 @@ describe("reviewChanges", () => {
     // When the complete discussion is refreshed
     await inbox.refresh("requested");
     // Then remote review submissions establish the same handoff as Biff submissions
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("a standalone inline comment's implicit empty review does not establish Waiting", async () => {
@@ -656,7 +656,7 @@ describe("reviewChanges", () => {
     // When the discussion refresh discovers it
     await inbox.refresh("requested");
     // Then an ordinary comment does not hand off the PR
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("an explicit inline-only review establishes Waiting", () => {
@@ -673,7 +673,7 @@ describe("reviewChanges", () => {
     // When Biff receives its explicit publication receipt
     inbox.recordReview(id, review);
     // Then the explicit submission is enough to establish the handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("unsnoozing restores Waiting without discarding the handoff", () => {
@@ -683,7 +683,7 @@ describe("reviewChanges", () => {
     inbox.act(id, { action: "snooze" });
     inbox.act(id, { action: "unsnooze" });
     // Then the handoff is still available
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(true);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
 
   test("manual Archive hides Waiting", async () => {
@@ -692,7 +692,7 @@ describe("reviewChanges", () => {
     // When I archive it
     await inbox.save(id, { action: "archive" });
     // Then Waiting respects the same manual override as Todo
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("closing and reopening a PR cannot resurrect its old waiting cycle", async () => {
@@ -705,7 +705,7 @@ describe("reviewChanges", () => {
     current = { ...current, pr: { ...current.pr, state: "open" } };
     await inbox.refresh("requested");
     // Then closure ended the previous handoff rather than just hiding it
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("a held review of an older base version cannot re-enter Waiting at the same head", async () => {
@@ -723,7 +723,7 @@ describe("reviewChanges", () => {
     // When the held review of the previous comparison succeeds
     publish("COMMENTED", nextHead, 1);
     // Then matching head identity alone cannot establish a handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("deleting the handoff review ends Waiting even if an older review remains", async () => {
@@ -737,7 +737,7 @@ describe("reviewChanges", () => {
     reviews.push(deleted);
     await inbox.refresh("requested");
     // Then rediscovering the same review cannot restart the ended handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 
   test("dismissal ends the existing review's Waiting cycle", async () => {
@@ -747,7 +747,7 @@ describe("reviewChanges", () => {
     reviews[0].state = "DISMISSED";
     await inbox.refresh("requested");
     // Then the review ID staying the same cannot preserve its old handoff
-    expect(inboxMatches(inbox.queue("requested").items[0], "waiting")).toEqual(false);
+    expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
   });
 });
 

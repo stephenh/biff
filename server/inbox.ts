@@ -14,9 +14,9 @@ import { randomUUID } from "node:crypto";
 import type {
   InboxAction,
   InboxPR,
-  InboxQueue,
+  InboxList,
   PersonalState,
-  QueueView,
+  InboxTab,
   TrackedPullRequest,
 } from "../shared/inbox";
 import type { DiscussionComment, PullRequestSummary } from "../shared/types";
@@ -78,7 +78,8 @@ interface StoredQueue {
 }
 interface TrackedPR {
   id: string;
-  view: QueueView;
+  /** The column keeps its original name; it holds the inbox tab. */
+  view: InboxTab;
   state: TrackedPullRequest["state"];
   closed_at_ms: number | null;
   archived_at_ms: number | null;
@@ -91,10 +92,10 @@ const day = 86_400_000;
 export class Inbox {
   private db: Database;
   private activities: PrActivity;
-  private pending = new Map<QueueView, Promise<void>>();
-  private includingArchives = new Set<QueueView>();
+  private pending = new Map<InboxTab, Promise<void>>();
+  private includingArchives = new Set<InboxTab>();
   private details = new Map<string, Promise<void>>();
-  private retryAt = new Map<QueueView, number>();
+  private retryAt = new Map<InboxTab, number>();
   private activityVersions = new Map<string, number>();
   private writes = new Map<string, Promise<ReturnType<Inbox["act"]>>>();
   private archiving = new Set<string>();
@@ -110,7 +111,7 @@ export class Inbox {
     this.activities = new PrActivity(storage.db);
   }
 
-  /** Keep both discovery queues warm without requiring an open browser. */
+  /** Keep both inbox tabs warm without requiring an open browser. */
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => this.wake(), interval);
@@ -125,17 +126,17 @@ export class Inbox {
     await this.drain();
   }
 
-  /** Polling and explicit refreshes share the same per-queue admission guard. */
+  /** Polling and explicit refreshes share the same per-tab admission guard. */
   private wake(): void {
-    for (const view of ["authored", "requested"] as const) {
+    for (const tab of ["authored", "requested"] as const) {
       const saved = this.db
         .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-        .get(view);
+        .get(tab);
       if (
         (!saved || this.now() - saved.updated_at_ms >= interval) &&
-        this.now() >= (this.retryAt.get(view) ?? 0)
+        this.now() >= (this.retryAt.get(tab) ?? 0)
       )
-        void this.refresh(view, false, false);
+        void this.refresh(tab, false, false);
     }
   }
 
@@ -144,32 +145,32 @@ export class Inbox {
    *
    * Automatic archives still refresh for reply discovery; manual archives opt out.
    */
-  queue(view: QueueView): InboxQueue {
+  list(tab: InboxTab): InboxList {
     const saved = this.db
       .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-      .get(view);
+      .get(tab);
     const remembered = this.db
       .query<TrackedPR, [string]>("SELECT * FROM inbox_tracked_prs WHERE view=?")
-      .all(view);
+      .all(tab);
     // Message receipts and local follow-ups can change eligibility between GitHub refreshes.
-    if (!this.pending.has(view))
+    if (!this.pending.has(tab))
       this.archiveEligible(
-        view,
+        tab,
         remembered.map((tracked) => tracked.id),
       );
-    // Browser reads also recover stale queues between daemon ticks.
-    for (const queue of ["authored", "requested"] as const) {
+    // Browser reads also recover stale tabs between daemon ticks.
+    for (const other of ["authored", "requested"] as const) {
       const snapshot =
-        queue === view
+        other === tab
           ? saved
           : this.db
               .query<StoredQueue, [string]>("SELECT * FROM inbox_queues WHERE queue_view=?")
-              .get(queue);
+              .get(other);
       if (
         (!snapshot || this.now() - snapshot.updated_at_ms >= interval) &&
-        this.now() >= (this.retryAt.get(queue) ?? 0)
+        this.now() >= (this.retryAt.get(other) ?? 0)
       )
-        void this.refresh(queue, false, false);
+        void this.refresh(other, false, false);
     }
     const ids = saved
       ? this.db
@@ -181,33 +182,33 @@ export class Inbox {
       : [];
     // Keep history searchable independently of current discovery membership.
     return {
-      items: [...new Set([...ids, ...remembered.map((row) => row.id)])]
+      prs: [...new Set([...ids, ...remembered.map((row) => row.id)])]
         .map((id) => this.item(id))
         .filter((pr): pr is InboxPR => Boolean(pr)),
       updatedAt: saved?.updated_at_ms || null,
-      refreshing: this.pending.has(view),
+      refreshing: this.pending.has(tab),
       error: saved?.error ?? undefined,
       truncated: ids.length >= 100,
-      preferences: this.preferences(view),
+      preferences: this.preferences(tab),
     };
   }
 
   /** Keep repository choices across browsers and server restarts. */
   preferences(
-    view: QueueView,
-    value?: NonNullable<InboxQueue["preferences"]>,
-  ): NonNullable<InboxQueue["preferences"]> {
+    tab: InboxTab,
+    value?: NonNullable<InboxList["preferences"]>,
+  ): NonNullable<InboxList["preferences"]> {
     if (value)
       this.db
         .query(
           "INSERT INTO inbox_preferences (queue_view, repository) VALUES (?, ?) ON CONFLICT(queue_view) DO UPDATE SET repository=excluded.repository",
         )
-        .run(view, value.repository);
+        .run(tab, value.repository);
     const saved = this.db
       .query<{ repository: string }, [string]>(
         "SELECT repository FROM inbox_preferences WHERE queue_view=?",
       )
-      .get(view);
+      .get(tab);
     return { repository: saved?.repository ?? "" };
   }
 
@@ -223,31 +224,31 @@ export class Inbox {
   }
 
   /** Deduplicate tab polling, focus refreshes, and explicit refresh buttons. */
-  refresh(view: QueueView, includeArchived = false, force = true): Promise<void> {
-    const pending = this.pending.get(view);
+  refresh(tab: InboxTab, includeArchived = false, force = true): Promise<void> {
+    const pending = this.pending.get(tab);
     if (pending)
-      return includeArchived && !this.includingArchives.has(view)
-        ? pending.then(() => this.refresh(view, true))
+      return includeArchived && !this.includingArchives.has(tab)
+        ? pending.then(() => this.refresh(tab, true))
         : pending;
-    if (includeArchived) this.includingArchives.add(view);
-    const task = this.fetch(view, includeArchived, force)
+    if (includeArchived) this.includingArchives.add(tab);
+    const task = this.fetch(tab, includeArchived, force)
       .catch((error) => {
-        this.retryAt.set(view, this.now() + interval);
+        this.retryAt.set(tab, this.now() + interval);
         this.db
           .query(
             "INSERT INTO inbox_queues(queue_view, updated_at_ms, error) VALUES (?, 0, ?) ON CONFLICT(queue_view) DO UPDATE SET error=excluded.error",
           )
-          .run(view, error instanceof Error ? error.message : String(error));
+          .run(tab, error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
-        this.pending.delete(view);
-        this.includingArchives.delete(view);
+        this.pending.delete(tab);
+        this.includingArchives.delete(tab);
       });
-    this.pending.set(view, task);
+    this.pending.set(tab, task);
     return task;
   }
 
-  /** Serialize personal writes per PR while other reviews and queue refreshes remain usable. */
+  /** Serialize personal writes per PR while other reviews and tab refreshes remain usable. */
   async save(id: string, action: InboxAction): Promise<ReturnType<Inbox["act"]>> {
     const task = (this.writes.get(id) ?? Promise.resolve())
       .catch(() => {})
@@ -408,14 +409,14 @@ export class Inbox {
   }
 
   /**
-   * Publish queue membership before fetching details so cold starts progressively populate.
+   * Publish tab membership before fetching details so cold starts progressively populate.
    *
    * Discovery finds new requests; remembered membership survives request removal.
    * Refresh discussions before deciding whether a closed review has unread activity.
    */
-  private async fetch(view: QueueView, includeArchived: boolean, force: boolean) {
+  private async fetch(tab: InboxTab, includeArchived: boolean, force: boolean) {
     const activityVersions = new Map(this.activityVersions);
-    const discovered = await this.source.dashboard(view);
+    const discovered = await this.source.dashboard(tab);
     const discoveredIds = new Set(discovered.map(prId));
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
     const remembered = this.db
@@ -424,7 +425,7 @@ export class Inbox {
         [string]
       >(`SELECT id,state,checked_at_ms
       FROM inbox_tracked_prs WHERE view=? ORDER BY coalesce(checked_at_ms,0),id`)
-      .all(view)
+      .all(tab)
       .filter(
         (row) => !discoveredIds.has(row.id) && (includeArchived || !this.personal(row.id).archived),
       );
@@ -445,8 +446,8 @@ export class Inbox {
     const retained = missing.length ? await this.source.trackedPullRequests(missing) : [];
     const rows = [...discovered, ...retained.map((result) => result.pr)];
     this.db.transaction(() => {
-      for (const row of discovered) this.saveTracking({ pr: row, state: "OPEN", view });
-      for (const result of retained) this.saveTracking({ ...result, view });
+      for (const row of discovered) this.saveTracking({ pr: row, state: "OPEN", tab });
+      for (const result of retained) this.saveTracking({ ...result, tab });
       for (const row of rows) this.saveSummary(row);
       // A URL submission may finish while GitHub is loading. Include its newly
       // registered membership instead of overwriting it with the older snapshot.
@@ -456,7 +457,7 @@ export class Inbox {
           .query<{ id: string }, [string]>(
             "SELECT id FROM inbox_tracked_prs WHERE view=? AND archived_at_ms IS NULL",
           )
-          .all(view)
+          .all(tab)
           .map((row) => row.id),
       ]);
       const queue = this.db
@@ -465,15 +466,15 @@ export class Inbox {
           [string, number]
         >(`INSERT INTO inbox_queues (queue_view, updated_at_ms) VALUES (?, ?)
         ON CONFLICT(queue_view) DO UPDATE SET updated_at_ms=excluded.updated_at_ms, error=NULL RETURNING id`)
-        .get(view, this.now())!;
+        .get(tab, this.now())!;
       this.db.query("DELETE FROM inbox_queue_prs WHERE queue_id=?").run(queue.id);
       const add = this.db.query(
         "INSERT INTO inbox_queue_prs (queue_id, pr_id) SELECT ?, id FROM prs WHERE id=?",
       );
       for (const id of ids) add.run(queue.id, id);
     })();
-    this.retryAt.delete(view);
-    // Bound GitHub subprocesses even when a queue contains a hundred PRs.
+    this.retryAt.delete(tab);
+    // Bound GitHub subprocesses even when a tab contains a hundred PRs.
     const remaining = [...rows];
     await Promise.all(
       Array.from({ length: Math.min(3, rows.length) }, async () => {
@@ -481,10 +482,10 @@ export class Inbox {
           await this.refreshActivity(row, activityVersions.get(prId(row)) ?? 0);
       }),
     );
-    this.archiveEligible(view, rows.map(prId));
+    this.archiveEligible(tab, rows.map(prId));
   }
 
-  /** Refresh changed discussions; check status is also fetched on each queue refresh. */
+  /** Refresh changed discussions; check status is also fetched on each tab refresh. */
   private refreshActivity(
     row: PullRequestSummary,
     activityVersion = this.activityVersions.get(prId(row)) ?? 0,
@@ -648,7 +649,7 @@ export class Inbox {
       .query(`INSERT INTO inbox_tracked_prs (id, view, state, closed_at_ms, checked_at_ms) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed_at_ms=excluded.closed_at_ms,
       checked_at_ms=excluded.checked_at_ms, archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.archived_at_ms END`)
-      .run(id, result.view, result.state, closedAt, this.now());
+      .run(id, result.tab, result.state, closedAt, this.now());
     if (result.state !== "OPEN")
       this.db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(id);
   }
@@ -659,7 +660,7 @@ export class Inbox {
    * Failed activity fetches retain the previous visibility. Explicit follow-ups
    * never expire, and a manually restored PR gets seven days from that action.
    */
-  private archiveEligible(view: QueueView, refreshed: string[]) {
+  private archiveEligible(tab: InboxTab, refreshed: string[]) {
     this.db.transaction(() => {
       for (const id of refreshed) {
         const tracked = this.tracked(id);
@@ -689,7 +690,7 @@ export class Inbox {
         .query(`DELETE FROM inbox_queue_prs
         WHERE queue_id=(SELECT id FROM inbox_queues WHERE queue_view=?)
           AND pr_id IN (SELECT id FROM inbox_tracked_prs WHERE archived_at_ms IS NOT NULL)`)
-        .run(view);
+        .run(tab);
     })();
   }
 
@@ -720,7 +721,7 @@ export class Inbox {
     };
   }
 
-  /** Persist personal choices independently of GitHub snapshots and queue membership. */
+  /** Persist personal choices independently of GitHub snapshots and tab membership. */
   private savePersonal(id: string, state: PersonalState) {
     this.db
       .query(`INSERT INTO pr_user_state (id, archived, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)
@@ -729,7 +730,7 @@ export class Inbox {
   }
 }
 
-/** One PR shares personal state across both queues and repository-name casing. */
+/** One PR shares personal state across both tabs and repository-name casing. */
 function prId(pr: PullRequestSummary) {
   return prAlias(pr.repository.nameWithOwner, pr.number);
 }

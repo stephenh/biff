@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import type { Conversation } from "../../shared/types";
-import { inboxPR, inboxQueue } from "./inbox-fixture";
+import { inboxPR, inboxList } from "./inbox-fixture";
 import {
   cachedRead,
   fakeApi,
@@ -66,7 +66,7 @@ test.describe("Unread comment inbox", () => {
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
     // The inbox counts a thread unread until all its messages have read receipts.
     const queue = () =>
-      inboxQueue([
+      inboxList([
         {
           ...inboxPR(1, "My change"),
           repository: { nameWithOwner: "example/repo" },
@@ -84,7 +84,7 @@ test.describe("Unread comment inbox", () => {
           patch:
             "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-old\n+new\n",
         }),
-      "inbox.queue": queue,
+      "inbox.list": queue,
       "inbox.refresh": queue,
       "pr.metadata": () =>
         cachedRead({ ...pr, number: 1, html_url: "", state: "open", draft: false }),
@@ -292,7 +292,7 @@ test.describe("Unread comment inbox", () => {
       author: { login: "me" },
       unreadThreads: 3,
     }));
-    api["inbox.queue"] = () => inboxQueue(items);
+    api["inbox.list"] = () => inboxList(items);
     await page.goto("/prs");
     const badge = page.getByRole("button", { name: "3 unread threads on PR 20", exact: true });
     await badge.scrollIntoViewIfNeeded();

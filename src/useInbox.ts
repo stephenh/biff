@@ -1,40 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { InboxQueue, QueueView } from "../shared/inbox";
+import type { InboxList, InboxTab } from "../shared/inbox";
 import { useActivity } from "./activity";
 import { useResourceEvents } from "./resourceEvents";
 import { trpc } from "./trpc";
 
 /**
- * Poll the local snapshot without clearing the currently displayed queue.
+ * Poll the local snapshot without clearing the currently displayed list.
  *
  * GitHub refresh cadence and deduplication belong to the backend, not individual browser tabs.
  */
-export function useInbox(view: QueueView, archived = false) {
-  const key = `${view}:${archived}`;
-  const [saved, setSaved] = useState<{ key: string; queue?: InboxQueue; error?: string }>();
+export function useInbox(tab: InboxTab, archived = false) {
+  const key = `${tab}:${archived}`;
+  const [saved, setSaved] = useState<{ key: string; list?: InboxList; error?: string }>();
   const loader = useRef<(force?: boolean) => Promise<void>>(async () => {});
   // A load that started before an optimistic update would show the old state, so updates retire it.
   const sequence = useRef(0);
-  const queue = saved?.key === key ? saved.queue : undefined;
+  const list = saved?.key === key ? saved.list : undefined;
   const error = saved?.key === key ? (saved.error ?? "") : "";
   const reload = useCallback(function reload() {
     return loader.current();
   }, []);
   useActivity({
-    scope: `inbox:${view}`,
+    scope: `inbox:${tab}`,
     label: "Refresh PR inbox",
-    loading: !queue || queue.refreshing,
-    error: error || queue?.error,
+    loading: !list || list.refreshing,
+    error: error || list?.error,
     retry: () => void loader.current(true),
   });
 
   /** Show a change before the server has it; the next load shows what the server saved. */
   const update = useCallback(
-    function update(change: (queue: InboxQueue) => InboxQueue) {
+    function update(change: (list: InboxList) => InboxList) {
       sequence.current++;
       setSaved((previous) =>
-        previous?.key === key && previous.queue
-          ? { ...previous, queue: change(previous.queue) }
+        previous?.key === key && previous.list
+          ? { ...previous, list: change(previous.list) }
           : previous,
       );
     },
@@ -49,17 +49,17 @@ export function useInbox(view: QueueView, archived = false) {
     async function load(force = false) {
       const current = ++sequence.current;
       try {
-        const queue = force
-          ? await trpc.inbox.refresh.mutate({ view, archived }, { signal: controller.signal })
-          : await trpc.inbox.queue.query({ view }, { signal: controller.signal });
+        const list = force
+          ? await trpc.inbox.refresh.mutate({ tab, archived }, { signal: controller.signal })
+          : await trpc.inbox.list.query({ tab }, { signal: controller.signal });
         if (!cancelled && current === sequence.current) {
-          setSaved({ key, queue });
+          setSaved({ key, list });
         }
       } catch (cause) {
         if (!cancelled && current === sequence.current)
           setSaved((previous) => ({
             key,
-            queue: previous?.key === key ? previous.queue : undefined,
+            list: previous?.key === key ? previous.list : undefined,
             error: cause instanceof Error ? cause.message : String(cause),
           }));
       }
@@ -73,8 +73,8 @@ export function useInbox(view: QueueView, archived = false) {
       cancelled = true;
       controller.abort();
     };
-  }, [view, archived]);
+  }, [tab, archived]);
   useResourceEvents(reload, "biff-comment-reads", 3000);
 
-  return { data: queue, error, reload, update, refresh: () => loader.current(true) };
+  return { data: list, error, reload, update, refresh: () => loader.current(true) };
 }

@@ -17,7 +17,7 @@ import type {
   ReviewSubmission,
 } from "../../shared/types";
 import type { Discussion } from "../../shared/discussion";
-import type { InboxQueue, PullActivity } from "../../shared/inbox";
+import type { InboxList, PullTimeline } from "../../shared/inbox";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../src/diffMetrics";
@@ -48,7 +48,7 @@ interface FixtureState {
   lineWrites: { commitId: string; comment: DraftComment }[];
   replies: { body: string; replyTo?: number }[];
   rejectInline: boolean;
-  approvalActivity?: PullActivity;
+  approvalActivity?: PullTimeline;
   prHead?: string;
   importedViewed?: boolean;
   syncErrors?: { path: string; error: string }[];
@@ -155,8 +155,8 @@ test.describe("integration", () => {
         errors: [],
       }),
       "workspaces.list": () => [{ id: "project", name: "project", path: "/repositories/project" }],
-      "inbox.queue": () => inboxQueue(state),
-      "inbox.refresh": () => inboxQueue(state),
+      "inbox.list": () => inboxList(state),
+      "inbox.refresh": () => inboxList(state),
       "pr.reviewDraft": () => reviewDraft(state),
       "pr.saveReviewDraft": (input) => reviewDraft(state, input),
       "pr.submitReview": (input) => {
@@ -3903,12 +3903,12 @@ async function reviewDraft(state: FixtureState, update?: ReviewDraft): Promise<R
 }
 
 /** The reviewer's queue: one PR requesting their review, with the fixture's approval activity. */
-function inboxQueue(state: FixtureState): InboxQueue {
+function inboxList(state: FixtureState): InboxList {
   return {
     updatedAt: Date.now(),
     refreshing: false,
     truncated: false,
-    items: [
+    prs: [
       {
         id: "example/project/12",
         number: 12,

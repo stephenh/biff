@@ -306,6 +306,6 @@ function preferencesRequest(origin: string, headers: Record<string, string> = {}
   return new Request(`${origin}/api/trpc/inbox.savePreferences`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify({ view: "authored", repository: "example/project" }),
+    body: JSON.stringify({ tab: "authored", repository: "example/project" }),
   });
 }
