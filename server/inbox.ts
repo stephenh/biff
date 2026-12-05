@@ -17,7 +17,7 @@ import type {
 import type { DiscussionComment, PullRequestSummary } from "../shared/types";
 import { commentReadKey, relevantComments } from "../shared/commentActivity";
 import { autoReadComments } from "./reviewStore";
-import { PrActivity } from "./prActivity";
+import { PrActivity, viewerRequestedAt } from "./prActivity";
 import { notifyDiscussion } from "./discussionThreads";
 import { viewerReviewStatus } from "../shared/pullRequestStatus";
 import {
@@ -54,18 +54,24 @@ interface StoredPR {
   activity_error: string | null;
 }
 interface StoredPersonal {
-  archived: number;
+  archived_at_ms: number | null;
   restored_until_ms: number;
   snooze_until_ms: number;
 }
 interface StoredUndo {
-  before_archived: number;
+  before_archived_at_ms: number | null;
   before_restored_until_ms: number;
   before_snooze_until_ms: number;
-  after_archived: number;
+  after_archived_at_ms: number | null;
   after_restored_until_ms: number;
   after_snooze_until_ms: number;
   expires_at_ms: number;
+}
+/** Personal choices as stored: `archivedAt` is when the reader archived the PR, or null. */
+interface Personal {
+  archivedAt: number | null;
+  restoredUntil: number;
+  snoozeUntil: number;
 }
 interface StoredQueue {
   id: number;
@@ -78,7 +84,7 @@ interface TrackedPR {
   view: InboxTab;
   state: TrackedPullRequest["state"];
   closed_at_ms: number | null;
-  archived_at_ms: number | null;
+  auto_archived_at_ms: number | null;
 }
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
@@ -94,7 +100,6 @@ export class Inbox {
   private retryAt = new Map<InboxTab, number>();
   private activityVersions = new Map<string, number>();
   private writes = new Map<string, Promise<ReturnType<Inbox["act"]>>>();
-  private archiving = new Set<string>();
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -261,13 +266,15 @@ export class Inbox {
    * Apply personal choices independently of GitHub snapshots.
    *
    * Undo compares the saved personal state so an old tab cannot overwrite a newer decision.
+   * `archivedAt` dates a new archive; `saveAction` passes GitHub's time for removing the request.
    */
   act(
     id: string,
     action: InboxAction,
+    archivedAt = this.now(),
   ): { item?: InboxPR; undo?: string; previous?: PersonalState } {
     return this.db.transaction(() => {
-      const before = this.personal(id);
+      const before = this.storedPersonal(id);
       const next = { ...before };
       let undo: string | undefined;
       if (action.action === "undo") {
@@ -276,23 +283,27 @@ export class Inbox {
           .get(action.token, id);
         if (!saved || saved.expires_at_ms < this.now()) throw new Error("Undo has expired");
         if (
-          before.archived !== Boolean(saved.after_archived) ||
+          before.archivedAt !== saved.after_archived_at_ms ||
           before.restoredUntil !== saved.after_restored_until_ms ||
           before.snoozeUntil !== saved.after_snooze_until_ms
         )
           throw new Error("This PR changed since that action; use its current actions instead");
         this.savePersonal(id, {
-          archived: Boolean(saved.before_archived),
+          archivedAt: saved.before_archived_at_ms,
           restoredUntil: saved.before_restored_until_ms,
           snoozeUntil: saved.before_snooze_until_ms,
         });
         this.db.query("DELETE FROM undo WHERE token=?").run(action.token);
         return { item: this.item(id) };
       }
-      if (action.action === "set") Object.assign(next, action.personal);
-      else if (action.action === "archive") next.archived = true;
+      // Archiving an archived PR keeps its original time; un-archiving clears it.
+      if (action.action === "set") {
+        next.archivedAt = action.personal.archived ? (before.archivedAt ?? archivedAt) : null;
+        next.restoredUntil = action.personal.restoredUntil;
+        next.snoozeUntil = action.personal.snoozeUntil;
+      } else if (action.action === "archive") next.archivedAt = before.archivedAt ?? archivedAt;
       else if (action.action === "restore") {
-        next.archived = false;
+        next.archivedAt = null;
         next.restoredUntil = this.now() + 7 * day;
       } else if (action.action === "snooze") {
         next.snoozeUntil = this.now() + 86_400_000;
@@ -301,26 +312,26 @@ export class Inbox {
       undo = randomUUID();
       this.db.query("DELETE FROM undo WHERE expires_at_ms < ?").run(this.now());
       this.db
-        .query(`INSERT INTO undo (token, id, before_archived, before_restored_until_ms, before_snooze_until_ms,
-        after_archived, after_restored_until_ms, after_snooze_until_ms, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .query(`INSERT INTO undo (token, id, before_archived_at_ms, before_restored_until_ms, before_snooze_until_ms,
+        after_archived_at_ms, after_restored_until_ms, after_snooze_until_ms, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           undo,
           id,
-          Number(before.archived),
+          before.archivedAt,
           before.restoredUntil,
           before.snoozeUntil,
-          Number(next.archived),
+          next.archivedAt,
           next.restoredUntil,
           next.snoozeUntil,
           this.now() + 60_000,
         );
-      return { item: this.item(id), undo, previous: before };
+      return { item: this.item(id), undo, previous: personalState(before) };
     })();
   }
 
   /** Apply GitHub's publication receipt without fetching the PR again. */
   recordReview(id: string, review: DiscussionComment, receipt?: ReviewChangesReceipt): void {
-    const activity = this.activities.get(id);
+    const activity = this.activities.get(id, this.viewer);
     if (!activity) {
       if (this.stored(id)) {
         this.db.transaction(() => {
@@ -376,32 +387,18 @@ export class Inbox {
   }
 
   /**
-   * A failed GitHub removal must not acknowledge the optimistic archive as durable.
+   * Archive only after GitHub removes the viewer's review request; a failed removal saves nothing.
    *
-   * Invalidate refreshes at both boundaries: requests begun during removal are stale too.
+   * The archive takes GitHub's removal time, so only a request GitHub makes after it wakes the PR.
+   * A refresh that started before the removal still carries the older request, which can't.
    */
   private async saveAction(id: string, action: InboxAction): Promise<ReturnType<Inbox["act"]>> {
     const archive =
       action.action === "archive" || (action.action === "set" && action.personal.archived);
     if (!archive || this.personal(id).archived) return this.act(id, action);
-
-    // A refresh started before or during removal still contains the old request.
-    this.archiving.add(id);
-    this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
-    this.activities.markDiscussionChanged(id);
-    try {
-      const { repo, number } = parsePrAlias(id);
-      await this.source.removeReviewRequest(repo, number);
-      return this.db.transaction(() => {
-        // Persist the absent request as the baseline for detecting a later re-request, even after restart.
-        this.db.query("UPDATE prs SET review_requested=0 WHERE id=?").run(id);
-        return this.act(id, action);
-      })();
-    } finally {
-      this.archiving.delete(id);
-      this.activityVersions.set(id, (this.activityVersions.get(id) ?? 0) + 1);
-      this.activities.markDiscussionChanged(id);
-    }
+    const { repo, number } = parsePrAlias(id);
+    const removedAt = await this.source.removeReviewRequest(repo, number);
+    return this.act(id, action, removedAt);
   }
 
   /**
@@ -461,7 +458,7 @@ export class Inbox {
         ...rows.map(prId),
         ...this.db
           .query<{ id: string }, [string]>(
-            "SELECT id FROM inbox_tracked_prs WHERE view=? AND archived_at_ms IS NULL",
+            "SELECT id FROM inbox_tracked_prs WHERE view=? AND auto_archived_at_ms IS NULL",
           )
           .all(tab)
           .map((row) => row.id),
@@ -521,7 +518,7 @@ export class Inbox {
     // GitHub's timestamp is only an invalidation hint, never an unread marker.
     const reusable =
       stored.activity_updated === row.updatedAt && !stored.activity_error
-        ? this.activities.get(id)
+        ? this.activities.get(id, this.viewer)
         : undefined;
     const activity = await this.source.dashboardActivity(
       row.repository.nameWithOwner,
@@ -557,16 +554,20 @@ export class Inbox {
           .map((event) => Number(event.key.slice(7))),
         activity.startedAt ?? Date.now(),
       );
-    if (!this.archiving.has(id) && (this.activityVersions.get(id) ?? 0) === activityVersion) {
+    if ((this.activityVersions.get(id) ?? 0) === activityVersion) {
       this.db.transaction(() => {
-        // Replies and pushes do not wake manual archives. Only a newly outstanding review request does.
-        if (activity.reviewRequested && this.tracked(id)?.state === "OPEN") {
-          this.db
-            .query(`UPDATE pr_user_state SET archived=0, snooze_until_ms=0, restored_until_ms=0
-          WHERE id=? AND archived=1 AND EXISTS (SELECT 1 FROM prs WHERE id=? AND review_requested=0)`)
-            .run(id, id);
-        }
         const fresh = this.activities.save(id, activity);
+        // Replies and pushes do not wake manual archives. Only a review request GitHub made after
+        // the archive does, and it also ends any snooze. An outstanding request is newer than any
+        // archive; see `viewerRequestedAt`. I.e. archived at 10:00, a request at 10:05 wakes it.
+        if (
+          viewerRequestedAt(this.db, id, this.viewer) !== undefined &&
+          this.tracked(id)?.state === "OPEN"
+        )
+          this.db
+            .query(`UPDATE pr_user_state SET archived_at_ms=NULL, snooze_until_ms=0, restored_until_ms=0
+            WHERE id=? AND archived_at_ms IS NOT NULL`)
+            .run(id);
         this.db
           .query("UPDATE prs SET status_refreshed_at_ms=?,status_viewer=? WHERE id=?")
           .run(this.now(), this.viewer, id);
@@ -589,7 +590,7 @@ export class Inbox {
     const row = this.stored(id);
     if (!row) return;
     const personal = this.personal(id);
-    const activity = this.activities.get(id);
+    const activity = this.activities.get(id, this.viewer);
     // Derive personal approval and re-review from saved facts, not cached account-specific flags.
     if (activity)
       Object.assign(
@@ -623,15 +624,15 @@ export class Inbox {
       state === "OPEN" && !needsReview && !activity?.viewerNewChanges
         ? reviewWaitingStatus(this.db, id, this.viewer)
         : {};
-    const archivedAt =
-      personal.restoredUntil > this.now() ? undefined : (tracked?.archived_at_ms ?? undefined);
+    const autoArchivedAt =
+      personal.restoredUntil > this.now() ? undefined : (tracked?.auto_archived_at_ms ?? undefined);
     return {
       ...summary,
       ...waiting,
       id,
       state,
       closedAt: tracked?.closed_at_ms ?? undefined,
-      archivedAt,
+      autoArchivedAt,
       activity,
       personal,
       needsReview,
@@ -663,7 +664,7 @@ export class Inbox {
     this.db
       .query(`INSERT INTO inbox_tracked_prs (id, view, state, closed_at_ms, checked_at_ms) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed_at_ms=excluded.closed_at_ms,
-      checked_at_ms=excluded.checked_at_ms, archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.archived_at_ms END`)
+      checked_at_ms=excluded.checked_at_ms, auto_archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.auto_archived_at_ms END`)
       .run(id, result.tab, result.state, closedAt, this.now());
     if (result.state !== "OPEN")
       this.db.query("UPDATE pr_user_state SET waiting_on_author=0 WHERE id=?").run(id);
@@ -707,13 +708,13 @@ export class Inbox {
           Boolean(approved || oldEnough);
         // Keep the first archive time; clear it when the PR no longer qualifies.
         this.db
-          .query("UPDATE inbox_tracked_prs SET archived_at_ms=? WHERE id=?")
-          .run(archive ? (tracked.archived_at_ms ?? this.now()) : null, id);
+          .query("UPDATE inbox_tracked_prs SET auto_archived_at_ms=? WHERE id=?")
+          .run(archive ? (tracked.auto_archived_at_ms ?? this.now()) : null, id);
       }
       this.db
         .query(`DELETE FROM inbox_queue_prs
         WHERE queue_id=(SELECT id FROM inbox_queues WHERE queue_view=?)
-          AND pr_id IN (SELECT id FROM inbox_tracked_prs WHERE archived_at_ms IS NOT NULL)`)
+          AND pr_id IN (SELECT id FROM inbox_tracked_prs WHERE auto_archived_at_ms IS NOT NULL)`)
         .run(tab);
     })();
   }
@@ -731,27 +732,41 @@ export class Inbox {
     this.activities.summary(pr);
   }
 
-  /** Missing personal state means no archive, restore window, or snooze. */
+  /** The personal choices the browser sees. */
   private personal(id: string): PersonalState {
+    return personalState(this.storedPersonal(id));
+  }
+
+  /** Missing personal state means no archive, restore window, or snooze. */
+  private storedPersonal(id: string): Personal {
     const saved = this.db
       .query<StoredPersonal, [string]>(
-        "SELECT archived, restored_until_ms, snooze_until_ms FROM pr_user_state WHERE id=?",
+        "SELECT archived_at_ms, restored_until_ms, snooze_until_ms FROM pr_user_state WHERE id=?",
       )
       .get(id);
     return {
-      archived: Boolean(saved?.archived),
+      archivedAt: saved?.archived_at_ms ?? null,
       restoredUntil: saved?.restored_until_ms ?? 0,
       snoozeUntil: saved?.snooze_until_ms ?? 0,
     };
   }
 
   /** Persist personal choices independently of GitHub snapshots and tab membership. */
-  private savePersonal(id: string, state: PersonalState) {
+  private savePersonal(id: string, state: Personal) {
     this.db
-      .query(`INSERT INTO pr_user_state (id, archived, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET archived=excluded.archived, restored_until_ms=excluded.restored_until_ms, snooze_until_ms=excluded.snooze_until_ms`)
-      .run(id, Number(state.archived), state.restoredUntil, state.snoozeUntil);
+      .query(`INSERT INTO pr_user_state (id, archived_at_ms, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET archived_at_ms=excluded.archived_at_ms, restored_until_ms=excluded.restored_until_ms, snooze_until_ms=excluded.snooze_until_ms`)
+      .run(id, state.archivedAt, state.restoredUntil, state.snoozeUntil);
   }
+}
+
+/** Personal choices as the browser sees them, where an archive is a yes or no. */
+function personalState(personal: Personal): PersonalState {
+  return {
+    archived: personal.archivedAt !== null,
+    restoredUntil: personal.restoredUntil,
+    snoozeUntil: personal.snoozeUntil,
+  };
 }
 
 /** One PR shares personal state across both tabs and repository-name casing. */

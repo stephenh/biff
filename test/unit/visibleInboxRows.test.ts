@@ -116,7 +116,7 @@ describe("visibleInboxRows", () => {
   it("keeps a restored PR in Todo while GitHub still reports it archived", () => {
     // Given a PR GitHub archived that the reader restored until tomorrow
     const restored = pr(1, "me", "2026-10-10");
-    restored.archivedAt = now - 1_000;
+    restored.autoArchivedAt = now - 1_000;
     restored.personal.restoredUntil = now + 86_400_000;
 
     // When My PRs shows Todo

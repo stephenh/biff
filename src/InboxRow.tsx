@@ -10,7 +10,7 @@ export function InboxRow(props: {
   onDiscussion(view: "overview" | "comments", unreadOnly: boolean): void;
 }) {
   const pr = props.pr;
-  const archived = pr.personal.archived || Boolean(pr.archivedAt);
+  const archived = pr.personal.archived || Boolean(pr.autoArchivedAt);
   const snoozed = pr.personal.snoozeUntil > Date.now();
   return (
     <article className={`pr-card ${pr.unread ? "pr-unread" : ""}`} data-pr-id={pr.id}>

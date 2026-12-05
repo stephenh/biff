@@ -164,7 +164,7 @@ test.describe("Personal PR inbox", () => {
 
   test("archived PRs are excluded from the active inbox", async () => {
     // Given one archived PR and one active PR
-    items[0]!.archivedAt = Date.now();
+    items[0]!.autoArchivedAt = Date.now();
     items[0]!.state = "MERGED";
 
     // When the default inbox opens
@@ -177,7 +177,7 @@ test.describe("Personal PR inbox", () => {
   test("archived history can be searched using the existing PR filter", async () => {
     // Given two archived reviews in the local snapshot
     for (const pr of items) {
-      pr.archivedAt = Date.now();
+      pr.autoArchivedAt = Date.now();
       pr.state = "MERGED";
     }
     await page.goto("/prs");

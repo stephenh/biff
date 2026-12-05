@@ -72,7 +72,6 @@ describe("inboxPersistence", () => {
         head_sha: "abc",
         head_author: "author",
         review_decision: "",
-        review_requested: null,
         checks: "Passing",
         discussion_version: 1,
         activity_updated: summary.updatedAt,
@@ -85,16 +84,19 @@ describe("inboxPersistence", () => {
         conversation_viewer: null,
         refresh_attempted_at_ms: null,
         refresh_error: null,
+        review_requested_at_ms: null,
       },
     ]);
   });
 
   test("an outstanding undo receipt remains usable after restart", async () => {
     // Given an archive action with a still-valid receipt
-    storage.db.query("INSERT INTO pr_user_state (id,archived) VALUES (?,1)").run(id);
+    storage.db.query("INSERT INTO pr_user_state (id,archived_at_ms) VALUES (?,?)").run(id, now);
     storage.db
-      .query("INSERT INTO undo VALUES (?,?,0,?,?,1,0,0,?)")
-      .run("receipt", id, now, now + 1000, now + 60_000);
+      .query(
+        `INSERT INTO undo (token,id,before_archived_at_ms,before_restored_until_ms,before_snooze_until_ms,after_archived_at_ms,after_restored_until_ms,after_snooze_until_ms,expires_at_ms) VALUES (?,?,NULL,?,?,?,0,0,?)`,
+      )
+      .run("receipt", id, now, now + 1000, now, now + 60_000);
 
     // When the receipt is used after another restart
     await reopen();
@@ -114,11 +116,13 @@ describe("inboxPersistence", () => {
   test("a persisted receipt cannot overwrite a newer personal choice", async () => {
     // Given a receipt whose after-state no longer matches personal state
     storage.db
-      .query("INSERT INTO pr_user_state (id,archived,snooze_until_ms) VALUES (?,1,?)")
-      .run(id, now);
+      .query("INSERT INTO pr_user_state (id,archived_at_ms,snooze_until_ms) VALUES (?,?,?)")
+      .run(id, now, now);
     storage.db
-      .query("INSERT INTO undo VALUES (?,?,0,0,0,1,0,0,?)")
-      .run("receipt", id, now + 60_000);
+      .query(
+        `INSERT INTO undo (token,id,before_archived_at_ms,before_restored_until_ms,before_snooze_until_ms,after_archived_at_ms,after_restored_until_ms,after_snooze_until_ms,expires_at_ms) VALUES (?,?,NULL,0,0,?,0,0,?)`,
+      )
+      .run("receipt", id, now, now + 60_000);
 
     // When an old tab tries to undo after restart
     await reopen();
@@ -132,8 +136,12 @@ describe("inboxPersistence", () => {
 
   test("receipt expiry survives restart", async () => {
     // Given an expired receipt
-    storage.db.query("INSERT INTO pr_user_state (id,archived) VALUES (?,1)").run(id);
-    storage.db.query("INSERT INTO undo VALUES (?,?,0,0,0,1,0,0,?)").run("receipt", id, now - 1);
+    storage.db.query("INSERT INTO pr_user_state (id,archived_at_ms) VALUES (?,?)").run(id, now);
+    storage.db
+      .query(
+        `INSERT INTO undo (token,id,before_archived_at_ms,before_restored_until_ms,before_snooze_until_ms,after_archived_at_ms,after_restored_until_ms,after_snooze_until_ms,expires_at_ms) VALUES (?,?,NULL,0,0,?,0,0,?)`,
+      )
+      .run("receipt", id, now, now - 1);
 
     // When the expired receipt is used after restart
     await reopen();

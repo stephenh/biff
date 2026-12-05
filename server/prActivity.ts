@@ -30,7 +30,6 @@ interface StatusRow {
   head_sha: string | null;
   head_author: string | null;
   review_decision: string | null;
-  review_requested: number | null;
   checks: string | null;
 }
 interface MessageRow {
@@ -232,8 +231,8 @@ export class PrActivity {
   }
 
   /** Reconstruct the API snapshot without persisting another copy of its events. */
-  get(pr: string): PullTimeline | undefined {
-    const status = this.status(pr);
+  get(pr: string, viewer: string): PullTimeline | undefined {
+    const status = this.status(pr, viewer);
     if (!status) return;
     const events: PullEvent[] = this.db
       .query<
@@ -269,10 +268,10 @@ export class PrActivity {
   }
 
   /** Status polling does not need to scan, serialize, or send the complete discussion event list. */
-  status(pr: string): Omit<PullTimeline, "events"> | undefined {
+  status(pr: string, viewer: string): Omit<PullTimeline, "events"> | undefined {
     const row = this.db
       .query<StatusRow, [string]>(
-        "SELECT head_sha,head_author,review_decision,review_requested,checks FROM prs WHERE id=?",
+        "SELECT head_sha,head_author,review_decision,checks FROM prs WHERE id=?",
       )
       .get(pr);
     if (row?.head_sha == null) return;
@@ -297,7 +296,7 @@ export class PrActivity {
       checks: row.checks ?? "",
       approvers,
       changeRequesters,
-      ...(row.review_requested === null ? {} : { reviewRequested: Boolean(row.review_requested) }),
+      reviewRequested: viewerRequestedAt(this.db, pr, viewer) !== undefined,
     };
   }
 
@@ -314,13 +313,13 @@ export class PrActivity {
         snapshot.discussionVersion === undefined || snapshot.discussionVersion === this.version(pr);
       this.db
         .query(
-          "UPDATE prs SET head_sha=?,head_author=?,review_decision=?,review_requested=?,checks=? WHERE id=?",
+          "UPDATE prs SET head_sha=?,head_author=?,review_decision=?,review_requested_at_ms=?,checks=? WHERE id=?",
         )
         .run(
           snapshot.head,
           snapshot.headAuthor,
           snapshot.reviewDecision,
-          snapshot.reviewRequested === undefined ? null : Number(snapshot.reviewRequested),
+          snapshot.reviewRequested ? (snapshot.reviewRequestedAt ?? null) : null,
           snapshot.checks,
           pr,
         );
@@ -771,4 +770,33 @@ export class PrActivity {
     }
     return complete;
   }
+}
+
+/**
+ * When GitHub last requested the viewer's review, in epoch ms, while that request is outstanding.
+ *
+ * Two things answer a request: GitHub drops it once the viewer submits a review, and Biff's Archive
+ * removes it. So a review or archive after the request answers it, even when a refresh that started
+ * before them still saw the request. I.e. a request at 10:00 and my review or archive at 10:05
+ * leave nothing outstanding; a request at 10:10 is outstanding.
+ */
+export function viewerRequestedAt(db: Database, pr: string, viewer: string): number | undefined {
+  const row = db
+    .query<
+      { requested_at_ms: number | null; reviewed_at: string | null; archived_at_ms: number | null },
+      [string, string]
+    >(
+      `SELECT p.review_requested_at_ms AS requested_at_ms,
+      (SELECT max(r.submitted_at) FROM pr_reviews r WHERE r.pr_id=p.id AND r.login=? COLLATE NOCASE
+        AND r.state IS NOT NULL AND r.state!='PENDING' AND r.remote_deleted_at IS NULL) AS reviewed_at,
+      (SELECT s.archived_at_ms FROM pr_user_state s WHERE s.id=p.id) AS archived_at_ms
+      FROM prs p WHERE p.id=?`,
+    )
+    .get(viewer, pr);
+  if (row?.requested_at_ms == null) return;
+  // A review without a parseable time can't be ordered, so the request stands.
+  const reviewedAt = Date.parse(row.reviewed_at ?? "");
+  const answered =
+    reviewedAt >= row.requested_at_ms || (row.archived_at_ms ?? -1) >= row.requested_at_ms;
+  return answered ? undefined : row.requested_at_ms;
 }

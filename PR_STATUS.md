@@ -59,8 +59,10 @@ Todo is the default. Status is primary; author is secondary.
 - Archive (`a`) replaces Ignore. It can hide any PR, including one with unread
   messages, follow-ups, or new changes. It removes my outstanding GitHub review
   request without changing previous reviews or other reviewers' requests.
-- Replies and pushes do not wake manual archives. Explicit Restore or a newly
-  outstanding GitHub review request can restore an open PR.
+- Replies and pushes do not wake manual archives. Explicit Restore, or a GitHub
+  review request made after the archive, can restore an open PR. Biff compares
+  GitHub's time for the request with the archive's time, which is GitHub's time
+  for removing my request when Archive removed one.
 - Automatic archival requires all of:
   - Merged or closed.
   - No relevant unread messages and no follow-ups.

@@ -58,6 +58,7 @@ describe("migrations", () => {
       { version: 41 },
       { version: 42 },
       { version: 43 },
+      { version: 44 },
     ]);
   });
 
@@ -141,6 +142,7 @@ describe("migrations", () => {
       { version: 41 },
       { version: 42 },
       { version: 43 },
+      { version: 44 },
       { version: 999 },
     ]);
   });
@@ -204,7 +206,11 @@ describe("migrations", () => {
       migrate(db);
       // Then Waiting defaults to false without changing the user's choices
       expect(
-        db.query("SELECT archived,snooze_until_ms,waiting_on_author FROM pr_user_state").get(),
+        db
+          .query(
+            "SELECT archived_at_ms IS NOT NULL AS archived,snooze_until_ms,waiting_on_author FROM pr_user_state",
+          )
+          .get(),
       ).toEqual({ archived: 1, snooze_until_ms: 123, waiting_on_author: 0 });
     } finally {
       db.close();
@@ -439,7 +445,7 @@ describe("migrations", () => {
           .query("SELECT name FROM pragma_table_info('inbox_tracked_prs') ORDER BY cid")
           .all()
           .map((column) => (column as { name: string }).name),
-      ).toEqual(["id", "view", "state", "closed_at_ms", "archived_at_ms", "checked_at_ms"]);
+      ).toEqual(["id", "view", "state", "closed_at_ms", "auto_archived_at_ms", "checked_at_ms"]);
     } finally {
       db.close();
     }
@@ -566,6 +572,31 @@ describe("migrations", () => {
     } finally {
       db.close();
     }
+  });
+
+  test("the request-time upgrade dates an archive by the last refresh that saw no request", () => {
+    // Given a database from before request times
+    storage.db.exec(`ALTER TABLE pr_user_state DROP COLUMN archived_at_ms;
+      ALTER TABLE pr_user_state ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE prs DROP COLUMN review_requested_at_ms;
+      ALTER TABLE prs ADD COLUMN review_requested INTEGER;
+      ALTER TABLE undo DROP COLUMN before_archived_at_ms;
+      ALTER TABLE undo DROP COLUMN after_archived_at_ms;
+      ALTER TABLE undo ADD COLUMN before_archived INTEGER;
+      ALTER TABLE undo ADD COLUMN after_archived INTEGER;
+      ALTER TABLE inbox_tracked_prs RENAME COLUMN auto_archived_at_ms TO archived_at_ms;
+      DELETE FROM schema_migrations WHERE version=44;`);
+    // And an archived PR whose last status refresh, at 500, saw no request
+    storage.db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
+      INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,review_requested,status_refreshed_at_ms)
+        VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today',0,500);
+      INSERT INTO pr_user_state (id,archived) VALUES ('example/repo/1',1);`);
+    // When the request-time migration runs
+    migrate(storage.db);
+    // Then the archive keeps that refresh as its time
+    expect(storage.db.query("SELECT archived_at_ms FROM pr_user_state").get()).toEqual({
+      archived_at_ms: 500,
+    });
   });
 });
 

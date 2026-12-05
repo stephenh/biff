@@ -121,9 +121,9 @@ describe("Storage", () => {
     // Given saved inbox state
     storage.db
       .query(
-        "INSERT INTO pr_user_state (id, archived, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)",
+        "INSERT INTO pr_user_state (id, archived_at_ms, restored_until_ms, snooze_until_ms) VALUES (?, ?, ?, ?)",
       )
-      .run("example/repo/1", 1, 0, 1800000000000);
+      .run("example/repo/1", 1799000000000, 0, 1800000000000);
 
     // When successive startups open the database
     await reopen();
@@ -133,7 +133,6 @@ describe("Storage", () => {
     expect(storage.db.query("SELECT * FROM pr_user_state").all()).toEqual([
       {
         id: "example/repo/1",
-        archived: 1,
         restored_until_ms: 0,
         snooze_until_ms: 1800000000000,
         new_changes: 0,
@@ -141,6 +140,7 @@ describe("Storage", () => {
         changes_viewer: null,
         last_review_id: null,
         waiting_on_author: 0,
+        archived_at_ms: 1799000000000,
       },
     ]);
   });

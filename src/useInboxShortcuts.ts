@@ -74,7 +74,7 @@ export function useInboxShortcuts(options: {
             });
           else
             options.onTriage(pr, {
-              action: pr.personal.archived || pr.archivedAt ? "restore" : "archive",
+              action: pr.personal.archived || pr.autoArchivedAt ? "restore" : "archive",
             });
         }
         return;
