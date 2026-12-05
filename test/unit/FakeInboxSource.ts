@@ -17,6 +17,8 @@ export interface FakePullRequest {
   tab: InboxTab;
   /** The PR's diff, which follow-up refreshes read. */
   patch: string;
+  /** When GitHub last requested the viewer's review, while `activity.reviewRequested` is true. */
+  requestedAt?: number;
 }
 
 /**
@@ -29,6 +31,8 @@ export interface FakePullRequest {
 export class FakeInboxSource implements InboxSource {
   readonly pullRequests: FakePullRequest[] = [];
   threadSync: InboxSource["threadSync"] = { refresh: async () => {} };
+  /** GitHub's clock, which dates review requests and their removal; tests share theirs with the inbox. */
+  now: () => number = Date.now;
 
   /**
    * Add a PR. By default it is open, discoverable, and reported as a requested review.
@@ -65,9 +69,21 @@ export class FakeInboxSource implements InboxSource {
       .map((pr) => structuredClone(pr.summary));
   }
 
-  /** The PR's current status and discussion. */
+  /**
+   * The PR's current status and discussion.
+   *
+   * A request is dated the first time GitHub reports it, so turning `reviewRequested` back on after
+   * it was off is a new request. A test that needs it to be newer than an archive advances `now`.
+   */
   async dashboardActivity(repo: string, number: string): Promise<ActivitySnapshot> {
-    return { ...structuredClone(this.find(prAlias(repo, number)).activity), startedAt: Date.now() };
+    const pr = this.find(prAlias(repo, number));
+    if (!pr.activity.reviewRequested) pr.requestedAt = undefined;
+    else pr.requestedAt ??= this.now();
+    return {
+      ...structuredClone(pr.activity),
+      ...(pr.requestedAt === undefined ? {} : { reviewRequestedAt: pr.requestedAt }),
+      startedAt: Date.now(),
+    };
   }
 
   /** Known PRs by alias; like GitHub, a missing PR fails the whole batch. */
@@ -95,9 +111,17 @@ export class FakeInboxSource implements InboxSource {
     return { patch: pr.patch, commits: [head] };
   }
 
-  /** Clear the viewer's review request, so Needs Review's discovery no longer finds the PR. */
-  async removeReviewRequest(repo: string, number: string): Promise<void> {
-    this.find(prAlias(repo, number)).activity.reviewRequested = false;
+  /**
+   * Clear the viewer's review request, so Needs Review's discovery no longer finds the PR.
+   *
+   * Returns the removal time, or undefined when no request was outstanding, as `GitHub` does.
+   */
+  async removeReviewRequest(repo: string, number: string): Promise<number | undefined> {
+    const pr = this.find(prAlias(repo, number));
+    if (!pr.activity.reviewRequested) return;
+    pr.activity.reviewRequested = false;
+    pr.requestedAt = undefined;
+    return this.now();
   }
 
   /** The PR an alias names, such as `example/repo/1`. */

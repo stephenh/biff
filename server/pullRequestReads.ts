@@ -77,7 +77,7 @@ export class PullRequestReads {
     if (resource === "metadata" && row?.metadata_json)
       data = JSON.parse(row.metadata_json) as PullRequest;
     if (resource === "status" && sameViewer) {
-      const status = activities.status(alias);
+      const status = activities.status(alias, viewer);
       if (status)
         data = {
           ...status,
@@ -155,7 +155,7 @@ export class PullRequestReads {
             activities.save(alias, {
               ...status.value,
               head: metadata.value.head.sha,
-              headAuthor: activities.status(alias)?.headAuthor ?? "",
+              headAuthor: activities.status(alias, viewer)?.headAuthor ?? "",
               events: [],
               reuseDiscussion: true,
             });

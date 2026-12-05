@@ -34,7 +34,8 @@ export interface InboxPR extends PullRequestSummary {
   id: string;
   state?: TrackedPullRequest["state"];
   closedAt?: number;
-  archivedAt?: number;
+  /** When the inbox archived this completed PR by itself; a manual archive is `personal.archived`. */
+  autoArchivedAt?: number;
   activity?: PullTimeline;
   personal: PersonalState;
   /** Outstanding review request, or an open authored PR on My PRs. */
@@ -64,7 +65,7 @@ export type InboxAction =
 /** All includes history; active work excludes archives and unexpired snoozes. */
 export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now()): boolean {
   if (filter === "all") return true;
-  const archived = pr.personal.archived || Boolean(pr.archivedAt);
+  const archived = pr.personal.archived || Boolean(pr.autoArchivedAt);
   if (filter === "archived") return archived;
   if (archived) return false;
   const snoozed = pr.personal.snoozeUntil > now;

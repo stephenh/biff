@@ -49,7 +49,7 @@ describe("PrActivity", () => {
     activities.save(pr, { ...status, events: conversationActivity(conversation), conversation });
 
     // Then the projection preserves each remote namespace and conversation
-    expect(activities.get(pr)?.events).toEqual([
+    expect(activities.get(pr, "me")?.events).toEqual([
       { key: "general:1", actor: "reviewer", at: "today", kind: "reply", thread: "general" },
       { key: "inline:1", actor: "reviewer", at: "today", kind: "reply", thread: "inline:1" },
       { key: "review:1", actor: "reviewer", at: "today", kind: "review", hasBody: true },
@@ -116,7 +116,7 @@ describe("PrActivity", () => {
     activities.save(pr, { ...status, events: conversationActivity(conversation), conversation });
 
     // Then only the submitted review contributes activity
-    expect(activities.get(pr)?.events).toEqual([
+    expect(activities.get(pr, "me")?.events).toEqual([
       { key: "review:1", actor: "reviewer", at: "", kind: "review", hasBody: true },
     ]);
     expect(
@@ -136,7 +136,7 @@ describe("PrActivity", () => {
     activities.conversation(pr, { comments: [], inline: [], reviews: [] }, Date.now());
 
     // Then history remains but no longer contributes an unread event
-    expect(activities.get(pr)?.events).toEqual([]);
+    expect(activities.get(pr, "me")?.events).toEqual([]);
     expect(
       storage.db
         .query("SELECT body,remote_deleted_at IS NOT NULL AS deleted FROM review_messages")
@@ -148,7 +148,7 @@ describe("PrActivity", () => {
     // Given a saved status and comment
     const conversation = { comments: [comment(1, "Original")], inline: [], reviews: [] };
     activities.save(pr, { ...status, events: conversationActivity(conversation), conversation });
-    const before = activities.get(pr);
+    const before = activities.get(pr, "me");
     // And a database failure while saving a later review
     storage.db.exec(
       "CREATE TRIGGER reject_review BEFORE INSERT ON pr_reviews BEGIN SELECT RAISE(ABORT, 'write rejected'); END",
@@ -172,7 +172,7 @@ describe("PrActivity", () => {
     }
 
     // Then neither status nor comment text was partially committed
-    expect(activities.get(pr)).toEqual(before);
+    expect(activities.get(pr, "me")).toEqual(before);
     expect(storage.db.query("SELECT body FROM review_messages").all()).toEqual([
       { body: "Original" },
     ]);
@@ -193,7 +193,7 @@ describe("PrActivity", () => {
     });
 
     // Then the published comment remains active
-    expect(activities.get(pr)?.events).toEqual([
+    expect(activities.get(pr, "me")?.events).toEqual([
       { key: "general:1", actor: "reviewer", at: "today", kind: "reply", thread: "general" },
     ]);
   });
@@ -206,7 +206,7 @@ describe("PrActivity", () => {
     activities.save(pr, { ...status, events: [], reuseDiscussion: true });
 
     // Then status refresh does not delete the comment
-    expect(activities.get(pr)?.events.map((event) => event.key)).toEqual(["general:1"]);
+    expect(activities.get(pr, "me")?.events.map((event) => event.key)).toEqual(["general:1"]);
   });
 
   test("comment-only reviews retain an earlier request for changes", () => {
@@ -237,7 +237,7 @@ describe("PrActivity", () => {
     });
 
     // Then comments do not erase the reviewer's requested changes
-    expect(activities.get(pr)?.changeRequesters).toEqual(["reviewer"]);
+    expect(activities.get(pr, "me")?.changeRequesters).toEqual(["reviewer"]);
   });
 
   test("a later approval replaces the same reviewer's requested changes", () => {
@@ -258,7 +258,7 @@ describe("PrActivity", () => {
     });
 
     // Then the earlier requested changes are no longer current, regardless of login casing
-    expect(activities.get(pr)?.changeRequesters).toEqual([]);
+    expect(activities.get(pr, "me")?.changeRequesters).toEqual([]);
   });
 
   test("a dismissed change request is no longer presented as current", () => {
@@ -270,7 +270,7 @@ describe("PrActivity", () => {
     activities.review(pr, { ...comment(1, "Please update this"), state: "DISMISSED" });
 
     // Then its former author is not listed as currently requesting changes
-    expect(activities.get(pr)?.changeRequesters).toEqual([]);
+    expect(activities.get(pr, "me")?.changeRequesters).toEqual([]);
   });
 });
 

@@ -91,6 +91,8 @@ export interface PullRequestStatus {
   changeRequesters?: string[];
   checks: string;
   reviewRequested?: boolean;
+  /** When GitHub last requested the viewer's review, in epoch ms, while that request is outstanding. */
+  reviewRequestedAt?: number;
   viewerHasApproved?: boolean;
   viewerRequestedChanges?: boolean;
   viewerReReviewRequested?: boolean;

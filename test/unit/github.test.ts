@@ -1553,6 +1553,43 @@ describe("github", () => {
     // Then GitHub receives no mutation
     expect(written).toEqual([]);
   });
+
+  test("an outstanding review request is dated by GitHub's latest request for me", async () => {
+    // Given a tracked PR that requests my review
+    const service = new GitHub(async (args) => {
+      if (args[2] !== "graphql") return trackedFixture(args);
+      const query = args.find((arg) => arg.startsWith("query="))!;
+      // And whose timeline requested me at 10:00 and 12:00, and someone else at 13:00
+      if (query.includes("timelineItems"))
+        return JSON.stringify({
+          data: {
+            p0: {
+              pullRequest: {
+                timelineItems: {
+                  nodes: [
+                    { createdAt: "2026-11-06T10:00:00Z", requestedReviewer: { login: "me" } },
+                    { createdAt: "2026-11-06T12:00:00Z", requestedReviewer: { login: "Me" } },
+                    { createdAt: "2026-11-06T13:00:00Z", requestedReviewer: { login: "other" } },
+                  ],
+                },
+              },
+            },
+          },
+        });
+      const response = JSON.parse(await trackedFixture(args)) as {
+        data: { p0: { pullRequest: { reviewRequests: unknown } } };
+      };
+      response.data.p0.pullRequest.reviewRequests = {
+        nodes: [{ requestedReviewer: { login: "me" } }],
+      };
+      return JSON.stringify(response);
+    }, new Storage(":memory:"));
+    await service.trackedPullRequests(["example/project/12"]);
+    // When the inbox loads its status
+    const activity = await service.dashboardActivity("example/project", "12");
+    // Then the request is dated by my latest request
+    expect(activity.reviewRequestedAt).toEqual(Date.parse("2026-11-06T12:00:00Z"));
+  });
 });
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */

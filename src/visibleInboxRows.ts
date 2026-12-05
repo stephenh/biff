@@ -43,7 +43,7 @@ export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, n
   // Restoring a PR shows it in the inbox for a week, even if GitHub still reports it archived.
   const prs = listed.map((pr) => ({
     ...pr,
-    archivedAt: pr.personal.restoredUntil > now ? undefined : pr.archivedAt,
+    autoArchivedAt: pr.personal.restoredUntil > now ? undefined : pr.autoArchivedAt,
   }));
   const sorted = [...new Set(prs.map((pr) => pr.repository.nameWithOwner))].sort();
   // A saved repository with no PRs stays selectable, so the reader can see why the list is empty.

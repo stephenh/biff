@@ -31,7 +31,10 @@ import { notifyDiscussion } from "./discussionThreads";
 
 interface StatusPR {
   reviewDecision: string;
+  createdAt?: string;
   reviewRequests?: { nodes: { requestedReviewer: { login?: string } | null }[] };
+  /** Present only where the query asks for `requestTimelineFields`. */
+  timelineItems?: RequestTimeline;
   latestOpinionatedReviews: { nodes: { author: { login: string } | null; state: string }[] };
   commits: {
     nodes: {
@@ -76,6 +79,14 @@ const statusFields = `reviewDecision
   reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
   latestOpinionatedReviews(first: 100) { nodes { author { login } state } }
   commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }`;
+/**
+ * GitHub's latest review requests on a PR, which date the viewer's outstanding request.
+ *
+ * Fifty events cover any PR whose reviewers aren't re-requested dozens of times.
+ */
+const requestTimelineFields = `timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT]) {
+  nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
+}`;
 const dashboardFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
   headRefOid baseRefOid body state headRefName baseRefName changedFiles ${statusFields}`;
 
@@ -117,7 +128,7 @@ export class GitHub {
         pageInfo { hasNextPage endCursor }
       }
     }`;
-    const results = new Map<string, PullRequestSummary>();
+    const found = new Map<string, DashboardPR>();
     let cursor: string | undefined;
     for (let page = 0; page < 4; page++) {
       const result = JSON.parse(
@@ -141,23 +152,61 @@ export class GitHub {
         };
       }>;
       const data = graphqlData(result)!;
-      for (const pr of data.search.nodes.filter((pr) => Boolean(pr?.url))) {
-        results.set(
-          prAlias(pr.repository.nameWithOwner, pr.number),
-          this.rememberDashboardPR(pr, viewer),
-        );
-      }
+      for (const pr of data.search.nodes.filter((pr) => Boolean(pr?.url)))
+        found.set(prAlias(pr.repository.nameWithOwner, pr.number), pr);
       const next = data.search.pageInfo;
       if (!next?.hasNextPage) break;
       if (!next.endCursor || next.endCursor === cursor)
         throw new Error(`Could not advance ${view} PR discovery`);
       cursor = next.endCursor;
     }
-    return [...results.values()];
+    const requestedAt = await this.reviewRequestTimes([...found.values()], viewer);
+    return [...found.values()].map((pr) => this.rememberDashboardPR(pr, viewer, requestedAt));
   }
 
-  /** Clear only the authenticated user's outstanding request, leaving teams and past reviews intact. */
-  async removeReviewRequest(repo: string, number: string): Promise<void> {
+  /**
+   * When GitHub last requested the viewer's review on each PR that still requests it, by alias.
+   *
+   * Discovery's query already nears GitHub's ten-second timeout, so the request timelines are a
+   * second query, batched like `trackedPullRequests`, and only for PRs whose requests name the viewer.
+   */
+  private async reviewRequestTimes(
+    prs: DashboardPR[],
+    viewer: string,
+  ): Promise<Map<string, number>> {
+    const requested = prs.filter((pr) => requestsViewer(pr, viewer));
+    const times = new Map<string, number>();
+    for (let start = 0; start < requested.length; start += 25) {
+      const batch = requested.slice(start, start + 25);
+      const fields = batch.map((pr, index) => {
+        const [owner, name] = pr.repository.nameWithOwner.split("/");
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${Number(pr.number)}) { ${requestTimelineFields} } }`;
+      });
+      const result = JSON.parse(
+        await this.read(
+          ["gh", "api", "graphql", "-f", `query=query { ${fields.join("\n")} }`],
+          `Read review requests ${start + 1}–${start + batch.length}`,
+        ),
+      ) as GraphqlResult<
+        Record<string, { pullRequest: { timelineItems: RequestTimeline } | null } | null>
+      >;
+      const data = graphqlData(result);
+      for (const [index, pr] of batch.entries())
+        times.set(
+          prAlias(pr.repository.nameWithOwner, pr.number),
+          requestTime(data?.[`p${index}`]?.pullRequest?.timelineItems, pr.createdAt, viewer),
+        );
+    }
+    return times;
+  }
+
+  /**
+   * Clear only the authenticated user's outstanding request, leaving teams and past reviews intact.
+   *
+   * Returns GitHub's time for the removal, in epoch ms, or undefined when no request was outstanding.
+   * The inbox dates an archive with it, so a later request compares against GitHub's own clock.
+   */
+  async removeReviewRequest(repo: string, number: string): Promise<number | undefined> {
     const endpoint = pullEndpoint(repo, number);
     const viewer = await this.viewerLogin();
     const pr = await this.get<{ state: string; requested_reviewers: { login: string }[] }>(
@@ -171,10 +220,15 @@ export class GitHub {
     )
       return;
 
-    await this.run(
-      ["gh", "api", `${endpoint}/requested_reviewers`, "--method", "DELETE", "--input", "-"],
-      { input: JSON.stringify({ reviewers: [viewer] }) },
-    );
+    const removed = JSON.parse(
+      await this.run(
+        ["gh", "api", `${endpoint}/requested_reviewers`, "--method", "DELETE", "--input", "-"],
+        { input: JSON.stringify({ reviewers: [viewer] }) },
+      ),
+    ) as { updated_at?: string };
+    // GitHub answers with the updated PR. Without its time, Biff's clock is the best guess.
+    const at = Date.parse(removed.updated_at ?? "");
+    return Number.isFinite(at) ? at : Date.now();
   }
 
   /**
@@ -212,12 +266,16 @@ export class GitHub {
         >
       >;
       const data = graphqlData(result);
-      for (const [index, id] of batch.entries()) {
+      const prs = batch.map((id, index) => {
         const pr = data?.[`p${index}`]?.pullRequest;
         if (!pr || !["OPEN", "CLOSED", "MERGED"].includes(pr.state))
           throw new Error(`Could not refresh tracked PR ${id}`);
+        return pr;
+      });
+      const requestedAt = await this.reviewRequestTimes(prs, viewer);
+      for (const pr of prs) {
         results.push({
-          pr: this.rememberDashboardPR(pr, viewer),
+          pr: this.rememberDashboardPR(pr, viewer, requestedAt),
           state: pr.state,
           closedAt: pr.mergedAt ?? pr.closedAt,
           tab: pr.author?.login === viewer ? "authored" : "requested",
@@ -422,7 +480,9 @@ export class GitHub {
   async status(repo: string, number: string): Promise<PullRequestStatus> {
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${statusFields} } }
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        ${statusFields} createdAt ${requestTimelineFields}
+      } }
     }`;
     const [viewer, raw] = await Promise.all([
       this.viewerLogin(),
@@ -445,7 +505,12 @@ export class GitHub {
     }>;
     const pr = graphqlData(result)?.repository?.pullRequest;
     if (!pr) throw new Error("Could not load PR status");
-    const status = reviewStatus(pr, viewer);
+    const status = {
+      ...reviewStatus(pr, viewer),
+      ...(requestsViewer(pr, viewer)
+        ? { reviewRequestedAt: requestTime(pr.timelineItems, pr.createdAt, viewer) }
+        : {}),
+    };
     return {
       ...status,
       ...viewerReviewStatus(status, viewer),
@@ -962,7 +1027,11 @@ export class GitHub {
   }
 
   /** Share head, checks, and current approvals between discovered requests and retained reviews. */
-  private rememberDashboardPR(pr: DashboardPR, viewer: string): PullRequestSummary {
+  private rememberDashboardPR(
+    pr: DashboardPR,
+    viewer: string,
+    requestedAt: Map<string, number>,
+  ): PullRequestSummary {
     const head = pr.commits.nodes.at(-1)?.commit;
     if (pr.baseRefOid)
       this.dashboardComparisons.set(prAlias(pr.repository.nameWithOwner, pr.number), {
@@ -973,6 +1042,7 @@ export class GitHub {
       head: pr.headRefOid,
       headAuthor: head?.author.user?.login || "",
       ...reviewStatus(pr, viewer),
+      reviewRequestedAt: requestedAt.get(prAlias(pr.repository.nameWithOwner, pr.number)),
     });
     if (
       pr.body !== undefined &&
@@ -1175,6 +1245,11 @@ export async function githubAttachment(
   });
 }
 
+/** The review-request events `requestTimelineFields` reads; other event types come back as empty objects. */
+interface RequestTimeline {
+  nodes: ({ createdAt: string; requestedReviewer?: { login?: string } | null } | null)[];
+}
+
 interface GitHubThread {
   id: string;
   isResolved: boolean;
@@ -1292,10 +1367,7 @@ function reviewStatus(pr: StatusPR, viewer: string) {
     reviewDecision: pr.reviewDecision || "REVIEW_REQUIRED",
     approvers,
     changeRequesters,
-    reviewRequested:
-      pr.reviewRequests?.nodes.some(
-        (request) => request.requestedReviewer?.login?.toLowerCase() === viewer.toLowerCase(),
-      ) ?? false,
+    reviewRequested: requestsViewer(pr, viewer),
     checks:
       check === "SUCCESS"
         ? "Passing"
@@ -1305,6 +1377,38 @@ function reviewStatus(pr: StatusPR, viewer: string) {
             ? "Pending"
             : "No checks",
   };
+}
+
+/** Whether GitHub's outstanding requests name the viewer; team requests don't count. */
+function requestsViewer(pr: StatusPR, viewer: string): boolean {
+  return (
+    pr.reviewRequests?.nodes.some(
+      (request) => request.requestedReviewer?.login?.toLowerCase() === viewer.toLowerCase(),
+    ) ?? false
+  );
+}
+
+/**
+ * When GitHub last requested the viewer's review, in epoch ms, for a PR that requests it now.
+ *
+ * Without a matching event among the last fifty, the PR's creation time is the earliest the
+ * request can be, so it never wakes an archive made after it. I.e. requests at 10:00 and 12:00
+ * give 12:00; none give `createdAt`, or 0 without that.
+ */
+function requestTime(
+  timeline: RequestTimeline | undefined,
+  createdAt: string | undefined,
+  viewer: string,
+): number {
+  const times = (timeline?.nodes ?? [])
+    .flatMap((event) =>
+      event?.requestedReviewer?.login?.toLowerCase() === viewer.toLowerCase()
+        ? [Date.parse(event.createdAt)]
+        : [],
+    )
+    .filter(Number.isFinite);
+  const created = Date.parse(createdAt ?? "");
+  return times.length ? Math.max(...times) : Number.isFinite(created) ? created : 0;
 }
 
 /** Keep failed jobs and statuses; missing or unsafe provider URLs fall back to GitHub checks. */

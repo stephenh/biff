@@ -35,6 +35,7 @@ export function migrate(
     { version: 41, apply: threadAttachmentHeads },
     { version: 42, apply: hunkAnchors },
     { version: 43, apply: biffChangeStamps },
+    { version: 44, apply: reviewRequestTimes },
   ],
 ): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY);
@@ -476,4 +477,35 @@ function biffChangeStamps(db: Database): void {
   db.exec(`ALTER TABLE pr_reviews ADD COLUMN biff_changed_at_ms INTEGER;
     ALTER TABLE review_messages ADD COLUMN biff_changed_at_ms INTEGER;
     ALTER TABLE review_threads ADD COLUMN biff_changed_at_ms INTEGER;`);
+}
+
+/**
+ * Replace the review-request and archive flags with times, so the inbox compares GitHub's timestamps.
+ *
+ * - `prs.review_requested_at_ms` is when GitHub last requested the viewer's review, while that request is
+ *   outstanding. Only an outstanding request (`review_requested=1`) gets a time, and the migration time
+ *   stands in for GitHub's.
+ * - `pr_user_state.archived_at_ms` is when the reader archived the PR. An archive takes the last status
+ *   refresh that saw no request, since Archive removes the request, or the migration time. A newer
+ *   request wakes an archive, so an archive with an outstanding request stays asleep: both get the
+ *   migration time. This runs before `review_requested` is dropped.
+ * - `undo` rows expire within a minute, so they are deleted rather than converted.
+ * - `inbox_tracked_prs.archived_at_ms` holds automatic archives, so its name says so.
+ */
+function reviewRequestTimes(db: Database): void {
+  const now = Date.now();
+  db.query(`ALTER TABLE pr_user_state ADD COLUMN archived_at_ms INTEGER`).run();
+  db.query(`UPDATE pr_user_state SET archived_at_ms=COALESCE(
+      (SELECT CASE WHEN review_requested=0 THEN status_refreshed_at_ms END FROM prs WHERE prs.id=pr_user_state.id),?)
+    WHERE archived=1`).run(now);
+  db.query(`ALTER TABLE prs ADD COLUMN review_requested_at_ms INTEGER`).run();
+  db.query(`UPDATE prs SET review_requested_at_ms=? WHERE review_requested=1`).run(now);
+  db.exec(`ALTER TABLE pr_user_state DROP COLUMN archived;
+    ALTER TABLE prs DROP COLUMN review_requested;
+    DELETE FROM undo;
+    ALTER TABLE undo ADD COLUMN before_archived_at_ms INTEGER;
+    ALTER TABLE undo ADD COLUMN after_archived_at_ms INTEGER;
+    ALTER TABLE undo DROP COLUMN before_archived;
+    ALTER TABLE undo DROP COLUMN after_archived;
+    ALTER TABLE inbox_tracked_prs RENAME COLUMN archived_at_ms TO auto_archived_at_ms;`);
 }

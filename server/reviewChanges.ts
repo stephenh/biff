@@ -4,6 +4,7 @@ import type { PullRequestStatus } from "../shared/types";
 import type { InboxPR } from "../shared/inbox";
 import { findReview } from "./reviewStore";
 import { invalidateSinceReview } from "./sinceReview";
+import { viewerRequestedAt } from "./prActivity";
 
 interface Attention {
   new_changes: number;
@@ -107,11 +108,9 @@ export function observeReviewChanges(
     FROM pr_user_state s LEFT JOIN pr_reviews r ON r.id=s.last_review_id WHERE s.id=? AND s.changes_viewer=? COLLATE NOCASE`)
     .get(pr, viewer);
   if (!attention) return;
+  const requested = viewerRequestedAt(db, pr, viewer) !== undefined;
   const prState = db
-    .query<
-      { head_sha: string | null; review_requested: number | null; state: string },
-      [string]
-    >(`SELECT p.head_sha,p.review_requested,
+    .query<{ head_sha: string | null; state: string }, [string]>(`SELECT p.head_sha,
     coalesce(t.state,upper(json_extract(p.metadata_json,'$.state')),'OPEN') AS state
     FROM prs p LEFT JOIN inbox_tracked_prs t ON t.id=p.id WHERE p.id=?`)
     .get(pr);
@@ -119,7 +118,7 @@ export function observeReviewChanges(
   // Request removal or Mark changes reviewed must not resurrect a handoff already ended by new work.
   if (
     attention.new_changes ||
-    prState?.review_requested ||
+    requested ||
     prState?.state !== "OPEN" ||
     attention.review_deleted_at ||
     (attention.review_state !== "COMMENTED" && attention.review_state !== "CHANGES_REQUESTED")
@@ -173,7 +172,7 @@ export function observeReviewChanges(
     current &&
     (covered || !attention.new_changes) &&
     prState?.state === "OPEN" &&
-    !prState.review_requested;
+    !requested;
   db.query(
     "UPDATE pr_user_state SET last_review_id=?,new_changes=CASE WHEN ? THEN 0 ELSE new_changes END,waiting_on_author=? WHERE id=?",
   ).run(latest.id, Number(covered), Number(waiting), pr);
@@ -183,7 +182,7 @@ export function observeReviewChanges(
 export function recordReviewableChanges(db: Database, pr: string): void {
   // A checked box is not a submitted review. Unreviewed PRs keep their ordinary request status.
   db.query(`UPDATE pr_user_state SET new_changes=1,changes_version=changes_version+1,waiting_on_author=0,
-    snooze_until_ms=CASE WHEN archived=0 THEN 0 ELSE snooze_until_ms END
+    snooze_until_ms=CASE WHEN archived_at_ms IS NULL THEN 0 ELSE snooze_until_ms END
     WHERE id=? AND last_review_id IS NOT NULL`).run(pr);
 }
 
