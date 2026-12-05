@@ -5,6 +5,7 @@ import type { Storage } from "./storage";
 import type { ChangeIdentity } from "../shared/progress";
 import type { ReviewId } from "./reviewStore";
 import { invalidateReconciliations } from "./reconciliation";
+import { createGitHubThread, findGitHubThread } from "./discussionThreads";
 
 /**
  * Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`.
@@ -134,32 +135,21 @@ export async function reconcileFollowUpThreads(
 function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enabled: boolean): void {
   const local = flag.id.startsWith("local:");
   const remoteId = local ? null : Number(flag.id.slice(7));
-  let row = local
+  let thread = local
     ? db
         .query<{ id: string }, [string, string]>(
           "SELECT id FROM review_threads WHERE review_id=? AND id=?",
         )
-        .get(review, flag.id.slice(6))
-    : db
-        .query<
-          { id: string },
-          [string, number, string]
-        >(`SELECT t.id FROM review_threads t WHERE t.review_id=? AND
-      (EXISTS (SELECT 1 FROM review_messages m WHERE m.thread_id=t.id AND m.github_kind='inline_comment' AND m.github_id=?) OR t.thread_key=?) LIMIT 1`)
-        .get(review, remoteId!, `inline:${remoteId}`);
-  if (!row && !enabled) return;
-  if (!row && local) throw new Error("Thread not found");
-  if (!row) {
-    row = { id: crypto.randomUUID() };
-    db.query(
-      "INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,thread_key) VALUES (?,?,'github',0,0,?)",
-    ).run(row.id, review, `inline:${remoteId}`);
-  }
-  if (!db.query("SELECT id FROM thread_anchors WHERE thread_id=?").get(row.id)) {
+        .get(review, flag.id.slice(6))?.id
+    : findGitHubThread(db, review, remoteId!);
+  if (!thread && !enabled) return;
+  if (!thread && local) throw new Error("Thread not found");
+  thread ??= createGitHubThread(db, review, "inline", `inline:${remoteId}`);
+  if (!db.query("SELECT id FROM thread_anchors WHERE thread_id=?").get(thread)) {
     db.query(
       "INSERT INTO thread_anchors (thread_id,path,side,line,end_line,commit_id,excerpt) VALUES (?,?,?,?,?,'',?)",
     ).run(
-      row.id,
+      thread,
       flag.location.path,
       flag.location.side,
       flag.location.line,
@@ -167,5 +157,5 @@ function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enable
       flag.label,
     );
   }
-  db.query("UPDATE review_threads SET follow_up=? WHERE id=?").run(Number(enabled), row.id);
+  db.query("UPDATE review_threads SET follow_up=? WHERE id=?").run(Number(enabled), thread);
 }
