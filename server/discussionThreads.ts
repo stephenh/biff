@@ -68,7 +68,6 @@ interface MessageRow {
   github_id: number | null;
   github_url: string | null;
   published_at: string | null;
-  body_known: number;
   remote_deleted_at: string | null;
 }
 interface AttachmentRow {
@@ -95,7 +94,7 @@ export class DiscussionThreads {
         ThreadRow,
         [string]
       >(`SELECT * FROM review_threads WHERE review_id=? AND EXISTS (SELECT 1 FROM thread_anchors WHERE thread_id=review_threads.id)
-      AND EXISTS (SELECT 1 FROM review_messages WHERE thread_id=review_threads.id AND body_known=1 AND remote_deleted_at IS NULL) ORDER BY rowid`)
+      AND EXISTS (SELECT 1 FROM review_messages WHERE thread_id=review_threads.id AND remote_deleted_at IS NULL) ORDER BY rowid`)
       .all(review)
       .map((row) => readThread(this.db, row));
   }
@@ -202,9 +201,8 @@ export class DiscussionThreads {
         .map((row) => [row.id, row]),
     );
     for (const row of rows.values()) {
-      // Metadata-only imports are not editable message text and must survive unrelated draft saves.
       // Tombstones are already deleted, and kept messages are saved below.
-      if (row.body_known === 0 || row.remote_deleted_at !== null || messages.has(row.id)) continue;
+      if (row.remote_deleted_at !== null || messages.has(row.id)) continue;
       // Only a local message is deleted outright. A published one stays as a stamped tombstone,
       // so an import that started before GitHub deleted it cannot bring it back.
       if (row.github_id === null)
@@ -219,7 +217,7 @@ export class DiscussionThreads {
       this.db
         .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_id,github_url,published_at,biff_changed_at_ms)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
-      github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,body_known=1,
+      github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`)
         .run(
           message.id,
@@ -540,7 +538,6 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
         "SELECT * FROM review_messages WHERE thread_id=? AND remote_deleted_at IS NULL ORDER BY sequence",
       )
       .all(row.id)
-      .filter((message) => message.body_known !== 0)
       .map(messageFromRow),
   };
 }
@@ -552,7 +549,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
  */
 function tombstone(db: Database, where: string, value: string, now: number): void {
   db.query(`UPDATE review_messages SET remote_deleted_at=?,biff_changed_at_ms=?
-    WHERE ${where} AND github_id IS NOT NULL AND remote_deleted_at IS NULL AND body_known=1`).run(
+    WHERE ${where} AND github_id IS NOT NULL AND remote_deleted_at IS NULL`).run(
     new Date(now).toISOString(),
     now,
     value,

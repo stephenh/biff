@@ -135,7 +135,7 @@ export class PrActivity {
         [string]
       >(`SELECT m.*,t.github_thread,t.resolved
       FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
-      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL AND m.body_known=1 ORDER BY m.github_id`)
+      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL ORDER BY m.github_id`)
       .all(pr);
     for (const row of rows) {
       const context = JSON.parse(row.github_context ?? "{}") as Partial<DiscussionComment>;
@@ -474,10 +474,10 @@ export class PrActivity {
     // A new message goes after the thread's existing ones. I.e. a GitHub reply to a local thread
     // whose messages have sequences 1 and 2 gets 3. Updates keep their sequence.
     this.db
-      .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,body_known,biff_changed_at_ms)
-      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,1,?) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
+      .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,biff_changed_at_ms)
+      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,?) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
       thread_id=excluded.thread_id,login=excluded.login,body=CASE WHEN review_messages.author='agent' AND substr(excluded.body,1,12)='**Agent:**\n\n' THEN substr(excluded.body,13) ELSE excluded.body END,
-      github_url=excluded.github_url,published_at=excluded.published_at,body_known=1,remote_deleted_at=NULL,
+      github_url=excluded.github_url,published_at=excluded.published_at,remote_deleted_at=NULL,
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`)
       .run(
         crypto.randomUUID(),
@@ -614,7 +614,7 @@ export class PrActivity {
     else
       this.db
         .query(
-          "UPDATE review_messages SET body=?,body_known=1,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
+          "UPDATE review_messages SET body=?,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
         )
         .run(body, Date.now(), pr, githubKind, id);
   }

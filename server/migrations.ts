@@ -41,6 +41,7 @@ export const schemaMigrations: Migration[] = [
   { version: 45, apply: derivedApprovers },
   { version: 46, apply: separatePrReads },
   { version: 47, apply: derivedWaiting },
+  { version: 48, apply: knownMessageText },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -565,4 +566,20 @@ function separatePrReads(db: Database): void {
  */
 function derivedWaiting(db: Database): void {
   db.exec("ALTER TABLE pr_user_state DROP COLUMN waiting_on_author;");
+}
+
+/**
+ * Drop `review_messages.body_known`; every import now saves a message's text.
+ *
+ * Older inbox refreshes saved some GitHub messages without text (`body_known=0`). Version 46 made
+ * their PRs import again, which fills the text in. A message still without text is marked deleted
+ * rather than shown empty, and its PR imports again; the import brings it back with its text.
+ */
+function knownMessageText(db: Database): void {
+  db.query(`UPDATE prs SET conversation_pr_updated_at=NULL WHERE id IN (
+      SELECT github_pr FROM review_messages WHERE body_known=0 AND remote_deleted_at IS NULL)`).run();
+  db.query(
+    "UPDATE review_messages SET remote_deleted_at=? WHERE body_known=0 AND remote_deleted_at IS NULL",
+  ).run(new Date().toISOString());
+  db.exec("ALTER TABLE review_messages DROP COLUMN body_known;");
 }
