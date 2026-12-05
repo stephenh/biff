@@ -1,0 +1,103 @@
+import type { Page, Request, Route } from "@playwright/test";
+import type { inferRouterInputs } from "@trpc/server";
+import type { AppRouter } from "../../../src/server/trpc/router";
+
+type Inputs = inferRouterInputs<AppRouter>;
+
+/** A procedure's dotted path, such as `review.saveApprovals`. */
+export type ProcedurePath = {
+  [Area in keyof Inputs & string]: `${Area}.${keyof Inputs[Area] & string}`;
+}[keyof Inputs & string];
+
+/** The input a procedure takes, such as `{ review, head, changes }` for `review.saveApprovals`. */
+export type ProcedureInput<Path extends ProcedurePath> =
+  Path extends `${infer Area extends keyof Inputs}.${infer Name}`
+    ? Name extends keyof Inputs[Area]
+      ? Inputs[Area][Name]
+      : never
+    : never;
+
+/** Held requests to one procedure. The test sends them on with `release`, or fails them with `fail`. */
+export interface HeldRequests {
+  /** Send the held requests to the real server, one at a time in the order the browser made them. */
+  release(): Promise<void>;
+  /** Answer the held requests with an error, as if the server had failed them. */
+  fail(message: string): Promise<void>;
+}
+
+/**
+ * Hold the browser's requests to one procedure until the test releases or fails them.
+ *
+ * `when` picks which requests to hold, such as saves for one file; others go straight to the server.
+ * `release` sends the held requests to the real server one at a time. Each waits for the one before
+ * it to answer, so the server sees them in the order the browser sent them. After `release` or
+ * `fail`, later requests pass through.
+ */
+export async function holdRequests<Path extends ProcedurePath>(
+  page: Page,
+  path: Path,
+  when: (input: ProcedureInput<Path>) => boolean = () => true,
+): Promise<HeldRequests> {
+  const held: Route[] = [];
+  let holding = true;
+  await page.route(procedureUrl(path), async (route) => {
+    if (!holding || !when(inputOf(route.request()) as ProcedureInput<Path>))
+      return route.fallback();
+    held.push(route);
+  });
+  return {
+    async release() {
+      holding = false;
+      for (const route of held.splice(0)) await route.fulfill({ response: await route.fetch() });
+    },
+    async fail(message) {
+      holding = false;
+      for (const route of held.splice(0)) await fulfillError(route, path, message);
+    },
+  };
+}
+
+/**
+ * Fail the browser's requests to one procedure with `message`, until `stop` is called.
+ *
+ * Use it for "the server is unavailable": the request never reaches the server, as when it is down.
+ * `when` picks which requests fail; others go to the server.
+ */
+export async function failRequests<Path extends ProcedurePath>(
+  page: Page,
+  path: Path,
+  message: string,
+  when: (input: ProcedureInput<Path>) => boolean = () => true,
+): Promise<{ stop(): Promise<void> }> {
+  const url = procedureUrl(path);
+  async function handler(route: Route): Promise<void> {
+    if (!when(inputOf(route.request()) as ProcedureInput<Path>)) return route.fallback();
+    await fulfillError(route, path, message);
+  }
+  await page.route(url, handler);
+  return { stop: () => page.unroute(url, handler) };
+}
+
+/** Matches exactly one procedure's URL, such as `/api/trpc/review.saveApprovals?input=…`. */
+function procedureUrl(path: ProcedurePath): (url: URL) => boolean {
+  return (url) => url.pathname === `/api/trpc/${path}`;
+}
+
+/** A tRPC request's input: the `input` query parameter of a query, or the body of a mutation. */
+function inputOf(request: Request): unknown {
+  const raw =
+    request.method() === "GET"
+      ? new URL(request.url()).searchParams.get("input")
+      : request.postData();
+  return raw ? JSON.parse(raw) : undefined;
+}
+
+/** Answer with tRPC's error envelope, so the browser raises a `TRPCClientError` with `message`. */
+function fulfillError(route: Route, path: string, message: string): Promise<void> {
+  return route.fulfill({
+    status: 400,
+    json: {
+      error: { message, code: -32600, data: { code: "BAD_REQUEST", httpStatus: 400, path } },
+    },
+  });
+}

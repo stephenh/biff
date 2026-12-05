@@ -10,6 +10,7 @@ import { settleReviewReconciliations } from "../reviews/reviewReconciliation";
 import type { Storage } from "../database/storage";
 import { SymbolIndexes } from "../symbols/symbolIndexes";
 import { Workspaces } from "../workspaces/workspaces";
+import type { WorkspaceProvider } from "../workspaces/workspaceProvider";
 
 /** What every procedure can use. `createServices` builds all of it. */
 export interface Services {
@@ -35,8 +36,14 @@ const drainTimeoutMs = 10_000;
  * The daemon and the tests both build services here, so a test cannot leave one out and get
  * different behavior. Nothing starts polling yet: the daemon calls `startServices` for that.
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
+ * `workspaceProvider` replaces jj and Git for working copies; only the browser-test server passes one.
  */
-export function createServices(storage: Storage, github: GitHubClient, viewer: string): Services {
+export function createServices(
+  storage: Storage,
+  github: GitHubClient,
+  viewer: string,
+  workspaceProvider?: WorkspaceProvider,
+): Services {
   const fileSources = new FileSources(github);
   const threadSync = new ThreadSync(storage, github, fileSources);
   return {
@@ -46,7 +53,7 @@ export function createServices(storage: Storage, github: GitHubClient, viewer: s
     threadSync,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
-    workspaces: new Workspaces(storage),
+    workspaces: new Workspaces(storage, undefined, workspaceProvider),
     agentSessions: new AgentSessions(storage),
     prReads: new PullRequestReads(storage, github, threadSync),
     symbols: new SymbolIndexes(storage),

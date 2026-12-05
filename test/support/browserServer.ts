@@ -1,0 +1,64 @@
+// The real Biff server for one Playwright worker: real services, routes and SQLite, with fake
+// GitHub and working copies. Run it with `bun test/support/browserServer.ts`. It prints
+// `BIFF_TEST_PORT=<port>` once it listens.
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import { createApi, serveApp } from "../../src/server/daemon/api";
+import { createServices, stopServices } from "../../src/server/daemon/services";
+import { Storage } from "../../src/server/database/storage";
+import { FakeGitHub } from "../fakes/FakeGitHub";
+import { FakeWorkspaceProvider } from "../fakes/FakeWorkspaceProvider";
+import { testRouter, type TestServer } from "./testRouter";
+
+// Playwright's global setup builds the app here before any worker starts.
+const dist = process.env.BIFF_TEST_DIST;
+if (!dist)
+  throw new Error("BIFF_TEST_DIST must name the built app; run the specs through Playwright");
+const app = serveApp(dist);
+
+const server: TestServer = { ...fresh(), reset };
+let api = createApi(server.services);
+
+const listener = Bun.serve({
+  hostname: "127.0.0.1",
+  // Each worker binds its own free port, so workers and other checkouts never share a server.
+  port: 0,
+  idleTimeout: 120,
+  maxRequestBodySize: 1_000_000,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/test/trpc/"))
+      return fetchRequestHandler({
+        endpoint: "/test/trpc",
+        req: request,
+        router: testRouter,
+        createContext: () => ({ server }),
+      });
+    return path.startsWith("/api/") ? api(request) : app(request);
+  },
+});
+console.log(`BIFF_TEST_PORT=${listener.port}`);
+
+// The worker that started this server closes stdin when it exits, even if it crashes.
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+
+/**
+ * Replace the database, the fakes and the services, so each test starts from nothing.
+ *
+ * Stopping the old services first lets their admitted background work finish against the old
+ * database, so it can't write into the next test's. Deleting rows instead would keep the old
+ * per-database queues and listeners; a fresh `Storage` starts new ones. This takes about 35 ms.
+ */
+async function reset(): Promise<void> {
+  await stopServices(server.services);
+  Object.assign(server, fresh());
+  api = createApi(server.services);
+}
+
+/** An empty in-memory database with fresh fakes, and every service built over them. */
+function fresh(): Omit<TestServer, "reset"> {
+  const github = new FakeGitHub();
+  const workingCopies = new FakeWorkspaceProvider();
+  const services = createServices(new Storage(":memory:"), github, github.login, workingCopies);
+  return { services, github, workingCopies };
+}
