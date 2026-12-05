@@ -695,6 +695,43 @@ test.describe("PR stack navigation", () => {
       "solid",
     );
   });
+
+  test("PR metadata shows its stack position next to the repository and number", async ({
+    page,
+    biff,
+  }) => {
+    // Given a PR in the middle of a stack
+    await createPullRequests(biff, linear);
+    // When its review opens
+    await page.goto("/pr/example/repo/22");
+    // Then the metadata beside the repository and number includes the stack counter
+    await expect(
+      page
+        .locator(".review-metadata")
+        .getByRole("button", { name: "Stack: PR 2 of 3", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("switching stacked PRs opens the selected PR's complete diff", async ({ page, biff }) => {
+    // Given the second PR in a two-PR stack, which a push gave a second commit
+    const files = changes(["reviews"]);
+    await createPullRequests(biff, [
+      { ...linear[0], files },
+      { ...linear[1], files },
+    ]);
+    await biff.fakes.pushes.create.mutate({ alias: "example/repo/22", files });
+    // And an individual commit selected within it
+    await page.goto(`/pr/example/repo/22?commit=${linear[1].head}`);
+    // When another PR is chosen from the stack
+    await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).click();
+    await page
+      .locator(".pr-stack-popover")
+      .getByRole("link")
+      .filter({ hasText: "Add the storage layer" })
+      .click();
+    // Then navigation drops the previous PR's commit selection
+    await expect(page).toHaveURL("/pr/example/repo/11/f/reviews.ts");
+  });
 });
 
 /**
