@@ -56,17 +56,15 @@ describe("trpc", () => {
   });
 
   test("a domain rejection answers 400 with its message, like the hand-written routes", async () => {
-    // Given review storage and an active-time segment that ends before it starts
-    const now = Date.now();
-    api = createApi(testServices(storage, githubFixture));
+    // Given an inbox with no undoable action
     const body = JSON.stringify({
-      review: { repo: "example/project", number: 12 },
-      segments: [{ id: "a", head: null, startedAt: now, endedAt: now - 1 }],
+      pr: { repo: "example/project", number: 12 },
+      change: { action: "undo", token: "missing" },
     });
 
-    // When the browser records it
+    // When the browser asks to undo one
     const response = await api(
-      new Request(`${origin}/api/trpc/review.recordActiveTime`, {
+      new Request(`${origin}/api/trpc/inbox.triage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
@@ -75,7 +73,7 @@ describe("trpc", () => {
 
     // Then the domain's message comes back as a client error rather than a server failure
     expect(response.status).toEqual(400);
-    expect((await response.json()).error.message).toEqual("Invalid active time range");
+    expect((await response.json()).error.message).toEqual("Undo has expired");
   });
 
   test("tRPC procedures keep the API's cross-origin protection", async () => {

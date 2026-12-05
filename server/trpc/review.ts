@@ -2,7 +2,7 @@ import type { HunkHistory, SeenHunks } from "../../shared/hunkHistory";
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
 import type { FollowUp } from "../../shared/followUps";
-import { activeTimeSummary, parseActiveTimeSegments, recordActiveTime } from "../activeTime";
+import { activeTimeSummary, recordActiveTime } from "../activeTime";
 import { readDiscussion } from "../discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../followUps";
 import { hunkApprovals, updateHunkApprovals } from "../logicalHunks";
@@ -76,7 +76,7 @@ export const reviewRouter = router({
       return recordActiveTime(
         options.ctx.services.storage,
         await findOrCreateReviewId(options.ctx, options.input.review),
-        parseActiveTimeSegments(options.input.segments),
+        options.input.segments,
       );
     }),
 

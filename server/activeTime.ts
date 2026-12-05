@@ -6,11 +6,6 @@ import {
   type ActiveTimeSummary,
 } from "../shared/activeTime";
 
-const maxSegments = 100;
-const maxSegmentMs = 12 * 60 * 60 * 1000;
-/** Browsers on other machines may run slightly ahead of the daemon's clock. */
-const maxClockLeadMs = 5 * 60 * 1000;
-
 /**
  * Upsert browser-measured segments for the review and return its new total.
  *
@@ -33,29 +28,6 @@ export function recordActiveTime(
       return activeTimeSummary(storage, reviewId);
     })(),
   );
-}
-
-/** Validate untrusted segments before they reach SQLite. */
-export function parseActiveTimeSegments(value: unknown): ActiveTimeSegment[] {
-  const now = Date.now();
-  if (!Array.isArray(value) || value.length > maxSegments)
-    throw new Error("Invalid active time segments");
-  return value.map((entry: unknown) => {
-    const segment = entry as Partial<Record<keyof ActiveTimeSegment, unknown>> | null;
-    if (!segment || typeof segment !== "object") throw new Error("Invalid active time segment");
-    const { id, head, startedAt, endedAt } = segment;
-    if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id))
-      throw new Error("Invalid active time segment ID");
-    if (head !== null && (typeof head !== "string" || !/^[\w-]{1,100}$/.test(head)))
-      throw new Error("Invalid active time head");
-    if (!Number.isSafeInteger(startedAt) || !Number.isSafeInteger(endedAt))
-      throw new Error("Invalid active time range");
-    const start = startedAt as number;
-    const end = endedAt as number;
-    if (start <= 0 || end < start || end - start > maxSegmentMs || end > now + maxClockLeadMs)
-      throw new Error("Invalid active time range");
-    return { id, head, startedAt: start, endedAt: end };
-  });
 }
 
 /** Total reading time for one review, summarized from every stored segment. */
