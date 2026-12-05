@@ -1,43 +1,15 @@
-import { readFile } from "node:fs/promises";
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
 import { readingDefaults } from "../../../src/shared/preferences";
-import { localReviewFixture, fakeApi } from "../fixtures/fakeApi";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Settings", () => {
-  let browser: Browser;
-  let page: Page;
+  test.use({ viewport: { width: 1440, height: 900 } });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-    });
-    const patch = await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = {
-      commit_id: "a".repeat(40),
-      change_id: "qwerty",
-      description: "Settings fixture",
-    };
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-    });
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-
-  test("the code font setting survives reload", async () => {
+  test("the code font setting survives reload", async ({ page, biff }) => {
     // Given a working-copy review and the top-navigation settings
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
 
@@ -50,8 +22,9 @@ test.describe("Settings", () => {
     await expect(row).toHaveCSS("font-family", '"Monaspace Argon", monospace');
   });
 
-  test("open settings suspend review navigation shortcuts", async () => {
+  test("open settings suspend review navigation shortcuts", async ({ page, biff }) => {
     // Given the first file in a review
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -64,8 +37,9 @@ test.describe("Settings", () => {
     await expect(page.getByLabel("Current file", { exact: true })).toHaveText("reviews.ts");
   });
 
-  test("the code text size setting survives reload", async () => {
+  test("the code text size setting survives reload", async ({ page, biff }) => {
     // Given a working-copy review and the top-navigation settings
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
 
@@ -77,8 +51,9 @@ test.describe("Settings", () => {
     await expect(page.locator("[data-line]").first()).toHaveCSS("font-size", "28px");
   });
 
-  test("the deleted-lines preference survives reload", async () => {
+  test("the deleted-lines preference survives reload", async ({ page, biff }) => {
     // Given a review with collapsed deleted lines
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
 
@@ -91,8 +66,9 @@ test.describe("Settings", () => {
     await expect(page.getByLabel("Collapse deleted lines", { exact: true })).not.toBeChecked();
   });
 
-  test("review hints explain case-sensitive shortcuts on hover", async () => {
+  test("review hints explain case-sensitive shortcuts on hover", async ({ page, biff }) => {
     // Given the first file of a review
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -104,8 +80,12 @@ test.describe("Settings", () => {
     await expect(page.getByRole("tooltip")).toHaveText("DHold to peek at deleted lines");
   });
 
-  test("file picker shows its own shortcuts while page hints are suspended", async () => {
+  test("file picker shows its own shortcuts while page hints are suspended", async ({
+    page,
+    biff,
+  }) => {
     // Given an open review
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -124,8 +104,9 @@ test.describe("Settings", () => {
     ).toBeVisible();
   });
 
-  test("shortcut hints are available to keyboard focus", async () => {
+  test("shortcut hints are available to keyboard focus", async ({ page, biff }) => {
     // Given an open review
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -137,8 +118,9 @@ test.describe("Settings", () => {
     await expect(page.getByRole("tooltip")).toHaveText("jNext line");
   });
 
-  test("modal shortcuts start collapsed", async () => {
+  test("modal shortcuts start collapsed", async ({ page, biff }) => {
     // Given a review
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
@@ -153,8 +135,9 @@ test.describe("Settings", () => {
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("question mark toggles only the active modal's help", async () => {
+  test("question mark toggles only the active modal's help", async ({ page, biff }) => {
     // Given a picker with focus outside its search input
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+p");
@@ -169,8 +152,9 @@ test.describe("Settings", () => {
     await expect(dialog.getByRole("button", { name: "↓ shortcut", exact: true })).toBeVisible();
   });
 
-  test("question marks in modal inputs remain text", async () => {
+  test("question marks in modal inputs remain text", async ({ page, biff }) => {
     // Given a picker focused on its query
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+p");
@@ -187,8 +171,9 @@ test.describe("Settings", () => {
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("settings has an explicit close control", async () => {
+  test("settings has an explicit close control", async ({ page, biff }) => {
     // Given open settings with its help expanded
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -201,8 +186,9 @@ test.describe("Settings", () => {
     await expect(dialog).not.toBeVisible();
   });
 
-  test("reopened popovers reset their shortcut disclosure", async () => {
+  test("reopened popovers reset their shortcut disclosure", async ({ page, biff }) => {
     // Given settings whose help was expanded and dismissed
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -218,8 +204,9 @@ test.describe("Settings", () => {
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("diff navigation works after clicking page shortcut help", async () => {
+  test("diff navigation works after clicking page shortcut help", async ({ page, biff }) => {
     // Given focus moved from the diff to the page help button
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
@@ -233,8 +220,9 @@ test.describe("Settings", () => {
     ).toBeFocused();
   });
 
-  test("file picker navigation works from its help button", async () => {
+  test("file picker navigation works from its help button", async ({ page, biff }) => {
     // Given a file picker with focus on its header help
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+p");
@@ -248,8 +236,9 @@ test.describe("Settings", () => {
     await expect(dialog.getByRole("option", { selected: true })).toHaveAttribute("id", /-1$/);
   });
 
-  test("contenteditable fields retain navigation keys as text", async () => {
+  test("contenteditable fields retain navigation keys as text", async ({ page, biff }) => {
     // Given a rich-text editor inside the reading surface
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page
@@ -272,8 +261,9 @@ test.describe("Settings", () => {
     );
   });
 
-  test("Geist Mono can be selected and survives reload", async () => {
+  test("Geist Mono can be selected and survives reload", async ({ page, biff }) => {
     // Given a working-copy review with the default code font
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
     // When the reader selects Geist Mono and reloads
@@ -286,8 +276,9 @@ test.describe("Settings", () => {
     );
   });
 
-  test("Escape collapses page shortcut help and unfocuses its toggle", async () => {
+  test("Escape collapses page shortcut help and unfocuses its toggle", async ({ page, biff }) => {
     // Given page shortcut help opened by mouse
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     const help = page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
@@ -299,8 +290,9 @@ test.describe("Settings", () => {
     await expect(help).not.toBeFocused();
   });
 
-  test("Escape removes focus from a shortcut hint when dismissing help", async () => {
+  test("Escape removes focus from a shortcut hint when dismissing help", async ({ page, biff }) => {
     // Given keyboard-opened help with a focused shortcut hint
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("?");
@@ -313,8 +305,12 @@ test.describe("Settings", () => {
     await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
-  test("Escape dismisses shortcut help without closing its native dialog", async () => {
+  test("Escape dismisses shortcut help without closing its native dialog", async ({
+    page,
+    biff,
+  }) => {
     // Given a file picker with expanded shortcut help
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+p");
@@ -329,8 +325,9 @@ test.describe("Settings", () => {
     await expect(dialog).toBeVisible();
   });
 
-  test("Escape dismisses shortcut help before its native popover", async () => {
+  test("Escape dismisses shortcut help before its native popover", async ({ page, biff }) => {
     // Given settings with expanded shortcut help
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await openSettings(page);
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -344,8 +341,12 @@ test.describe("Settings", () => {
     await expect(dialog).toBeVisible();
   });
 
-  test("Escape dismisses shortcut help before a search panel's key handler", async () => {
+  test("Escape dismisses shortcut help before a search panel's key handler", async ({
+    page,
+    biff,
+  }) => {
     // Given review-wide search with expanded shortcut help
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+f");
@@ -360,8 +361,12 @@ test.describe("Settings", () => {
     await expect(dialog).toBeVisible();
   });
 
-  test("Escape still dismisses the dialog after shortcut help has closed", async () => {
+  test("Escape still dismisses the dialog after shortcut help has closed", async ({
+    page,
+    biff,
+  }) => {
     // Given a file picker whose shortcut help was dismissed
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("Control+p");
@@ -374,8 +379,9 @@ test.describe("Settings", () => {
     await expect(dialog).not.toBeVisible();
   });
 
-  test("a fresh browser uses the configured reading size", async () => {
+  test("a fresh browser uses the configured reading size", async ({ page, biff }) => {
     // Given a review without saved browser settings
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     // When the reader opens settings
     await openSettings(page);
@@ -385,8 +391,9 @@ test.describe("Settings", () => {
     );
   });
 
-  test("a fresh browser uses the configured code font", async () => {
+  test("a fresh browser uses the configured code font", async ({ page, biff }) => {
     // Given a review without saved browser settings
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     // When the reader opens settings
     await openSettings(page);
@@ -399,4 +406,14 @@ test.describe("Settings", () => {
 async function openSettings(page: Page) {
   await page.getByRole("button", { name: "Biff menu", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+}
+
+/** The demo diff's three files: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+const demoFiles = filesFromPatch(
+  readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
+);
+
+/** Register the `fixture` working copy, whose change edits the demo files. */
+async function createWorkingCopy(biff: Biff): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({ id: "fixture", files: demoFiles });
 }
