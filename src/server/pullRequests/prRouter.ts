@@ -11,9 +11,9 @@ import { recordPrHunks } from "../progress/recordPrHunks";
 import { findReview, recordPullRequest } from "../reviews/reviewStore";
 import type { Services } from "../daemon/services";
 import { readSinceReview } from "../progress/sinceReview";
-import { prCommentProcedures } from "../discussions/prCommentProcedures";
-import { prDraftProcedures } from "../discussions/prDraftProcedures";
-import { prFileProcedures } from "./prFileProcedures";
+import { prCommentRouter } from "../discussions/prCommentRouter";
+import { prDraftRouter } from "../discussions/prDraftRouter";
+import { prFileRouter } from "./prFileRouter";
 import { procedure, router } from "../trpc/init";
 import { findAliasReviewId, PullRequestRef } from "../trpc/refs";
 import type {
@@ -39,9 +39,9 @@ const CachedPullRequestRead = type({ pr: PullRequestRef, "refresh?": "boolean" }
 
 /** Procedures scoped to one GitHub PR. */
 export const prRouter = router({
-  ...prCommentProcedures,
-  ...prDraftProcedures,
-  ...prFileProcedures,
+  ...prCommentRouter,
+  ...prDraftRouter,
+  ...prFileRouter,
 
   /**
    * The PR and its patch, for all changes or one `commit`, and the start of shared reconciliation.

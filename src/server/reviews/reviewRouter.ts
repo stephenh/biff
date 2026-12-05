@@ -22,8 +22,8 @@ import { markCommentsRead, findOrCreateReview } from "./reviewStore";
 import { readSinceReview } from "../progress/sinceReview";
 import type { Storage } from "../database/storage";
 import type { ReviewId } from "./reviewStore";
-import { reviewDiscussionProcedures } from "../discussions/reviewDiscussionProcedures";
-import { reviewFileProcedures } from "./reviewFileProcedures";
+import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
+import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";
 import {
   DurableReviewRef,
@@ -59,8 +59,8 @@ export type FollowUpTarget = typeof FollowUpTarget.infer;
 
 /** Procedures that work for both GitHub PRs and local working-copy reviews. */
 export const reviewRouter = router({
-  ...reviewDiscussionProcedures,
-  ...reviewFileProcedures,
+  ...reviewDiscussionRouter,
+  ...reviewFileRouter,
 
   /**
    * Mark displayed messages read; replies that arrive later stay unread.

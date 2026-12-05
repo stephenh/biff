@@ -5,7 +5,7 @@ import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 
 /** Procedures for one GitHub PR's files. */
-export const prFileProcedures = {
+export const prFileRouter = {
   /** Both versions of one file in the comparison. `single` compares one commit with its parent. */
   contents: procedure
     .input(
