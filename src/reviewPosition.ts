@@ -1,3 +1,4 @@
+import type { ChangeBlock } from "../shared/changeProgress";
 import type { ReviewLine } from "../shared/types";
 
 /** Restore only the explicit file URL, never a different file or comparison. */
@@ -35,4 +36,33 @@ export function saveReviewPosition(scope: string | undefined, line: ReviewLine) 
   } catch {
     /* Browser storage is optional for the reading cursor. */
   }
+}
+
+/**
+ * Choose where a review opens: its first change that still needs review, in reading order.
+ *
+ * Reviewed files, and files GitHub marks Viewed, are skipped. When the URL names a file, the review
+ * stays in that file but can still resume at one of its hunks. A file whose remaining work has no
+ * text hunk, such as a binary or a mode change, is chosen without a hunk.
+ *
+ * I.e. with a.ts reviewed and b.ts's second hunk unreviewed, the review opens at that hunk.
+ */
+export function initialReviewStop(options: {
+  /** Whether each file, in reading order, is already reviewed or Viewed. */
+  reviewed: boolean[];
+  blocks: ChangeBlock[];
+  /** The file the URL names, which is the only one the review may open. */
+  routeFile?: number;
+  /** Whether a change still needs review; import-only changes do not. */
+  needsReview(block: ChangeBlock): boolean;
+}): { fileIndex: number; block?: ChangeBlock } | undefined {
+  const pendingFiles = options.reviewed.map(
+    (reviewed, fileIndex) =>
+      (options.routeFile === undefined || fileIndex === options.routeFile) && !reviewed,
+  );
+  const block = options.blocks.find(
+    (entry) => pendingFiles[entry.fileIndex] && options.needsReview(entry),
+  );
+  const fileIndex = block?.fileIndex ?? pendingFiles.findIndex(Boolean);
+  return fileIndex < 0 ? undefined : { fileIndex, block };
 }
