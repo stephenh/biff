@@ -105,19 +105,28 @@ export interface ViewerProps {
   focus?: CodeLocation & { request: number };
   viewedFiles?: Record<string, FileViewedState>;
   loadDiffFiles?: FileDiffContentsLoader;
-  inlineThreads?: LineThread[];
-  /** Include outdated threads here without reattaching their coordinates to the current diff. */
-  commentThreads?: LineThread[];
-  /** The review owns mutations; file comments hosts its active thread inside the existing dialog. */
-  commentContent?: ReactNode;
-  activeCommentId?: string;
+  /** The review's comment threads; a plain diff has none. */
+  comments?: ViewerComments;
+}
+
+/** A review's comment threads and what the viewer may do with them; the review owns every change. */
+export interface ViewerComments {
+  /** Threads anchored in this diff, which show in the gutter. */
+  inlineThreads: LineThread[];
+  /** Every thread for file comments, including outdated ones, without reattaching their coordinates. */
+  threads: LineThread[];
+  /** The open thread, which file comments hosts inside its dialog. */
+  content?: ReactNode;
+  activeId?: string;
+  /** Activity scopes of the resources that own the threads, so their failures show in file comments. */
+  scopes?: string[];
+  onRead?: (thread: LineThread) => void;
   /** Save a thread's resolution in the background; the owner shows the change immediately. */
-  onResolveComment?: (thread: LineThread, resolved: boolean, complete?: boolean) => void;
-  /** Activity scopes of the resources that own the comment threads, so their failures show in file comments. */
-  commentScopes?: string[];
-  onReadComment?: (thread: LineThread) => void;
-  onOpenComments?: (selection: CommentSelection) => void;
+  onResolve?: (thread: LineThread, resolved: boolean, complete?: boolean) => void;
+  /** Open a line's threads or composer; without it, the viewer offers no comment controls. */
+  onOpen?: (selection: CommentSelection) => void;
   onOpenFollowUpThread?: (id: string) => void;
+  /** False while threads load, so opening a thread follow-up asks the reader to try again. */
   followUpThreadsReady?: boolean;
 }
 
@@ -253,7 +262,8 @@ export function Viewer(props: ViewerProps) {
     fileTiming.current = { file, started: performance.now(), finished: false };
   const fileSearchOpen = fileSearch?.file === file;
   const fileSearchQuery = fileSearchOpen ? fileSearch.query : "";
-  const commentThreads = props.commentThreads ?? props.inlineThreads ?? [];
+  const comments = props.comments;
+  const commentThreads = comments?.threads ?? [];
   const unreadThreadsByFile = useMemo(
     () =>
       Object.fromEntries(
@@ -414,7 +424,7 @@ export function Viewer(props: ViewerProps) {
       inheritDiffTracking(file, diff);
       const definitions = importGroups(diff, sources.contentsOf(file));
       const imports = definitions.map((group) => {
-        const count = (props.inlineThreads ?? []).filter(
+        const count = (comments?.inlineThreads ?? []).filter(
           (thread) =>
             (thread.location.path === diff.name || thread.location.path === diff.prevName) &&
             group.keys.includes(`${thread.location.side}:${thread.location.line}`),
@@ -430,7 +440,7 @@ export function Viewer(props: ViewerProps) {
       });
       return deletions.resolve(diff, imports);
     },
-    [file, sources.contentsOf(file), expanded, props.inlineThreads, deletions.resolve],
+    [file, sources.contentsOf(file), expanded, comments?.inlineThreads, deletions.resolve],
   );
   const getLayoutAnchor = useStableCallback((diff: FileDiffMetadata) => {
     // Selection may already name the next row while the old fold layout is mounted.
@@ -459,8 +469,8 @@ export function Viewer(props: ViewerProps) {
         syncLineComments(
           node,
           file,
-          props.inlineThreads ?? [],
-          props.onOpenComments ? openLineComments : undefined,
+          comments?.inlineThreads ?? [],
+          comments?.onOpen ? openLineComments : undefined,
         ),
       );
       measureFileTiming(file, "search painting", () => paintFileSearch(node, fileSearchQuery));
@@ -741,11 +751,11 @@ export function Viewer(props: ViewerProps) {
     setSelectedFollowUp(followUpKey(item));
     setFollowUpsOpen(false);
     if (item.type === "thread") {
-      if (props.followUpThreadsReady === false) {
+      if (comments?.followUpThreadsReady === false) {
         setError("Discussion is still loading. Try this follow-up again.");
         return;
       }
-      if (props.onOpenFollowUpThread) props.onOpenFollowUpThread(item.id);
+      if (comments?.onOpenFollowUpThread) comments.onOpenFollowUpThread(item.id);
       else setError("Open this thread from the discussion panel.");
       return;
     }
@@ -792,7 +802,7 @@ export function Viewer(props: ViewerProps) {
       initialFollowUp.current ||
       !followUps.ready ||
       !progress.ready ||
-      props.followUpThreadsReady === false ||
+      comments?.followUpThreadsReady === false ||
       !followUpTargets.length
     )
       return;
@@ -806,7 +816,7 @@ export function Viewer(props: ViewerProps) {
       initialFollowUp.current = true;
       openFollowUp(target.item);
     }
-  }, [followUps.ready, followUps.items, progress.ready, props.followUpThreadsReady]);
+  }, [followUps.ready, followUps.items, progress.ready, comments?.followUpThreadsReady]);
 
   /** Capture before changing files; finish interrupted movement before the next slide. */
   function slideToFile(fileIndex: number) {
@@ -1340,15 +1350,15 @@ export function Viewer(props: ViewerProps) {
       syncLineComments(
         container,
         file,
-        props.inlineThreads ?? [],
-        props.onOpenComments ? openLineComments : undefined,
+        comments?.inlineThreads ?? [],
+        comments?.onOpen ? openLineComments : undefined,
       );
-  }, [file, props.inlineThreads, props.onOpenComments]);
+  }, [file, comments?.inlineThreads, comments?.onOpen]);
 
   /** A shared gutter opens a chooser; an unambiguous gutter keeps its direct-open behavior. */
   function openLineComments(selection: CommentSelection) {
     if (selection.threadIds && selection.threadIds.length > 1) setLineThreadPicker(selection);
-    else props.onOpenComments?.(selection);
+    else comments?.onOpen?.(selection);
   }
 
   /** Copy the trimmed source line without line numbers, diff markers, or comment previews. */
@@ -1434,7 +1444,7 @@ export function Viewer(props: ViewerProps) {
   const features: ViewerFeatures = {
     review: Boolean(props.review),
     symbols: Boolean(props.symbolSource),
-    comments: Boolean(props.onOpenComments),
+    comments: Boolean(comments?.onOpen),
     historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
     closable: Boolean(frozen || historical || fileSearchOpen),
   };
@@ -1568,7 +1578,7 @@ export function Viewer(props: ViewerProps) {
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
     const button = gutter?.querySelector<HTMLButtonElement>("[data-biff-comments]");
     if (button) button.click();
-    else props.onOpenComments?.({ line: location, anchor: prepareCommentAnchor(row) });
+    else comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row) });
   }
 
   /** Jump to the previous or next file, staying put at either end. */
@@ -1685,7 +1695,7 @@ export function Viewer(props: ViewerProps) {
                     Follow-up {followUpIndex + 1} of {followUpTargets.length}
                   </span>
                 )}
-                {props.onOpenComments && (
+                {comments?.onOpen && (
                   <button
                     onClick={() => setFileCommentsOpen(true)}
                     title="Unresolved threads: this file / entire review (C)"
@@ -1893,20 +1903,20 @@ export function Viewer(props: ViewerProps) {
             files={files}
             path={file.name}
             threads={commentThreads}
-            saveScopes={props.commentScopes}
+            saveScopes={comments?.scopes}
             publicationScope={alias ? `github-comments:${alias}` : undefined}
             returnFocus={viewport.current}
-            threadContent={props.commentContent}
-            activeThreadId={props.activeCommentId}
-            onRead={props.onReadComment}
+            threadContent={comments?.content}
+            activeThreadId={comments?.activeId}
+            onRead={comments?.onRead}
             onComplete={
-              props.onResolveComment
-                ? (thread) => props.onResolveComment?.(thread, true, true)
+              comments?.onResolve
+                ? (thread) => comments?.onResolve?.(thread, true, true)
                 : undefined
             }
             onGoToCode={jumpToCode}
-            onResolve={props.onResolveComment}
-            onReply={(selection) => props.onOpenComments?.(selection)}
+            onResolve={comments?.onResolve}
+            onReply={(selection) => comments?.onOpen?.(selection)}
             onClose={() => setFileCommentsOpen(false)}
           />
         )}
@@ -1919,7 +1929,7 @@ export function Viewer(props: ViewerProps) {
             onClose={() => setLineThreadPicker(undefined)}
             onSelect={(thread) => {
               setLineThreadPicker(undefined);
-              props.onOpenComments?.({
+              comments?.onOpen?.({
                 line: thread.location,
                 threadId: thread.id,
                 anchor: lineThreadPicker.anchor?.row

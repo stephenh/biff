@@ -213,18 +213,18 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       revision={snapshot.selected.change_id}
       data={snapshot}
       error={error || reads.error}
-      viewer={{
+      comments={{
         inlineThreads: threads,
-        commentThreads: reads.threads.map((entry) => ({
+        threads: reads.threads.map((entry) => ({
           ...entry,
           outdated: !visible.has(entry.id),
         })),
-        commentContent: active?.embedded ? composer : undefined,
-        activeCommentId: active?.embedded ? active.threadId : undefined,
-        onReadComment: reads.markRead,
-        onResolveComment: resolveThread,
-        commentScopes: [`agent-review:${props.id}`],
-        onOpenComments: (selection) => {
+        content: active?.embedded ? composer : undefined,
+        activeId: active?.embedded ? active.threadId : undefined,
+        onRead: reads.markRead,
+        onResolve: resolveThread,
+        scopes: [`agent-review:${props.id}`],
+        onOpen: (selection) => {
           const anchor = review.threads.find((entry) => entry.id === selection.threadId)?.anchor;
           setActive({
             ...selection,
