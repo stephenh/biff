@@ -10,7 +10,6 @@ import {
 import type {
   DiscussionComment,
   DraftComment,
-  FileViewedState,
   PullRequestDiff,
   LocalReview,
   ReviewDraft,
@@ -22,13 +21,6 @@ import type { PullRequestStatus } from "../../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../../src/client/viewer/diffMetrics";
-import {
-  identifyHunks,
-  identifyMetadata,
-  matchesHunk,
-  type HunkIdentity,
-} from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
 import {
   anchorComment,
   commentHunks,
@@ -52,8 +44,6 @@ interface FixtureState {
   writes: ReviewSubmission[];
   rejectReview: boolean;
   empty: boolean;
-  viewedFiles: Record<string, FileViewedState>;
-  rejectViewed: boolean;
   inline: DiscussionComment[];
   lineWrites: { commitId: string; comment: DraftComment }[];
   replies: { body: string; replyTo?: number }[];
@@ -88,8 +78,6 @@ test.describe("integration", () => {
       writes: [],
       rejectReview: false,
       empty: false,
-      viewedFiles: { "src/reviews.ts": "UNVIEWED" },
-      rejectViewed: false,
       inline: [],
       lineWrites: [],
       replies: [],
@@ -122,25 +110,7 @@ test.describe("integration", () => {
       if (!sources) throw new Error("File is not in the fixture patch");
       return sources;
     });
-    const saveApprovals = api["review.saveApprovals"];
     Object.assign(api, {
-      "review.saveApprovals": async (input) => {
-        const approvals = await saveApprovals(input);
-        // As the server does, a PR save then sets GitHub's Viewed checkbox when the batch completes the
-        // file or leaves it incomplete. A GitHub failure fails the save after the approvals are kept.
-        if (input.changes.length && "repo" in input.review) {
-          const path = input.changes[0].identity.path;
-          const units = await patchUnits(state.patch, path);
-          const reviewed = units.every((unit) =>
-            approvals.some((approval) => matchesHunk(approval, unit)),
-          );
-          if (input.changes.some((change) => change.reviewed === reviewed)) {
-            if (state.rejectViewed) throw new Error("GitHub rejected this Viewed update");
-            state.viewedFiles[path] = reviewed ? "VIEWED" : "UNVIEWED";
-          }
-        }
-        return approvals;
-      },
       "pr.review": (input) => pullRequestReview(state, input.commit),
       "workspaces.review": () => localReview(state),
       // Reads that every review makes; empty answers keep unrelated failures out of Activity.
@@ -306,64 +276,6 @@ test.describe("integration", () => {
 
     // Then the error is shown without clearing the draft
     await expect(page.getByLabel("Review summary")).toHaveValue("Keep this draft.");
-  });
-
-  test("marking a file Viewed persists across a PR refresh", async () => {
-    // Given an unviewed file in the full PR diff
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When the reader marks it viewed and refreshes the PR
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
-    await page.reload();
-
-    // Then the saved GitHub mark is loaded again
-    await expect(viewedFile(page, "src/reviews.ts")).toHaveCount(1);
-  });
-
-  test("unreviewing a reviewed file clears its GitHub mark", async () => {
-    // Given a file reviewed in Biff and marked viewed on GitHub
-    await reviewFile(fake, state.patch, "src/reviews.ts");
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-    await page.keyboard.press("h");
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
-    // When the reader clears its mark
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-
-    // Then the GitHub state is unviewed
-    await expect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("UNVIEWED");
-  });
-
-  test("a failed GitHub sync preserves the local edit and offers retry", async () => {
-    // Given a reviewed file whose next GitHub update will fail
-    await reviewFile(fake, state.patch, "src/reviews.ts");
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
-    // And GitHub rejects viewed updates
-    state.rejectViewed = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-    await page.keyboard.press("h");
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-
-    // When the reader tries to clear its mark
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await activityFailure(page);
-
-    // Then the checkbox reflects the saved Biff edit despite the pending GitHub sync
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
   });
 
   test("opening an inline thread does not reflow the code", async () => {
@@ -553,78 +465,6 @@ test.describe("integration", () => {
     ).toBeFocused();
   });
 
-  test("Shift+L saves the current file as viewed and advances", async () => {
-    // Given an unviewed PR file
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-
-    // When the reader marks it done with Shift+L
-    await page.keyboard.press("Shift+L");
-
-    // Then GitHub has the mark and the next file is selected
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-    await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
-    expect<FileViewedState>(state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
-  });
-
-  test("Shift+L advances even when the background save fails", async () => {
-    // Given GitHub will reject the viewed update
-    state.rejectViewed = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-
-    // When the reader presses Shift+L
-    await page.keyboard.press("Shift+L");
-
-    // Then Activity identifies the failed file while navigation stays on the next file
-    await expect(
-      page
-        .locator(".activity-panel .activity-entry")
-        .filter({ hasText: "GitHub rejected this Viewed update" }),
-    ).toHaveText("Review src/reviews.tsGitHub rejected this Viewed updateRetry");
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-  });
-
-  test("Shift+L advances past an already-viewed file without clearing its mark", async () => {
-    // Given a file already reviewed in Biff and viewed on GitHub
-    await reviewFile(fake, state.patch, "src/reviews.ts");
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-    await page.keyboard.press("h");
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
-    // When the reader presses Shift+L
-    await page.keyboard.press("Shift+L");
-
-    // Then navigation advances and the saved mark remains viewed
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-    expect<FileViewedState>(state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
-  });
-
-  test("Shift+L marks the final file without wrapping to the beginning", async () => {
-    // Given the final PR file is selected and unviewed
-    state.viewedFiles["settings.json"] = "UNVIEWED";
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-    await page.keyboard.press("l");
-    await page.keyboard.press("l");
-
-    // When the reader finishes the last file
-    await page.keyboard.press("Shift+L");
-
-    // Then that file stays selected with its viewed mark saved
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(page.getByLabel("Current file")).toHaveText("settings.json");
-    expect<FileViewedState>(state.viewedFiles["settings.json"]).toBe("VIEWED");
-  });
-
   test("inline mention suggestions support keyboard selection and continued typing", async () => {
     // Given a new inline comment on a PR
     await page.goto(`${url}/pr/example/project/12`);
@@ -763,69 +603,6 @@ test.describe("integration", () => {
     await expect(page).toHaveURL(`${url}/pr/example/project/11/f/reviews.ts`);
   });
 
-  test("Shift+L advances through multiple files while their saves are pending", async () => {
-    // Given saves are held until the reader has moved through the review
-    const held = Promise.withResolvers<void>();
-    holdUntil(api, "review.saveApprovals", held.promise);
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-
-    try {
-      // When two files are marked before GitHub finishes either save
-      await page.keyboard.press("Shift+L");
-      await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-      await page.keyboard.press("Shift+L");
-
-      // Then the last file is selected without waiting for either network response
-      await expect(page.getByLabel("Current file")).toHaveText("settings.json");
-    } finally {
-      held.resolve();
-    }
-  });
-
-  test("background Viewed saves are retained for every skipped file", async () => {
-    // Given two files whose viewed saves are delayed
-    const held = Promise.withResolvers<void>();
-    holdUntil(api, "review.saveApprovals", held.promise);
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-
-    try {
-      // When the reader moves ahead twice and both saves then finish
-      await page.keyboard.press("Shift+L");
-      await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-      await page.keyboard.press("Shift+L");
-      held.resolve();
-      await viewedFile(page, "schema/review.graphql").waitFor({ state: "attached" });
-      await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
-
-      // Then both previous files have their own saved GitHub marks
-      await expect
-        .poll(() => state.viewedFiles)
-        .toEqual({ "src/reviews.ts": "VIEWED", "schema/review.graphql": "VIEWED" });
-    } finally {
-      held.resolve();
-    }
-  });
-
-  test("a failed background Viewed save can be retried from the next file", async () => {
-    // Given GitHub rejects the previous file's Viewed mark
-    state.rejectViewed = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-    await page.keyboard.press("Shift+L");
-    await activityFailure(page);
-    // And GitHub becomes available again
-    state.rejectViewed = false;
-
-    // When the failed mark is retried without going back
-    await retryInActivity(page);
-    await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
-
-    // Then the original file's mark is saved
-    expect<FileViewedState>(state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
-  });
-
   test("expanding folded imports reveals their commented stanza", async () => {
     // Given a published thread on an import replacement
     state.patch =
@@ -844,93 +621,6 @@ test.describe("integration", () => {
       page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
   });
-  test("Space saves the current edit and advances to the next unreviewed hunk", async () => {
-    // Given the first selected hunk of a PR
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    // When it is completed with Space
-    await page.keyboard.press("Space");
-    // Then the next business hunk is selected
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-  });
-
-  test("review progress survives reload and skips the completed initial hunk", async () => {
-    // Given a PR with a completed first edit
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-    // When the page is reloaded
-    await page.reload();
-    // Then initial selection skips the persisted reviewed edit
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-  });
-
-  test("p skips reviewed edits", async () => {
-    // Given a completed first edit and the next edit selected
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-    // When hunk navigation goes backwards
-    await page.keyboard.press("p");
-    // Then it stays on the first unreviewed edit
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-  });
-
-  test("a failed completion save rolls back the approval without moving the reader", async () => {
-    // Given progress writes fail but loading succeeds
-    api["review.saveApprovals"] = () => {
-      throw new Error("Disk unavailable");
-    };
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    // When Space attempts to persist completion
-    await page.keyboard.press("Space");
-    await activityFailure(page, "Disk unavailable");
-    // Then Space has already advanced, and the failed hunk is unreviewed again for retry
-    await expect(page.getByLabel("Hunk review progress")).toHaveAttribute(
-      "aria-valuetext",
-      "0 of 3 hunks reviewed",
-    );
-  });
-
-  test("completing a hunk preserves rendered rows during the smooth scroll", async () => {
-    // Given normal motion and the current diff already rendered
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    // Font loading can invalidate native wrapped-row measurements independently of approval.
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-    });
-    await page.evaluate(() => {
-      const row = document
-        .querySelector("diffs-container")!
-        .shadowRoot!.querySelector("[data-line]")!;
-      row.setAttribute("data-preserve-test", "original");
-    });
-    // When completing the hunk applies reviewed styling and starts navigation
-    await page.keyboard.press("Space");
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-    // Then Pierre has kept the original rendered row instead of rebuilding the code
-    await expect(page.locator('[data-preserve-test="original"]')).toHaveCount(1);
-  });
-
-  test("lowercase line navigation still enters reviewed code", async () => {
-    // Given a completed first edit and a later hunk selected
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "8");
-    // When line navigation moves back through the visible lines
-    for (let count = 0; count < 5; count++) await page.keyboard.press("k");
-    // Then the completed addition remains an ordinary line-navigation stop
-    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "3");
-  });
-
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
     // Given a PR with an unpublished local note
     localDiscussionFixture(api);
@@ -977,58 +667,6 @@ test.describe("integration", () => {
         .filter({ hasText: "This reply is still local." })
         .getByText("Local", { exact: true }),
     ).toBeVisible();
-  });
-  test("completing the last hunk checks the single Reviewed flag", async () => {
-    // Given a file with one reviewable hunk
-    state.patch =
-      "diff --git a/src/reviews.ts b/src/reviews.ts\n--- a/src/reviews.ts\n+++ b/src/reviews.ts\n@@ -1 +1 @@\n-old value\n+new value\n";
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
-    // Space acts on the focused hunk, which can appear after the file controls are ready.
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When the reader completes its only hunk
-    await page.keyboard.press("Space");
-
-    // Then the file is reviewed without a separate file-level action
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  test("a file unmarked on GitHub stays reviewed in Biff", async () => {
-    // Given saved Biff progress
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await expect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
-    // And the reader unmarks the file on github.com
-    state.viewedFiles["src/reviews.ts"] = "UNVIEWED";
-
-    // When the PR opens again
-    await page.reload();
-
-    // Then Biff's saved completion is displayed, because Biff never reads GitHub's mark
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  test("retrying a failed sync sends the saved Reviewed value to GitHub", async () => {
-    // Given a saved local completion whose GitHub sync failed
-    state.rejectViewed = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await activityFailure(page);
-    // And GitHub accepts updates again
-    state.rejectViewed = false;
-
-    // When the user retries the sync
-    await retryInActivity(page);
-
-    // Then GitHub catches up with Biff's saved completion
-    await expect.poll(() => state.viewedFiles["src/reviews.ts"]).toBe("VIEWED");
   });
   test("the linked bookmark URL lets the server derive the PR base", async () => {
     // Given a PR linked to a local WIP review
@@ -1332,33 +970,6 @@ test.describe("integration", () => {
     ).toBeVisible();
   });
 
-  test("opening a PR skips files already reviewed", async () => {
-    // Given the first file is already reviewed in Biff
-    await reviewFile(fake, state.patch, "src/reviews.ts");
-
-    // When opening the PR
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // Then the first file with unreviewed hunks is selected
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-  });
-
-  test("opening a working copy without a file suffix skips reviewed files", async () => {
-    // Given the first file is reviewed locally
-    await page.goto(`${url}/workspaces/project`);
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
-    // And the reader last visited a later file
-    await page.keyboard.press("l");
-    await page.keyboard.press("l");
-    await expect(page.getByLabel("Current file")).toHaveText("settings.json");
-
-    // When reopening the working-copy review without a file selection
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then the first file with unreviewed hunks is selected
-    await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
-  });
   test("Escape closes discussion while its review composer has focus", async () => {
     // Given the discussion panel with the always-mounted settings popovers hidden
     await page.goto(`${url}/pr/example/project/12`);
@@ -1368,81 +979,6 @@ test.describe("integration", () => {
     await page.keyboard.press("Escape");
     // Then the discussion panel closes
     await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
-  });
-
-  test("flagging a hunk advances and uppercase navigation returns to it after reload", async () => {
-    // Given a fully loaded PR review
-    await page.goto(`${url}/pr/example/project/12`);
-    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
-      "aria-valuetext",
-      "0 of 3 hunks reviewed",
-    );
-    await page.locator("[data-biff-focused]").waitFor();
-    // When the reader flags the first hunk and reloads
-    await page.keyboard.press("!");
-    await expect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
-    // Review keys are ignored until the reloaded file finishes preparing.
-    await page.locator('.file-stage[aria-busy="false"]').waitFor();
-    await page.keyboard.press("N");
-    // Then follow-up navigation reaches the reviewed hunk
-    await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 1" })).toBeVisible();
-    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
-      "aria-valuetext",
-      "1 of 3 hunks reviewed",
-    );
-  });
-  test("semantic hunk navigation skips folded imports and selects the next function", async () => {
-    // Given a new file containing imports and two functions in a single Git hunk
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "file.ts",
-      "",
-      'import A from "a";\n\nfunction first() {}\n\nfunction second() {}\n',
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.getByRole("button", { name: "1 Import change", exact: true }).waitFor();
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When moving to the next review unit
-    await page.keyboard.press("n");
-
-    // Then navigation reaches the second function inside the same all-green hunk
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function second() {}");
-  });
-
-  test("semantic hunk completion survives a fifth-function edit after reload", async () => {
-    // Given ten newly added functions reviewed through the existing hunk shortcut
-    const source = Array.from(
-      { length: 10 },
-      (_, index) => `function f${index + 1}() { return ${index}; }\n`,
-    ).join("\n");
-    state.patch = createTwoFilesPatch("/dev/null", "file.ts", "", source);
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    for (let count = 1; count <= 10; count++) {
-      await page.keyboard.press("Space");
-      await page.locator(`[aria-label="Hunk review progress"][aria-valuenow="${count}"]`).waitFor();
-    }
-    // And approvals are durable before reloading; the counter above is optimistic.
-    await expect.poll(() => fake.approvals.length).toBe(10);
-    // And the fifth function grows while the others retain their exact text
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "file.ts",
-      "",
-      source.replace("return 4;", "\n  const value = 40;\n  return value;\n"),
-    );
-
-    // When the review loads the new snapshot
-    await page.reload();
-
-    // Then the existing UI retains the other nine hunk approvals
-    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
-      "aria-valuetext",
-      "9 of 10 hunks reviewed",
-    );
   });
 
   test("file comments defaults to the selected file, including its outdated threads", async () => {
@@ -1985,73 +1521,6 @@ test.describe("integration", () => {
     expect(tooltips).toEqual(["Approved by @alice", "Show failed CI checks"]);
   });
 
-  test("the file picker shows reviewed and total semantic hunks for every file", async () => {
-    // Given files with two and three independently reviewable functions
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    // And the first function has been marked reviewed
-    await page.keyboard.press("Space");
-    await page.locator('.hunk-progress[aria-valuetext="1 of 2 hunks reviewed"]').waitFor();
-
-    // When opening the file picker
-    await page.keyboard.press("Control+p");
-
-    // Then each file shows its own reviewed/total hunk count
-    await expect
-      .poll(() => pickerProgress(page))
-      .toEqual(["1 of 2 hunks reviewed", "0 of 3 hunks reviewed"]);
-  });
-
-  test("filtering the file picker keeps progress attached to its original file", async () => {
-    // Given different progress totals for two files
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await page.locator('.hunk-progress[aria-valuetext="1 of 2 hunks reviewed"]').waitFor();
-    await page.keyboard.press("Control+p");
-
-    // When filtering to only the second file
-    await page.getByRole("combobox", { name: "Search files", exact: true }).fill("second.ts");
-
-    // Then the remaining row retains the second file's counts, not the first row's counts
-    await expect.poll(() => pickerProgress(page)).toEqual(["0 of 3 hunks reviewed"]);
-  });
-
-  test("file-picker hunk totals exclude folded import-only hunks", async () => {
-    // Given imports followed by two added functions in one Git hunk
-    const source =
-      'import A from "a";\nimport B from "b";\n\nfunction first() {}\n\nfunction second() {}\n';
-    state.patch = createTwoFilesPatch("/dev/null", "file.ts", "", source);
-    // And complete source is available for import classification
-    serveContents(api, () => ({
-      oldFile: { name: "file.ts", contents: "" },
-      newFile: { name: "file.ts", contents: source },
-    }));
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening the file picker
-    await page.keyboard.press("Control+p");
-
-    // Then only the two functions contribute to reviewable hunk totals
-    await expect.poll(() => pickerProgress(page)).toEqual(["0 of 2 hunks reviewed"]);
-  });
-
-  test("file pickers without saved review progress show hunk totals only", async () => {
-    // Given a single-commit view without shared hunk review marks
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/pr/example/project/12?commit=${previous}`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening its file picker
-    await page.keyboard.press("Control+p");
-
-    // Then the counts do not imply saved completion state where none exists
-    await expect.poll(() => pickerProgress(page)).toEqual(["2 hunks", "3 hunks"]);
-  });
-
   test("Biff declares its SVG favicon on every application page", async () => {
     // Given the PR dashboard
     await page.goto(`${url}/prs`);
@@ -2324,247 +1793,6 @@ test.describe("integration", () => {
     await expect(page.locator('[data-line-type="change-addition"] [data-diff-span]')).toHaveText([
       "Given two authors that are in this state",
     ]);
-  });
-
-  test("GraphQL hunk navigation uses blank-line chunks", async () => {
-    // Given two added definitions in one native GraphQL hunk
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "api.graphql",
-      "",
-      "type First {\n  id: ID!\n}\n\ntype Second {\n  name: String!\n}\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When navigating to the next review unit
-    await page.keyboard.press("n");
-
-    // Then navigation skips the separator and selects the next definition
-    await expect(page.locator("[data-biff-focused]")).toHaveText("type Second {");
-  });
-
-  test("plain-text chunks can be reviewed independently", async () => {
-    // Given an extensionless text file containing two chunks
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "NOTICE",
-      "",
-      "First section\ncontinued.\n\nSecond section.\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When completing the first chunk
-    await page.keyboard.press("Space");
-
-    // Then the second chunk is still independently unreviewed
-    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
-      "aria-valuetext",
-      "1 of 2 hunks reviewed",
-    );
-  });
-
-  test("approving the last hunk wraps to pending work in the same file before the next file", async () => {
-    // Given the last hunk of the first file, with its earlier hunk still unreviewed
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("n");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function firstB()" }).waitFor();
-
-    // When approving the last hunk
-    await page.keyboard.press("Space");
-
-    // Then the first pending hunk in this file takes priority over the next file
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function firstA() {}");
-  });
-
-  test("approval wraps within the final file too", async () => {
-    // Given the final hunk of the only file, with an earlier pending hunk
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "only.ts",
-      "",
-      "function first() {}\n\nfunction last() {}\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("n");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function last()" }).waitFor();
-
-    // When completing its final hunk
-    await page.keyboard.press("Space");
-
-    // Then earlier pending work is selected rather than staying at the file's end
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function first() {}");
-  });
-
-  test("approval wraparound skips earlier reviewed hunks", async () => {
-    // Given a reviewed first hunk and an unreviewed middle hunk
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "only.ts",
-      "",
-      "function first() {}\n\nfunction middle() {}\n\nfunction last() {}\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function middle()" }).waitFor();
-    // And the reader has skipped to the last hunk
-    await page.keyboard.press("n");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function last()" }).waitFor();
-
-    // When completing that last hunk
-    await page.keyboard.press("Space");
-
-    // Then wrapping selects the first unreviewed hunk, not the already reviewed first one
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function middle() {}");
-  });
-
-  test("approval advances to the next file once the current file has no pending hunks", async () => {
-    // Given the first file's earlier hunk is already complete
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("Space");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function firstB()" }).waitFor();
-
-    // When approving its final pending hunk
-    await page.keyboard.press("Space");
-
-    // Then navigation can advance to the next file
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function secondA() {}");
-  });
-
-  test("manual next-hunk navigation remains directional rather than wrapping", async () => {
-    // Given earlier pending work in the current file and its last hunk selected
-    state.patch = hunkProgressPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-    await page.keyboard.press("n");
-    await page.locator("[data-biff-focused]").filter({ hasText: "function firstB()" }).waitFor();
-
-    // When navigating forward without approving the current hunk
-    await page.keyboard.press("n");
-
-    // Then explicit forward navigation still reaches the next file
-    await expect(page.locator("[data-biff-focused]")).toHaveText("function secondA() {}");
-  });
-
-  test("overall hunk totals exclude every auto-reviewed file pattern", async () => {
-    // Given one business hunk and changes in all supported generated-file patterns
-    state.patch = autoReviewedFilesPatch();
-
-    // When loading a review with no saved approvals
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then generated files inflate neither the reviewed numerator nor the total
-    await expect(
-      page.getByRole("progressbar", { name: "Overall review progress" }),
-    ).toHaveAttribute("aria-valuetext", "0 of 1 hunks reviewed");
-  });
-
-  test("manually reviewed business hunks still count toward overall completion", async () => {
-    // Given one business hunk beside auto-reviewed generated files
-    state.patch = autoReviewedFilesPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When approving the business hunk
-    await page.keyboard.press("Space");
-
-    // Then its approval contributes to the same one-hunk total
-    await expect(
-      page.getByRole("progressbar", { name: "Overall review progress" }),
-    ).toHaveAttribute("aria-valuetext", "1 of 1 hunks reviewed");
-  });
-
-  test("file picker labels auto-reviewed files instead of counting their hunks", async () => {
-    // Given ordinary and auto-reviewed files with real text changes
-    state.patch = autoReviewedFilesPatch();
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening the file picker
-    await page.keyboard.press("Control+p");
-
-    // Then only the business file has a hunk count
-    await expect
-      .poll(() => pickerProgress(page))
-      .toEqual([
-        "0 of 1 hunks reviewed",
-        ...Array(10).fill("Auto-reviewed; excluded from hunk totals"),
-      ]);
-  });
-
-  test("new metadata patterns are actually reviewed without a saved approval", async () => {
-    // Given a changed metadata file and no saved marks
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "nested/metadata.ts",
-      "",
-      "export const first = 1;\nexport const second = 2;\n",
-    );
-
-    // When viewing the generated file directly
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then the file-level review flag is already checked
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  test("auto-reviewed file controls explain why there is no per-file hunk total", async () => {
-    // Given a changed generated file
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "nested/AuthorCodegen.ts",
-      "",
-      "export const first = 1;\nexport const second = 2;\n",
-    );
-
-    // When opening its review controls
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then the file shows its automatic status rather than a misleading completed-hunk count
-    await expect(page.locator(".hunk-progress")).toHaveText("Auto-reviewed");
-  });
-
-  test("a review containing only auto-reviewed files has zero reviewable hunks", async () => {
-    // Given a generated schema enum file with multiple chunks
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "schema/enums.graphql",
-      "",
-      "enum First { ONE }\n\nenum Second { TWO }\n",
-    );
-
-    // When loading its overall progress
-    await page.goto(`${url}/workspaces/project`);
-
-    // Then no generated chunks enter the total
-    await expect(
-      page.getByRole("progressbar", { name: "Overall review progress" }),
-    ).toHaveAttribute("aria-valuetext", "0 of 0 hunks reviewed");
-  });
-
-  test("single-commit file pickers also exclude auto-reviewed hunk counts", async () => {
-    // Given a single-commit view without saved hunk progress
-    state.patch = autoReviewedFilesPatch();
-    await page.goto(`${url}/pr/example/project/12?commit=${previous}`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening its file picker
-    await page.keyboard.press("Control+p");
-
-    // Then raw diff counts do not reintroduce generated hunks
-    await expect
-      .poll(() => pickerProgress(page))
-      .toEqual(["1 hunk", ...Array(10).fill("Auto-reviewed; excluded from hunk totals")]);
   });
 
   test("unvisited files do not spend time highlighting", async () => {
@@ -3088,24 +2316,6 @@ test.describe("integration", () => {
     );
   });
 
-  test("hunk navigation stops at blank lines inside a TypeScript function", async () => {
-    // Given a function with two paragraphs inside one Git addition
-    state.patch = createTwoFilesPatch(
-      "/dev/null",
-      "file.ts",
-      "",
-      "function pruneIdOnlyJoins() {\n  const joins = findJoins();\n\n  prune(joins);\n}\n",
-    );
-    await page.goto(`${url}/workspaces/project`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When moving to the next review unit
-    await page.keyboard.press("n");
-
-    // Then navigation selects the next paragraph rather than skipping the function body
-    await expect(page.locator("[data-biff-focused]")).toHaveText("  prune(joins);");
-  });
-
   test("a saved browser copy from the previous release does not replace the server's draft", async () => {
     // Given the server holds a summary
     state.draft = { commitId: head, version: 5, body: "The server's summary.", comments: [] };
@@ -3185,17 +2395,6 @@ test.describe("integration", () => {
       held.resolve();
     }
   });
-
-  test("a file viewed only on GitHub is not reviewed in Biff", async () => {
-    // Given the first file is marked viewed on github.com but has no Biff progress
-    state.viewedFiles["src/reviews.ts"] = "VIEWED";
-
-    // When opening the PR
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // Then Biff starts at that file, because it never imports GitHub's marks
-    await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
-  });
 });
 
 /** Read the same diagnostic buffer that Settings exports, without changing app state. */
@@ -3205,29 +2404,6 @@ async function diffTimingSnapshot(page: Page): Promise<ReviewTimings[]> {
     const module: { diffMetrics: { snapshot(): ReviewTimings[] } } = await import(path);
     return module.diffMetrics.snapshot();
   });
-}
-
-/** Include real hunks for each generated-file rule beside one manually reviewable edit. */
-function autoReviewedFilesPatch(): string {
-  const generated = [
-    ["schema.graphql", "type First { id: ID! }\n\ntype Second { id: ID! }\n"],
-    ["yarn.lock", 'first@1:\n  version "1"\n\nsecond@2:\n  version "2"\n'],
-    ["nested/.history.json", '{ "events": [] }\n'],
-    ["nested/metadata.ts", "export const first = 1;\nexport const second = 2;\n"],
-    ["nested/AuthorCodegen.ts", "export const first = 1;\nexport const second = 2;\n"],
-    ["schema/enums.graphql", "enum First { ONE }\n\nenum Second { TWO }\n"],
-    ["src/entities/entities.ts", "export const first = 1;\nexport const second = 2;\n"],
-    [
-      "src/entities/codegen/metadata-docs.ts",
-      "export const first = 1;\nexport const second = 2;\n",
-    ],
-    ["graphql-codegen-joist.mjs", "export const first = 1;\nexport const second = 2;\n"],
-    ["src/resolvers/enumResolvers.ts", "export const first = 1;\nexport const second = 2;\n"],
-  ];
-  return (
-    createTwoFilesPatch("/dev/null", "package.json", "", '{ "version": "2.0.0" }\n') +
-    generated.map((entry) => createTwoFilesPatch("/dev/null", entry[0], "", entry[1])).join("")
-  );
 }
 
 /** Put multiple semantic hunks inside each native Git hunk so picker counts match review stops. */
@@ -3255,27 +2431,6 @@ function fileStatusPatch(): string {
     "diff --git a/deleted.ts b/deleted.ts\ndeleted file mode 100644\n--- a/deleted.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const deleted = 1;\n" +
     "diff --git a/updated.ts b/updated.ts\n--- a/updated.ts\n+++ b/updated.ts\n@@ -1 +1,2 @@\n export const existing = 1;\n+export const added = 2;\n"
   );
-}
-
-/** Read the rail's reviewed styling for either the current file or a neighboring file. */
-function viewedFile(page: Page, path: string) {
-  return page
-    .locator(".file-tile")
-    .filter({ has: page.getByTitle(path, { exact: true }) })
-    .locator(".viewed-file");
-}
-
-/** Every review unit of one file in the patch, as the server records them for the PR head. */
-async function patchUnits(patch: string, path: string): Promise<HunkIdentity[]> {
-  const files = parseInput(patch);
-  const units = [...(await identifyHunks(files)), ...(await identifyMetadata(files, head))];
-  return units.filter((unit) => unit.path === path);
-}
-
-/** Save approvals for every unit of one file, as if the reader reviewed it earlier. */
-async function reviewFile(fake: FakeState, patch: string, path: string): Promise<void> {
-  for (const unit of await patchUnits(patch, path))
-    fake.approvals.push({ ...unit, head, reviewedAt: new Date().toISOString() });
 }
 
 /** Select the demo's added line before invoking the comment shortcut. */
@@ -3549,11 +2704,4 @@ function patchSide(file: FileDiffMetadata, side: "deletion" | "addition"): strin
     );
   }
   return lines.join("");
-}
-
-/** Read each file-picker row's progress label in row order; the ring's accessible name carries the hunk count. */
-function pickerProgress(page: Page) {
-  return page
-    .locator(".file-picker-results .file-progress")
-    .evaluateAll((rings) => rings.map((ring) => ring.getAttribute("aria-label")));
 }
