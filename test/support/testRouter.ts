@@ -1,6 +1,8 @@
 import { initTRPC } from "@trpc/server";
 import type { Conversation, DiscussionComment } from "../../src/shared/types";
 import type { Services } from "../../src/server/daemon/services";
+import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
+import type { ReviewSession } from "../../src/shared/reviewSession";
 import { deleteWorkspace, upsertWorkspace } from "../../src/server/workspaces/workspaceStore";
 import {
   commitAt,
@@ -163,6 +165,29 @@ export const testRouter = t.router({
       }),
   }),
 
+  /** Agent review sessions, which let an agent reply to the reader's threads in a working copy. */
+  agentSessions: t.router({
+    /**
+     * Start a session on a working copy's unbookmarked review, as `biff review start` does.
+     *
+     * `agentReview.start` first registers the path with real jj or Git, and a fake working copy has
+     * no real repository. So this starts the session the same way for a registered working copy.
+     */
+    create: t.procedure
+      .input((input: unknown) => input as { workingCopy: string })
+      .mutation(async (options): Promise<ReviewSession> => {
+        const services = options.ctx.server.services;
+        const snapshot = await services.workspaces.bookmarkReview(options.input.workingCopy, "");
+        const review = await prepareLocalReview(
+          services.storage,
+          snapshot,
+          services.github,
+          services.workspaces,
+        );
+        return services.agentSessions.start(review, "");
+      }),
+  }),
+
   /** PRs on GitHub. */
   pullRequests: t.router({
     /**
@@ -264,6 +289,15 @@ export const testRouter = t.router({
           ? conversation.comments
           : conversation.inline
         ).push(comment);
+        // On GitHub, a new line comment starts a review thread, and the viewer may resolve it.
+        if (input.path !== undefined && input.inReplyTo === undefined)
+          github.pr(input.alias).threads.push({
+            id: `PRRT_${id}`,
+            isResolved: false,
+            viewerCanResolve: true,
+            viewerCanUnresolve: true,
+            comments: { nodes: [{ databaseId: id }] },
+          });
         // GitHub moves the PR's `updatedAt`, which tells the inbox to read the conversation again.
         github.pr(input.alias).summary.updatedAt = comment.created_at!;
         return comment;
