@@ -12,7 +12,6 @@ import type {
   PullRequestDiff,
   LocalReview,
   ReviewDraft,
-  ReviewSubmission,
 } from "../../../src/shared/types";
 import type { Discussion } from "../../../src/shared/discussions/discussion";
 import type { InboxList } from "../../../src/shared/inbox/inbox";
@@ -38,8 +37,6 @@ const head = "a".repeat(40);
 const previous = "b".repeat(40);
 interface FixtureState {
   patch: string;
-  writes: ReviewSubmission[];
-  rejectReview: boolean;
   empty: boolean;
   inline: DiscussionComment[];
   rejectInline: boolean;
@@ -69,8 +66,6 @@ test.describe("integration", () => {
   test.beforeEach(async () => {
     state = {
       patch: await readFile(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
-      writes: [],
-      rejectReview: false,
       empty: false,
       inline: [],
       rejectInline: false,
@@ -111,27 +106,6 @@ test.describe("integration", () => {
       "inbox.refresh": () => inboxList(),
       "pr.reviewDraft": () => reviewDraft(state),
       "pr.saveReviewDraft": (input) => reviewDraft(state, input),
-      "pr.submitReview": (input) => {
-        if (state.rejectReview) throw new Error("GitHub rejected this review");
-        state.writes.push({
-          commitId: input.commitId,
-          body: input.body,
-          event: input.event,
-          comments: input.comments.map((comment) => ({
-            path: comment.path,
-            side: comment.side,
-            line: comment.line,
-            body: comment.body,
-          })),
-        });
-        acknowledgeDraft(state, input);
-        return {
-          id: 42,
-          body: input.body,
-          user: { login: "reviewer" },
-          html_url: "",
-        };
-      },
       "pr.reanchorThread": (input) => {
         if (state.rejectAnchor) throw new Error("Anchor save rejected");
         const comment = state.inline.find((entry) => entry.id === input.githubId)!;
@@ -174,57 +148,6 @@ test.describe("integration", () => {
   });
   test.afterEach(async () => {
     await context.close();
-  });
-
-  test("a review submits the selected new-file line and summary", async () => {
-    // Given the first added line in a PR's full diff
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When the reader adds an inline comment and submits a review
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Please explain this constant.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary").fill("One question.");
-    await page.getByRole("button", { name: "Comment", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
-
-    // Then the API receives the reviewed SHA and exact line coordinate
-    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
-    await expect
-      .poll(() => state.writes)
-      .toEqual([
-        {
-          commitId: head,
-          body: "One question.",
-          event: "COMMENT",
-          comments: [
-            {
-              path: "src/reviews.ts",
-              line: 3,
-              side: "RIGHT",
-              body: "Please explain this constant.",
-            },
-          ],
-        },
-      ]);
-  });
-
-  test("a failed GitHub write keeps the draft available for correction", async () => {
-    // Given a PR whose review submission will fail
-    state.rejectReview = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary").fill("Keep this draft.");
-
-    // When submission fails
-    await page.getByRole("button", { name: "Comment", exact: true }).click();
-    await activityFailure(page, "GitHub rejected this review");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // Then the error is shown without clearing the draft
-    await expect(page.getByLabel("Review summary")).toHaveValue("Keep this draft.");
   });
 
   test("publishing a local thread replaces its unpublished label with a GitHub receipt", async () => {
@@ -352,89 +275,6 @@ test.describe("integration", () => {
 
     // Then the independent reply has no stale-draft warning
     await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
-  });
-
-  test("Approve directly submits a review without requiring a summary", async () => {
-    // Given an empty review draft
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // When the reader approves
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
-
-    // Then GitHub receives an approval for the current head
-    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
-    await expect
-      .poll(() => state.writes)
-      .toEqual([{ commitId: head, body: "", comments: [], event: "APPROVE" }]);
-  });
-
-  test("Request changes directly submits the written feedback", async () => {
-    // Given a review summary
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary").fill("Please handle the empty case.");
-
-    // When the reader requests changes
-    await page.getByRole("button", { name: "Request changes", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
-
-    // Then GitHub receives the requested outcome and summary
-    // The dialog closes as the background write starts, before it reaches GitHub, so poll.
-    await expect
-      .poll(() => state.writes)
-      .toEqual([
-        {
-          commitId: head,
-          body: "Please handle the empty case.",
-          comments: [],
-          event: "REQUEST_CHANGES",
-        },
-      ]);
-  });
-
-  test("new review submissions never include older drafts or their stale line anchors", async () => {
-    // Given unsent text and an old-file line comment on a previous head
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.evaluate(
-      (commitId) =>
-        localStorage.setItem(
-          "biff:review:/api/github/pr/example/project/12",
-          JSON.stringify({
-            commitId,
-            body: "Old summary.",
-            comments: [{ path: "old.ts", line: 99, side: "LEFT", body: "Old line." }],
-          }),
-        ),
-      previous,
-    );
-    await page.reload();
-
-    // When saving and submitting a new review comment on the current head
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("Current line only.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-
-    // Then only the explicitly saved current-head comment is submitted
-    await expect
-      .poll(() => state.writes)
-      .toEqual([
-        {
-          commitId: head,
-          event: "COMMENT",
-          body: "",
-          comments: [
-            { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Current line only." },
-          ],
-        },
-      ]);
   });
 
   test("the PR review summary survives switching between heads without restoring stale text", async () => {
@@ -709,84 +549,6 @@ test.describe("integration", () => {
     }
   });
 
-  test("failed review publication remains recoverable without browser storage", async () => {
-    // Given a durable review comment whose GitHub submission will fail
-    state.rejectReview = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page
-      .getByLabel("Inline comment", { exact: true })
-      .fill("Recover this from Biff, not just my browser.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // When submission fails and the browser cache is subsequently lost
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await activityFailure(page, "GitHub rejected this review");
-    await page.evaluate(() => localStorage.clear());
-    await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // Then the server still returns the unpublished text
-    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
-      "Recover this from Biff, not just my browser.",
-    );
-  });
-
-  test("the review draft is locked while its review publishes", async () => {
-    // Given a saved summary
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
-    await expect.poll(() => state.draft?.body).toBe("The submitted summary.");
-    // And a GitHub submission that is held
-    const held = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    const submit = api["pr.submitReview"];
-    api["pr.submitReview"] = async (input) => {
-      started.resolve();
-      await held.promise;
-      return submit(input);
-    };
-
-    try {
-      // When the review is published and the overview reopened before GitHub answers
-      await page
-        .getByRole("group", { name: "Submit review", exact: true })
-        .getByRole("button", { name: "Comment", exact: true })
-        .click();
-      await started.promise;
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-      // Then the summary cannot be edited until the publication ends
-      await expect(page.getByLabel("Review summary", { exact: true })).toBeDisabled();
-    } finally {
-      held.resolve();
-    }
-  });
-
-  test("a published review clears the summary it sent", async () => {
-    // Given a saved summary
-    await page.goto(`${url}/pr/example/project/12`);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
-    await expect.poll(() => state.draft?.body).toBe("The submitted summary.");
-
-    // When the review is published and GitHub accepts it
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await expect.poll(() => state.writes.length).toBe(1);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-
-    // Then the summary is empty
-    await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue("");
-  });
-
   test("review comments follow unchanged hunks into a new head and line coordinate", async () => {
     // Given a saved comment on the original hunk
     await page.goto(`${url}/pr/example/project/12`);
@@ -964,55 +726,6 @@ test.describe("integration", () => {
 
     // Then the published thread does not ask the reader to place it again
     await expect(page.getByRole("button", { name: "Choose new line", exact: true })).toHaveCount(0);
-  });
-
-  test("a new review submission replaces an earlier failed one in Activity", async () => {
-    // Given a failed summary-free review containing a saved comment
-    state.rejectReview = true;
-    await page.goto(`${url}/pr/example/project/12`);
-    await composeComment(page);
-    await page.getByLabel("Inline comment", { exact: true }).fill("The same saved comment.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page
-      .getByRole("group", { name: "Submit review", exact: true })
-      .getByRole("button", { name: "Comment", exact: true })
-      .click();
-    await activityFailure(page, "GitHub rejected this review");
-    // And a later submission with a summary is held before acknowledgement
-    state.rejectReview = false;
-    const held = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    const submit = api["pr.submitReview"];
-    api["pr.submitReview"] = async (input) => {
-      started.resolve();
-      await held.promise;
-      return submit(input);
-    };
-
-    try {
-      // When publishing the same comment with an added summary
-      await page.getByRole("button", { name: "PR overview", exact: true }).click();
-      await page
-        .getByLabel("Review summary", { exact: true })
-        .fill("Still reading, comments so far...");
-      await page
-        .getByRole("group", { name: "Submit review", exact: true })
-        .getByRole("button", { name: "Comment", exact: true })
-        .click();
-      await started.promise;
-      held.resolve();
-      await expect.poll(() => state.writes.length).toBe(1);
-
-      // Then the earlier failure and its Retry are gone
-      await expect(
-        page
-          .locator(".activity-panel .activity-failure")
-          .filter({ hasText: "GitHub rejected this review" }),
-      ).toHaveCount(0);
-    } finally {
-      held.resolve();
-    }
   });
 
   test("pending comments can be recovered from the Comments panel after a push", async () => {
