@@ -1,78 +1,37 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewedHunk } from "../../../src/shared/progress/hunkProgress";
-import { matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
-import { localReviewFixture, fakeApi } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
 import { activity } from "../fixtures/activity";
+import { failRequests, holdRequests, type ProcedureInput } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Progress saves", () => {
-  let records: ReviewedHunk[];
-  let hold: Promise<void> | undefined;
-  let fail: boolean;
-  let patch: string;
-  let browser: Browser;
-  let page: Page;
-  const head = "a".repeat(40);
-
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+  test("Space advances to the next file while its approval is held", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
     });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    records = [];
-    hold = undefined;
-    fail = false;
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = { commit_id: head, change_id: "qwerty", description: "Progress fixture" };
-    patch = ["first.ts", "second.ts"]
-      .map(
-        (path) =>
-          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`,
-      )
-      .join("");
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-      "review.approvals": () => records,
-      "review.saveApprovals": async (input) => {
-        if (input.changes.some((change) => change.identity.path === "first.ts")) await hold;
-        if (fail) throw new Error("Progress unavailable");
-        for (const change of input.changes) {
-          records = records.filter((record) => !matchesHunk(record, change.identity));
-          if (change.reviewed) records.push({ ...change.identity, head, reviewedAt: "now" });
-        }
-        return records;
-      },
-    });
-    await page.goto("/workspaces/fixture");
-    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    await page.locator("[data-biff-focused]").waitFor();
-  });
-
-  test("Space advances to the next file while its approval is held", async () => {
-    // Given a save held by the server
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+    // And saves of the first file are held
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
 
     // When the reader completes the first file's only hunk
     await page.keyboard.press("Space");
 
     // Then navigation has already advanced before the save finishes
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
-    latch.resolve();
+    await held.release();
   });
 
-  test("file completion is checked before the save finishes", async () => {
-    // Given a held file approval
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+  test("file completion is checked before the save finishes", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And saves of the first file are held
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
 
     // When marking the file reviewed
     await page.getByLabel("File reviewed", { exact: true }).click();
@@ -82,42 +41,61 @@ test.describe("Progress saves", () => {
       "aria-pressed",
       "true",
     );
-    latch.resolve();
+    await held.release();
   });
 
-  test("a rapid reversal saves after the held approval", async () => {
-    // Given the initial file approval is held
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+  test("a rapid reversal saves after the held approval", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And the first file's approval is held
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
     await page.getByLabel("File reviewed", { exact: true }).click();
 
     // When it is cleared before that request completes
     await page.getByLabel("File reviewed", { exact: true }).click();
-    latch.resolve();
+    await held.release();
     await expect(activity(page, "Activity: Saved")).toBeVisible();
 
-    // Then the final durable state has no approvals
-    expect(records).toEqual([]);
+    // Then the server holds no approvals
+    expect(await approvedHunks(biff)).toEqual([]);
   });
 
-  test("another file can save while the first file is held", async () => {
-    // Given a held save on the first file
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+  test("another file can save while the first file is held", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And a held save on the first file
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
     await page.keyboard.press("Space");
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
 
     // When the next file is completed
     await page.keyboard.press("Space");
 
-    // Then its approval is durable independently of the first file
-    await expect.poll(() => records.map((record) => record.path)).toEqual(["second.ts"]);
-    latch.resolve();
+    // Then the server saved its approval independently of the first file
+    await expect.poll(() => approvedHunks(biff)).toEqual(["second.ts:1"]);
+    await held.release();
   });
 
-  test("failure rolls back the progress toggle and Retry replays the approval", async () => {
-    // Given a rejected save
-    fail = true;
+  test("failure rolls back the progress toggle and Retry replays the approval", async ({
+    page,
+    biff,
+  }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And saving progress fails
+    const failing = await failRequests(page, "review.saveApprovals", "Progress unavailable");
+    await openReview(page);
     await page.getByLabel("File reviewed", { exact: true }).click();
     await activity(page, "Activity: 1 operation needs attention").click();
     await expect(page.getByText("Progress unavailable", { exact: false })).toBeVisible();
@@ -126,58 +104,82 @@ test.describe("Progress saves", () => {
       "false",
     );
     // And the server recovers
-    fail = false;
+    await failing.stop();
 
     // When the reader retries the saved intent
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
-    // Then the original hunk approval is durably saved
-    await expect.poll(() => records.map((record) => record.path)).toEqual(["first.ts"]);
+    // Then the server saved the original hunk approval
+    await expect.poll(() => approvedHunks(biff)).toEqual(["first.ts:1"]);
   });
 
-  test("pending progress and Retry survive leaving the review", async () => {
-    // Given a held save followed by SPA navigation away from the viewer
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+  test("pending progress and Retry survive leaving the review", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    // And a held save followed by SPA navigation away from the viewer
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
     await page.getByLabel("File reviewed", { exact: true }).click();
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // And the save fails after the viewer unmounts
-    fail = true;
-    latch.resolve();
+    await held.fail("Progress unavailable");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
-    fail = false;
 
     // When Retry is used from global feedback
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
-    // Then it still saves the original review's approval
-    await expect.poll(() => records.map((record) => record.path)).toEqual(["first.ts"]);
+    // Then the server saved the original review's approval
+    await expect.poll(() => approvedHunks(biff)).toEqual(["first.ts:1"]);
   });
-  test("a hunk approval follows an overlapping file clear without restoring other hunks", async () => {
-    // Given a two-hunk file whose approvals are durable
-    patch =
-      "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-before\n+after\n";
-    await page.reload();
+
+  test("a hunk approval follows an overlapping file clear without restoring other hunks", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file with two changed hunks, at lines 1 and 20
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "first.ts": {
+          before: text(30, { 1: "old", 20: "before" }),
+          after: text(30, { 1: "new", 20: "after" }),
+        },
+      },
+    });
+    await openReview(page);
+    // And both of its hunks are approved
     await page.getByLabel("File reviewed", { exact: true }).click();
-    await expect.poll(() => records.length).toBe(2);
-    // And a whole-file clear held by the server
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+    await expect.poll(() => approvedHunks(biff)).toEqual(["first.ts:1", "first.ts:20"]);
+    // And a whole-file clear is held
+    const held = await holdRequests(page, "review.saveApprovals");
     await page.getByLabel("File reviewed", { exact: true }).click();
 
     // When just the first hunk is marked reviewed while the clear is pending
     await page.getByRole("main", { name: "Diff reading surface", exact: true }).focus();
     await page.keyboard.press("Space");
-    latch.resolve();
+    await held.release();
     await expect(activity(page, "Activity: Saved")).toBeVisible();
 
     // Then only the first hunk remains approved
-    expect(records.map((record) => record.oldLine)).toEqual([1]);
+    expect(await approvedHunks(biff)).toEqual(["first.ts:1"]);
   });
-  test("file navigation shortcuts work while the progress toggle retains focus", async () => {
-    // Given keyboard focus remains on the optimistic progress toggle
+
+  test("file navigation shortcuts work while the progress toggle retains focus", async ({
+    page,
+    biff,
+  }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    await openReview(page);
+    // And keyboard focus remains on the optimistic progress toggle
     await page.getByLabel("File reviewed", { exact: true }).click();
 
     // When the reader uses the next-file shortcut (ArrowRight moves forward in jump history instead)
@@ -187,8 +189,14 @@ test.describe("Progress saves", () => {
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
   });
 
-  test("shifted file completion works from the progress toggle", async () => {
-    // Given an unreviewed file with its progress toggle focused
+  test("shifted file completion works from the progress toggle", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    await openReview(page);
+    // And an unreviewed file with its progress toggle focused
     await page.getByLabel("File reviewed", { exact: true }).focus();
 
     // When the reader marks the file and advances with Shift+L
@@ -198,8 +206,17 @@ test.describe("Progress saves", () => {
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
   });
 
-  test("Space on the progress toggle preserves native button activation", async () => {
-    // Given keyboard focus on the file progress toggle
+  test("Space on the progress toggle preserves native button activation", async ({
+    page,
+    biff,
+  }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    await openReview(page);
+    // And keyboard focus on the file progress toggle
     await page.getByLabel("File reviewed", { exact: true }).focus();
 
     // When Space activates the button
@@ -213,8 +230,14 @@ test.describe("Progress saves", () => {
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "first.ts");
   });
 
-  test("navigation letters remain text in an editing control", async () => {
-    // Given a text input inside the reading surface, including a shadow boundary
+  test("navigation letters remain text in an editing control", async ({ page, biff }) => {
+    // Given a working copy that changes two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    await openReview(page);
+    // And a text input inside the reading surface, including a shadow boundary
     await page
       .getByRole("main", { name: "Diff reading surface", exact: true })
       .evaluate((surface) => {
@@ -234,30 +257,33 @@ test.describe("Progress saves", () => {
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "first.ts");
   });
 
-  test("Shift+Space saves exact matches only within the current file", async () => {
-    // Given repeated edits, a trailing-whitespace variant, and the same edit in another file
-    patch = repeatedPatch();
-    await page.reload();
-    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    await page.locator("[data-biff-focused]").waitFor();
+  test("Shift+Space saves exact matches only within the current file", async ({ page, biff }) => {
+    // Given the same edit twice in one file, a trailing-whitespace variant, and the same edit in another file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": repeatedEdits(), "second.ts": oneLineChange() },
+    });
+    await openReview(page);
 
     // When approving all matches of the first logical hunk
     await page.keyboard.press("Shift+Space");
 
-    // Then only the two exact matches in this file are saved
-    await expect
-      .poll(() => records.map((record) => `${record.path}:${record.oldLine}`))
-      .toEqual(["first.ts:2", "first.ts:20"]);
+    // Then the server saved only the two exact matches in this file
+    await expect.poll(() => approvedHunks(biff)).toEqual(["first.ts:2", "first.ts:20"]);
   });
 
-  test("Shift+Space advances past matching hunks while the batch is held", async () => {
-    // Given a repeated edit whose save is held
-    patch = repeatedPatch();
-    await page.reload();
-    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    await page.locator("[data-biff-focused]").waitFor();
-    const latch = Promise.withResolvers<void>();
-    hold = latch.promise;
+  test("Shift+Space advances past matching hunks while the batch is held", async ({
+    page,
+    biff,
+  }) => {
+    // Given the same edit twice in one file, a trailing-whitespace variant, and the same edit in another file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": repeatedEdits(), "second.ts": oneLineChange() },
+    });
+    // And saves of the first file are held
+    const held = await holdRequests(page, "review.saveApprovals", savesFile("first.ts"));
+    await openReview(page);
 
     // When approving matching hunks and then the next distinct edit
     await page.keyboard.press("Shift+Space");
@@ -268,39 +294,97 @@ test.describe("Progress saves", () => {
 
     // Then navigation reaches the next file before persistence completes
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
-    latch.resolve();
+    await held.release();
   });
 
-  test("failed matching approvals can be retried after navigating away", async () => {
-    // Given a rejected bulk approval
-    patch = repeatedPatch();
-    await page.reload();
-    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    await page.locator("[data-biff-focused]").waitFor();
-    fail = true;
+  test("failed matching approvals can be retried after navigating away", async ({ page, biff }) => {
+    // Given the same edit twice in one file, a trailing-whitespace variant, and the same edit in another file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": repeatedEdits(), "second.ts": oneLineChange() },
+    });
+    // And saving progress fails
+    const failing = await failRequests(page, "review.saveApprovals", "Progress unavailable");
+    await openReview(page);
     await page.keyboard.press("Shift+Space");
     await page.keyboard.press("l");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     // And the server recovers
-    fail = false;
+    await failing.stop();
 
     // When retrying the retained batch
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
-    // Then both matching approvals are durable
-    await expect
-      .poll(() => records.map((record) => `${record.path}:${record.oldLine}`))
-      .toEqual(["first.ts:2", "first.ts:20"]);
+    // Then the server saved both matching approvals
+    await expect.poll(() => approvedHunks(biff)).toEqual(["first.ts:2", "first.ts:20"]);
   });
 });
+
+/** Open the `fixture` working copy's review, and wait until progress can be saved. */
+async function openReview(page: Page): Promise<void> {
+  await page.goto("/workspaces/fixture");
+  await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
+  await page.locator("[data-biff-focused]").waitFor();
+}
+
+/** The approvals the server saved for the `fixture` review, as `path:old line`, such as `first.ts:20`. */
+async function approvedHunks(biff: Biff): Promise<string[]> {
+  // The page loaded this review already; loading it again finds the same one.
+  const review = await biff.api.workspaces.review.query({ id: "fixture" });
+  const approvals = await biff.api.review.approvals.query({
+    review: { workspace: "fixture", id: review.identity!.id },
+  });
+  return approvals.map((approval) => `${approval.path}:${approval.oldLine}`).sort();
+}
+
+/** Picks saves that change approvals in one file, such as `first.ts`. */
+function savesFile(path: string): (input: ProcedureInput<"review.saveApprovals">) => boolean {
+  return (input) => input.changes.some((change) => change.identity.path === path);
+}
+
+/** A one-line file whose only line changes from `old` to `new`. */
+function oneLineChange(): FileChange {
+  return { before: "old\n", after: "new\n" };
+}
 
 /**
  * Different context and coordinates must not split identical logical edits.
  *
- * Line 40's edit differs only by a trailing space. Fingerprints ignore indentation but keep trailing
- * whitespace, so it is not a match.
+ * Lines 2 and 20 change `old` to `new`, with different context around each. Line 40 changes it to
+ * `new ` with a trailing space. Fingerprints ignore indentation but keep trailing whitespace, so
+ * line 40 is not a match.
  */
-function repeatedPatch(): string {
-  return "diff --git a/first.ts b/first.ts\n--- a/first.ts\n+++ b/first.ts\n@@ -1,3 +1,3 @@\n test one\n-old\n+new\n end one\n@@ -19,3 +19,3 @@\n test two\n-old\n+new\n end two\n@@ -40 +40 @@\n-old\n+new \ndiff --git a/second.ts b/second.ts\n--- a/second.ts\n+++ b/second.ts\n@@ -1 +1 @@\n-old\n+new\n";
+function repeatedEdits(): FileChange {
+  return {
+    before: text(45, {
+      1: "test one",
+      2: "old",
+      3: "end one",
+      19: "test two",
+      20: "old",
+      21: "end two",
+      40: "old",
+    }),
+    after: text(45, {
+      1: "test one",
+      2: "new",
+      3: "end one",
+      19: "test two",
+      20: "new",
+      21: "end two",
+      40: "new ",
+    }),
+  };
+}
+
+/**
+ * A file of `length` numbered lines, with some lines replaced.
+ *
+ * I.e. `text(3, { 2: "old" })` is `"line 1\nold\nline 3\n"`.
+ */
+function text(length: number, lines: Record<number, string>): string {
+  return Array.from({ length }, (_, index) => `${lines[index + 1] ?? `line ${index + 1}`}\n`).join(
+    "",
+  );
 }

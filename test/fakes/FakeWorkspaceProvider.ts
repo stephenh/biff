@@ -1,0 +1,181 @@
+import { structuredPatch } from "diff";
+import type {
+  SnapshotContents,
+  WorkspaceProvider,
+} from "../../src/server/workspaces/workspaceProvider";
+import type { LocalReview, Revision, WorkingCopy } from "../../src/shared/types";
+
+/** One file's text before and after the change; a missing side means the file was added or deleted. */
+export interface FileChange {
+  before?: string;
+  after?: string;
+}
+
+/** A working copy as the fake holds it: one bookmark with one commit above its base. */
+export interface FakeWorkingCopy {
+  workspace: WorkingCopy;
+  bookmark: string;
+  base: Revision;
+  selected: Revision;
+  /** Each changed file by path, in the order the patch lists them. */
+  files: Record<string, FileChange>;
+  /** The diff from `base` to `selected`, derived from `files` unless a test wrote its own. */
+  patch: string;
+}
+
+/** `FakeWorkspaceProvider.save`'s options: the files, and any field a test cares about. */
+export interface FakeWorkingCopyOptions {
+  id: string;
+  files: Record<string, FileChange>;
+  name?: string;
+  bookmark?: string;
+  description?: string;
+  /** A hand-written patch, for shapes `files` can't express, such as a rename. */
+  patch?: string;
+}
+
+/**
+ * Working copies as a stateful fake, in place of jj and Git, for browser tests.
+ *
+ * Each working copy has one bookmark whose single commit changes `files`. Reviews and file
+ * contents answer from that state, so the server loads, records and serves them as it would from
+ * a real repository. Real jj and Git stay covered by `test/e2e` and the workspace unit tests.
+ */
+export class FakeWorkspaceProvider implements WorkspaceProvider {
+  readonly workingCopies = new Map<string, FakeWorkingCopy>();
+
+  /** Add or replace a working copy. Replacing it is a new commit, as an amend in jj would be. */
+  save(options: FakeWorkingCopyOptions): FakeWorkingCopy {
+    const previous = this.workingCopies.get(options.id);
+    // A replacement gets a new commit ID, so the server sees a new head, as it would after an amend.
+    const generation = previous
+      ? Number.parseInt(previous.selected.commit_id.slice(0, 8), 16) + 1
+      : 1;
+    const copy: FakeWorkingCopy = {
+      workspace: {
+        id: options.id,
+        name: options.name ?? options.id,
+        path: `/${options.id}`,
+        vcs: "jj",
+      },
+      bookmark: options.bookmark ?? "feature",
+      base: revision("0".repeat(40), "l".repeat(32), "Base"),
+      selected: revision(
+        generation.toString(16).padStart(8, "0") + "a".repeat(32),
+        "k".repeat(32),
+        options.description ?? "Change",
+      ),
+      files: options.files,
+      patch: options.patch ?? gitPatch(options.files),
+    };
+    this.workingCopies.set(options.id, copy);
+    return copy;
+  }
+
+  /** One revision's review. The fake has one commit, which a test names as `@`, by commit ID or by change ID. */
+  async review(workspace: WorkingCopy, selector: string): Promise<LocalReview> {
+    const copy = this.find(workspace);
+    if (!["@", copy.selected.commit_id, copy.selected.change_id].includes(selector))
+      throw new Error(`Revision not found: ${selector}`);
+    return {
+      workspace: copy.workspace,
+      revisions: [copy.selected],
+      selected: copy.selected,
+      patch: copy.patch,
+    };
+  }
+
+  /** The bookmark's changes since its base. The fake has one commit, so this is that commit's diff. */
+  async bookmarkReview(
+    workspace: WorkingCopy,
+    bookmark?: string,
+    changes = "all",
+    baseOverride?: string,
+    followWorkingCopy = bookmark === undefined,
+  ): Promise<LocalReview> {
+    const copy = this.find(workspace);
+    if (bookmark !== undefined && bookmark !== "" && bookmark !== copy.bookmark)
+      throw new Error(`Bookmark not found: ${bookmark}`);
+    return {
+      workspace: copy.workspace,
+      revisions: [copy.selected],
+      selected: copy.selected,
+      patch: copy.patch,
+      bookmark: copy.bookmark,
+      bookmarks: [copy.bookmark],
+      base: copy.base,
+      tip: copy.selected,
+      bookmarkTip: copy.selected,
+      changes,
+      baseOverride,
+      followWorkingCopy,
+    };
+  }
+
+  /** Both versions of one file: the old side at the base, the new side at the commit. */
+  async contents(workspace: WorkingCopy, commit: string, path: string): Promise<SnapshotContents> {
+    const copy = this.find(workspace);
+    if (commit !== copy.selected.commit_id) throw new Error(`Revision not found: ${commit}`);
+    const file = copy.files[path];
+    if (!file) throw new Error(`File not found in this change: ${path}`);
+    return {
+      oldFile: { name: path, contents: file.before ?? "" },
+      newFile: { name: path, contents: file.after ?? "" },
+    };
+  }
+
+  /** The working copy with this registration's ID. */
+  private find(workspace: WorkingCopy): FakeWorkingCopy {
+    const copy = this.workingCopies.get(workspace.id);
+    if (!copy) throw new Error(`Working copy not found: ${workspace.id}`);
+    return copy;
+  }
+}
+
+/**
+ * A Git-style diff of each file's change, as `jj diff --git` writes it.
+ *
+ * Each hunk keeps three lines of context, and a count of one is omitted from its header, as Git does.
+ * I.e. `{ "a.ts": { before: "old\n", after: "new\n" } }` gives `@@ -1 +1 @@` with `-old` and `+new`.
+ */
+export function gitPatch(files: Record<string, FileChange>): string {
+  return Object.entries(files)
+    .map(([path, file]) => {
+      const header = [`diff --git a/${path} b/${path}`];
+      // An added file has no old side, and a deleted file no new side.
+      if (file.before === undefined)
+        header.push("new file mode 100644", "--- /dev/null", `+++ b/${path}`);
+      else if (file.after === undefined)
+        header.push("deleted file mode 100644", `--- a/${path}`, "+++ /dev/null");
+      else header.push(`--- a/${path}`, `+++ b/${path}`);
+      const hunks = structuredPatch(path, path, file.before ?? "", file.after ?? "", "", "", {
+        context: 3,
+      }).hunks.map(
+        (hunk) =>
+          `@@ -${range(hunk.oldStart, hunk.oldLines)} +${range(hunk.newStart, hunk.newLines)} @@\n${hunk.lines.join("\n")}\n`,
+      );
+      return `${header.join("\n")}\n${hunks.join("")}`;
+    })
+    .join("");
+}
+
+/**
+ * A hunk header's start and count, as Git writes them.
+ *
+ * Git omits a count of one. An empty side, such as an added file's old side, starts at line 0;
+ * jsdiff says 1 there, so the start drops by one. I.e. jsdiff's (1, 0) is `0,0`, and (4, 1) is `4`.
+ */
+function range(start: number, lines: number): string {
+  if (lines === 0) return `${start - 1},0`;
+  return lines === 1 ? String(start) : `${start},${lines}`;
+}
+
+/** A revision by a fixed author, since no browser test cares who wrote it. */
+function revision(commitId: string, changeId: string, description: string): Revision {
+  return {
+    commit_id: commitId,
+    change_id: changeId,
+    description,
+    author: { name: "Reviewer", email: "reviewer@example.com", timestamp: "2026-10-15T00:00:00Z" },
+  };
+}

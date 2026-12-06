@@ -1,3 +1,4 @@
+import { join, resolve, sep } from "node:path";
 import type { Services } from "./services";
 import { handleTrpc } from "../trpc/router";
 
@@ -43,6 +44,28 @@ export function createApi(services: Services, publicOrigin?: string) {
     } catch (error) {
       return failure(error instanceof Error ? error.message : "Request failed", 400);
     }
+  };
+}
+
+/**
+ * Serve the built browser app from `dist`, answering every unknown path with `index.html`.
+ *
+ * Client routes such as `/pr/acme/app/12` have no file, so the SPA handles them. A path that
+ * resolves outside `dist`, such as `/../secret`, is not found rather than read.
+ */
+export function serveApp(dist: string): (request: Request) => Promise<Response> {
+  return async function serve(request) {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return new Response("Not found", { status: 404 });
+    const path = resolve(dist, `.${decodeURIComponent(new URL(request.url).pathname)}`);
+    if (!path.startsWith(dist + sep) && path !== dist)
+      return new Response("Not found", { status: 404 });
+    const file = Bun.file(path);
+    if (path !== dist && (await file.exists())) return new Response(file);
+    const index = Bun.file(join(dist, "index.html"));
+    if (!(await index.exists()))
+      return new Response("Build Biff first: bun run build", { status: 503 });
+    return new Response(index, { headers: { "Cache-Control": "no-cache" } });
   };
 }
 
