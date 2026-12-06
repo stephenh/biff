@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { MentionUser } from "../../shared/types";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { completeMention, mentionAtCaret } from "./mentions";
 import type { PullRequestRef } from "../../server/trpc/refs";

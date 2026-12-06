@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { findImportGroups, importSourceMayHelp } from "../../../src/shared/diffs/importGroups";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("importGroups", () => {
   test("multiple import edits and unchanged imports form one stanza", () => {
@@ -177,7 +177,7 @@ describe("importGroups", () => {
   });
   test("new files do not wait for a redundant source fetch", () => {
     // Given an added migration whose complete source is in the patch
-    const file = parseInput(
+    const file = parsePatch(
       'diff --git a/file.ts b/file.ts\nnew file mode 100644\n--- /dev/null\n+++ b/file.ts\n@@ -0,0 +1,2 @@\n+import { migrate } from "db";\n+migrate();\n',
     )[0];
 
@@ -190,7 +190,7 @@ describe("importGroups", () => {
 
   test("deleted files do not need another copy of their source", () => {
     // Given a deleted file whose complete old source is in the patch
-    const file = parseInput(
+    const file = parsePatch(
       'diff --git a/file.ts b/file.ts\ndeleted file mode 100644\n--- a/file.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-import { migrate } from "db";\n-migrate();\n',
     )[0];
 
@@ -215,5 +215,5 @@ describe("importGroups", () => {
 
 /** Build a TypeScript patch while keeping each scenario's actual hunk text visible. */
 function patchFile(body: string) {
-  return parseInput(`diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n${body}`)[0];
+  return parsePatch(`diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n${body}`)[0];
 }

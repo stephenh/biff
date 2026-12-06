@@ -63,7 +63,7 @@ describe("agentSessions", () => {
       CREATE TRIGGER no_extra_snapshot BEFORE INSERT ON review_snapshots BEGIN SELECT RAISE(ABORT,'unexpected capture'); END;`);
 
     // When the agent acknowledges its current delivery cursor
-    await sessions.acknowledge(session.id, session.humanSequence);
+    await sessions.acknowledge(session.id, session.humanChangeVersion);
 
     // Then it still refers to the original capture
     expect((await sessions.get(session.id)).snapshot.snapshotId).toBe(session.snapshot.snapshotId);
@@ -108,12 +108,12 @@ describe("agentSessions", () => {
     await comment(first, "Feedback");
 
     // When only the first agent acknowledges it
-    await sessions.acknowledge(first.id, (await sessions.get(first.id)).humanSequence);
+    await sessions.acknowledge(first.id, (await sessions.get(first.id)).humanChangeVersion);
 
     // Then the other agent still has that one canonical message as pending feedback
     expect(await sessions.get(second.id)).toMatchObject({
       acknowledged: 0,
-      humanSequence: 1,
+      humanChangeVersion: 1,
       threads: [{ messages: [{ id: "message", body: "Feedback" }] }],
     });
   });
@@ -137,7 +137,7 @@ describe("agentSessions", () => {
     const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
     const delivered = await sessions.get(session.id);
-    await sessions.acknowledge(session.id, delivered.humanSequence);
+    await sessions.acknowledge(session.id, delivered.humanChangeVersion);
 
     // When the agent replies
     await replyToThread(
@@ -150,7 +150,7 @@ describe("agentSessions", () => {
     );
 
     // Then it has no new feedback
-    expect((await sessions.get(session.id)).humanSequence).toBe(delivered.humanSequence);
+    expect((await sessions.get(session.id)).humanChangeVersion).toBe(delivered.humanChangeVersion);
   });
 
   test("deleting the reader's last message wakes the agent although the thread is gone", async () => {
@@ -158,7 +158,7 @@ describe("agentSessions", () => {
     const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
     const delivered = await sessions.get(session.id);
-    await sessions.acknowledge(session.id, delivered.humanSequence);
+    await sessions.acknowledge(session.id, delivered.humanChangeVersion);
 
     // When the reader deletes the comment, and with it the thread
     await updateDiscussion(storage, sessions.openAlias(session.id), (discussion) => {
@@ -166,7 +166,9 @@ describe("agentSessions", () => {
     });
 
     // Then the deletion is new feedback
-    expect((await sessions.get(session.id)).humanSequence).toBeGreaterThan(delivered.humanSequence);
+    expect((await sessions.get(session.id)).humanChangeVersion).toBeGreaterThan(
+      delivered.humanChangeVersion,
+    );
   });
 
   test("finished sessions retain their historical discussion", async () => {
@@ -187,7 +189,7 @@ describe("agentSessions", () => {
 
     // Then reopening the ended conversation retains its frozen view
     expect(await sessions.get(session.id)).toMatchObject({
-      humanSequence: finished.humanSequence,
+      humanChangeVersion: finished.humanChangeVersion,
       threads: finished.threads,
     });
   });
@@ -196,7 +198,7 @@ describe("agentSessions", () => {
     // Given an agent that acknowledged feedback in its first review
     const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
-    await sessions.acknowledge(session.id, (await sessions.get(session.id)).humanSequence);
+    await sessions.acknowledge(session.id, (await sessions.get(session.id)).humanChangeVersion);
 
     // When a refresh captures a snapshot of a different review
     const captured = snapshot("workingCopy");
@@ -251,7 +253,7 @@ function thread(): ReviewThread {
   return {
     id: "thread",
     kind: "biff",
-    humanSequence: 0,
+    humanChangeVersion: 0,
     resolved: false,
     anchor: {
       path: "file.ts",

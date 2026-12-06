@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import type {
   CommentAttachment,
   Conversation,
-  DiscussionComment,
+  GitHubComment,
   PendingComment,
   ReviewSubmission,
 } from "../../shared/types";
@@ -122,7 +122,7 @@ export const prCommentRouter = {
         ...SubmissionId,
       }),
     )
-    .mutation((options): Promise<DiscussionComment> => {
+    .mutation((options): Promise<GitHubComment> => {
       const input = options.input;
       return options.ctx.services.publication.comment(
         input.pr.repo,
@@ -149,7 +149,7 @@ export const prCommentRouter = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<DiscussionComment> => {
+    .mutation(async (options): Promise<GitHubComment> => {
       const input = options.input;
       const services = options.ctx.services;
       const github = services.github;

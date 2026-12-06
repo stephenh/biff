@@ -5,7 +5,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
-import type { DiscussionComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/types";
 import { createCaller } from "../../../src/server/trpc/router";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
@@ -14,7 +14,7 @@ describe("prCommentResolutions", () => {
   let storage: Storage;
   let api: ReturnType<typeof createApi>;
   let caller: ReturnType<typeof createCaller>;
-  const comments: DiscussionComment[] = [
+  const comments: GitHubComment[] = [
     { id: 1, body: "Linear issue", user: { login: "linear-code[bot]" }, html_url: "" },
     { id: 2, body: "Audit passed", user: { login: "homebound-team-bot" }, html_url: "" },
     { id: 3, body: "Preview", user: { login: "homebound-team-bot" }, html_url: "" },

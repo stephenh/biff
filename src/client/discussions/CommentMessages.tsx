@@ -2,7 +2,7 @@ import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { isTyping } from "../app/shortcuts";
-import type { DiscussionComment } from "../../shared/types";
+import type { GitHubComment } from "../../shared/types";
 
 /**
  * Select individual messages without acknowledging a thread merely by opening it.
@@ -155,6 +155,6 @@ export function CommentMessages(props: {
 }
 
 /** Identify a message for selection and focus. */
-function messageId(message: DiscussionComment) {
+function messageId(message: GitHubComment) {
   return message.id;
 }

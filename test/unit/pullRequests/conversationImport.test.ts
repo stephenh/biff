@@ -13,7 +13,7 @@ import {
   saveCommentReceipt,
   saveReviewReceipt,
 } from "../../../src/server/pullRequests/conversationImport";
-import type { DiscussionComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/types";
 
 describe("conversationImport", () => {
   let storage: Storage;
@@ -249,12 +249,12 @@ describe("conversationImport", () => {
 });
 
 /** A submitted review by `login` with the given decision. */
-function review(id: number, login: string, state: string, submittedAt: string): DiscussionComment {
+function review(id: number, login: string, state: string, submittedAt: string): GitHubComment {
   return { ...comment(id, "Review"), user: { login }, state, submitted_at: submittedAt };
 }
 
 /** Supply a GitHub comment without depending on network access. */
-function comment(id: number, body: string): DiscussionComment {
+function comment(id: number, body: string): GitHubComment {
   return {
     id,
     body,

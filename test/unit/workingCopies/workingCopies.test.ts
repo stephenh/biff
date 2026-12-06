@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../../src/server/database/storage";
 import { runCommand } from "../../../src/server/daemon/commands";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("working copies", () => {
   let directory: string;
@@ -48,7 +48,7 @@ describe("working copies", () => {
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
 
     // Then its patch contains the edited new content
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
 
   test("@- shows the previous commit rather than the working tree", async () => {
@@ -59,7 +59,7 @@ describe("working copies", () => {
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@-");
 
     // Then its patch and metadata refer to the first change
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 1;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 1;\n"]);
     expect(review.selected.description.trim()).toBe("First change");
   });
 

@@ -20,7 +20,7 @@ import type {
   PullRequestRead,
   TrackedPullRequest,
 } from "../../shared/inbox/inbox";
-import type { DiscussionComment, PullRequestSummary } from "../../shared/types";
+import type { GitHubComment, PullRequestSummary } from "../../shared/types";
 import {
   commentReadKey,
   conversationActivity,
@@ -260,7 +260,7 @@ export class Inbox {
    * is not guessed; the caller refreshes the PR for it. The receipt omits inline comment IDs, so
    * the next inbox refresh reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
    */
-  recordReview(id: string, review: DiscussionComment, seen?: NewChangesVersion): void {
+  recordReview(id: string, review: GitHubComment, seen?: NewChangesVersion): void {
     if (!queryPullRequestRow(this.db, id)) return;
     this.db.transaction(() => {
       saveReviewReceipt(this.db, id, review);

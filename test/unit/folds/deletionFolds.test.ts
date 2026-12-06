@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
 import { deletionFolds, revealedDeletions } from "../../../src/client/folds/deletionFolds";
 import { importGroups } from "../../../src/client/folds/importFolds";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("deletionFolds", () => {
   test("standalone deletions do not become folds", () => {
     // Given a deletion-only block
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", "const removed = 1;\n", ""),
     )[0];
     // When replacement folds are resolved
@@ -22,7 +22,7 @@ describe("deletionFolds", () => {
       { length: 105 },
       (_, index) => `const old${index} = ${index};\n`,
     ).join("");
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", oldSource, "const replacement = 1;\n"),
     )[0];
     // When its deletion is folded
@@ -44,7 +44,7 @@ describe("deletionFolds", () => {
 
   test("import folds take precedence over overlapping replacement deletions", () => {
     // Given imports and business code replaced in one continuous change
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch(
         "file.ts",
         "file.ts",
@@ -76,7 +76,7 @@ describe("deletionFolds", () => {
       (_, index) => `const old${index} = 0;\nconst keep${index} = 1;\n`,
     ).join("");
     const newSource = oldSource.replaceAll("old", "new");
-    const file = parseInput(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
+    const file = parsePatch(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
     // When nearby deletions are resolved without any DOM
     const expanded = revealedDeletions(deletionFolds(file, []), {
       path: "file.ts",

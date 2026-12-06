@@ -55,5 +55,5 @@ export async function prepareLocalReview(
     );
   }
   // Hunks are recorded before the review loads, so unlike a PR there is no background job to wait for.
-  return acceptSnapshot(storage.db, { ...snapshot, identity, progressScope: identity.id });
+  return acceptSnapshot(storage.db, { ...snapshot, identity, reviewKey: identity.id });
 }

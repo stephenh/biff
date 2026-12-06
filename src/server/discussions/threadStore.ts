@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
-import type { DiscussionComment, ReviewId } from "../../shared/types";
+import type { GitHubComment, ReviewId } from "../../shared/types";
 
 export interface ThreadRow {
   id: string;
   kind: ReviewThread["kind"];
   discarded: number;
   resolved: number;
-  human_sequence: number;
+  human_change_version: number;
 }
 
 export interface MessageRow {
@@ -92,15 +92,15 @@ export function upsertThreadRow(
   thread: ReviewThread,
   changedAtMs: number | null,
 ): void {
-  db.query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_sequence,biff_changed_at_ms) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_sequence=excluded.human_sequence,
+  db.query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_change_version,biff_changed_at_ms) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_change_version=excluded.human_change_version,
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_threads.biff_changed_at_ms)`).run(
     thread.id,
     review,
     thread.kind,
     Number(Boolean(thread.discarded)),
     Number(thread.resolved),
-    thread.humanSequence,
+    thread.humanChangeVersion,
     changedAtMs,
   );
 }
@@ -221,7 +221,7 @@ export function insertGitHubThread(
 ): string {
   const id = crypto.randomUUID();
   db.query(
-    "INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind,thread_key) VALUES (?,?,'github',0,0,?,?)",
+    "INSERT INTO review_threads (id,review_id,kind,resolved,human_change_version,discussion_kind,thread_key) VALUES (?,?,'github',0,0,?,?)",
   ).run(id, review, kind, key);
   return id;
 }
@@ -334,7 +334,7 @@ export function queryGitHubMessageEvents(
 export function updateGitHubResolution(
   db: Database,
   pr: string,
-  thread: NonNullable<DiscussionComment["reviewThread"]>,
+  thread: NonNullable<GitHubComment["reviewThread"]>,
   at: number,
 ): void {
   db.query(

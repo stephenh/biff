@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction 
 import { useActivity } from "./activity";
 import { activityKeys } from "./activityKeys";
 import { backgroundWrite } from "./backgroundWrite";
-import type { CachedRead, PullRequestSync } from "../../shared/types";
+import type { CachedRead, RefreshState } from "../../shared/types";
 import type { ReviewRef } from "../../server/trpc/refs";
 
 interface ResourceOptions<T> {
@@ -46,7 +46,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     data?: T;
     error?: string;
     loading: boolean;
-    sync?: PullRequestSync;
+    sync?: RefreshState;
   }>({ key, loading: Boolean(key) });
   const visible: typeof state = state.key === key ? state : { loading: Boolean(key) };
   const [version, setVersion] = useState(0);
@@ -214,7 +214,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     async function read(
       refresh: boolean,
       signal: AbortSignal,
-    ): Promise<{ data: T; status: number; sync?: PullRequestSync }> {
+    ): Promise<{ data: T; status: number; sync?: RefreshState }> {
       const source = procedure.current!;
       if ("cached" in source) {
         const result = await source.cached(signal, refresh);

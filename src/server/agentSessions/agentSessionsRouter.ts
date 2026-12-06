@@ -11,8 +11,8 @@ const SessionRef = type({ id: /^[a-f0-9-]{36}$/ });
 /** A filesystem path, revision, bookmark, or host session name sent by the CLI. */
 const Text = type("string.nonblank").and("string <= 65000");
 
-/** A review's `humanSequence`, which agents wait past and acknowledge. */
-const Sequence = "number.integer >= 0";
+/** A review's `humanChangeVersion`, which agents wait past and acknowledge. */
+const HumanChangeVersion = "number.integer >= 0";
 
 /** A thread in the session's review. */
 const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
@@ -22,7 +22,8 @@ const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
  *
  * `biff review` (the CLI that agents run) and the OpenCode plugin call these, and the browser's
  * collaboration view follows `updates`. The reader comments through the review's ordinary discussion
- * procedures; each change they make stamps the review's `humanSequence`, which agents wait on and acknowledge.
+ * procedures. Each change they make records the discussion version it commits as the review's
+ * `humanChangeVersion`, which agents wait past and acknowledge.
  */
 export const agentSessionsRouter = router({
   /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
@@ -74,17 +75,17 @@ export const agentSessionsRouter = router({
     ),
 
   /**
-   * Long-poll for the reader's changes after `after` (default: the acknowledged sequence).
+   * Long-poll for the reader's changes after `after` (default: the acknowledged version).
    *
    * Answers within about 25 seconds even with no news, so callers simply ask again.
    */
   wait: procedure
-    .input(SessionRef.and({ "after?": Sequence }))
+    .input(SessionRef.and({ "after?": HumanChangeVersion }))
     .query((options): Promise<AgentSession> => {
       const after = options.input.after;
       return options.ctx.services.agentSessions.wait(
         options.input.id,
-        (session) => session.humanSequence > (after ?? session.acknowledged),
+        (session) => session.humanChangeVersion > (after ?? session.acknowledged),
         options.signal ?? new AbortController().signal,
       );
     }),
@@ -133,11 +134,14 @@ export const agentSessionsRouter = router({
     });
   }),
 
-  /** Record that the agent has handled the reader's changes up to `sequence`, a `humanSequence` it received. */
+  /**
+   * Record that the agent handled the reader's changes up to `version`, a `humanChangeVersion` it
+   * received.
+   */
   acknowledge: procedure
-    .input(SessionRef.and({ sequence: Sequence }))
+    .input(SessionRef.and({ version: HumanChangeVersion }))
     .mutation((options): Promise<AgentSession> =>
-      options.ctx.services.agentSessions.acknowledge(options.input.id, options.input.sequence),
+      options.ctx.services.agentSessions.acknowledge(options.input.id, options.input.version),
     ),
 
   /** Close the session; it stays readable but accepts no more agent replies. */

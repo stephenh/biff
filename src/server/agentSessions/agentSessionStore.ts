@@ -13,8 +13,8 @@ export interface SessionRow {
   finished: number;
   /** The threads as the session finished, so later comments on the review don't change an ended conversation. */
   finished_threads: string | null;
-  /** The review's `human_sequence` as the session finished; unused while it is open. */
-  finished_human_sequence: number;
+  /** The review's `human_change_version` as the session finished; unused while it is open. */
+  finished_human_change_version: number;
 }
 
 /** One session by its ID. */
@@ -38,7 +38,7 @@ export function queryResumableSessionIds(
   return db
     .query<{ id: string }, [string, string]>(
       `SELECT id FROM agent_sessions WHERE working_copy_id=? AND updated_at>=?
-        AND (finished=0 OR finished_human_sequence>acknowledged)`,
+        AND (finished=0 OR finished_human_change_version>acknowledged)`,
     )
     .all(workingCopy, since)
     .map((row) => row.id);
@@ -69,7 +69,7 @@ export function insertSession(
   updatedAt: string,
 ): void {
   db.query(`INSERT INTO agent_sessions (id,working_copy_id,agent_session,snapshot_id,review_id,
-    acknowledged,updated_at,finished,finished_human_sequence) VALUES (?,?,?,?,?,0,?,0,0)`).run(
+    acknowledged,updated_at,finished,finished_human_change_version) VALUES (?,?,?,?,?,0,?,0,0)`).run(
     id,
     workingCopy,
     agentSession,
@@ -84,28 +84,28 @@ export function deleteSessionsBefore(db: Database, before: string): void {
   db.query("DELETE FROM agent_sessions WHERE updated_at<?").run(before);
 }
 
-/** Raise a session's acknowledgement to `sequence`, unless it is already higher. */
+/** Raise a session's acknowledgement to `version`, unless it is already higher. */
 export function updateSessionAcknowledged(
   db: Database,
   id: string,
-  sequence: number,
+  version: number,
   updatedAt: string,
 ): void {
   db.query(
     "UPDATE agent_sessions SET acknowledged=max(acknowledged,?),updated_at=? WHERE id=?",
-  ).run(sequence, updatedAt, id);
+  ).run(version, updatedAt, id);
 }
 
-/** Finish an open session, and save its current threads and human sequence. */
+/** Finish an open session, and save its current threads and `humanChangeVersion`. */
 export function updateSessionFinished(
   db: Database,
   id: string,
   threads: ReviewThread[],
-  humanSequence: number,
+  humanChangeVersion: number,
   updatedAt: string,
 ): void {
-  db.query(`UPDATE agent_sessions SET finished=1,finished_threads=?,finished_human_sequence=?,updated_at=?
-    WHERE id=? AND finished=0`).run(JSON.stringify(threads), humanSequence, updatedAt, id);
+  db.query(`UPDATE agent_sessions SET finished=1,finished_threads=?,finished_human_change_version=?,updated_at=?
+    WHERE id=? AND finished=0`).run(JSON.stringify(threads), humanChangeVersion, updatedAt, id);
 }
 
 /**

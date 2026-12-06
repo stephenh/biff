@@ -4,7 +4,7 @@ import type { PullRequestStatus, StackPosition } from "../../shared/types";
 import { ModalHeader } from "../ui/ModalHeader";
 import { ProgressRing } from "../ui/ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { matchesShortcut, type Shortcut } from "../app/shortcuts";
 import { trpc } from "../resources/trpc";

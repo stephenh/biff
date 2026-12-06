@@ -9,8 +9,11 @@ export interface AgentSession {
   agentSession: string;
   snapshot: LocalSnapshot;
   /** The discussion version of the reader's last change to the review, which the agent acknowledges. */
-  humanSequence: number;
-  /** The `humanSequence` the agent has handled; threads stamped later are new feedback. */
+  humanChangeVersion: number;
+  /**
+   * The `humanChangeVersion` the agent has handled. Threads the reader changed since then are new
+   * feedback.
+   */
   acknowledged: number;
   updatedAt: string;
   finished: boolean;

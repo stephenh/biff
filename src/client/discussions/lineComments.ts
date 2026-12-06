@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { DiscussionComment, ReviewLine } from "../../shared/types";
+import type { GitHubComment, ReviewLine } from "../../shared/types";
 import { lineLocation } from "../navigation/navigation";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { captureLineAnchor } from "../viewer/lineAnchor";
@@ -10,7 +10,7 @@ export interface LineThread {
   /** Non-inline conversations have no source coordinate or GitHub resolution control. */
   kind?: "general" | "review";
   location: ReviewLine;
-  comments: (DiscussionComment & { readKey?: string; own?: boolean })[];
+  comments: (GitHubComment & { readKey?: string; own?: boolean })[];
   pendingCommentIndex?: number;
   readKeys?: string[];
   unreadCount?: number;

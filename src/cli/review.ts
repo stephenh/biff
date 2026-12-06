@@ -49,8 +49,8 @@ export async function reviewCommand(args: string[], origin: string) {
   } else if (action === "ack") {
     const value = Number(args[2]);
     if (!Number.isSafeInteger(value) || value < 0)
-      throw new Error("Usage: biff review ack ID SEQUENCE");
-    session = await biff.acknowledge.mutate({ id, sequence: value });
+      throw new Error("Usage: biff review ack ID VERSION");
+    session = await biff.acknowledge.mutate({ id, version: value });
   } else if (action === "refresh") session = await biff.refresh.mutate({ id });
   else if (action === "finish") session = await biff.finish.mutate({ id });
   else

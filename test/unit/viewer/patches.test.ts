@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("patches", () => {
   test("loads every file from a multi-file patch in source order", async () => {
@@ -7,7 +7,7 @@ describe("patches", () => {
     const patch = await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text();
 
     // When the patch is opened
-    const files = parseInput(patch);
+    const files = parsePatch(patch);
 
     // Then the file picker receives every changed file in source order
     expect(files.map((file) => file.name)).toEqual([
@@ -23,7 +23,7 @@ describe("patches", () => {
 
     // When the content is opened
     function openPatch() {
-      return parseInput(patch);
+      return parsePatch(patch);
     }
 
     // Then the user gets an actionable error
@@ -39,7 +39,7 @@ describe("patches", () => {
 
     // When the truncated patch is opened
     function openPatch() {
-      return parseInput(truncated);
+      return parsePatch(truncated);
     }
 
     // Then parsing fails instead of returning a partial review

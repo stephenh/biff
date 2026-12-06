@@ -7,7 +7,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
 import type { PullRequestDiff } from "../../../src/shared/types";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { reviewIdFor } from "../../support/reviewIds";
 import { testServices } from "../../support/testServices";
 
@@ -36,7 +36,7 @@ describe("githubViewed", () => {
     };
     services = testServices(storage, github);
     services.threadSync.refresh = async () => {};
-    hunks = await identifyHunks(parseInput(patch));
+    hunks = await identifyHunks(parsePatch(patch));
     // Opening the PR records its hunks, which says what the file's completion is.
     await createCaller(services).pr.openDiff({ pr });
     await settleReviewReconciliations(storage);

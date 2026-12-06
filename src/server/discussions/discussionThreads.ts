@@ -38,9 +38,10 @@ import { newReviewId } from "../reviews/reviews";
 /**
  * A discussion as the server reads it, whose identity carries the review's ReviewId.
  *
- * `humanSequence` is the discussion version of the reader's last change, which wakes attached agents.
+ * `humanChangeVersion` is the discussion version of the reader's last change, which wakes attached
+ * agents.
  */
-export type StoredDiscussion = Discussion & { identity: StoredReview; humanSequence: number };
+export type StoredDiscussion = Discussion & { identity: StoredReview; humanChangeVersion: number };
 
 const listeners = perStorage(() => new Set<() => void>());
 
@@ -123,7 +124,7 @@ export function readDiscussion(
     const review = queryReviewByAlias(storage.db, alias);
     return review
       ? discussionOf(storage.db, review)
-      : { version: 0, humanSequence: 0, threads: [], commentReads: [] };
+      : { version: 0, humanChangeVersion: 0, threads: [], commentReads: [] };
   });
 }
 
@@ -146,21 +147,21 @@ export async function updateDiscussion(
     const before = new DiscussionThreads(db).get(identity.id);
     const reads = queryCommentReads(db, identity.id);
     // A review this edit allocates has no row yet, so it starts at version 0.
-    const humanSequence = row?.humanSequence ?? 0;
+    const humanChangeVersion = row?.humanChangeVersion ?? 0;
     const discussion: StoredDiscussion = {
       identity,
       version: row?.version ?? 0,
-      humanSequence,
+      humanChangeVersion,
       threads: structuredClone(before),
       commentReads: [...reads],
     };
     await change(discussion);
     discussion.commentReads = [...new Set(discussion.commentReads ?? [])];
-    // A new human stamp counts as a change even when it is all that changed.
+    // A new `humanChangeVersion` counts as a change even when it is all that changed.
     changed =
       !isDeepStrictEqual(before, discussion.threads) ||
       !isDeepStrictEqual(reads, discussion.commentReads) ||
-      discussion.humanSequence !== humanSequence;
+      discussion.humanChangeVersion !== humanChangeVersion;
     db.transaction(() => {
       // Linking a PR can move the alias to another review while the callback waits on GitHub.
       if (insertReviewIfMissing(db, alias, identity.id).id !== identity.id)
@@ -174,7 +175,7 @@ export async function updateDiscussion(
         [...nextReads].filter((key) => !reads.includes(key)),
       );
       if (changed) {
-        updateDiscussionVersion(db, identity.id, discussion.humanSequence);
+        updateDiscussionVersion(db, identity.id, discussion.humanChangeVersion);
         discussion.version++;
       }
     })();
@@ -267,14 +268,15 @@ export function editVersion(discussion: Pick<Discussion, "version">): number {
 }
 
 /**
- * Stamp the reader's change with the version this edit commits, so attached agents wake for it.
+ * Record the version this edit commits as the reader's last change, so attached agents wake for it.
  *
- * The review keeps the stamp even when the change deletes `thread`, so a deletion wakes agents too.
+ * The review keeps its `humanChangeVersion` even when the change deletes `thread`, so a deletion
+ * wakes agents too.
  * Agent replies don't call this, so they never wake the agent that wrote them.
  */
 export function humanChange(discussion: StoredDiscussion, thread?: ReviewThread): void {
-  discussion.humanSequence = editVersion(discussion);
-  if (thread) thread.humanSequence = discussion.humanSequence;
+  discussion.humanChangeVersion = editVersion(discussion);
+  if (thread) thread.humanChangeVersion = discussion.humanChangeVersion;
 }
 
 /** Add read receipts to a discussion, keeping each key once. */
@@ -297,7 +299,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
     kind: row.kind,
     ...(row.discarded ? { discarded: true } : {}),
     resolved: Boolean(row.resolved),
-    humanSequence: row.human_sequence,
+    humanChangeVersion: row.human_change_version,
     anchor: {
       path: anchor.path,
       side: anchor.side,
@@ -372,7 +374,7 @@ function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
   return {
     identity,
     version: row.version,
-    humanSequence: row.humanSequence,
+    humanChangeVersion: row.humanChangeVersion,
     threads: new DiscussionThreads(db).get(identity.id),
     commentReads: queryCommentReads(db, identity.id),
   };

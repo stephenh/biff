@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ReviewRef } from "../../server/trpc/refs";
 import type { SinceReview } from "../../shared/progress/sinceReview";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { resourceLabel, useResource } from "../resources/api";
+import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 
 const noHunks: SinceReview["hunks"] = [];

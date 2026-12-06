@@ -14,7 +14,7 @@ import {
 } from "../../shared/discussions/commentHunks";
 import type {
   CommentAttachment,
-  DiscussionComment,
+  GitHubComment,
   PendingComment,
   PullRequestDiff,
   PendingReview,
@@ -63,7 +63,7 @@ export class ThreadSync {
         id: comment.id,
         kind: "pendingReview",
         resolved: false,
-        humanSequence: 1,
+        humanChangeVersion: 1,
         anchor: {
           path: comment.path,
           side: comment.side,
@@ -124,11 +124,7 @@ export class ThreadSync {
   }
 
   /** Return Biff's attachment alongside GitHub's unchanged IDs, permissions, and original coordinates. */
-  async attach(
-    repo: string,
-    number: string,
-    comments: DiscussionComment[],
-  ): Promise<DiscussionComment[]> {
+  async attach(repo: string, number: string, comments: GitHubComment[]): Promise<GitHubComment[]> {
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
     return comments.map((comment) => {
       const thread = discussion.threads.find(

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/types";
 import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
-import { useResource } from "../resources/api";
+import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { Viewer, type ViewerProps } from "../viewer/Viewer";
 import { LocalReviewOptions } from "./LocalReviewOptions";
@@ -55,7 +55,7 @@ export function WorkingCopyReviewView(props: {
   // Progress belongs to the logical review, or to the change itself before it has one.
   const review: WorkingCopyReviewRef | undefined = data && {
     workingCopy: props.id,
-    id: data.progressScope || data.selected.change_id,
+    id: data.reviewKey || data.selected.change_id,
   };
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;

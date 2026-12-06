@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
 import { fileSearchMatches } from "../../../src/client/search/fileSearchMatches";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("fileSearch", () => {
   test("lowercase queries count literal occurrences regardless of case", () => {
     // Given a line containing repeated symbols and a differently cased name
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch("/dev/null", "file.ts", "", "use($foo, $foo, $Foo);\n"),
     )[0];
 
@@ -23,7 +23,7 @@ describe("fileSearch", () => {
 
   test("includes removed uses and does not duplicate unchanged context", () => {
     // Given a replacement next to an unchanged use of the same variable
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch(
         "file.ts",
         "file.ts",
@@ -47,7 +47,7 @@ describe("fileSearch", () => {
     // Given a use outside a zero-context patch
     const oldSource = "const foo = 1;\nkeep();\nreturn 0;\n";
     const newSource = oldSource.replace("return 0", "return foo");
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource, undefined, undefined, {
         context: 0,
       }),
@@ -70,7 +70,7 @@ describe("fileSearch", () => {
 
   test("an empty query produces no matches", () => {
     // Given a file with searchable content
-    const file = parseInput(createTwoFilesPatch("/dev/null", "file.ts", "", "use(foo);\n"))[0];
+    const file = parsePatch(createTwoFilesPatch("/dev/null", "file.ts", "", "use(foo);\n"))[0];
 
     // When the query is empty
     const matches = fileSearchMatches(file, "");
@@ -81,7 +81,7 @@ describe("fileSearch", () => {
 
   test("an uppercase letter anywhere in the query requires exact case", () => {
     // Given several casings of the same symbol
-    const file = parseInput(
+    const file = parsePatch(
       createTwoFilesPatch("/dev/null", "file.ts", "", "use(foo, fOo, FOO);\n"),
     )[0];
 
@@ -94,7 +94,7 @@ describe("fileSearch", () => {
 
   test("smart case keeps regex punctuation literal", () => {
     // Given literal regex metacharacters alongside other text
-    const file = parseInput(createTwoFilesPatch("/dev/null", "file.ts", "", "// .[$] ABC\n"))[0];
+    const file = parsePatch(createTwoFilesPatch("/dev/null", "file.ts", "", "// .[$] ABC\n"))[0];
 
     // When the query contains punctuation but no uppercase letters
     const matches = fileSearchMatches(file, ".[$]");
@@ -105,7 +105,7 @@ describe("fileSearch", () => {
 
   test("case-insensitive search preserves offsets after Unicode text that expands when lowercased", () => {
     // Given a dotted capital I before two differently cased matches
-    const file = parseInput(createTwoFilesPatch("/dev/null", "file.ts", "", "// İ Foo FOO\n"))[0];
+    const file = parsePatch(createTwoFilesPatch("/dev/null", "file.ts", "", "// İ Foo FOO\n"))[0];
 
     // When searching without uppercase letters
     const matches = fileSearchMatches(file, "foo");
@@ -119,7 +119,7 @@ describe("fileSearch", () => {
 
   test("non-ASCII uppercase letters also opt into exact case", () => {
     // Given accented words with different casing
-    const file = parseInput(createTwoFilesPatch("/dev/null", "file.ts", "", "// été Été\n"))[0];
+    const file = parsePatch(createTwoFilesPatch("/dev/null", "file.ts", "", "// été Été\n"))[0];
 
     // When the query starts with an accented uppercase letter
     const matches = fileSearchMatches(file, "Été");

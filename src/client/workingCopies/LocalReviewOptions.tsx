@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
 import type { LocalSnapshot } from "../../shared/types";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { PullRequestRef, ReviewRef } from "../../server/trpc/refs";

@@ -5,7 +5,7 @@ import type { FileDiffContentsLoader } from "@pierre/diffs";
 import type { PullRequestDiff, PullRequestStatus, StackPosition } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { Viewer } from "../viewer/Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";

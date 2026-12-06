@@ -7,13 +7,13 @@ import {
   lineText,
   rowOf,
 } from "../../../src/client/navigation/navigation";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 
 describe("navigation", () => {
   test("separates edits inside one Git hunk and focuses their new code", async () => {
     // Given the demo's three separate edits within a single @@ hunk
-    const demo = parseInput(
+    const demo = parsePatch(
       await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
     );
 
@@ -26,7 +26,7 @@ describe("navigation", () => {
 
   test("removal-only changes focus the first deleted row", () => {
     // Given a patch containing only a removed line
-    const removed = parseInput(
+    const removed = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1 @@\n const keep = 1;\n-const remove = 2;\n",
     );
 
@@ -39,7 +39,7 @@ describe("navigation", () => {
 
   test("inline comments use new-file numbers after deleted rows", async () => {
     // Given the demo where unified row 10 is new line 8
-    const demo = parseInput(
+    const demo = parsePatch(
       await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
     );
 
@@ -52,7 +52,7 @@ describe("navigation", () => {
 
   test("deleted lines map to old-file comment coordinates", async () => {
     // Given a deleted row in the demo
-    const demo = parseInput(
+    const demo = parsePatch(
       await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
     );
 
@@ -65,7 +65,7 @@ describe("navigation", () => {
 
   test("expanded context retains its real new-file line number", () => {
     // Given omitted context before a changed line
-    const partial = parseInput(
+    const partial = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n",
     )[0];
     const full = hydratePartialDiff("clone", partial, {
@@ -82,7 +82,7 @@ describe("navigation", () => {
 
   test("approximate navigation keeps a line included in a current hunk", () => {
     // Given an outdated coordinate that still falls inside the patch
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,3 +10,3 @@\n before\n-old\n+new\n after\n",
     )[0];
 
@@ -95,7 +95,7 @@ describe("navigation", () => {
 
   test("approximate navigation chooses the nearest hunk across omitted context", () => {
     // Given an outdated line between two current hunks
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+new last\n",
     )[0];
 
@@ -108,7 +108,7 @@ describe("navigation", () => {
 
   test("approximate navigation clamps beyond EOF on the original side", () => {
     // Given an outdated deletion coordinate beyond the current file's hunks
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,2 +20 @@\n-old first\n-old last\n+new\n",
     )[0];
 
@@ -121,7 +121,7 @@ describe("navigation", () => {
 
   test("approximate navigation falls back to the available side of a deleted file", () => {
     // Given a deleted file with no new-side lines
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\ndeleted file mode 100644\n--- a/a.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-first\n-last\n",
     )[0];
 
@@ -134,7 +134,7 @@ describe("navigation", () => {
 
   test("approximate navigation leaves hunkless files without a line target", () => {
     // Given a mode-only file still present in the review
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n",
     )[0];
 
@@ -147,7 +147,7 @@ describe("navigation", () => {
 
   test("replacement navigation skips blank and whitespace-only additions", () => {
     // Given a replacement with two blank additions before its new code
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n-old();\n+\n+ \t\n+newCode();\n",
     )[0];
 
@@ -160,7 +160,7 @@ describe("navigation", () => {
 
   test("addition-only navigation skips leading blank lines", () => {
     // Given a new file whose code follows a blank line
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n",
     )[0];
 
@@ -173,7 +173,7 @@ describe("navigation", () => {
 
   test("removal-only navigation skips leading blank deletions", () => {
     // Given a removed file whose code follows whitespace-only lines
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-\n- \t\n-old();\n",
     )[0];
 
@@ -186,7 +186,7 @@ describe("navigation", () => {
 
   test("blank-only hunks remain navigation stops", () => {
     // Given a blank-only addition retained by the caller's whitespace policy
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n keep();\n+\n+ \t\n",
       true,
     )[0];
@@ -200,7 +200,7 @@ describe("navigation", () => {
 
   test("hunk boundaries retain leading blanks for line selection", () => {
     // Given an addition whose code follows a blank row
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+\n+newCode();\n",
     )[0];
 
@@ -213,7 +213,7 @@ describe("navigation", () => {
 
   test("review progress resumes at the first non-blank change line", async () => {
     // Given a new file with leading whitespace
-    const files = parseInput(
+    const files = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,3 @@\n+\n+ \t\n+newCode();\n",
     );
 
@@ -226,7 +226,7 @@ describe("navigation", () => {
 
   test("source text uses compact patch offsets in later hunks", () => {
     // Given a partial patch with omitted source between its hunks
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old first\n+new first\n@@ -45 +45 @@\n-old last\n+  new last  \n",
     )[0];
     // When reading a line from the second hunk
@@ -237,7 +237,7 @@ describe("navigation", () => {
 
   test("source text reads deletions from the old file", () => {
     // Given a replacement in a partial patch
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +20 @@\n-\told();\n+new();\n",
     )[0];
     // When reading its old-side line
@@ -248,7 +248,7 @@ describe("navigation", () => {
 
   test("source text includes hydrated context outside the patch", () => {
     // Given full source loaded for a partial patch
-    const partial = parseInput(
+    const partial = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-old\n+new\n",
     )[0];
     const full = hydratePartialDiff("clone", partial, {
@@ -263,7 +263,7 @@ describe("navigation", () => {
 
   test("source text leaves omitted partial-patch lines unavailable", () => {
     // Given a patch that starts at line ten
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10 +10 @@\n-old\n+new\n",
     )[0];
     // When reading a line outside its included source
@@ -274,7 +274,7 @@ describe("navigation", () => {
 
   test("maps collapsed, changed and trailing rows to source lines", () => {
     // Given the hydrated two-hunk file from lineLocation's JSDoc example
-    const partial = parseInput(
+    const partial = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3,2 +3,3 @@\n-old\n+new\n+new2\n last\n@@ -8 +9 @@\n-x\n+y\n",
     )[0];
     const full = hydratePartialDiff("clone", partial, {
@@ -339,7 +339,7 @@ describe("navigation", () => {
 
   test("a line outside a partial patch's sections has no row", () => {
     // Given the two-hunk patch before full source arrives
-    const partial = parseInput(examplePatch)[0];
+    const partial = parsePatch(examplePatch)[0];
     // When new line 7, an omitted unchanged line, is mapped to a row
     const row = rowOf(partial, { path: "a.ts", line: 7, side: "RIGHT" });
     // Then no row shows it
@@ -353,7 +353,7 @@ const examplePatch =
 
 /** `examplePatch` hydrated with its full old and new source. */
 function hydratedExample() {
-  return hydratePartialDiff("clone", parseInput(examplePatch)[0], {
+  return hydratePartialDiff("clone", parsePatch(examplePatch)[0], {
     oldFile: { name: "a.ts", contents: "1\n2\nold\nlast\n5\n6\n7\nx\n9\n10\n" },
     newFile: { name: "a.ts", contents: "1\n2\nnew\nnew2\nlast\n5\n6\n7\ny\n9\n10\n" },
   });

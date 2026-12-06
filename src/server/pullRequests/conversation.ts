@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { PullEvent } from "../../shared/inbox/inbox";
-import type { CommentAttachment, Conversation, DiscussionComment } from "../../shared/types";
+import type { CommentAttachment, Conversation, GitHubComment } from "../../shared/types";
 import type { Storage } from "../database/storage";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { commentReadsByAlias } from "../discussions/commentReads";
@@ -21,15 +21,15 @@ export function readConversation(
   permissions = true,
 ): Conversation {
   const db = storage.db;
-  const comments: DiscussionComment[] = [];
-  const inline: DiscussionComment[] = [];
+  const comments: GitHubComment[] = [];
+  const inline: GitHubComment[] = [];
   const identity = queryReviewByAlias(db, pr);
   const attachments = identity ? queryAttachmentsByThread(db, identity.id) : new Map();
   for (const row of queryGitHubMessages(db, pr)) {
-    const context = JSON.parse(row.github_context ?? "{}") as Partial<DiscussionComment>;
+    const context = JSON.parse(row.github_context ?? "{}") as Partial<GitHubComment>;
     const remoteThread =
       permissions && row.github_thread
-        ? (JSON.parse(row.github_thread) as DiscussionComment["reviewThread"])
+        ? (JSON.parse(row.github_thread) as GitHubComment["reviewThread"])
         : undefined;
     const saved = attachments.get(row.thread_id);
     const attachment: CommentAttachment | undefined = saved && {
@@ -40,7 +40,7 @@ export function readConversation(
       baseCommitId: saved.base_commit_id,
       matched: Boolean(saved.matched),
     };
-    const comment: DiscussionComment = {
+    const comment: GitHubComment = {
       ...context,
       id: row.github_id,
       body: row.author === "agent" ? `**Agent:**\n\n${row.body}` : row.body,

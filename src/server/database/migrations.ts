@@ -46,6 +46,7 @@ export const schemaMigrations: Migration[] = [
   { version: 50, apply: threadKinds },
   { version: 51, apply: pendingReviews },
   { version: 52, apply: workingCopies },
+  { version: 53, apply: humanChangeVersions },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -675,19 +676,75 @@ function workingCopies(db: Database): void {
     )
     .all();
   for (const row of rows) {
-    // Rebuild the object key by key so `workingCopy` takes `workspace`'s place in the JSON.
     const snapshot = JSON.parse(row.snapshot_json) as Record<string, unknown>;
-    const renamed = Object.fromEntries(
-      Object.entries(snapshot).map((entry) => [
-        entry[0] === "workspace" ? "workingCopy" : entry[0],
-        entry[1],
-      ]),
-    );
-    const json = JSON.stringify(renamed);
+    const json = JSON.stringify(renameKey(snapshot, "workspace", "workingCopy"));
     db.query("UPDATE review_snapshots SET snapshot_json=?,digest=? WHERE id=?").run(
       json,
       createHash("sha256").update(json).digest("hex"),
       row.id,
     );
   }
+}
+
+/**
+ * Name the discussion version at the reader's last change `human_change_version`, and a local
+ * review's key `reviewKey`.
+ *
+ * - `reviews.human_sequence` and `review_threads.human_sequence` become `human_change_version`.
+ * - `agent_sessions.finished_human_sequence` becomes `finished_human_change_version`.
+ * - A finished session keeps its threads as JSON in `finished_threads`, and each thread's
+ *   `humanSequence` becomes `humanChangeVersion`.
+ * - Each saved snapshot's `progressScope` becomes `reviewKey`, and its digest is recomputed from the
+ *   new JSON, as `acceptSnapshot` would.
+ */
+function humanChangeVersions(db: Database): void {
+  db.exec(`ALTER TABLE reviews RENAME COLUMN human_sequence TO human_change_version;
+    ALTER TABLE review_threads RENAME COLUMN human_sequence TO human_change_version;
+    ALTER TABLE agent_sessions RENAME COLUMN finished_human_sequence TO finished_human_change_version;`);
+
+  const sessions = db
+    .query<{ id: string; finished_threads: string }, []>(
+      "SELECT id,finished_threads FROM agent_sessions WHERE finished_threads IS NOT NULL",
+    )
+    .all();
+  for (const session of sessions) {
+    const threads = JSON.parse(session.finished_threads) as Record<string, unknown>[];
+    db.query("UPDATE agent_sessions SET finished_threads=? WHERE id=?").run(
+      JSON.stringify(
+        threads.map((thread) => renameKey(thread, "humanSequence", "humanChangeVersion")),
+      ),
+      session.id,
+    );
+  }
+
+  const snapshots = db
+    .query<{ id: string; snapshot_json: string }, []>(
+      "SELECT id,snapshot_json FROM review_snapshots",
+    )
+    .all();
+  for (const snapshot of snapshots) {
+    const json = JSON.stringify(
+      renameKey(
+        JSON.parse(snapshot.snapshot_json) as Record<string, unknown>,
+        "progressScope",
+        "reviewKey",
+      ),
+    );
+    db.query("UPDATE review_snapshots SET snapshot_json=?,digest=? WHERE id=?").run(
+      json,
+      createHash("sha256").update(json).digest("hex"),
+      snapshot.id,
+    );
+  }
+}
+
+/** Rename one key of a JSON object, keeping its place among the other keys. */
+function renameKey(
+  object: Record<string, unknown>,
+  from: string,
+  to: string,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(object).map((entry) => [entry[0] === from ? to : entry[0], entry[1]]),
+  );
 }

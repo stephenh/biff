@@ -111,7 +111,7 @@ export async function createThread(
       id: crypto.randomUUID(),
       kind: "biff",
       resolved: false,
-      humanSequence: 0,
+      humanChangeVersion: 0,
       anchor,
       messages: [newMessage("user", input.body, editVersion(discussion), input.submissionId)],
       ...(hunk ? { hunk } : {}),

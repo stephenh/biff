@@ -80,7 +80,7 @@ describe("reviewPersistence", () => {
     // Given a remote general conversation and a pending review summary with a publication receipt
     seedLink();
     storage.db
-      .exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind) VALUES ('general','remote','github',0,0,'general');
+      .exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_change_version,discussion_kind) VALUES ('general','remote','github',0,0,'general');
       INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence) VALUES ('message','general','user','Keep this','today',0);
       INSERT INTO pending_reviews VALUES ('remote',3,'Pending summary','shared');
       INSERT INTO pending_review_receipts VALUES ('remote','publication','123');`);
@@ -150,7 +150,7 @@ function thread(id: string): ReviewThread {
     id,
     kind: "biff",
     resolved: false,
-    humanSequence: 1,
+    humanChangeVersion: 1,
     anchor: {
       path: "file.ts",
       side: "RIGHT",

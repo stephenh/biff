@@ -2,11 +2,11 @@ import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffOptions } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/types";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { ModalHeader } from "../ui/ModalHeader";
-import { parseInput } from "./patches";
+import { parsePatch } from "./patches";
 import { closestHunkLine, lineLocation } from "../navigation/navigation";
 import {
   groupHunkHistory,
@@ -137,7 +137,7 @@ function HistoricalGroup(props: {
   const version = props.group.versions[page];
   const parsed = useMemo(() => {
     try {
-      return { file: parseInput(renderHunkTexts(props.path, version.hunks), true)[0] };
+      return { file: parsePatch(renderHunkTexts(props.path, version.hunks), true)[0] };
     } catch (cause) {
       return { error: (cause as Error).message };
     }

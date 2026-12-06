@@ -2,7 +2,7 @@ import type { InboxPR } from "../../shared/inbox/inbox";
 import type { PullRequest, PullRequestStatus } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { OverviewDialog } from "../pullRequests/OverviewDialog";
 import { PullRequestOverview } from "../pullRequests/PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";

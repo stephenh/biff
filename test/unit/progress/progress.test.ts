@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { isAutoReviewedFile } from "../../../src/shared/progress/hunkProgress";
 import { identifyHunks, isImportOnly, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { findImportGroups } from "../../../src/shared/diffs/importGroups";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
@@ -14,8 +14,8 @@ import { testServices } from "../../support/testServices";
 describe("progress", () => {
   test("unique exact edits retain completion after unrelated lines shift", async () => {
     // Given a reviewed edit and the same edit moved down in the file
-    const [saved] = await identifyHunks(parseInput(patch(1)));
-    const [moved] = await identifyHunks(parseInput(patch(20)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
+    const [moved] = await identifyHunks(parsePatch(patch(20)));
     // When their identities are compared
     const match = matchesHunk(saved, moved);
     // Then coordinates do not invalidate a unique edit
@@ -25,7 +25,7 @@ describe("progress", () => {
   test("duplicate edits require matching old and new coordinates", async () => {
     // Given identical edits in two locations
     const hunks = await identifyHunks(
-      parseInput(patch(1) + "@@ -20 +20 @@\n-before();\n+after();\n"),
+      parsePatch(patch(1) + "@@ -20 +20 @@\n-before();\n+after();\n"),
     );
     // When the first completion is compared to the second occurrence
     const match = matchesHunk(hunks[0], hunks[1]);
@@ -35,10 +35,10 @@ describe("progress", () => {
 
   test("a duplicate becoming unique remains position dependent", async () => {
     // Given a saved position-dependent mark
-    const [saved] = await identifyHunks(parseInput(patch(1)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
     saved.duplicate = true;
     // And its remaining unique occurrence has moved
-    const [moved] = await identifyHunks(parseInput(patch(20)));
+    const [moved] = await identifyHunks(parsePatch(patch(20)));
     // When matching after another occurrence disappears
     const match = matchesHunk(saved, moved);
     // Then the position-dependent record is not silently upgraded
@@ -47,9 +47,9 @@ describe("progress", () => {
 
   test("a unique edit becoming duplicated only matches its original coordinates", async () => {
     // Given a unique saved edit
-    const [saved] = await identifyHunks(parseInput(patch(1)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
     // And a new occurrence of that edit appears elsewhere
-    const [current] = await identifyHunks(parseInput(patch(20)));
+    const [current] = await identifyHunks(parsePatch(patch(20)));
     current.duplicate = true;
     // When the new duplicate is matched
     const match = matchesHunk(saved, current);
@@ -59,8 +59,8 @@ describe("progress", () => {
 
   test("changed text invalidates a saved completion", async () => {
     // Given an edit whose addition later changes
-    const [saved] = await identifyHunks(parseInput(patch(1)));
-    const [changed] = await identifyHunks(parseInput(patch(1).replace("after();", "different();")));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
+    const [changed] = await identifyHunks(parsePatch(patch(1).replace("after();", "different();")));
     // When matching the revised edit
     const match = matchesHunk(saved, changed);
     // Then it requires review again
@@ -72,8 +72,8 @@ describe("progress", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-progress-");
     let storage = new Storage(`${directory}/biff.sqlite`);
     try {
-      const [first] = await identifyHunks(parseInput(patch(1)));
-      const [second] = await identifyHunks(parseInput(patch(1).replaceAll("file.ts", "second.ts")));
+      const [first] = await identifyHunks(parsePatch(patch(1)));
+      const [second] = await identifyHunks(parsePatch(patch(1).replaceAll("file.ts", "second.ts")));
       // When two tabs save concurrently and the server restarts
       await Promise.all([
         updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), first, true, "head"),
@@ -96,7 +96,7 @@ describe("progress", () => {
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
       const caller = createCaller(testServices(storage));
-      const [identity] = await identifyHunks(parseInput(patch(1)));
+      const [identity] = await identifyHunks(parsePatch(patch(1)));
       const pr = { repo: "example/project", number: 12 };
       await caller.review.saveApprovals({
         review: pr,
@@ -129,7 +129,7 @@ describe("progress", () => {
         storage.db
           .query("INSERT INTO working_copies VALUES (?, ?, ?)")
           .run(id, id, `${directory}/${id}`);
-      const [identity] = await identifyHunks(parseInput(patch(1)));
+      const [identity] = await identifyHunks(parsePatch(patch(1)));
       await createCaller(testServices(storage)).review.saveApprovals({
         review: { workingCopy: "first", id: "k".repeat(32) },
         head: "a".repeat(40),
@@ -151,7 +151,7 @@ describe("progress", () => {
   });
   test("import-only edits are excluded from review progress", async () => {
     // Given an import replacement
-    const files = parseInput(
+    const files = parsePatch(
       patch(1)
         .replace("before();", 'import Old from "old";')
         .replace("after();", 'import New from "new";'),
@@ -167,7 +167,7 @@ describe("progress", () => {
 
   test("mixed import and business edits still contribute to review progress", async () => {
     // Given imports adjacent to changed business code in one hunk
-    const files = parseInput(
+    const files = parsePatch(
       'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-import Old from "old";\n-const value = 1;\n+import New from "new";\n+const value = 2;\n',
     );
     const [hunk] = await identifyHunks(files);
@@ -283,11 +283,11 @@ describe("progress", () => {
   test("leading spaces and tabs do not invalidate an edit after it moves", async () => {
     // Given a saved edit with space indentation
     const [saved] = await identifyHunks(
-      parseInput(patch(1).replace("-before", "-  before").replace("+after", "+    after")),
+      parsePatch(patch(1).replace("-before", "-  before").replace("+after", "+    after")),
     );
     // And the same edit moves and uses tab indentation on both sides
     const [current] = await identifyHunks(
-      parseInput(patch(20).replace("-before", "-\tbefore").replace("+after", "+\t\tafter")),
+      parsePatch(patch(20).replace("-before", "-\tbefore").replace("+after", "+\t\tafter")),
     );
     // When matching their logical identities
     const match = matchesHunk(saved, current);
@@ -297,9 +297,9 @@ describe("progress", () => {
 
   test("internal whitespace still invalidates an edit", async () => {
     // Given an addition containing a space inside a string
-    const [saved] = await identifyHunks(parseInput(patch(1).replace("after();", 'after("a b");')));
+    const [saved] = await identifyHunks(parsePatch(patch(1).replace("after();", 'after("a b");')));
     // And the string's contents change
-    const [current] = await identifyHunks(parseInput(patch(1).replace("after();", 'after("ab");')));
+    const [current] = await identifyHunks(parsePatch(patch(1).replace("after();", 'after("ab");')));
     // When matching their logical identities
     const match = matchesHunk(saved, current);
     // Then the changed value requires review again
@@ -309,7 +309,7 @@ describe("progress", () => {
   test("indentation variants in one comparison remain separate occurrences", async () => {
     // Given two edits differing only in their indentation
     const hunks = await identifyHunks(
-      parseInput(patch(1) + "@@ -20 +20 @@\n-  before();\n+\tafter();\n"),
+      parsePatch(patch(1) + "@@ -20 +20 @@\n-  before();\n+\tafter();\n"),
     );
     // When projecting an approval from the first location onto the second
     const match = matchesHunk(hunks[0], hunks[1]);
@@ -319,23 +319,23 @@ describe("progress", () => {
 
   test("adding changed lines still invalidates an edit", async () => {
     // Given a saved one-line replacement
-    const [saved] = await identifyHunks(parseInput(patch(1)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
     // And a different changed line joins the replacement
     const expanded = patch(1)
       .replace("@@ -1 +1 @@", "@@ -1 +1,2 @@")
       .replace("+after();", "+  after();\n+  extra();");
     // When matching the expanded edit
-    const [current] = await identifyHunks(parseInput(expanded));
+    const [current] = await identifyHunks(parsePatch(expanded));
     // Then stripping indentation does not ignore additional changed content
     expect(matchesHunk(saved, current)).toBe(false);
   });
 
   test("trailing whitespace remains part of an edit's identity", async () => {
     // Given a saved replacement
-    const [saved] = await identifyHunks(parseInput(patch(1)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
     // And only the added line gains a trailing space
     const [current] = await identifyHunks(
-      parseInput(patch(1).replace("+after();\n", "+after(); \n")),
+      parsePatch(patch(1).replace("+after();\n", "+after(); \n")),
     );
     // When matching the fingerprints
     const match = matchesHunk(saved, current);
@@ -345,13 +345,13 @@ describe("progress", () => {
 
   test("indentation normalization preserves changed blank lines", async () => {
     // Given a one-line replacement
-    const [saved] = await identifyHunks(parseInput(patch(1)));
+    const [saved] = await identifyHunks(parsePatch(patch(1)));
     // And the edit adds a whitespace-only line
     const expanded = patch(1)
       .replace("@@ -1 +1 @@", "@@ -1 +1,2 @@")
       .replace("+after();\n", "+after();\n+  \n");
     // When matching the fingerprints
-    const [current] = await identifyHunks(parseInput(expanded));
+    const [current] = await identifyHunks(parsePatch(expanded));
     // Then the extra line is not erased along with its indentation
     expect(matchesHunk(saved, current)).toBe(false);
   });

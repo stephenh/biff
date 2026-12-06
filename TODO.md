@@ -44,7 +44,7 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 ## Done
 
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
-- **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes stamp `reviews.human_sequence` in the same transaction as the change.
+- **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes save their discussion version as `reviews.human_change_version` in the same transaction.
 - **B5 (most):** `createServices` builds every service once for the daemon and for tests; `Services` has no optional members; SIGTERM/SIGINT drain work and close SQLite.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.
 - **B7:** schema changes are ordered migrations in `src/server/database/migrations.ts`.

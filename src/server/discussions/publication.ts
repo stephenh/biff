@@ -1,4 +1,4 @@
-import type { DiscussionComment, ReviewSubmission } from "../../shared/types";
+import type { GitHubComment, ReviewSubmission } from "../../shared/types";
 import type { Storage } from "../database/storage";
 import type {
   CommentKind,
@@ -19,8 +19,8 @@ import { updateGitHubMessage, updateGitHubResolution } from "./threadStore";
  * finds GitHub's copy by its hidden marker, so it never posts twice.
  */
 export class Publication {
-  private commentWrites = new Map<string, Promise<DiscussionComment>>();
-  private reviewWrites = new Map<string, Promise<DiscussionComment>>();
+  private commentWrites = new Map<string, Promise<GitHubComment>>();
+  private reviewWrites = new Map<string, Promise<GitHubComment>>();
 
   constructor(
     private storage: Storage,
@@ -44,7 +44,7 @@ export class Publication {
     body: string,
     replyTo?: number,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const comment = await this.publishComment(
       repo,
       number,
@@ -70,7 +70,7 @@ export class Publication {
     commitId: string,
     comment: InlinePendingComment,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     return this.publishComment(repo, number, "inline", requestId, () =>
       this.github.postInlineComment(repo, number, commitId, comment, requestId),
     );
@@ -81,7 +81,7 @@ export class Publication {
     repo: string,
     number: string,
     requestId: string,
-  ): Promise<DiscussionComment | undefined> {
+  ): Promise<GitHubComment | undefined> {
     const pending = this.commentWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
     return this.github.findPublishedComment(repo, number, "inline", requestId);
@@ -98,8 +98,8 @@ export class Publication {
     number: string,
     kind: CommentKind,
     requestId: string | undefined,
-    post: () => Promise<DiscussionComment>,
-  ): Promise<DiscussionComment> {
+    post: () => Promise<GitHubComment>,
+  ): Promise<GitHubComment> {
     if (requestId === undefined) return post();
     const key = `${prAlias(repo, number)}:${requestId}`;
     const pending = this.commentWrites.get(key);
@@ -119,7 +119,7 @@ export class Publication {
     number: string,
     submission: ReviewSubmission,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     if (requestId !== undefined) {
       const key = `${prAlias(repo, number)}:${requestId}`;
       const existing = this.reviewWrites.get(key);
@@ -143,7 +143,7 @@ export class Publication {
     number: string,
     requestId: string,
     submission?: ReviewSubmission,
-  ): Promise<DiscussionComment | undefined> {
+  ): Promise<GitHubComment | undefined> {
     const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${requestId}`);
     if (pending) return pending;
     return this.github.findSubmittedReview(repo, number, requestId, submission);
@@ -155,7 +155,7 @@ export class Publication {
     number: string,
     submission: ReviewSubmission,
     requestId: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     try {
       const receipt = await this.github.findSubmittedReview(repo, number, requestId, submission);
       if (receipt) return receipt;

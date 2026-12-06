@@ -75,7 +75,7 @@ describe("bookmarkSnapshot", () => {
     await jj("bookmark", "set", "feature/test");
     const after = await workingCopies.bookmarkSnapshot(id, "feature/test");
     // Then progress remains scoped to the bookmark
-    expect(after.progressScope).toBe(before.progressScope);
+    expect(after.reviewKey).toBe(before.reviewKey);
   });
 
   test("an explicit base limits a stacked review to commits above its parent", async () => {

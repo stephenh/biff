@@ -17,7 +17,7 @@ import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges"
 import { identifyHunks, isImportOnly, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { findImportGroups } from "../../../src/shared/diffs/importGroups";
 import { hunkStarts, lineLocation } from "../../../src/client/navigation/navigation";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { Storage } from "../../../src/server/database/storage";
 
 const smallRemoval = "legacyOne();\nlegacyTwo();\nlegacyThree();\nlegacyFour();\n";
@@ -35,12 +35,12 @@ describe("semanticChanges", () => {
       { length: 10 },
       (_, index) => `export function f${index + 1}() { return ${index}; }\n`,
     ).join("\n");
-    const saved = await identifyHunks(parseInput(addition(source)));
+    const saved = await identifyHunks(parsePatch(addition(source)));
     // And a longer replacement for only the fifth function
     const changed = source.replace("return 4;", "\n  const value = 40;\n  return value;\n");
 
     // When the next snapshot is matched against the saved approvals
-    const current = await identifyHunks(parseInput(addition(changed)));
+    const current = await identifyHunks(parsePatch(addition(changed)));
     const reviewed = current.map((hunk) => saved.some((entry) => matchesHunk(entry, hunk)));
 
     // Then the other nine approvals survive their line shifts
@@ -53,7 +53,7 @@ describe("semanticChanges", () => {
       'describe("suite", () => {\n  beforeEach(() => { setup(); });\n  it("first", () => {\n    const value = 1;\n    expect(value).toBe(1);\n  });\n  test.each([1, 2])("second", (value) => { expect(value).toBe(value); });\n});\n';
 
     // When its single addition is partitioned
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then syntax alone does not introduce review boundaries
     expect(hunks).toEqual([source]);
@@ -65,7 +65,7 @@ describe("semanticChanges", () => {
       "export class Example {\n  value = 1;\n\n  /** First method. */\n  @cached\n  first() { return this.value; }\n\n  second() { return 2; }\n}\n";
 
     // When partitioning the new class
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then blank lines separate methods without isolating the class edges
     expect(hunks).toEqual([
@@ -77,7 +77,7 @@ describe("semanticChanges", () => {
 
   test("consecutive imports remain one import-only review hunk", async () => {
     // Given two imports followed by a function
-    const files = parseInput(
+    const files = parsePatch(
       addition('import A from "a";\nimport B from "b";\n\nexport function first() {}\n'),
     );
 
@@ -92,7 +92,7 @@ describe("semanticChanges", () => {
   test("pure deletions retain left-side navigation and comment coordinates", () => {
     // Given two functions removed from an existing file
     const source = "function first() {}\n\nfunction second() {}\n";
-    const file = parseInput(createTwoFilesPatch("file.ts", "file.ts", source, ""))[0];
+    const file = parsePatch(createTwoFilesPatch("file.ts", "file.ts", source, ""))[0];
 
     // When navigation resolves the new semantic stops
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -128,7 +128,7 @@ describe("semanticChanges", () => {
       '});\n  it("first", () => {});\n  it("second", () => {});\ndescribe("next", () => {\n';
 
     // When partitioning the incomplete suite
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then suite syntax does not introduce extra review stops
     expect(hunks).toEqual([source]);
@@ -139,7 +139,7 @@ describe("semanticChanges", () => {
     const source = "  first(): number { return 1; }\n\n  second(): number { return 2; }\n}\n";
 
     // When partitioning at the blank line
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then both methods are independently reviewable without synthesized diff text
     expect(hunks).toEqual([
@@ -153,7 +153,7 @@ describe("semanticChanges", () => {
     const source = "/* unfinished\nfunction first() {}\nfunction second() {}\n";
 
     // When no blank-line boundaries are available
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then it retains the original hunk
     expect(hunks).toEqual([source]);
@@ -172,7 +172,7 @@ describe("semanticChanges", () => {
     const after = await new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
-    }).asyncRender(parseInput(patch)[0]);
+    }).asyncRender(parsePatch(patch)[0]);
 
     // Then its rendered source and line anchors are identical
     expect(after.unifiedContentAST).toEqual(before.unifiedContentAST);
@@ -182,7 +182,7 @@ describe("semanticChanges", () => {
     // Given a partial patch with two added functions after omitted context
     const oldSource = "// context\n".repeat(12);
     const newSource = oldSource + "function first() {}\n\nfunction second() {}\n";
-    const file = parseInput(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
+    const file = parsePatch(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
     const saved = await identifyHunks([file]);
 
     // When Pierre hydrates the patch for context expansion
@@ -201,7 +201,7 @@ describe("semanticChanges", () => {
     const storage = new Storage(":memory:");
     try {
       const patch = addition("function first() {}\n\nfunction second() {}\n");
-      const [, second] = await identifyHunks(parseInput(patch));
+      const [, second] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
@@ -245,7 +245,7 @@ describe("semanticChanges", () => {
     );
 
     // When partitioning adjacent statements inside the function
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then adjacent statements do not become separate review units
     expect(hunks).toEqual(["  const one = 1;\n  const two = 2;\n"]);
@@ -257,7 +257,7 @@ describe("semanticChanges", () => {
       "export const First = () => (\n  <div>first</div>\n);\nexport const Second = () => <div>second</div>;\n";
 
     // When partitioning a TSX addition
-    const hunks = changedText(parseInput(addition(source).replaceAll("file.ts", "file.tsx"))[0]);
+    const hunks = changedText(parsePatch(addition(source).replaceAll("file.ts", "file.tsx"))[0]);
 
     // Then language syntax does not create boundaries between declarations
     expect(hunks).toEqual([source]);
@@ -269,7 +269,7 @@ describe("semanticChanges", () => {
       "function first() {} // first only\n\n/** Second function. */\nfunction second() {}\n";
 
     // When the blank line separates the documented functions
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then only the whole-line documentation moves with the second function
     expect(hunks).toEqual([
@@ -285,7 +285,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("file.ts", "file.ts", existing, added + existing);
 
     // When the added whitespace borders unchanged code
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then the last function owns all trailing added whitespace without an extra review unit
     expect(hunks).toEqual(["function first() {}\n\n", "function second() {}\n\n  \n"]);
@@ -298,7 +298,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("file.ts", "file.ts", removed + existing, existing);
 
     // When the removed whitespace borders unchanged code
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then the last removed function owns the trailing blank rather than a separate review unit
     expect(hunks).toEqual(["function first() {}\n\n", "function second() {}\n\n"]);
@@ -310,7 +310,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("/dev/null", "README.md", "", source);
 
     // When its pure addition is partitioned
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then each paragraph retains its trailing separator and wrapped lines
     expect(hunks).toEqual([
@@ -326,7 +326,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("docs/guide.markdown", "/dev/null", source, "");
 
     // When its pure deletion is partitioned
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then separators stay with the preceding paragraph without isolating the file's leading blank
     expect(hunks).toEqual(["\r\nFirst paragraph.\r\n  \r\n\r\n", "Second paragraph.\r\n\r\n"]);
@@ -344,7 +344,7 @@ describe("semanticChanges", () => {
     );
 
     // When the hunk includes unchanged paragraphs on either side
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then only the added paragraphs become review units, without a trailing blank unit
     expect(hunks).toEqual(["First added paragraph.\n\n", "Second added paragraph.\n\n"]);
@@ -372,7 +372,7 @@ describe("semanticChanges", () => {
     // Given three independently reviewed paragraphs
     const source = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n";
     const saved = await identifyHunks(
-      parseInput(createTwoFilesPatch("/dev/null", "README.md", "", source)),
+      parsePatch(createTwoFilesPatch("/dev/null", "README.md", "", source)),
     );
     // And a longer replacement for only the middle paragraph
     const changed = source.replace(
@@ -382,7 +382,7 @@ describe("semanticChanges", () => {
 
     // When the next snapshot is matched against the saved approvals
     const current = await identifyHunks(
-      parseInput(createTwoFilesPatch("/dev/null", "README.md", "", changed)),
+      parsePatch(createTwoFilesPatch("/dev/null", "README.md", "", changed)),
     );
     const reviewed = current.map((hunk) => saved.some((entry) => matchesHunk(entry, hunk)));
 
@@ -393,7 +393,7 @@ describe("semanticChanges", () => {
   test("Markdown addition navigation lands on each paragraph's first content line", () => {
     // Given added paragraphs separated by repeated blank and whitespace-only lines
     const source = "First paragraph\ncontinued.\n\n  \nSecond paragraph.\n";
-    const file = parseInput(createTwoFilesPatch("/dev/null", "README.md", "", source))[0];
+    const file = parsePatch(createTwoFilesPatch("/dev/null", "README.md", "", source))[0];
 
     // When navigating between semantic hunks
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -408,7 +408,7 @@ describe("semanticChanges", () => {
   test("Markdown deletion navigation lands on each paragraph's first content line", () => {
     // Given removed paragraphs separated by a blank line
     const source = "First paragraph.\n\nSecond paragraph.\n";
-    const file = parseInput(createTwoFilesPatch("docs/guide.md", "/dev/null", source, ""))[0];
+    const file = parsePatch(createTwoFilesPatch("docs/guide.md", "/dev/null", source, ""))[0];
 
     // When navigating between semantic hunks on the old side
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -425,7 +425,7 @@ describe("semanticChanges", () => {
     const source = "\nfunction first() {}\n\n  \n/** Second function. */\nfunction second() {}\n\n";
 
     // When its pure addition is partitioned
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then separators stay with the previous function and documentation stays with the next
     expect(hunks).toEqual([
@@ -437,7 +437,7 @@ describe("semanticChanges", () => {
   test("TypeScript addition navigation lands on documentation rather than separator blanks", () => {
     // Given functions separated by a blank line before the second function's documentation
     const source = "function first() {}\n\n/** Second function. */\nfunction second() {}\n";
-    const file = parseInput(addition(source))[0];
+    const file = parsePatch(addition(source))[0];
 
     // When navigating between semantic hunks
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -452,7 +452,7 @@ describe("semanticChanges", () => {
   test("TypeScript deletion navigation skips blank separators", () => {
     // Given removed functions separated by repeated blank and whitespace-only lines
     const source = "function first() {}\n\n  \nfunction second() {}\n";
-    const file = parseInput(createTwoFilesPatch("file.ts", "file.ts", source, ""))[0];
+    const file = parsePatch(createTwoFilesPatch("file.ts", "file.ts", source, ""))[0];
 
     // When navigating between semantic hunks on the old side
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -471,7 +471,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("/dev/null", "schema.graphql", "", source);
 
     // When blank-line splitting is applied
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then the blank line separates definitions without splitting their fields
     expect(hunks).toEqual([
@@ -486,7 +486,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("/dev/null", "NOTICE", "", source);
 
     // When partitioning its pure addition
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then no filename or syntax-highlighting recognition is required
     expect(hunks).toEqual(["First section\ncontinued.\n\n", "Second section.\n"]);
@@ -498,7 +498,7 @@ describe("semanticChanges", () => {
     const patch = createTwoFilesPatch("notes.txt", "/dev/null", source, "");
 
     // When partitioning its pure deletion
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then blank separators stay with their text rather than becoming review stops
     expect(hunks).toEqual(["\r\nFirst chunk.\r\n  \r\n\r\n", "Second chunk.\r\n\r\n"]);
@@ -507,7 +507,7 @@ describe("semanticChanges", () => {
   test("fallback chunk navigation selects the next chunk's original line", () => {
     // Given Python functions separated by blank lines
     const source = "def first():\n    return 1\n\n\ndef second():\n    return 2\n";
-    const file = parseInput(createTwoFilesPatch("functions.py", "/dev/null", source, ""))[0];
+    const file = parsePatch(createTwoFilesPatch("functions.py", "/dev/null", source, ""))[0];
 
     // When navigating between removed chunks
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
@@ -555,7 +555,7 @@ describe("semanticChanges", () => {
     // Given independently reviewed definitions from a newly added schema
     const source = "type First { id: ID! }\n\ntype Second { id: ID! }\n\ntype Third { id: ID! }\n";
     const saved = await identifyHunks(
-      parseInput(createTwoFilesPatch("/dev/null", "schema.graphql", "", source)),
+      parsePatch(createTwoFilesPatch("/dev/null", "schema.graphql", "", source)),
     );
     // And a longer replacement for only the middle definition
     const changed = source.replace(
@@ -565,7 +565,7 @@ describe("semanticChanges", () => {
 
     // When the next schema snapshot is matched against the saved approvals
     const current = await identifyHunks(
-      parseInput(createTwoFilesPatch("/dev/null", "schema.graphql", "", changed)),
+      parsePatch(createTwoFilesPatch("/dev/null", "schema.graphql", "", changed)),
     );
     const reviewed = current.map((hunk) => saved.some((entry) => matchesHunk(entry, hunk)));
 
@@ -591,7 +591,7 @@ describe("semanticChanges", () => {
     const after = await new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
-    }).asyncRender(parseInput(patch)[0]);
+    }).asyncRender(parsePatch(patch)[0]);
 
     // Then only review boundaries change, not the rendered diff or its coordinates
     expect(after.unifiedContentAST).toEqual(before.unifiedContentAST);
@@ -607,7 +607,7 @@ describe("semanticChanges", () => {
     );
 
     // When the function body is partitioned
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
 
     // Then even a small function body splits at its blank line
     expect(hunks).toEqual(["  const joins = findJoins();\n\n", "  prune(joins);\n"]);
@@ -619,7 +619,7 @@ describe("semanticChanges", () => {
       'it("works", () => {\n  const value = setup();\n\n  const result = run(value);\n\n  expect(result).toBe(true);\n});\n';
 
     // When the new test is partitioned
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then callback syntax does not keep its paragraphs atomic
     expect(hunks).toEqual([
@@ -634,7 +634,7 @@ describe("semanticChanges", () => {
     const source = "  );\n\n  return result;\n}\n";
 
     // When partitioning without a language parser
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then syntax recovery is not required to expose both paragraphs
     expect(hunks).toEqual(["  );\n\n", "  return result;\n}\n"]);
@@ -648,7 +648,7 @@ describe("semanticChanges", () => {
     ).join("");
 
     // When partitioning the addition
-    const hunks = changedText(parseInput(addition(source))[0]);
+    const hunks = changedText(parsePatch(addition(source))[0]);
 
     // Then line count alone does not introduce a boundary
     expect(hunks).toEqual([source]);
@@ -656,7 +656,7 @@ describe("semanticChanges", () => {
 
   test("repeated splitting preserves paragraph metadata", () => {
     // Given a TypeScript addition already split into paragraphs
-    const files = parseInput(
+    const files = parsePatch(
       addition("function first() {\n  setup();\n\n  run();\n}\n\nfunction second() {}\n"),
     );
     const original = structuredClone(files);
@@ -672,7 +672,7 @@ describe("semanticChanges", () => {
     // Given a replacement with a blank after two added rows and another after four
     const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, largeAddition);
     // When partitioning the replacement
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
     // Then the first cut keeps all four paired rows together and the tail splits normally
     expect(hunks).toEqual([smallRemoval + replacementPrefix, addedLoad, addedPublish]);
   });
@@ -688,7 +688,7 @@ describe("semanticChanges", () => {
       largeAddition + context,
     );
     // When navigating the split change
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const locations = hunkStarts(file).map((row) => lineLocation(file, row));
     // Then the additions get their own stops without moving the trailing removal to the front
     expect(locations).toEqual([
@@ -704,7 +704,7 @@ describe("semanticChanges", () => {
     const added = "setup();\nconfigure();\nload();\n\n" + "emit(value);\n".repeat(15);
     const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, added);
     // When partitioning the replacement
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
     // Then the blank line does not split a small edit
     expect(hunks).toEqual([smallRemoval + added]);
   });
@@ -714,7 +714,7 @@ describe("semanticChanges", () => {
     const removed = smallRemoval + "legacyFive();\n";
     const patch = createTwoFilesPatch("file.ts", "file.ts", removed, largeAddition);
     // When partitioning the replacement
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
     // Then the larger replacement remains a single review unit
     expect(hunks).toEqual([removed + largeAddition]);
   });
@@ -724,7 +724,7 @@ describe("semanticChanges", () => {
     const added = "setup();\n\n" + "emit(value);\n".repeat(18);
     const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, added);
     // When partitioning the replacement
-    const hunks = changedText(parseInput(patch)[0]);
+    const hunks = changedText(parsePatch(patch)[0]);
     // Then no cut is made inside paired rows
     expect(hunks).toEqual([smallRemoval + added]);
   });
@@ -732,7 +732,7 @@ describe("semanticChanges", () => {
   test("editing the added tail preserves approval of the earlier chunks", async () => {
     // Given three independently reviewed chunks from a large replacement
     const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, largeAddition);
-    const saved = await identifyHunks(parseInput(patch));
+    const saved = await identifyHunks(parsePatch(patch));
     // And a follow-up edit in the last chunk
     const edited = largeAddition.replace(
       "  save(result);\n",
@@ -741,7 +741,7 @@ describe("semanticChanges", () => {
     const nextPatch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, edited);
 
     // When matching the new snapshot against the saved approvals
-    const current = await identifyHunks(parseInput(nextPatch));
+    const current = await identifyHunks(parsePatch(nextPatch));
     const reviewed = current.map((hunk) => saved.some((entry) => matchesHunk(entry, hunk)));
 
     // Then only the edited chunk needs another review
@@ -763,7 +763,7 @@ describe("semanticChanges", () => {
       const before = await new DiffHunksRenderer(options).asyncRender(original);
 
       // When rendering the same patch with semantic splitting
-      const after = await new DiffHunksRenderer(options).asyncRender(parseInput(patch)[0]);
+      const after = await new DiffHunksRenderer(options).asyncRender(parsePatch(patch)[0]);
 
       // Then the rendered text, line anchors, and alignment are unchanged
       if (diffStyle === "unified") {

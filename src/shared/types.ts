@@ -51,7 +51,8 @@ export interface LocalSnapshot {
   bookmarkTip?: Revision;
   changes?: string;
   baseOverride?: string;
-  progressScope?: string;
+  /** The last part of the local review's alias, `jj/<workingCopy>/<reviewKey>`. */
+  reviewKey?: string;
   identity?: ReviewIdentity;
   followWorkingCopy?: boolean;
   workingTree?: GitWorkingTree;
@@ -123,7 +124,8 @@ export interface MentionUser {
   login: string;
   name: string | null;
 }
-export interface DiscussionComment {
+/** A PR comment, line comment or review, as GitHub's REST API returns it, plus Biff's fields. */
+export interface GitHubComment {
   /** Browser-only publication identity and feedback; not evidence of a GitHub acknowledgement. */
   id: number;
   body: string;
@@ -149,12 +151,17 @@ export interface DiscussionComment {
 export interface Conversation {
   commentReads?: string[];
   viewer?: string;
-  comments: DiscussionComment[];
-  inline: DiscussionComment[];
-  reviews: DiscussionComment[];
+  comments: GitHubComment[];
+  inline: GitHubComment[];
+  reviews: GitHubComment[];
 }
-/** A missing snapshot is loading, not an authoritative empty PR or discussion. */
-export interface PullRequestSync {
+/**
+ * A PR resource's refresh state: when its saved copy was last refreshed, whether a refresh is
+ * running, and the last refresh error.
+ *
+ * A missing snapshot is loading, not an authoritative empty PR or discussion.
+ */
+export interface RefreshState {
   updatedAt: number | null;
   refreshing: boolean;
   error?: string;
@@ -162,7 +169,7 @@ export interface PullRequestSync {
 /** A saved PR projection plus its refresh state; `data` is absent until the first GitHub read commits. */
 export interface CachedRead<T> {
   data?: T;
-  sync: PullRequestSync;
+  sync: RefreshState;
 }
 export interface ReviewLine {
   path: string;

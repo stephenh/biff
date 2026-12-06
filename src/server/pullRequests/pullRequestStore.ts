@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { PullEvent } from "../../shared/inbox/inbox";
 import type {
-  DiscussionComment,
+  GitHubComment,
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
@@ -245,7 +245,7 @@ export function updateRefreshSuccess(db: Database, pr: string, at: number): void
 export function upsertReview(
   db: Database,
   pr: string,
-  review: DiscussionComment,
+  review: GitHubComment,
   body: string,
   stamp: number | null,
 ): void {
@@ -282,7 +282,7 @@ export function queryReviewChangedSince(
 }
 
 /** The PR's reviews that have a summary, as GitHub comments. */
-export function queryReviewComments(db: Database, pr: string): DiscussionComment[] {
+export function queryReviewComments(db: Database, pr: string): GitHubComment[] {
   return db
     .query<
       {
