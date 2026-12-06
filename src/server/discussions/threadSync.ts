@@ -3,6 +3,7 @@ import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
 import { queryHasHunks } from "../progress/hunkStore";
 import { queryFollowsReview } from "../inbox/inboxStore";
+import { queryAttachmentHead, upsertAttachmentHead } from "./anchorStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {
@@ -243,13 +244,7 @@ export class ThreadSync {
       !queryFollowsReview(this.storage.db, alias)
     )
       return;
-    const previous = review
-      ? this.storage.db
-          .query<{ head: string; base: string }, [string]>(
-            "SELECT head,base FROM thread_attachment_heads WHERE review_id=?",
-          )
-          .get(review.id)
-      : undefined;
+    const previous = review ? queryAttachmentHead(this.storage.db, review.id) : undefined;
     // The queue already fetched both SHAs in its batched GraphQL query. Unchanged
     // comparisons need neither another metadata request nor another diff download.
     if (
@@ -349,11 +344,7 @@ export class ThreadSync {
       // Local linking can retire the captured identity while GitHub reads are pending.
       // Resolve the alias inside the write queue so the cursor follows the surviving review.
       const identity = queryReviewByAlias(this.storage.db, alias)!;
-      this.storage.db
-        .query(
-          "INSERT INTO thread_attachment_heads VALUES (?,?,?) ON CONFLICT(review_id) DO UPDATE SET head=excluded.head,base=excluded.base",
-        )
-        .run(identity.id, pr.head.sha, pr.base.sha);
+      upsertAttachmentHead(this.storage.db, identity.id, pr.head.sha, pr.base.sha);
     });
   }
 

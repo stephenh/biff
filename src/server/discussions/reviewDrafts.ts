@@ -3,6 +3,8 @@ import type { ReviewDraft, ReviewId } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
+import { queryThreadReviewId } from "./threadStore";
+import { queryAttachmentHead } from "./anchorStore";
 import {
   insertPublicationReceipt,
   updateSentSummaryCleared,
@@ -15,11 +17,7 @@ import {
 export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<ReviewDraft> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      const comparison = storage.db
-        .query<{ head: string; base: string }, [string]>(
-          "SELECT head,base FROM thread_attachment_heads WHERE review_id=?",
-        )
-        .get(reviewId);
+      const comparison = queryAttachmentHead(storage.db, reviewId);
       return {
         ...draftOf(
           new DiscussionThreads(storage.db).get(reviewId),
@@ -59,11 +57,8 @@ export async function saveReviewDraft(
       const threads = structuredClone(before);
       if (!addOnly && (draft.version ?? 0) < current.version) return draftOf(threads, current);
       for (const thread of incoming) {
-        const owner = db
-          .query<{ review_id: string }, [string]>("SELECT review_id FROM review_threads WHERE id=?")
-          .get(thread.id);
-        if (owner && owner.review_id !== reviewId)
-          throw new Error("This comment belongs to another review.");
+        const owner = queryThreadReviewId(db, thread.id);
+        if (owner && owner !== reviewId) throw new Error("This comment belongs to another review.");
         const existing = threads.find((entry) => entry.id === thread.id);
         if (existing) {
           if (addOnly || existing.discarded || existing.messages[0]?.published) continue;

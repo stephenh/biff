@@ -13,7 +13,7 @@ import { commentReadsByAlias } from "../discussions/commentReads";
 import type { Storage } from "../database/storage";
 import { prAlias } from "../../shared/reviewAlias";
 import { publicationMarkerIds, withoutPublicationMarker } from "../github/github";
-import { createGitHubThread } from "../discussions/discussionThreads";
+import { insertGitHubThread } from "../discussions/threadStore";
 import { newReviewId } from "../reviews/reviews";
 
 interface StatusRow {
@@ -404,7 +404,7 @@ export class PrActivity {
           .get(review.id, key)
       : null;
     if (same) return same.id;
-    return createGitHubThread(this.db, review.id, kind, key);
+    return insertGitHubThread(this.db, review.id, kind, key);
   }
 
   /**

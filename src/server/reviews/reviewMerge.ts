@@ -8,7 +8,7 @@ import {
 } from "./reviewStore";
 import { storeMergedCommentReads } from "../discussions/commentReadStore";
 import { storeMergedDraft } from "../discussions/draftStore";
-import { moveThreads } from "../discussions/discussionThreads";
+import { updateMergedThreads } from "../discussions/threadStore";
 import { moveActiveTime } from "../progress/activeTime";
 import { storeMergedHunks } from "../progress/hunkStore";
 import { moveAgentSessions } from "../agentSessions/agentSessions";
@@ -46,7 +46,7 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   storeMergedCommentReads(db, from, to);
   storeMergedDraft(db, from, to);
   // General conversations and threads imported without an anchor move too.
-  moveThreads(db, from, to);
+  updateMergedThreads(db, from, to);
   moveActiveTime(db, from, to);
   storeMergedHunks(db, from, to);
   // Merged hunks change what each source last saw, so both reconcile again.
