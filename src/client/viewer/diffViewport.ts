@@ -42,3 +42,8 @@ export function revealDiffLine(
 export function rowLineIndex(row: HTMLElement): number {
   return Number(row.dataset.lineIndex?.split(",")[0]);
 }
+
+/** Pierre's custom element for the file mounted in a viewport; its shadow root holds the diff rows. */
+export function diffContainer(viewport: HTMLElement | null | undefined): HTMLElement | undefined {
+  return viewport?.querySelector<HTMLElement>("diffs-container") ?? undefined;
+}
