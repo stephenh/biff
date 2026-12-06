@@ -1,109 +1,25 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
-import type { SinceReview } from "../../../src/shared/progress/sinceReview";
-import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import type { HunkObservation } from "../../../src/shared/progress/hunkHistory";
-import { fakeApi, prReviewFixture } from "../fixtures/fakeApi";
+import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Historical diff", () => {
-  let browser: Browser;
-  let page: Page;
-  let history: SinceReview;
-  let held: Promise<void> | undefined;
-  let currentPatch: string;
-  let previousPatch: string;
-  let earlierVersions: HunkObservation[];
-  const head = "b".repeat(40);
-  const base = "c".repeat(40);
-  const patch = filePatch("example.ts", "current") + filePatch("second.ts", "second");
-  const oldPatch = filePatch("example.ts", "previous") + filePatch("removed.ts", "removed");
+  test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1600, height: 1000 },
-      reducedMotion: "reduce",
-    });
-    held = undefined;
-    currentPatch = patch;
-    previousPatch = oldPatch;
-    earlierVersions = [];
-    const units = await identifyHunks(parsePatchFiles(patch).flatMap((entry) => entry.files));
-    const oldUnits = await identifyHunks(parsePatchFiles(oldPatch).flatMap((entry) => entry.files));
-    history = {
-      review: { id: 1, head: "a".repeat(40), base, submittedAt: "2026-11-04" },
-      head,
-      base,
-      hunks: [
-        ...units.map((unit) => ({ ...unit, sinceReview: "new" as const, present: true })),
-        ...oldUnits.map((unit) => ({ ...unit, sinceReview: "existing" as const, present: false })),
-      ],
-    };
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "pr.review": () =>
-        prReviewFixture({
-          pr: {
-            number: 1,
-            title: "History",
-            body: "",
-            html_url: "https://github.com/example/repo/pull/1",
-            state: "open",
-            user: { login: "author" },
-            head: { sha: head, ref: "feature" },
-            base: { sha: base, ref: "main" },
-          },
-          commit: "all",
-          commits: [],
-          patch: currentPatch,
-        }),
-      "pr.sinceReview": () => history,
-      // Every hunk in the last review counts as seen when that review was submitted.
-      "review.seenHunks": () => ({
-        head,
-        base,
-        hunks: history.hunks.map((unit) => ({ ...unit, seenAt: "2026-11-04" })),
-      }),
-      "review.seeHunk": () => ({ seenAt: "2026-11-07" }),
-      "review.historicalHunks": async (input) => {
-        await held;
-        const observations = [
-          ...(await retainedHunks(previousPatch, history)),
-          ...earlierVersions,
-        ].filter((unit) => unit.path === input.path);
-        return { observations, missing: 0 };
-      },
-    });
-    await page.goto("/pr/example/repo/1");
-    await expect(page.locator("[data-biff-focused]")).toHaveText("current");
-  });
-
-  test("Historical opens the old file hunks", async () => {
+  test("Historical opens the old file hunks", async ({ page, biff }) => {
     // Given a current hunk introduced after my review
+    await reviewThenPush(page, biff);
     // When I open Historical
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the reference shows the old comparison's code
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("closing Historical preserves the current cursor", async () => {
+  test("closing Historical preserves the current cursor", async ({ page, biff }) => {
     // Given old hunks open beside the current diff
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     await page.getByRole("complementary", { name: "Historical hunks", exact: true }).waitFor();
     // When the reference is closed
@@ -112,35 +28,32 @@ test.describe("Historical diff", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("current");
   });
 
-  test("a held history load does not block file navigation", async () => {
-    // Given a history request held by the server
-    const latch = Promise.withResolvers<void>();
-    held = latch.promise;
+  test("a held history load does not block file navigation", async ({ page, biff }) => {
+    // Given a history request held on its way to the server
+    await reviewThenPush(page, biff);
+    await holdRequests(page, "review.historicalHunks");
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // When I navigate in the current diff
     await page.keyboard.press("l");
     // Then the next file is usable before history finishes
     await expect(page.locator("[data-biff-focused]")).toHaveText("second");
-    latch.resolve();
   });
 
-  test("historical hunks stay pinned while the main pane changes files", async () => {
+  test("historical hunks stay pinned while the main pane changes files", async ({ page, biff }) => {
     // Given historical hunks open for example.ts
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     await page.getByRole("complementary", { name: "Historical hunks", exact: true }).waitFor();
     // When the main pane moves to second.ts
     await page.keyboard.press("l");
     await page.getByLabel("Current file").filter({ hasText: "second.ts" }).waitFor();
     // Then the reference still shows example.ts's historical code
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("checking a new hunk preserves its gutter accent", async () => {
+  test("checking a new hunk preserves its gutter accent", async ({ page, biff }) => {
     // Given an accented current hunk
+    await reviewThenPush(page, biff);
     const gutter = page
       .getByRole("main", { name: "Diff reading surface", exact: true })
       .locator('[data-column-number="1"][data-line-type="change-addition"]');
@@ -151,44 +64,47 @@ test.describe("Historical diff", () => {
     await expect(gutter).toHaveCSS("box-shadow", "rgb(197, 153, 232) 3px 0px 0px 0px inset");
   });
 
-  test("retained hunks are available without submitted review evidence", async () => {
-    // Given encountered hunks but no submitted review
-    delete history.review;
+  test("retained hunks are available without submitted review evidence", async ({ page, biff }) => {
+    // Given hunks I encountered at the first head, but no submitted review
+    await createPullRequest(biff, previous);
+    await seeEveryHunk(biff);
+    await push(biff, current);
+    await openReview(page);
     // When Historical is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the retained code is still readable
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("an empty current diff has no file-specific Historical action", async () => {
-    // Given all changes disappeared from the current comparison
-    currentPatch = "";
+  test("an empty current diff has no file-specific Historical action", async ({ page, biff }) => {
+    // Given my review, and then a push that removed every change
+    await createPullRequest(biff, previous);
+    await submitReview(biff);
+    await push(biff, {});
     // When the empty comparison is opened
-    await page.reload();
+    await page.goto("/pr/example/repo/1");
     await page.getByRole("heading", { name: "No changes", exact: true }).waitFor();
     // Then there is no Historical action without a current file
     await expect(page.getByRole("button", { name: /^Historical/ })).toHaveCount(0);
   });
 
-  test("retained historical text renders after the base changes", async () => {
-    // Given the submitted comparison used a different base
-    history.review!.base = "d".repeat(40);
+  test("retained historical text renders after the base changes", async ({ page, biff }) => {
+    // Given my review of a comparison with a different base
+    await createPullRequest(biff, previous, "d".repeat(40));
+    await submitReview(biff);
+    // And the PR moved to a newer base before the push
+    await biff.fakes.pullRequests.update.mutate({ alias, base: "b".repeat(40) });
+    await push(biff, current);
+    await openReview(page);
     // When Historical is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the retained source is still available
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("Escape closes Historical while reading the current diff", async () => {
+  test("Escape closes Historical while reading the current diff", async ({ page, biff }) => {
     // Given old hunks open while focus remains in the current diff
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     await page.getByRole("complementary", { name: "Historical hunks", exact: true }).waitFor();
     // When I dismiss the reference with the keyboard
@@ -199,13 +115,11 @@ test.describe("Historical diff", () => {
     ).toBeHidden();
   });
 
-  test("Escape closes Historical while reading the historical hunks", async () => {
+  test("Escape closes Historical while reading the historical hunks", async ({ page, biff }) => {
     // Given keyboard focus inside the historical reference
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
-    await page
-      .getByRole("complementary", { name: "Historical hunks", exact: true })
-      .locator('[data-line-type="change-addition"][data-line]')
-      .click();
+    await historicalAdditions(page).click();
     // When I dismiss the reference with the keyboard
     await page.keyboard.press("Escape");
     // Then the historical split closes without needing focus in the current diff
@@ -213,35 +127,39 @@ test.describe("Historical diff", () => {
       page.getByRole("complementary", { name: "Historical diff", exact: true }),
     ).toBeHidden();
   });
-  test("a just-submitted comparison hides the Historical button", async () => {
-    // Given every submitted hunk is still current
-    history.hunks = history.hunks
-      .filter((unit) => unit.present)
-      .map((unit) => ({ ...unit, sinceReview: "existing" }));
-    // When the current comparison is reopened
-    await page.reload();
+
+  test("a just-submitted comparison hides the Historical button", async ({ page, biff }) => {
+    // Given my review of the current comparison, so every submitted hunk is still current
+    await createPullRequest(biff, current);
+    await submitReview(biff);
+    // When the current comparison is opened
+    await openReview(page);
     // Then no Historical action is offered for current hunks
     await expect(page.getByRole("button", { name: /^Historical/ })).toHaveCount(0);
   });
 
-  test("a just-submitted comparison does not duplicate current code in Historical", async () => {
-    // Given every submitted hunk is still current
-    history.hunks = history.hunks
-      .filter((unit) => unit.present)
-      .map((unit) => ({ ...unit, sinceReview: "existing" }));
+  test("a just-submitted comparison does not duplicate current code in Historical", async ({
+    page,
+    biff,
+  }) => {
+    // Given my earlier review, a push, and then my review of the current comparison too
+    await createPullRequest(biff, previous);
+    await submitReview(biff);
+    await push(biff, current);
+    await submitReview(biff);
+    await openReview(page);
     // When the reference is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
-    // Then the empty history is explained instead of displaying current hunks
-    await expect(
-      page.getByText(
-        "No historical hunks: previously seen hunks are still current, or no older hunks were kept for this file.",
-        { exact: true },
-      ),
-    ).toBeVisible();
+    // Then it shows only the older code, never the current hunks I just reviewed
+    await expect(historicalAdditions(page)).toHaveText(["previous"]);
   });
-  test("opening Historical selects the old hunk nearest the current line", async () => {
+
+  test("opening Historical selects the old hunk nearest the current line", async ({
+    page,
+    biff,
+  }) => {
     // Given current and old hunks at widely separated source lines
-    await distantHunks();
+    await distantHunks(page, biff);
     await page.keyboard.press("n");
     await page.locator("[data-biff-focused]").filter({ hasText: "currentFar" }).waitFor();
     // When opening history from the distant current hunk
@@ -250,146 +168,91 @@ test.describe("Historical diff", () => {
     await expect(page.locator("[data-biff-pinned]")).toHaveText("previousFar");
   });
 
-  test("clicking an old hunk selects the nearest current hunk", async () => {
+  test("clicking an old hunk selects the nearest current hunk", async ({ page, biff }) => {
     // Given history opened from the first current hunk
-    await distantHunks();
+    await distantHunks(page, biff);
     await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     // When the distant old hunk is clicked
-    await page
-      .getByRole("complementary", { name: "Historical hunks", exact: true })
-      .locator('[data-line-type="change-addition"][data-line]')
-      .filter({ hasText: "previousFar" })
-      .click();
+    await historicalAdditions(page).filter({ hasText: "previousFar" }).click();
     // Then the main pane selects the nearby current hunk
     await expect(page.locator("[data-biff-focused]")).toHaveText("currentFar");
   });
 
-  test("clicking pinned history returns to its file after main-pane navigation", async () => {
+  test("clicking pinned history returns to its file after main-pane navigation", async ({
+    page,
+    biff,
+  }) => {
     // Given pinned history for example.ts while the main pane is on second.ts
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     await page.getByRole("complementary", { name: "Historical hunks", exact: true }).waitFor();
     await page.keyboard.press("l");
     await page.locator("[data-biff-focused]").filter({ hasText: "second" }).waitFor();
     // When the old example.ts hunk is clicked
-    await page
-      .getByRole("complementary", { name: "Historical hunks", exact: true })
-      .locator('[data-line-type="change-addition"][data-line]')
-      .click();
+    await historicalAdditions(page).click();
     // Then the main pane returns to example.ts's nearest current hunk
     await expect(page.locator("[data-biff-focused]")).toHaveText("current");
   });
 
-  test("H opens the current file's historical hunks", async () => {
+  test("H opens the current file's historical hunks", async ({ page, biff }) => {
     // Given a current file with historical hunks
+    await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).waitFor();
     // When Shift+H is pressed
     await page.keyboard.press("Shift+H");
     // Then history opens instead of marking the file reviewed and navigating backward
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("overlapping hunk versions can be paged backward", async () => {
-    // Given an earlier observed edit in the same source range
-    earlierVersions = [
-      {
-        id: 100,
-        hunkId: "older",
-        path: "example.ts",
-        kind: "",
-        head: "e".repeat(40),
-        base,
-        observedAt: "2026-11-03",
-        oldLine: 1,
-        newLine: 1,
-        diffText: "-before\n+older\n",
-      },
-    ];
-    await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
+  test("overlapping hunk versions can be paged backward", async ({ page, biff }) => {
+    // Given an edit I saw in the same source range, before the version I reviewed
+    await createPullRequest(biff, older);
+    await seeEveryHunk(biff);
+    await push(biff, previous);
+    await submitReview(biff);
+    await push(biff, current);
+    await openReview(page);
+    await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     // When paging to the previous observed version
     await page.getByRole("button", { name: "Previous historical version", exact: true }).click();
     // Then the same group's earlier hunk is displayed
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("older");
+    await expect(historicalAdditions(page)).toHaveText("older");
   });
 
-  test("version arrows return to the latest historical edit", async () => {
-    // Given a group with two observed versions, displaying the older one
-    earlierVersions = [
-      {
-        id: 100,
-        hunkId: "older",
-        path: "example.ts",
-        kind: "",
-        head: "e".repeat(40),
-        base,
-        observedAt: "2026-11-03",
-        oldLine: 1,
-        newLine: 1,
-        diffText: "-before\n+older\n",
-      },
-    ];
-    await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
+  test("version arrows return to the latest historical edit", async ({ page, biff }) => {
+    // Given a group with two versions I saw, displaying the older one
+    await createPullRequest(biff, older);
+    await seeEveryHunk(biff);
+    await push(biff, previous);
+    await submitReview(biff);
+    await push(biff, current);
+    await openReview(page);
+    await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     await page.getByRole("button", { name: "Previous historical version", exact: true }).click();
     // When paging forward
     await page.getByRole("button", { name: "Next historical version", exact: true }).click();
     // Then the newest historical edit is restored
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText("previous");
+    await expect(historicalAdditions(page)).toHaveText("previous");
   });
 
-  test("all historical groups render in source-line order", async () => {
+  test("all historical groups render in source-line order", async ({ page, biff }) => {
     // Given two historical regions far apart in the file
-    await distantHunks();
+    await distantHunks(page, biff);
     // When opening the historical pane
     await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     // Then both regions appear together in source order
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText(["previous", "previousFar"]);
+    await expect(historicalAdditions(page)).toHaveText(["previous", "previousFar"]);
   });
 
-  test("paging one group preserves the other group's version", async () => {
-    // Given two historical regions with independent older versions
-    await distantHunks();
-    earlierVersions = [
-      {
-        id: 100,
-        hunkId: "older",
-        path: "example.ts",
-        kind: "",
-        head: "e".repeat(40),
-        base,
-        observedAt: "2026-11-03",
-        oldLine: 1,
-        newLine: 1,
-        diffText: "-before\n+older\n",
-      },
-      {
-        id: 101,
-        hunkId: "olderFar",
-        path: "example.ts",
-        kind: "",
-        head: "e".repeat(40),
-        base,
-        observedAt: "2026-11-03",
-        oldLine: 980,
-        newLine: 980,
-        diffText: "-beforeFar\n+olderFar\n",
-      },
-    ];
-    await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
+  test("paging one group preserves the other group's version", async ({ page, biff }) => {
+    // Given two historical regions, each with an older version from an earlier head
+    await createPullRequest(biff, { "example.ts": distant("older", "olderFar", "beforeFar") });
+    await seeEveryHunk(biff);
+    await push(biff, { "example.ts": distant("previous", "previousFar", "beforeFar") });
+    await submitReview(biff);
+    await push(biff, { "example.ts": distant("current", "beforeFar", "currentFar") });
+    await openReview(page);
+    await page.getByRole("button", { name: "Historical (4)", exact: true }).click();
     await page
       .getByRole("region", { name: "Group 2", exact: true })
       .getByRole("button", { name: "Previous historical version", exact: true })
@@ -399,52 +262,152 @@ test.describe("Historical diff", () => {
     await first.getByRole("button", { name: "Previous historical version", exact: true }).click();
     await first.getByRole("button", { name: "Next historical version", exact: true }).click();
     // Then the second group keeps its selected older version
-    await expect(
-      page
-        .getByRole("complementary", { name: "Historical hunks", exact: true })
-        .locator('[data-line-type="change-addition"][data-line]'),
-    ).toHaveText(["previous", "olderFar"]);
+    await expect(historicalAdditions(page)).toHaveText(["previous", "olderFar"]);
   });
-
-  /** Keep source coordinates far apart so choosing the first hunk cannot pass by accident. */
-  async function distantHunks() {
-    currentPatch =
-      filePatch("example.ts", "current") + "@@ -1000 +1000 @@\n-beforeFar\n+currentFar\n";
-    previousPatch =
-      filePatch("example.ts", "previous") + "@@ -980 +980 @@\n-beforeFar\n+previousFar\n";
-    const units = await identifyHunks(
-      parsePatchFiles(previousPatch).flatMap((entry) => entry.files),
-    );
-    history.hunks = units.map((unit) => ({ ...unit, sinceReview: "existing", present: false }));
-    await page.reload();
-    await page.locator("[data-biff-focused]").filter({ hasText: "current" }).waitFor();
-  }
 });
 
-/** Tiny real patches keep source rendering and identity matching in the test. */
-function filePatch(path: string, contents: string): string {
-  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before\n+${contents}\n`;
+const alias = "example/repo/1";
+const pr = { repo: "example/repo", number: 1 };
+
+/** The earliest version of the PR. The overlapping-version tests open the PR with it, then push `previous`. */
+const older: Record<string, FileChange> = { "example.ts": change("older") };
+
+/** The version I reviewed: `example.ts` and `removed.ts` each change their one line. */
+const previous: Record<string, FileChange> = {
+  "example.ts": change("previous"),
+  "removed.ts": change("removed"),
+};
+
+/** The current version after a push: `example.ts` changes again and `second.ts` replaces `removed.ts`. */
+const current: Record<string, FileChange> = {
+  "example.ts": change("current"),
+  "second.ts": change("second"),
+};
+
+/** A one-line file whose only line changes from `before` to `contents`. */
+function change(contents: string): FileChange {
+  return { before: "before\n", after: `${contents}\n` };
 }
 
-/** Model the endpoint's retained per-file observations using real hunk identities. */
-async function retainedHunks(patch: string, history: SinceReview): Promise<HunkObservation[]> {
-  const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-  const hunks = await identifyHunks(files);
-  const texts = captureHunkTexts(files, hunks);
-  return hunks
-    .filter((hunk) =>
-      history.hunks.some(
-        (unit) => unit.sinceReview === "existing" && !unit.present && matchesHunk(unit, hunk),
-      ),
-    )
-    .map((hunk, index) => ({
-      ...texts.get(hunk)!,
-      id: index + 1,
-      hunkId: hunk.hash,
-      path: hunk.path,
-      kind: "",
-      head: history.review?.head ?? "a".repeat(40),
-      base: history.review?.base ?? history.base!,
-      observedAt: history.review?.submittedAt ?? "2026-11-04",
-    }));
+/**
+ * `example.ts` with 1000 lines, changing line 1 to `first`, line 980 to `atLine980`, and line 1000
+ * to `atLine1000`. The base reads `before` on line 1 and `beforeFar` on lines 980 and 1000.
+ *
+ * The two changes are far apart, so choosing the first hunk can't pass a test by accident.
+ */
+function distant(first: string, atLine980: string, atLine1000: string): FileChange {
+  const base = Array.from({ length: 1000 }, (_, index) => `line ${index + 1}`);
+  base[0] = "before";
+  base[979] = "beforeFar";
+  base[999] = "beforeFar";
+  const after = [...base];
+  after[0] = first;
+  after[979] = atLine980;
+  after[999] = atLine1000;
+  return { before: lines(base), after: lines(after) };
+}
+
+/** Lines as file text, each ending in a newline. */
+function lines(text: string[]): string {
+  return text.map((line) => `${line}\n`).join("");
+}
+
+/**
+ * I reviewed PR 1 at its first version, then a push replaced its code with `current`.
+ *
+ * The page then opens on the current comparison's first hunk.
+ */
+async function reviewThenPush(page: Page, biff: Biff): Promise<void> {
+  await createPullRequest(biff, previous);
+  await submitReview(biff);
+  await push(biff, current);
+  await openReview(page);
+}
+
+/**
+ * I reviewed two hunks far apart in `example.ts`, then a push moved the far change to line 1000.
+ *
+ * So the old hunks are on lines 1 and 980, and the current ones on lines 1 and 1000.
+ */
+async function distantHunks(page: Page, biff: Biff): Promise<void> {
+  await createPullRequest(biff, { "example.ts": distant("previous", "previousFar", "beforeFar") });
+  await submitReview(biff);
+  await push(biff, { "example.ts": distant("current", "beforeFar", "currentFar") });
+  await openReview(page);
+}
+
+/**
+ * Open PR 1 with `files` and have the server classify its diff, as opening the PR page does.
+ *
+ * Opening the page also remembers the PR in the inbox. Biff records a submitted review's history
+ * only for a PR it remembers.
+ */
+async function createPullRequest(
+  biff: Biff,
+  files: Record<string, FileChange>,
+  base = "b".repeat(40),
+): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({ alias, title: "History", base, files });
+  await biff.api.inbox.track.mutate({ pr });
+  await loadReview(biff);
+}
+
+/** Push a new head whose diff changes `files`, and have the server classify it. */
+async function push(biff: Biff, files: Record<string, FileChange>): Promise<void> {
+  await biff.fakes.pushes.create.mutate({ alias, files });
+  await loadReview(biff);
+}
+
+/** Submit my comment review of the PR's current comparison, as the review form does. */
+async function submitReview(biff: Biff): Promise<void> {
+  const github = await biff.fakes.pullRequests.read.query({ alias });
+  await biff.api.pr.submitReview.mutate({
+    pr,
+    event: "COMMENT",
+    commitId: github.activity.head,
+    baseCommitId: github.base,
+    body: "Reviewed",
+    comments: [],
+    submissionId: crypto.randomUUID(),
+  });
+}
+
+/** Record every hunk in the current comparison as seen, as the viewer does when I focus each one. */
+async function seeEveryHunk(biff: Biff): Promise<void> {
+  const github = await biff.fakes.pullRequests.read.query({ alias });
+  const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);
+  for (const hunk of await identifyHunks(files))
+    await biff.api.review.seeHunk.mutate({
+      review: pr,
+      head: github.activity.head,
+      base: github.base,
+      identity: {
+        path: hunk.path,
+        hash: hunk.hash,
+        oldLine: hunk.oldLine,
+        newLine: hunk.newLine,
+        duplicate: hunk.duplicate,
+      },
+    });
+}
+
+/** Load PR 1 as the reader's browser would, and wait until the server has classified its diff. */
+async function loadReview(biff: Biff): Promise<void> {
+  await biff.api.pr.review.query({ pr });
+  await expect
+    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
+    .toBe("ready");
+}
+
+/** Open PR 1 and wait for the viewer to focus the current comparison's first change. */
+async function openReview(page: Page): Promise<void> {
+  await page.goto("/pr/example/repo/1");
+  await expect(page.locator("[data-biff-focused]")).toHaveText("current");
+}
+
+/** The added lines in the historical reference pane. */
+function historicalAdditions(page: Page) {
+  return page
+    .getByRole("complementary", { name: "Historical hunks", exact: true })
+    .locator('[data-line-type="change-addition"][data-line]');
 }
