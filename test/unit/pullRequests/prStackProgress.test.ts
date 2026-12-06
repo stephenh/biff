@@ -1,7 +1,7 @@
 import { prStack } from "../../../src/server/pullRequests/prStack";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import {
   beginHunkReconciliation,
   recordLatestHunks,
@@ -13,7 +13,7 @@ import type { HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 
 describe("prStackProgress", () => {
   let storage: Storage;
-  let github: GhClient;
+  let github: FakeGitHub;
   const scope = "example/project/10";
   const head = "a".repeat(40);
   const base = "b".repeat(40);
@@ -27,25 +27,25 @@ describe("prStackProgress", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    github = new GhClient(async (args) => {
-      // Any additional GitHub request would make these cached counts needlessly expensive.
-      if (args[2] !== "repos/Example/Project/pulls?state=open&per_page=100")
-        throw new Error("Expected only the stack list request");
-      return JSON.stringify([
-        {
-          number: 10,
-          title: "Base",
-          base: { ref: "main", sha: base, repo: { full_name: "Example/Project" } },
-          head: { ref: "first", sha: head, repo: { full_name: "Example/Project" } },
-        },
-        {
-          number: 20,
-          title: "Top",
-          base: { ref: "first", sha: head, repo: { full_name: "Example/Project" } },
-          head: { ref: "second", sha: "c".repeat(40), repo: { full_name: "Example/Project" } },
-        },
-      ]);
+    github = new FakeGitHub();
+    github.open("Example/Project/10", {
+      title: "Base",
+      head,
+      base,
+      baseRef: "main",
+      headRef: "first",
     });
+    github.open("Example/Project/20", {
+      title: "Top",
+      head: "c".repeat(40),
+      base: head,
+      baseRef: "first",
+      headRef: "second",
+    });
+    // Stack progress comes from saved hunks; reading a diff would make it needlessly expensive.
+    github.pullRequestDiff = async () => {
+      throw new Error("Stack progress must not read a diff");
+    };
   });
   afterEach(async () => {
     await storage.close();

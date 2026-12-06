@@ -4,7 +4,7 @@ import {
   stackPosition,
   type StackPullRequest,
 } from "../../../src/server/pullRequests/prStack";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { Storage } from "../../../src/server/database/storage";
 
 describe("prStack", () => {
@@ -51,29 +51,6 @@ describe("prStack", () => {
     // Then only that child's path is included, not its sibling
     expect(result).toEqual({
       position: 2,
-      total: 2,
-      pulls: [
-        { number: 10, title: "PR 10" },
-        { number: 20, title: "PR 20" },
-      ],
-    });
-  });
-
-  test("repository pagination includes later stack members", async () => {
-    // Given stack members on different GitHub response pages
-    const github = new GhClient(async (args) => {
-      if (
-        args[2] !== "repos/example/project/pulls?state=open&per_page=100" ||
-        !args.includes("--paginate")
-      )
-        throw new Error("Expected paginated open PRs");
-      return JSON.stringify([[pull(10, "main", "first")], [pull(20, "first", "second")]]);
-    });
-    // When the bottom PR's stack is loaded
-    const result = await prStack(new Storage(":memory:").db, github, "example/project", "10");
-    // Then the later page contributes to the total
-    expect(result).toEqual({
-      position: 1,
       total: 2,
       pulls: [
         { number: 10, title: "PR 10" },
@@ -155,6 +132,26 @@ describe("prStack", () => {
 
     // Then neither branch is chosen as part of the base's stack
     expect(result).toBeNull();
+  });
+
+  test("a stack comes from the repository's open PRs on GitHub", async () => {
+    // Given two open PRs where the second targets the first's branch
+    const github = new FakeGitHub();
+    github.open("example/project/10", { baseRef: "main", headRef: "first" });
+    github.open("example/project/20", { baseRef: "first", headRef: "second" });
+    // And a closed PR that targeted the second's branch
+    github.open("example/project/30", { baseRef: "second", headRef: "third", state: "CLOSED" });
+    // When the bottom PR's stack is loaded
+    const result = await prStack(new Storage(":memory:").db, github, "example/project", "10");
+    // Then it holds both open PRs
+    expect(result).toEqual({
+      position: 1,
+      total: 2,
+      pulls: [
+        { number: 10, title: "PR 10" },
+        { number: 20, title: "PR 20" },
+      ],
+    });
   });
 });
 

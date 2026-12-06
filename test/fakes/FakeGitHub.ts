@@ -18,7 +18,7 @@ import type {
   PullRequestRead,
   TrackedPullRequest,
 } from "../../src/shared/inbox/inbox";
-import { prAlias } from "../../src/shared/reviewAlias";
+import { parsePrAlias, prAlias } from "../../src/shared/reviewAlias";
 import type {
   Commit,
   Conversation,
@@ -87,6 +87,15 @@ export interface FakePullRequest {
   failedChecks: FailedCheck[];
 }
 
+/** `FakeGitHub.open`'s options: the PR's head, title and author, and any other PR field. */
+export interface FakePullRequestOptions extends Partial<
+  Omit<FakePullRequest, "summary" | "activity">
+> {
+  head?: string;
+  title?: string;
+  author?: string;
+}
+
 /**
  * GitHub as a stateful fake, for tests.
  *
@@ -146,6 +155,29 @@ export class FakeGitHub implements GitHubClient {
     };
     this.pullRequests.push(pr);
     return pr;
+  }
+
+  /**
+   * Add an open PR by alias, with a default summary and status for tests that don't care about them.
+   *
+   * I.e. `github.open("example/project/12", { head, base })` is PR 12 by `author`, titled "PR 12".
+   */
+  open(alias: string, options: FakePullRequestOptions = {}): FakePullRequest {
+    const { repo, number } = parsePrAlias(alias);
+    const { head = "a".repeat(40), title, author, ...rest } = options;
+    return this.add(
+      {
+        number: Number(number),
+        title: title ?? `PR ${number}`,
+        url: `https://github.com/${repo}/pull/${number}`,
+        repository: { nameWithOwner: repo },
+        author: { login: author ?? "author" },
+        isDraft: false,
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+      { head, reviewDecision: "REVIEW_REQUIRED", checks: "Passing", events: [] },
+      { commits: [commitAt(head)], ...rest },
+    );
   }
 
   /** The PR an alias names, such as `example/repo/1`, for a test to inspect or change. */

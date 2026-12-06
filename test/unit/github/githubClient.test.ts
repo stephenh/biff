@@ -4,14 +4,12 @@ import { createApi } from "../../../src/server/daemon/api";
 import { Storage } from "../../../src/server/database/storage";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import type { DiscussionComment } from "../../../src/shared/types";
-import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { createCaller } from "../../../src/server/trpc/router";
 import { apiClient } from "../../support/apiClient";
 import { stopServices } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
 import type { Services } from "../../../src/server/daemon/services";
 import type { Publication } from "../../../src/server/discussions/publication";
-import { RepositoryUsers } from "../../../src/server/pullRequests/repositoryUsers";
 import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
 import { conversationActivity } from "../../../src/shared/discussions/commentActivity";
 
@@ -278,29 +276,12 @@ describe("githubClient", () => {
     await expect(result).rejects.toThrow("The PR has new commits.");
   });
 
-  test("the mentions endpoint searches users within the PR repository", async () => {
-    // Given a PR with repository-specific mentionable users
-    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(runFixture)));
-
-    // When a username prefix is searched through the local API
-    const users = await caller.pr.mentions({
-      pr: { repo: "example/project", number: 12 },
-      query: "review",
-    });
-
-    // Then matching GitHub usernames and display names are returned
+  test("mentionable users come from the named repository", async () => {
+    // Given a repository with GitHub mention suggestions
+    // When its mentionable users are read
+    const users = await github.mentionableUsers("example/project");
+    // Then the repository's users and display names are returned
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
-  });
-
-  test("mention search text is bounded before invoking GitHub", async () => {
-    // Given an oversized search
-    const search = "a".repeat(101);
-
-    // When repository users are searched
-    const result = services.repositoryUsers.mentions("example/project", "12", search);
-
-    // Then the invalid query is rejected
-    await expect(result).rejects.toThrow("Mention search is too long");
   });
 
   test("full PR context uses the merge base and both renamed paths", async () => {
@@ -1331,46 +1312,6 @@ describe("githubClient", () => {
     expect(writes).toEqual(1);
   });
 
-  test("a bare mention puts the PR author before repository users", async () => {
-    // Given a PR author absent from GitHub's repository mention list
-    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(runFixture)));
-    // When the composer requests suggestions for a bare @
-    const users = await caller.pr.mentions({
-      pr: { repo: "example/project", number: 12 },
-      query: "",
-    });
-    // Then the PR author is the first selectable mention
-    expect(users).toEqual([
-      { login: "author", name: null },
-      { login: "reviewer-hb", name: "Repository Reviewer" },
-    ]);
-  });
-
-  test("mention searches reuse the saved PR author without another GitHub metadata read", async () => {
-    // Given locally saved PR metadata and a cached repository user list
-    const storage = new Storage(":memory:");
-    storeSummary(storage.db, {
-      number: 12,
-      title: "A PR",
-      url: "https://github.com/example/project/pull/12",
-      repository: { nameWithOwner: "example/project" },
-      author: { login: "reviewer-hb" },
-      isDraft: false,
-      updatedAt: "2026-11-15",
-    });
-    const service = new GhClient(async (args, options) => {
-      if (args[2] !== "graphql") throw new Error("Mention typing must not fetch PR metadata");
-      return runFixture(args, options);
-    });
-    const repositoryUsers = new RepositoryUsers(service, storage);
-    await repositoryUsers.mentions("example/project", "12", "review");
-    // When the user clears the prefix back to a bare @
-    const users = await repositoryUsers.mentions("Example/Project", "12", "");
-    await storage.close();
-    // Then the locally known author appears once with their cached display name
-    expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
-  });
-
   test("marking a file viewed after a newer push changes nothing", async () => {
     // Given the reader reviewed an older head than GitHub's
     const older = "c".repeat(40);
@@ -1414,6 +1355,22 @@ describe("githubClient", () => {
     const [tracked] = await service.trackedPullRequests(["example/project/12"]);
     // Then the request is dated by my latest request
     expect(tracked.status.reviewRequestedAt).toEqual(Date.parse("2026-11-06T12:00:00Z"));
+  });
+
+  test("open PRs include every page of the repository's list", async () => {
+    // Given open PRs on two GitHub response pages
+    const service = new GhClient(async (args) => {
+      if (
+        args[2] !== "repos/example/project/pulls?state=open&per_page=100" ||
+        !args.includes("--paginate")
+      )
+        throw new Error("Expected paginated open PRs");
+      return JSON.stringify([[{ number: 10 }], [{ number: 20 }]]);
+    });
+    // When the open PRs are read
+    const pulls = await service.openPullRequests("example/project");
+    // Then the later page's PR is included
+    expect(pulls.map((pr) => pr.number)).toEqual([10, 20]);
   });
 });
 
