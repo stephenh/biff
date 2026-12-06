@@ -1,6 +1,6 @@
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/types";
-import type { RunCommand } from "../daemon/commands";
+import type { GhCommand } from "../github/ghCommand";
 import {
   queryRepositoryUsers,
   storeRepositoryUsers,
@@ -15,7 +15,7 @@ export class RepositoryUsers {
   private retryAfter = new Map<string, number>();
 
   constructor(
-    private run: RunCommand,
+    private gh: GhCommand,
     private storage: Storage,
     private now: () => number = Date.now,
   ) {}
@@ -78,25 +78,13 @@ export class RepositoryUsers {
         }
       }
     }`;
-    const pages: { data: { repository: { mentionableUsers: { nodes: MentionUser[] } } | null } }[] =
-      JSON.parse(
-        await this.run([
-          "gh",
-          "api",
-          "graphql",
-          "--paginate",
-          "--slurp",
-          "-f",
-          `query=${query}`,
-          "-f",
-          `owner=${owner}`,
-          "-f",
-          `name=${name}`,
-        ]),
-      );
-    if (!pages.length || pages.some((page) => !page.data.repository))
+    // The mention list has never retried; moving it onto `read`'s retries is a separate change.
+    const pages = await this.gh.graphqlPages<{
+      repository: { mentionableUsers: { nodes: MentionUser[] } } | null;
+    }>(query, { fields: { owner, name } }, { retry: false });
+    if (!pages.length || pages.some((page) => !page.repository))
       throw new Error("Repository is unavailable");
-    const users = pages.flatMap((page) => page.data.repository!.mentionableUsers.nodes);
+    const users = pages.flatMap((page) => page.repository!.mentionableUsers.nodes);
     this.storage.db.transaction(() =>
       storeRepositoryUsers(this.storage.db, repo, users, this.now()),
     )();
