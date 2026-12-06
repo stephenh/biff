@@ -6,14 +6,14 @@ import { recordNewChangesViewer } from "../inbox/newChanges";
 import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
-import { CommitSha, DraftCommentInput, SubmissionId } from "../trpc/schemas";
+import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
-/** Up to 100 line comments, each with its own draft ID, as GitHub's review API accepts them. */
-const DraftComments = DraftCommentInput.array()
+/** Up to 100 pending comments, each with its own ID, as GitHub's review API accepts them. */
+const PendingComments = PendingCommentInput.array()
   .atMostLength(100)
   .narrow((comments, ctx) => {
     const ids = comments.flatMap((comment) => (comment.id ? [comment.id] : []));
@@ -27,7 +27,7 @@ const ReviewContent = {
   commitId: CommitSha,
   "baseCommitId?": CommitSha,
   body: "string <= 65000",
-  comments: DraftComments,
+  comments: PendingComments,
 } as const;
 
 /** Procedures for the reader's pending GitHub review on one PR. */

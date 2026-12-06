@@ -2629,7 +2629,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
   padding-left: 16px;
   margin-block: 20px;
 }
-.draft-comment {
+.pending-comment {
   padding: 16px;
   border: 1px solid var(--border-strong);
   margin-block: 12px;

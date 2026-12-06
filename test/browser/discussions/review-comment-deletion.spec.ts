@@ -3,7 +3,7 @@ import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
-test.describe("Staged review comment deletion", () => {
+test.describe("Pending comment deletion", () => {
   test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
   test("deletion closes the modal and updates the list before the save completes", async ({
@@ -13,24 +13,24 @@ test.describe("Staged review comment deletion", () => {
     // Given a saved review comment opened from the review-wide list
     await stageComments(page, biff);
     await holdRequests(page, "pr.savePendingReview");
-    await openDraft(page);
+    await openPendingComment(page);
     await page.screenshot({ path: "/tmp/opencode/biff-review-comment-delete-desktop.png" });
-    // When its staged text is deleted with the save held
+    // When its pending comment is deleted with the save held
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     // Then unrelated comments remain usable without waiting for persistence
     await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText(
-      "Keep this staged comment",
+      "Keep this pending comment",
     );
   });
 
-  test("deletion persists without removing the summary or other staged comments", async ({
+  test("deletion persists without removing the summary or other pending comments", async ({
     page,
     biff,
   }) => {
     // Given an open saved review comment
     await stageComments(page, biff);
-    await openDraft(page);
+    await openPendingComment(page);
     // When deletion is acknowledged and the page reloads
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await activity(page, "Activity: Saved").waitFor();
@@ -46,7 +46,7 @@ test.describe("Staged review comment deletion", () => {
           path: "file.ts",
           line: 2,
           side: "RIGHT",
-          body: "Keep this staged comment",
+          body: "Keep this pending comment",
           commitId: head,
           baseCommitId: base,
         },
@@ -55,17 +55,17 @@ test.describe("Staged review comment deletion", () => {
   });
 
   test("failed deletion stays in the browser draft until it is saved", async ({ page, biff }) => {
-    // Given a staged deletion rejected by the server
+    // Given a pending-comment deletion rejected by the server
     await stageComments(page, biff);
     await failRequests(page, "pr.savePendingReview", "Draft save unavailable");
-    await openDraft(page);
+    await openPendingComment(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await activity(page, /Activity: .*attention/).waitFor();
     // When the comments browser opens again
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     // Then the draft still shows the reader's deletion, which Retry will save
     await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText(
-      "Keep this staged comment",
+      "Keep this pending comment",
     );
   });
 
@@ -73,7 +73,7 @@ test.describe("Staged review comment deletion", () => {
     // Given a failed deletion whose modal has closed
     await stageComments(page, biff);
     const failing = await failRequests(page, "pr.savePendingReview", "Draft save unavailable");
-    await openDraft(page);
+    await openPendingComment(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await activity(page, /Activity: .*attention/).waitFor();
     // And the reader navigates away from the review
@@ -88,11 +88,14 @@ test.describe("Staged review comment deletion", () => {
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     // Then the deleted comment is absent after remounting
     await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText(
-      "Keep this staged comment",
+      "Keep this pending comment",
     );
   });
 
-  test("a new unsaved comment does not expose a staged deletion action", async ({ page, biff }) => {
+  test("a new unsaved comment does not expose a pending-comment deletion action", async ({
+    page,
+    biff,
+  }) => {
     // Given a fresh composer rather than a saved review comment
     await stageComments(page, biff);
     await page.keyboard.press("j");
@@ -100,7 +103,7 @@ test.describe("Staged review comment deletion", () => {
     await page.keyboard.press("c");
     // When its actions are shown
     await page.getByRole("combobox", { name: "Inline comment", exact: true }).waitFor();
-    // Then no staged comment can be deleted
+    // Then no pending comment can be deleted
     await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
   });
 
@@ -108,7 +111,7 @@ test.describe("Staged review comment deletion", () => {
     // Given a saved review comment on a narrow screen
     await stageComments(page, biff);
     await page.setViewportSize({ width: 540, height: 900 });
-    await openDraft(page);
+    await openPendingComment(page);
     // When the modal actions are laid out
     await page.screenshot({ path: "/tmp/opencode/biff-review-comment-delete-narrow.png" });
     // Then the Delete CTA stays within the modal
@@ -120,16 +123,16 @@ test.describe("Staged review comment deletion", () => {
   });
 
   test("two quick deletions both reach the saved draft", async ({ page, biff }) => {
-    // Given the first staged comment is deleted while its save is held
+    // Given the first pending comment is deleted while its save is held
     await stageComments(page, biff);
     const held = await holdRequests(page, "pr.savePendingReview");
-    await openDraft(page);
+    await openPendingComment(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     // When the remaining comment is deleted before the first save completes
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page
       .locator(".file-comment-thread")
-      .filter({ hasText: "Keep this staged comment" })
+      .filter({ hasText: "Keep this pending comment" })
       .click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await held.release();
@@ -143,10 +146,10 @@ test.describe("Staged review comment deletion", () => {
     page,
     biff,
   }) => {
-    // Given a staged deletion waiting on persistence
+    // Given a pending-comment deletion waiting on persistence
     await stageComments(page, biff);
     const held = await holdRequests(page, "pr.savePendingReview");
-    await openDraft(page);
+    await openPendingComment(page);
     const sent = page.waitForRequest((request) => request.url().includes("/pr.savePendingReview"));
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await sent;
@@ -168,19 +171,19 @@ test.describe("Staged review comment deletion", () => {
 const pr = { repo: "example/repo", number: 1 };
 const head = "a".repeat(40);
 const base = "b".repeat(40);
-/** The staged comments' IDs. The browser creates them as UUIDs, and the server rejects other IDs. */
+/** The pending comments' IDs. The browser creates them as UUIDs, and the server rejects other IDs. */
 const deletedId = "00000000-0000-4000-8000-000000000001";
 const keptId = "00000000-0000-4000-8000-000000000002";
 
 /**
- * Open PR 1 with a saved pending review: a summary and two staged comments on `file.ts`.
+ * Open PR 1 with a saved pending review: a summary and two pending comments on `file.ts`.
  *
  * The draft's version is 1. The browser saves with the current time as the version, which is newer.
  */
 async function stageComments(page: Page, biff: Biff): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: "example/repo/1",
-    title: "Staged comments",
+    title: "Pending comments",
     head,
     base,
     files: {
@@ -193,8 +196,8 @@ async function stageComments(page: Page, biff: Biff): Promise<void> {
     body: "Keep the review summary",
     version: 1,
     comments: [
-      { id: deletedId, line: 1, body: "Delete this staged comment" },
-      { id: keptId, line: 2, body: "Keep this staged comment" },
+      { id: deletedId, line: 1, body: "Delete this pending comment" },
+      { id: keptId, line: 2, body: "Keep this pending comment" },
     ].map((comment) => ({
       ...comment,
       path: "file.ts",
@@ -207,12 +210,12 @@ async function stageComments(page: Page, biff: Biff): Promise<void> {
   await page.locator("[data-biff-focused]").waitFor();
 }
 
-/** Open a staged comment through the same path as the PR-wide comments browser. */
-async function openDraft(page: Page) {
+/** Open a pending comment through the same path as the PR-wide comments browser. */
+async function openPendingComment(page: Page) {
   await page.getByRole("button", { name: "Review comments", exact: true }).click();
   await page
     .locator(".file-comment-thread")
-    .filter({ hasText: "Delete this staged comment" })
+    .filter({ hasText: "Delete this pending comment" })
     .click();
   await page.getByRole("dialog", { name: "Review comment", exact: true }).waitFor();
 }

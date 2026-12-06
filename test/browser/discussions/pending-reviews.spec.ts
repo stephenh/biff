@@ -24,7 +24,7 @@ test.describe("Pending reviews", () => {
 
     // Then the saved comment is anchored to the current head
     await expect
-      .poll(() => draftComments(biff))
+      .poll(() => pendingComments(biff))
       .toMatchObject([
         {
           path: "src/reviews.ts",
@@ -149,7 +149,7 @@ test.describe("Pending reviews", () => {
       .fill("Publish this first-head comment.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     // And GitHub accepts the publication, but its answer reaches the browser late
     const held = await holdResponses(page, "pr.postInlineComment");
 
@@ -169,7 +169,7 @@ test.describe("Pending reviews", () => {
     await held.release();
 
     // Then the acknowledged comment is removed from the original head's persisted draft
-    await expect.poll(() => draftComments(biff)).toEqual([]);
+    await expect.poll(() => pendingComments(biff)).toEqual([]);
   });
 
   test("a failed publication keeps the saved per-head review comment for retry", async ({
@@ -198,7 +198,7 @@ test.describe("Pending reviews", () => {
       .waitFor({ state: "attached" });
 
     // Then the persisted pending review still contains the unpublished comment
-    expect(await draftComments(biff)).toMatchObject([
+    expect(await pendingComments(biff)).toMatchObject([
       { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Keep this saved comment." },
     ]);
   });
@@ -231,7 +231,7 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the saved comment is retained across the unmount
-    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
       "A durable background comment.",
     );
   });
@@ -246,7 +246,7 @@ test.describe("Pending reviews", () => {
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Follow this edit.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     // And a push puts 10 unrelated lines above the edit, on both sides of the diff
     const files = filesFromPatch(demoPatch);
     const reviews = files["src/reviews.ts"]!;
@@ -266,7 +266,7 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the comment is included at its new line rather than stranded on the previous commit
-    await expect(page.locator(".draft-comment .card-actions > span")).toHaveText([
+    await expect(page.locator(".pending-comment .card-actions > span")).toHaveText([
       "src/reviews.ts:13 · RIGHT",
     ]);
   });
@@ -283,7 +283,7 @@ test.describe("Pending reviews", () => {
       .getByLabel("Inline comment", { exact: true })
       .fill("Keep this when the code changes.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     await push(biff, "d".repeat(40), replacedPatch);
     await page.reload();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -298,12 +298,12 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the original text is included once at its explicitly chosen location
-    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
       "Keep this when the code changes.",
     );
   });
 
-  test("matched draft comments have no manual placement control", async ({ page, biff }) => {
+  test("matched pending comments have no manual placement control", async ({ page, biff }) => {
     // Given a saved comment attached to the current hunk
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
@@ -313,7 +313,7 @@ test.describe("Pending reviews", () => {
 
     // When opening the review overview
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
-    await page.getByLabel("Draft comment 1", { exact: true }).waitFor();
+    await page.getByLabel("Pending comment 1", { exact: true }).waitFor();
 
     // Then matched comments do not ask the reader to place them again
     await expect(page.getByRole("button", { name: "Choose new line", exact: true })).toHaveCount(0);
@@ -329,7 +329,7 @@ test.describe("Pending reviews", () => {
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Recover me from Comments.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     // And a push replaced the selected line
     await push(biff, "d".repeat(40), replacedPatch);
     await page.reload();
@@ -449,8 +449,8 @@ async function saveLegacyDraft(page: Page, body: string): Promise<void> {
   );
 }
 
-/** The review comments the server saved in PR 12's draft. */
-async function draftComments(biff: Biff) {
+/** The pending comments the server saved in PR 12's pending review. */
+async function pendingComments(biff: Biff) {
   return (await biff.api.pr.pendingReview.query({ pr })).comments;
 }
 

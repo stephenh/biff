@@ -63,9 +63,10 @@ export const CommitSha = /^[a-f0-9]{40}$/;
 /**
  * A line comment as the browser submits it, keeping only the fields GitHub publication uses.
  *
- * `id` is Biff's stable draft identity; `commitId` and `baseCommitId` pin the comparison it was written against.
+ * `id` is the pending comment's stable identity in Biff. `commitId` and `baseCommitId` pin the
+ * comparison it was written against.
  */
-export const DraftCommentInput = type({
+export const PendingCommentInput = type({
   "+": "delete",
   path: CommentText,
   line: "number.integer > 0",

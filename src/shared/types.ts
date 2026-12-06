@@ -180,7 +180,7 @@ export interface CommentHunkAnchor {
   text: string;
   lineCount?: number;
 }
-export interface DraftComment extends ReviewLine {
+export interface PendingComment extends ReviewLine {
   body: string;
   id?: string;
   anchor?: CommentHunkAnchor;
@@ -193,7 +193,7 @@ export interface DraftComment extends ReviewLine {
 export interface PendingReview {
   commitId: string;
   body: string;
-  comments: DraftComment[];
+  comments: PendingComment[];
   version?: number;
   currentHead?: string;
   currentBase?: string;
@@ -203,5 +203,5 @@ export interface ReviewSubmission {
   body: string;
   commitId: string;
   baseCommitId?: string;
-  comments: DraftComment[];
+  comments: PendingComment[];
 }

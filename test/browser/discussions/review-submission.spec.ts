@@ -176,7 +176,7 @@ test.describe("Review submission", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the server still returns the unpublished text
-    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
       "Recover this from Biff, not just my browser.",
     );
   });

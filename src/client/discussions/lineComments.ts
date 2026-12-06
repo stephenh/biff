@@ -11,7 +11,7 @@ export interface LineThread {
   kind?: "general" | "review";
   location: ReviewLine;
   comments: (DiscussionComment & { readKey?: string; own?: boolean })[];
-  draftIndex?: number;
+  pendingCommentIndex?: number;
   readKeys?: string[];
   unreadCount?: number;
   unreadKeys?: string[];

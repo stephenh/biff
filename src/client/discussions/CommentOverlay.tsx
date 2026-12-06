@@ -49,7 +49,7 @@ export function CommentOverlay(props: Props) {
   const alias = reviewAlias(props.pr);
   const localCommentKey = activityKeys.localComment(alias, props.selection.line);
   const [busy, setBusy] = useState(false);
-  const published = props.thread && props.thread.draftIndex === undefined;
+  const published = props.thread && props.thread.pendingCommentIndex === undefined;
   const kind = props.thread?.kind;
   // The dialog's header shows Activity for the pending review, the composer, and mention suggestions.
   // A published thread adds marking its messages read and editing them. A review summary can't be
@@ -247,7 +247,7 @@ export function CommentOverlay(props: Props) {
               Save as Review Comment
             </button>
           )}
-          {props.thread?.draftIndex !== undefined && props.onDeleteReviewComment && (
+          {props.thread?.pendingCommentIndex !== undefined && props.onDeleteReviewComment && (
             <button disabled={busy || props.locked} onClick={props.onDeleteReviewComment}>
               Delete
             </button>

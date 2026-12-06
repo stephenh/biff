@@ -39,7 +39,7 @@ import { usePullRequestComposer } from "../discussions/usePullRequestComposer";
  * What the reader is moving to a new line: a saved review comment, or a published thread's
  * attachment in Biff. Moving one cancels moving the other.
  */
-type Reanchoring = { kind: "draft"; id: string } | { kind: "thread"; githubId: number };
+type Reanchoring = { kind: "pendingComment"; id: string } | { kind: "thread"; githubId: number };
 
 /** One PR view supports the diff, a metadata overview, and the shared comment browser. */
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
@@ -258,9 +258,9 @@ function PullRequestContent(props: {
     conversation,
     threads: discussionThreads,
     local,
-    reanchorDraftId: reanchoring?.kind === "draft" ? reanchoring.id : undefined,
+    reanchorPendingCommentId: reanchoring?.kind === "pendingComment" ? reanchoring.id : undefined,
     onReviewCommentSaved: () =>
-      setReanchoring((current) => (current?.kind === "draft" ? undefined : current)),
+      setReanchoring((current) => (current?.kind === "pendingComment" ? undefined : current)),
   });
   const active = composer.active;
   const setActive = composer.setActive;
@@ -268,7 +268,7 @@ function PullRequestContent(props: {
   const inlineReads = useMemo(
     () =>
       reads.threads.filter(
-        (entry) => entry.id.startsWith("comment-") || entry.id.startsWith("draft-"),
+        (entry) => entry.id.startsWith("comment-") || entry.id.startsWith("pending-"),
       ),
     [reads.threads],
   );
@@ -333,8 +333,8 @@ function PullRequestContent(props: {
   }
 
   /** Start moving a saved review comment, from the overview or the comments browser. */
-  function reanchorDraft(id: string) {
-    setReanchoring({ kind: "draft", id });
+  function reanchorPendingComment(id: string) {
+    setReanchoring({ kind: "pendingComment", id });
     props.onClosePanel();
   }
 
@@ -350,7 +350,7 @@ function PullRequestContent(props: {
   const readThread = reads.threads.find((entry) => entry.id === composer.thread?.id);
   const composerContent =
     active &&
-    (readThread && readThread.draftIndex === undefined ? (
+    (readThread && readThread.pendingCommentIndex === undefined ? (
       <GitHubCommentThread
         key={readThread.id}
         pr={props.pr}
@@ -397,7 +397,7 @@ function PullRequestContent(props: {
         <UpdateNotice target={props.updateTarget} unsent={composer.unsent} />
       )}
       <LocalDiscussionPanel local={local} />
-      {reanchoring?.kind === "draft" && (
+      {reanchoring?.kind === "pendingComment" && (
         <p role="status">
           Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
           comment. <button onClick={() => setReanchoring(undefined)}>Cancel re-anchoring</button>
@@ -473,7 +473,7 @@ function PullRequestContent(props: {
             conversation.refresh();
             props.onReviewSubmitted();
           }}
-          onReanchor={reanchorDraft}
+          onReanchor={reanchorPendingComment}
         />
       )}
       {props.panelOpen === "comments" && (
@@ -482,12 +482,12 @@ function PullRequestContent(props: {
           pullRequest={pullRequest}
           conversation={conversation}
           local={local}
-          drafts={pendingReview.content.comments}
-          onOpenDraft={(selection) => {
+          pendingComments={pendingReview.content.comments}
+          onOpenPendingComment={(selection) => {
             setActive({ ...selection, embedded: false });
             props.onClosePanel();
           }}
-          onReanchorDraft={reanchorDraft}
+          onReanchorPendingComment={reanchorPendingComment}
           unreadOnly={new URLSearchParams(window.location.search).get("comments") === "unread"}
           onGoToCode={viewLine}
           onClose={props.onClosePanel}

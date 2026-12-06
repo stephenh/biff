@@ -7,7 +7,7 @@ import {
   type DiffContents,
   type GitHubClient,
   type GitHubThread,
-  type InlineDraft,
+  type InlinePendingComment,
   type ThreadResolution,
 } from "../../src/server/github/githubClient";
 import type { StackPullRequest } from "../../src/server/pullRequests/prStack";
@@ -469,7 +469,7 @@ export class FakeGitHub implements GitHubClient {
     repo: string,
     number: string,
     commitId: string,
-    comment: InlineDraft,
+    comment: InlinePendingComment,
     requestId?: string,
   ): Promise<DiscussionComment> {
     const pr = this.find(prAlias(repo, number));
@@ -709,17 +709,19 @@ export class FakeGitHub implements GitHubClient {
   /** Add a line comment and the review thread it starts. */
   private lineComment(
     pr: FakePullRequest,
-    draft: InlineDraft,
+    pending: InlinePendingComment,
     body: string,
     commitId: string,
   ): DiscussionComment {
     const comment: DiscussionComment = {
       ...this.comment(pr, body, "discussion_r"),
-      path: draft.path,
-      line: draft.line,
-      side: draft.side,
+      path: pending.path,
+      line: pending.line,
+      side: pending.side,
       commit_id: commitId,
-      ...(draft.start_line ? { start_line: draft.start_line, start_side: draft.start_side } : {}),
+      ...(pending.start_line
+        ? { start_line: pending.start_line, start_side: pending.start_side }
+        : {}),
     };
     pr.published.inline.push(comment);
     pr.threads.push({

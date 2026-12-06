@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { DraftComment, PullRequest, ReviewLine } from "../../shared/types";
+import type { PendingComment, PullRequest, ReviewLine } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import type { useConversation } from "./useConversation";
@@ -16,7 +16,7 @@ export function usePullRequestThreads(
   pr: PullRequestRef,
   pullRequest: PullRequest,
   conversation: ReturnType<typeof useConversation>,
-  drafts: DraftComment[],
+  pendingComments: PendingComment[],
 ) {
   const head = pullRequest.head.sha;
   const base = pullRequest.base.sha;
@@ -50,8 +50,8 @@ export function usePullRequestThreads(
           }),
         }
       : undefined;
-    return buildThreads(current, drafts);
-  }, [conversation.data, drafts, head, base]);
+    return buildThreads(current, pendingComments);
+  }, [conversation.data, pendingComments, head, base]);
   const discussionThreads = useMemo(
     () => buildDiscussionThreads(conversation.data, threads, pullRequest.user.login),
     [conversation.data, threads, pullRequest.user.login],
