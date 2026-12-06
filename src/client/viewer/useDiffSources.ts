@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffContentsLoader, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { recordFileTiming } from "./diffMetrics";
@@ -22,8 +22,8 @@ export function useDiffSources(options: {
   files: FileDiffMetadata[];
   file: FileDiffMetadata;
   index: number;
-  /** Bumped by every navigation, so a slow request can tell whether the reader moved since it started. */
-  navigationVersion: RefObject<number>;
+  /** Counts navigations, so a slow request can tell whether the reader moved since it started. */
+  navigationSeq(): number;
   onSourceUpgrade(): void;
 }) {
   const load = options.load;
@@ -101,7 +101,7 @@ export function useDiffSources(options: {
     const existing = requests.current.get(diff);
     if (existing) return existing;
     const started = performance.now();
-    const navigation = options.navigationVersion.current;
+    const navigation = options.navigationSeq();
     setLoads((count) => count + 1);
     const request = Promise.resolve()
       .then(() => load!(diff))
@@ -117,7 +117,7 @@ export function useDiffSources(options: {
           // Prepare classification while this file is still in the background too.
           importGroups(diff, loaded);
           if (
-            navigation === options.navigationVersion.current &&
+            navigation === options.navigationSeq() &&
             diff === file &&
             fullSourceDiff(diff, loaded) !== diff
           )
