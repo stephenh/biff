@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
@@ -38,14 +38,14 @@ describe("prCommentResolutions", () => {
       { comments, inline: [], reviews: [] },
       Date.now(),
     );
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "me" });
-      if (args[2] === "graphql")
-        return JSON.stringify([
-          { data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } },
-        ]);
-      return JSON.stringify([args[2].includes("/issues/1/comments") ? comments : []]);
-    });
+    // GitHub holds the same general comments.
+    const github = new FakeGitHub();
+    github.login = "me";
+    github.open("example/repo/1", { author: "me" }).activity.conversation = {
+      comments,
+      inline: [],
+      reviews: [],
+    };
     const services = testServices(storage, github, "me");
     api = createApi(services);
     // Resolution writes still go over HTTP; the saved conversation is read through its procedure.

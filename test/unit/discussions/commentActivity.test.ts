@@ -13,7 +13,7 @@ import {
 import { autoReadComments } from "../../../src/server/discussions/commentReads";
 import { Storage } from "../../../src/server/database/storage";
 import type { Conversation } from "../../../src/shared/types";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
@@ -62,41 +62,11 @@ describe("commentActivity", () => {
     }
   });
   it("loading a conversation makes bot receipts available through the read API", async () => {
-    // Given the PR procedures over in-memory SQLite and a stubbed GitHub discussion
+    // Given the PR procedures over in-memory SQLite and a GitHub discussion with bot comments
     const storage = new Storage(":memory:");
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "author" });
-      if (args[2] === "graphql") {
-        if (args.some((arg) => arg.includes("reviewThreads(")))
-          return JSON.stringify([
-            { data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } },
-          ]);
-        return JSON.stringify({
-          data: {
-            repository: {
-              pullRequest: {
-                reviewDecision: "",
-                reviewRequests: { nodes: [] },
-                commits: { nodes: [] },
-              },
-            },
-          },
-        });
-      }
-      if (args[2] === "repos/example/repo/pulls/1")
-        return JSON.stringify({
-          number: 1,
-          title: "PR",
-          body: "",
-          html_url: "",
-          user: { login: "author" },
-          draft: false,
-          state: "open",
-          head: { sha: "head", ref: "feature" },
-          base: { sha: "base", ref: "main" },
-        });
-      return JSON.stringify([args[2].includes("/issues/") ? discussion().comments : []]);
-    });
+    const github = new FakeGitHub();
+    github.login = "author";
+    github.open("example/repo/1", { author: "author" }).activity.conversation = discussion();
     const services = testServices(storage, github);
     const caller = createCaller(services);
 

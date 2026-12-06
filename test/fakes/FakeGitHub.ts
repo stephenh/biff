@@ -57,8 +57,14 @@ export interface FakePullRequest {
   discoverable: boolean;
   /** The tab a tracked-PR lookup reports for this PR. */
   tab: InboxTab;
-  /** The PR's whole diff, from `base` to `activity.head`. */
+  /** The PR's whole diff, from `base` to `activity.head`, unless `comparisons` has that pair. */
   patch: string;
+  /**
+   * Diffs between other commits, by `base...head`, such as the PR's diff at an earlier head.
+   *
+   * I.e. `{ [`${base}...${first}`]: patch }` still serves the first head's diff after a push.
+   */
+  comparisons: Record<string, string>;
   /** When GitHub last requested the viewer's review, while `activity.reviewRequested` is true. */
   requestedAt?: number;
   /** The base branch's SHA, which is also the merge base. The head's SHA is `activity.head`. */
@@ -119,8 +125,12 @@ export class FakeGitHub implements GitHubClient {
   now: () => number = Date.now;
   /** Each approver's review ID, by lowercase login, so an approval keeps one ID across refreshes. */
   private approvals = new Map<string, number>();
-  /** The next ID for a comment or review the fake creates; well above the IDs tests choose. */
-  private nextId = 100_000;
+  /**
+   * The next ID for a comment or review the fake creates.
+   *
+   * It starts well above the IDs tests choose; a test that only publishes may set it to 1.
+   */
+  nextId = 100_000;
 
   /**
    * Add a PR. By default it is open, discoverable, and reported as a requested review.
@@ -140,6 +150,7 @@ export class FakeGitHub implements GitHubClient {
       discoverable: true,
       tab: "requested",
       patch: "",
+      comparisons: {},
       base: "0".repeat(40),
       body: "",
       headRef: `pr-${summary.number}`,
@@ -298,20 +309,21 @@ export class FakeGitHub implements GitHubClient {
     const pr = this.find(prAlias(repo, number));
     if (commit !== "all" && !pr.commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
-    const patch = commit === "all" ? pr.patch : (pr.commitPatches[commit] ?? "");
+    const patch = commit === "all" ? currentDiff(pr) : (pr.commitPatches[commit] ?? "");
     return { pr: metadata(pr), commits: structuredClone(pr.commits), patch, commit };
   }
 
-  /** The diff between two commits, which must be a PR's current base and head. */
+  /** The diff between two commits: one of a PR's `comparisons`, or its current diff. */
   async patch(repo: string, base: string, head: string): Promise<string> {
-    const pr = this.pullRequests.find(
-      (entry) =>
-        entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase() &&
-        entry.base === base &&
-        entry.activity.head === head,
+    const prs = this.pullRequests.filter(
+      (entry) => entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase(),
     );
-    if (!pr) throw new Error(`Read GitHub compare ${base}...${head}: gh: Not Found (HTTP 404)`);
-    return pr.patch;
+    const diff =
+      prs.map((pr) => pr.comparisons[`${base}...${head}`]).find((text) => text !== undefined) ??
+      prs.find((pr) => pr.base === base && pr.activity.head === head)?.patch;
+    if (diff === undefined)
+      throw new Error(`Read GitHub compare ${base}...${head}: gh: Not Found (HTTP 404)`);
+    return diff;
   }
 
   /** The PR's diff at `head`, which fails if the PR has moved on, as `GhClient.verifiedPrDiff` does. */
@@ -323,7 +335,7 @@ export class FakeGitHub implements GitHubClient {
     const pr = this.find(prAlias(repo, number));
     if (pr.activity.head !== head)
       throw new Error("PR changed while refreshing follow-ups; retrying on the next refresh");
-    return { patch: pr.patch, commits: pr.commits.map((commit) => commit.sha) };
+    return { patch: currentDiff(pr), commits: pr.commits.map((commit) => commit.sha) };
   }
 
   /** The fake's merge base is the PR's base. */
@@ -518,7 +530,10 @@ export class FakeGitHub implements GitHubClient {
     if (thread.isResolved === resolved) return threadResolution(thread);
     if (!(resolved ? thread.viewerCanResolve : thread.viewerCanUnresolve))
       throw new Error("You cannot change this thread's resolution on GitHub.");
+    // A viewer who can change a thread can reopen it once resolved, and resolve it once reopened.
     thread.isResolved = resolved;
+    thread.viewerCanResolve = !resolved;
+    thread.viewerCanUnresolve = resolved;
     return threadResolution(thread);
   }
 
@@ -706,6 +721,11 @@ const reviewStates: Record<ReviewSubmission["event"], string> = {
   COMMENT: "COMMENTED",
 };
 
+/** The PR's diff from its base to its head: the matching comparison, or else `patch`. */
+function currentDiff(pr: FakePullRequest): string {
+  return pr.comparisons[`${pr.base}...${pr.activity.head}`] ?? pr.patch;
+}
+
 /** The PR's REST metadata, as `GhClient.pullRequest` returns it. */
 function metadata(pr: FakePullRequest): PullRequest {
   return {
@@ -725,7 +745,7 @@ function metadata(pr: FakePullRequest): PullRequest {
 }
 
 /** A commit with only a SHA that matters, for PRs whose tests don't describe their commits. */
-function commitAt(sha: string): Commit {
+export function commitAt(sha: string): Commit {
   return { sha, commit: { message: "Commit", author: { name: "Author", date: "2000-01-01" } } };
 }
 
