@@ -144,7 +144,13 @@ Agent sessions don't copy threads. Every human change to a discussion stamps `re
 
 `src/client/app/main.tsx` provides Wouter routes, reading settings, global Activity feedback for loads and writes, and an error boundary. `WorkspaceReview.tsx` and `PullRequestReview.tsx` load workspace and PR data and wire feature adapters into `Viewer.tsx`; both lay out their page with `ReviewPage`. `WorkspaceCollaboration.tsx` attaches agent sessions to the same viewer.
 
-`Viewer.tsx` is the major integration point: patch parsing, progress, follow-ups, file and line navigation, URL state, source hydration, comment jumps, search, import/deletion expansion, animation, and rendering. Pierre Diffs supplies the diff rendering/highlighting substrate. Modules such as `DiffSurface`, `diffViewport`, `importGroups`, and `navigation` encapsulate parts of the renderer, but the viewer still coordinates many independent lifecycles.
+`Viewer.tsx` is the major integration point: patch parsing, progress, follow-ups, source hydration, comment jumps, search, import/deletion expansion, animation, and rendering. Pierre Diffs supplies the diff rendering/highlighting substrate. Modules such as `DiffSurface`, `diffViewport`, `importGroups`, and `navigation` encapsulate parts of the renderer, but the viewer still coordinates many independent lifecycles.
+
+Navigation is split three ways:
+
+- **The model.** `navigation/viewerNavigation.ts` holds the reading position as a source line (`ReviewLine`), any requested line, the scroll the viewport owes, and the revealed lines. Its transitions are pure functions of the model and the review's structure, and `resolve` places requested lines once the rendered diff can answer.
+- **The DOM side.** `viewer/useCursorScroll.ts` marks the cursor's row and scrolls to it when the model asks, and never moves the cursor.
+- **URL and history.** `navigation/useReviewNavigation.ts` reads where a review opens, checkpoints jumps in browser history, keeps the file URL current, and saves the shown line for Back and reload.
 
 Comment surfaces adapt local and GitHub data into `LineThread` UI models. `FileComments`, `PullRequestComments`, and the composers share presentation primitives, but not all command implementations. `ModalHeader`, shortcut scopes, and native dialog ownership are useful established conventions.
 
@@ -315,7 +321,7 @@ These are observed code paths or design limitations, not hypothetical reasons to
 | Whole-review submission can be uncertain                    | `GitHub.submitReview` recovers comments by marker but doesn't report when it can't tell whether GitHub accepted the review                  | C5            |
 | Shutdown does not drain streams                             | Services are required and built once, with shutdown wiring; open live streams are cut off rather than drained                               | B5            |
 | Original schema evolution is still constructor logic        | Approval extraction uses an ordered migration; older schema detection/DDL/backfill remain in `storage.ts`                                   | B7            |
-| Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, route state, hydration, rendering, focus, search, and animation                                        | F5            |
+| Viewer is a cross-feature coordinator                       | `Viewer.tsx` mixes domain mutations, hydration, rendering, search, and animation; navigation, scrolling and URL state are split out         | F5            |
 | Tests/docs have drifted from behavior                       | Browser expectations still reference old comment counts/toolbar labels; README still mentions filesystem progress storage                   | Q1–Q2         |
 
 ## 7. Eventual Joist / GraphQL / React direction

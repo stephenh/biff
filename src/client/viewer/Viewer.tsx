@@ -28,7 +28,6 @@ import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readLineAnchor } from "./lineAnchor";
 import {
-  hunkStarts,
   closestHunkLine,
   closestDiffLine,
   lineLocation,
@@ -44,6 +43,8 @@ import {
   followUpStep,
   initialNavigation,
   initialReviewStop,
+  fileTarget,
+  here,
   moveHunk,
   nextReadableRow,
   nextUnreviewed,
@@ -54,6 +55,7 @@ import {
   resolve,
   selectRow,
   updateReveal,
+  type ReviewNavigationTarget,
   type ReviewStructure,
   type ScrollMode,
   type ViewerNavigation,
@@ -71,7 +73,7 @@ import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
 import { semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback } from "../ui/reactHooks";
-import { firstNonImportHunk, importGroups, importGroupId } from "../folds/importFolds";
+import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useReconciliation } from "../progress/useReconciliation";
 import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
@@ -88,7 +90,7 @@ import { ActivityScope, ActivityStatus } from "../resources/ActivityStatus";
 import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
-import { fileRouteNames, reviewFileRoute } from "../navigation/fileRoute";
+import { fileRouteNames } from "../navigation/fileRoute";
 import { inheritDiffTracking, measureFileTiming, recordFileTiming } from "./diffMetrics";
 import { DiffSurface } from "./DiffSurface";
 import { DiffPanes } from "./DiffPanes";
@@ -96,7 +98,6 @@ import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
 import { diffContainer } from "./diffViewport";
 import { useCursorScroll } from "./useCursorScroll";
-import { readReviewPosition, saveReviewPosition } from "../navigation/reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
 import { useSinceReview } from "../pullRequests/useSinceReview";
@@ -105,10 +106,7 @@ import { SymbolPicker } from "../symbols/SymbolPicker";
 import { SymbolNavigationContext } from "../symbols/useDiffSymbols";
 import { symbolLookup } from "../symbols/diffSymbols";
 import type { ReviewSymbol } from "../../shared/symbols";
-import {
-  useReviewNavigation,
-  type ReviewNavigationTarget,
-} from "../navigation/useReviewNavigation";
+import { readReviewOpening, useReviewNavigation } from "../navigation/useReviewNavigation";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
@@ -171,37 +169,16 @@ export function Viewer(props: ViewerProps) {
   );
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);
-  const initialRoute = useRef(reviewFileRoute(window.location.pathname));
-  const initialSearch = useRef(window.location.search);
-  const navigation = useReviewNavigation({
-    base: initialRoute.current?.base,
-    search: initialSearch.current,
-    files,
-    routeNames,
-    onNavigate: restoreNavigation,
-  });
+  const [opening] = useState(() => readReviewOpening(files, routeNames));
   const searchOrigin = useRef<ReviewNavigationTarget | undefined>(undefined);
   const followUps = useFollowUps(props.review);
   const [followUpsOpen, setFollowUpsOpen] = useState(false);
   const initialFollowUp = useRef(false);
   const initialReviewSelection = useRef(false);
-  const [nav, setNav] = useState(() =>
-    initialNavigation(files, Math.max(0, routeNames.indexOf(initialRoute.current?.file ?? ""))),
-  );
+  const [nav, setNav] = useState(() => initialNavigation(files, opening.fileIndex));
   // Transitions read the latest navigation, so several updates in one handler build on each other.
   // Callbacks that run between renders, such as a slow source request, also see the latest move.
   const latestNav = useRef(nav);
-  const positionScope = initialRoute.current
-    ? `${initialRoute.current.base}${initialSearch.current}`
-    : undefined;
-  const [restoredLine] = useState(
-    () =>
-      navigation.initialTarget?.line ??
-      readReviewPosition(
-        positionScope,
-        initialRoute.current?.file === undefined ? undefined : files[nav.fileIndex]?.name,
-      ),
-  );
   const index = nav.fileIndex;
   const reveal = nav.reveal;
   const reconciliation = useReconciliation(
@@ -269,6 +246,14 @@ export function Viewer(props: ViewerProps) {
     undefined,
   );
   const file = files[index];
+  const navigation = useReviewNavigation({
+    opening,
+    files,
+    routeNames,
+    path: file.name,
+    searchOpen,
+    onNavigate: restoreNavigation,
+  });
   // Readiness includes waits for source/progress, but not the review API request or patch parsing.
   const fileTiming = useRef({ file, started: performance.now(), finished: false });
   const filePaintFrame = useRef<number | undefined>(undefined);
@@ -528,7 +513,7 @@ export function Viewer(props: ViewerProps) {
 
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
-    if (restoredLine && !props.focus) goToCode(restoredLine);
+    if (opening.line && !props.focus) goToCode(opening.line);
   }, []);
 
   useEffect(
@@ -586,11 +571,6 @@ export function Viewer(props: ViewerProps) {
       gutter.append(marker);
     }
   }
-
-  useEffect(() => {
-    // Search previews must not replace the origin entry's file URL.
-    if (!searchOpen) navigation.syncFile(file.name);
-  }, [file, routeNames, searchOpen]);
 
   useEffect(() => () => fileSlide.current?.slide.cancel(), []);
 
@@ -692,7 +672,7 @@ export function Viewer(props: ViewerProps) {
     const requested = new URLSearchParams(window.location.search).get("followUp");
     if (
       !requested ||
-      restoredLine ||
+      opening.line ||
       initialFollowUp.current ||
       !followUps.ready ||
       !progress.ready ||
@@ -705,7 +685,7 @@ export function Viewer(props: ViewerProps) {
         ? followUpTargets[0]
         : followUpTargets.find((entry) => followUpKey(entry.item) === requested);
     // A retained followUp query must not steal selection from an explicit file URL on reload.
-    if (initialRoute.current?.file !== undefined && target?.fileIndex !== index) return;
+    if (opening.routeFile !== undefined && target?.fileIndex !== index) return;
     if (target) {
       initialFollowUp.current = true;
       showFollowUp(target.item);
@@ -746,31 +726,8 @@ export function Viewer(props: ViewerProps) {
 
   /** Explicit file choices are jumps; reading across hunks still uses selectFile directly. */
   function jumpToFile(fileIndex: number) {
-    navigation.jump(fileNavigationTarget(fileIndex), currentNavigationTarget());
+    navigation.jump(fileTarget(structure, fileIndex), here(latestNav.current, structure));
     selectFile(fileIndex);
-  }
-
-  /** Use source coordinates rather than hydrated row indexes in browser entries. */
-  function currentNavigationTarget(): ReviewNavigationTarget {
-    return {
-      path: file.name,
-      line: latestNav.current.request ?? latestNav.current.cursor,
-    };
-  }
-
-  /** A file checkpoint identifies its normal first readable hunk when one exists. */
-  function fileNavigationTarget(fileIndex: number): ReviewNavigationTarget {
-    const target = files[fileIndex];
-    const first = firstNonImportHunk(
-      target,
-      importGroups(target, sources.contentsOf(target)),
-      new Set(),
-      0,
-    );
-    return {
-      path: target.name,
-      line: lineLocation(target, first?.index ?? hunkStarts(target)[0]),
-    };
   }
 
   /** Browser traversal restores lines even when the pathname did not change. */
@@ -784,14 +741,14 @@ export function Viewer(props: ViewerProps) {
 
   /** Accept search as one jump from where search opened, not from its last preview. */
   function acceptSearchResult(fileIndex: number, line?: ReviewLine & { hidden?: boolean }) {
-    const target = line ? { path: files[fileIndex].name, line } : fileNavigationTarget(fileIndex);
-    navigation.jump(target, searchOrigin.current ?? currentNavigationTarget());
+    const target = line ? { path: files[fileIndex].name, line } : fileTarget(structure, fileIndex);
+    navigation.jump(target, searchOrigin.current ?? here(latestNav.current, structure));
     selectSearchResult(fileIndex, line);
   }
 
   /** Capture the origin before a reopened search can focus and preview its saved result. */
   function openReviewSearch() {
-    if (!searchOpen) searchOrigin.current = currentNavigationTarget();
+    if (!searchOpen) searchOrigin.current = here(latestNav.current, structure);
     setSearchOpen(true);
   }
 
@@ -809,7 +766,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Reveal a match using source coordinates, preserving this file's existing reveal state. */
   function selectFileSearchResult(match: FileSearchMatch) {
-    navigation.jump({ path: file.name, line: match }, currentNavigationTarget());
+    navigation.jump({ path: file.name, line: match }, here(latestNav.current, structure));
     update((current) => countNavigation(requestLine(current, match, Boolean(match.hidden))));
   }
 
@@ -869,7 +826,10 @@ export function Viewer(props: ViewerProps) {
     if (fileIndex < 0) return;
     const closest = closestHunkLine(files[fileIndex], line);
     if (!closest) return;
-    navigation.jump({ path: files[fileIndex].name, line: closest }, currentNavigationTarget());
+    navigation.jump(
+      { path: files[fileIndex].name, line: closest },
+      here(latestNav.current, structure),
+    );
     selectSearchResult(fileIndex, closest);
     viewport.current?.focus({ preventScroll: true });
   }
@@ -919,7 +879,7 @@ export function Viewer(props: ViewerProps) {
     const stop = initialReviewStop({
       reviewed: files.map((_entry, fileIndex) => isFileReviewed(fileIndex)),
       hunks: progress.hunks,
-      routeFile: initialRoute.current?.file === undefined ? undefined : index,
+      routeFile: opening.routeFile === undefined ? undefined : index,
       needsReview: (entry) =>
         !progress.reviewed(entry) &&
         !isImportOnly(
@@ -1052,8 +1012,7 @@ export function Viewer(props: ViewerProps) {
     }
     const location = nav.cursor;
     if (!cursorScroll.show(file, cursorRow(nav, structure), location)) return;
-    saveReviewPosition(positionScope, location);
-    if (!searchOpen) navigation.remember({ path: file.name, line: location });
+    navigation.showed(location);
     const hunk = focusedHunk(file, progress.hunks, location);
     if (hunk) history.see(hunk);
   }
@@ -1146,7 +1105,7 @@ export function Viewer(props: ViewerProps) {
       : { ...location, path: target.name };
     navigation.jump(
       { path: target.name, line },
-      origin ? { path: origin.path, line: origin } : currentNavigationTarget(),
+      origin ? { path: origin.path, line: origin } : here(latestNav.current, structure),
     );
     goToCode(location);
   }
