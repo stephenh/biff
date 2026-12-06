@@ -67,8 +67,10 @@ export interface FakePullRequest {
   comparisons: Record<string, string>;
   /** When GitHub last requested the viewer's review, while `activity.reviewRequested` is true. */
   requestedAt?: number;
-  /** The base branch's SHA, which is also the merge base. The head's SHA is `activity.head`. */
+  /** The base branch's SHA. The head's SHA is `activity.head`. */
   base: string;
+  /** Where the head forked from the base; the base itself unless the base branch moved on. */
+  mergeBase?: string;
   body: string;
   headRef: string;
   baseRef: string;
@@ -123,6 +125,8 @@ export class FakeGitHub implements GitHubClient {
   users: Record<string, MentionUser[]> = {};
   /** GitHub's clock, which dates review requests and their removal; tests share theirs with the inbox. */
   now: () => number = Date.now;
+  /** Reads file text that no PR's `files` holds, for tests backed by a real repository. */
+  readFile?: (sha: string, path: string) => Promise<string | undefined>;
   /** Each approver's review ID, by lowercase login, so an approval keeps one ID across refreshes. */
   private approvals = new Map<string, number>();
   /**
@@ -338,20 +342,21 @@ export class FakeGitHub implements GitHubClient {
     return { patch: currentDiff(pr), commits: pr.commits.map((commit) => commit.sha) };
   }
 
-  /** The fake's merge base is the PR's base. */
+  /** The merge base of the PR at `head`: its `mergeBase`, or else its base. */
   async mergeBase(repo: string, base: string, head: string): Promise<string> {
     const pr = this.pullRequests.find(
       (entry) =>
         entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase() &&
         entry.activity.head === head,
     );
-    return pr?.base ?? base;
+    return pr?.mergeBase ?? pr?.base ?? base;
   }
 
   /**
    * The old and new files of one file in a diff, from `files`.
    *
-   * The old side is the head's parent commit for a single-commit diff, and the base otherwise.
+   * The old side is the head's parent commit for a single-commit diff, and otherwise the merge
+   * base, as GitHub compares a PR. Text comes from `files`, then from `readFile`.
    */
   async contents(
     repo: string,
@@ -371,10 +376,15 @@ export class FakeGitHub implements GitHubClient {
     );
     // A single commit's old side is its parent: the commit before it in the PR.
     const index = pr?.commits.findIndex((commit) => commit.sha === head) ?? -1;
-    const before = single ? pr?.commits[index - 1]?.sha : base;
+    // A PR's merge base differs from its base only after the base branch moved on.
+    const before = single
+      ? pr?.commits[index - 1]?.sha
+      : pr?.base === base
+        ? (pr.mergeBase ?? base)
+        : base;
     if (!before) throw new Error("No parent for this commit");
-    const oldContents = pr?.files[before]?.[oldPath];
-    const newContents = pr?.files[head]?.[path];
+    const oldContents = pr?.files[before]?.[oldPath] ?? (await this.readFile?.(before, oldPath));
+    const newContents = pr?.files[head]?.[path] ?? (await this.readFile?.(head, path));
     if (oldContents === undefined && newContents === undefined)
       throw new Error("File not found on either side of this diff");
     return {

@@ -10,8 +10,11 @@ const publicOrigin = "https://biff.draconian.app";
 describe("api", () => {
   let services: Services;
 
+  let github: FakeGitHub;
+
   beforeEach(() => {
-    services = testServices(new Storage(":memory:"), new FakeGitHub(), "me");
+    github = new FakeGitHub();
+    services = testServices(new Storage(":memory:"), github, "me");
   });
   afterEach(async () => {
     await stopServices(services);
@@ -298,6 +301,21 @@ describe("api", () => {
     } finally {
       await server.stop(true);
     }
+  });
+
+  test("the local API rejects cross-origin mutation requests", async () => {
+    // Given a PR on GitHub
+    github.open("example/project/12");
+    // And a request to comment on it from an unrelated website
+    const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
+      method: "POST",
+      headers: { Origin: "https://example.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ pr: { repo: "example/project", number: 12 }, body: "Not sent" }),
+    });
+    // When the daemon handles it
+    await createApi(services)(request);
+    // Then GitHub holds no comment
+    expect(github.pr("example/project/12").published.comments).toEqual([]);
   });
 });
 
