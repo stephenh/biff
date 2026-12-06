@@ -27,11 +27,8 @@ import {
   relevantComments,
 } from "../../shared/discussions/commentActivity";
 import { autoReadComments } from "../discussions/commentReads";
-import {
-  conversationEvents,
-  importConversation,
-  saveReviewReceipt,
-} from "../pullRequests/conversationImport";
+import { conversationEvents } from "../pullRequests/conversation";
+import { importConversation, saveReviewReceipt } from "../pullRequests/conversationImport";
 import {
   updateConversationStale,
   queryPullRequestRow,
@@ -265,7 +262,7 @@ export class Inbox {
    * the next inbox refresh reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
    */
   recordReview(id: string, review: DiscussionComment, receipt?: ReviewChangesReceipt): void {
-    if (!this.stored(id)) return;
+    if (!queryPullRequestRow(this.db, id)) return;
     this.db.transaction(() => {
       saveReviewReceipt(this.db, id, review);
       registerReviewChanges(this.db, id, this.viewer);
@@ -404,7 +401,7 @@ export class Inbox {
     const id = prId(read.pr);
     const repo = read.pr.repository.nameWithOwner;
     const number = String(read.pr.number);
-    const stored = this.stored(id)!;
+    const stored = queryPullRequestRow(this.db, id)!;
 
     // GitHub's timestamp is only an invalidation hint, never an unread marker.
     if (stored.conversation_pr_updated_at !== read.pr.updatedAt || stored.refresh_error)
@@ -431,7 +428,7 @@ export class Inbox {
     }
 
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
-    if (needsReviewChangesBaseline(this.db, id) && this.tracked(id)?.state === "OPEN")
+    if (needsReviewChangesBaseline(this.db, id) && queryTrackedPr(this.db, id)?.state === "OPEN")
       await this.source.threadSync.refresh(repo, number);
   }
 
@@ -472,7 +469,7 @@ export class Inbox {
 
   /** Unread comes only from message receipts; review work includes requests and new reviewable code. */
   private item(id: string): InboxPR | undefined {
-    const row = this.stored(id);
+    const row = queryPullRequestRow(this.db, id);
     if (!row) return;
     const personal = this.personal(id);
     const status = queryPullRequestStatus(this.db, id, this.viewer);
@@ -500,7 +497,7 @@ export class Inbox {
         .filter((event) => !commentReads.has(commentReadKey(event)))
         .map((event) => event.thread ?? event.key),
     ).size;
-    const tracked = this.tracked(id);
+    const tracked = queryTrackedPr(this.db, id);
     const state = tracked?.state ?? "OPEN";
     const needsReview =
       state === "OPEN" && (tracked?.view === "authored" || Boolean(status?.reviewRequested));
@@ -544,7 +541,7 @@ export class Inbox {
         ? null
         : Number.isFinite(timestamp)
           ? timestamp
-          : (this.tracked(id)?.closed_at_ms ?? this.now());
+          : (queryTrackedPr(this.db, id)?.closed_at_ms ?? this.now());
     upsertTrackedPr(this.db, id, result.tab, result.state, closedAt, this.now());
   }
 
@@ -557,7 +554,7 @@ export class Inbox {
   private archiveEligible(tab: InboxTab, refreshed: string[]) {
     this.db.transaction(() => {
       for (const id of refreshed) {
-        const tracked = this.tracked(id);
+        const tracked = queryTrackedPr(this.db, id);
         const item = this.item(id);
         // Decide only from a conversation imported for the PR's current GitHub update.
         // `importConversation` sets `conversation_pr_updated_at` to that `updatedAt` only when it
@@ -566,7 +563,7 @@ export class Inbox {
           !tracked ||
           !item?.status ||
           item.refreshError ||
-          this.stored(id)?.conversation_pr_updated_at !== item.updatedAt
+          queryPullRequestRow(this.db, id)?.conversation_pr_updated_at !== item.updatedAt
         )
           continue;
         const approved = item.status.approvers?.some(
@@ -595,14 +592,6 @@ export class Inbox {
     })();
   }
 
-  private tracked(id: string) {
-    return queryTrackedPr(this.db, id);
-  }
-
-  private stored(id: string) {
-    return queryPullRequestRow(this.db, id);
-  }
-
   /**
    * Save what one GitHub query returned about a PR: its summary, overview and status.
    *
@@ -618,7 +607,7 @@ export class Inbox {
     updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (
       queryViewerRequestedAt(this.db, id, this.viewer) !== undefined &&
-      this.tracked(id)?.state === "OPEN"
+      queryTrackedPr(this.db, id)?.state === "OPEN"
     )
       updateUnarchived(this.db, id);
     registerReviewChanges(this.db, id, this.viewer);
