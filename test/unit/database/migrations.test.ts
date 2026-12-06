@@ -66,6 +66,7 @@ describe("migrations", () => {
       { version: 47 },
       { version: 48 },
       { version: 49 },
+      { version: 50 },
     ]);
   });
 
@@ -155,6 +156,7 @@ describe("migrations", () => {
       { version: 47 },
       { version: 48 },
       { version: 49 },
+      { version: 50 },
       { version: 999 },
     ]);
   });
@@ -685,6 +687,66 @@ describe("migrations", () => {
       expect(
         db.query("SELECT remote_deleted_at IS NOT NULL AS deleted FROM review_messages").get(),
       ).toEqual({ deleted: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the thread-kind upgrade names each thread after where it started", () => {
+    // Given a database from before thread kinds had names
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 50),
+      );
+      // And a thread started in Biff, a pending review comment, and a thread started on GitHub
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      db.exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence) VALUES
+        ('biff','${"a".repeat(64)}',NULL,0,0),
+        ('pending','${"a".repeat(64)}','review',0,0),
+        ('github','${"a".repeat(64)}','github',0,0);`);
+
+      // When the thread-kind migration runs
+      migrate(db);
+
+      // Then each thread names its kind
+      expect(db.query("SELECT id,kind FROM review_threads ORDER BY rowid").all()).toEqual([
+        { id: "biff", kind: "biff" },
+        { id: "pending", kind: "pendingReview" },
+        { id: "github", kind: "github" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the thread-kind upgrade names a finished session's threads Biff threads", () => {
+    // Given a version-49 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 50),
+      );
+      // And a finished session that kept one thread, from before threads named their kind
+      db.query(
+        `INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,finished_human_sequence,acknowledged,updated_at,finished,finished_threads)
+        VALUES ('session','ws1','agent','snapshot','review',0,0,'2026-12-06',1,?)`,
+      ).run(JSON.stringify([{ id: "thread", resolved: false }]));
+
+      // When the thread-kind migration runs
+      migrate(db);
+
+      // Then the kept thread is a Biff thread
+      const row = db.query("SELECT finished_threads FROM agent_sessions").get() as {
+        finished_threads: string;
+      };
+      expect(JSON.parse(row.finished_threads)).toEqual([
+        { id: "thread", resolved: false, kind: "biff" },
+      ]);
     } finally {
       db.close();
     }

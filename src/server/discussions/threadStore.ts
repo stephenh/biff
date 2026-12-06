@@ -4,7 +4,7 @@ import type { DiscussionComment, ReviewId } from "../../shared/types";
 
 export interface ThreadRow {
   id: string;
-  kind: ReviewThread["kind"] | null;
+  kind: ReviewThread["kind"];
   discarded: number;
   resolved: number;
   human_sequence: number;
@@ -27,7 +27,7 @@ export interface MessageRow {
 /** A flagged thread as the follow-up list shows it: its GitHub identity, a label, and where it sits. */
 export interface FlaggedThreadRow {
   id: string;
-  kind: string | null;
+  kind: ReviewThread["kind"];
   thread_key: string | null;
   github_id: number | null;
   label: string | null;
@@ -70,8 +70,8 @@ export function queryThreadReviewId(db: Database, threadId: string): string | un
   );
 }
 
-/** A local thread of the review by its ID, or undefined when the review has no such thread. */
-export function queryLocalThreadId(
+/** A thread of the review by its ID, or undefined when the review has no such thread. */
+export function queryThreadId(
   db: Database,
   review: ReviewId,
   threadId: string,
@@ -97,7 +97,7 @@ export function upsertThreadRow(
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_threads.biff_changed_at_ms)`).run(
     thread.id,
     review,
-    thread.kind ?? null,
+    thread.kind,
     Number(Boolean(thread.discarded)),
     Number(thread.resolved),
     thread.humanSequence,
@@ -190,7 +190,7 @@ export function updateMergedThreads(db: Database, from: ReviewId, to: ReviewId):
 }
 
 /**
- * The local thread holding a GitHub inline thread in this review, found by its root comment's ID.
+ * The thread holding a GitHub inline thread in this review, found by its root comment's ID.
  *
  * An imported thread is found by its root message. A thread created before its messages arrived, such as
  * one a follow-up flag created, has only its `inline:<root ID>` key.
@@ -208,7 +208,11 @@ export function queryGitHubThread(
     .get(review, rootId, `inline:${rootId}`)?.id;
 }
 
-/** Create an empty local thread for a GitHub discussion; `key` is `inline:<root ID>`, `general`, or null. */
+/**
+ * Create an empty `github` thread for a GitHub discussion.
+ *
+ * `key` is `inline:<root ID>`, `general`, or null.
+ */
 export function insertGitHubThread(
   db: Database,
   review: ReviewId,
@@ -284,17 +288,17 @@ export interface GitHubMessageRow {
 }
 
 /**
- * The PR's live published messages outside local threads, ordered by GitHub ID.
+ * The PR's live published messages outside Biff threads, ordered by GitHub ID.
  *
- * A local thread has no `kind`. When the reader publishes it, its messages get GitHub IDs, and
- * the import adds GitHub replies to the same thread. The local discussion already shows those
+ * When the reader publishes a Biff thread, its messages get GitHub IDs, and the import adds
+ * GitHub replies to the same thread. The local discussion already shows those
  * messages, so the conversation leaves them out rather than show the thread twice.
  */
 export function queryGitHubMessages(db: Database, pr: string): GitHubMessageRow[] {
   return db
     .query<GitHubMessageRow, [string]>(`SELECT m.*,t.github_thread,t.resolved
       FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
-      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL AND t.kind IS NOT NULL
+      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL AND t.kind<>'biff'
       ORDER BY m.github_id`)
     .all(pr);
 }
@@ -410,7 +414,7 @@ export function upsertGitHubMessage(
   body: string,
   stamp: number | null,
 ): void {
-  // A new message goes after the thread's existing ones. I.e. a GitHub reply to a local thread
+  // A new message goes after the thread's existing ones. I.e. a GitHub reply to a thread
   // whose messages have sequences 1 and 2 gets 3. Updates keep their sequence.
   db.query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,biff_changed_at_ms)
       VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,?) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
@@ -445,7 +449,7 @@ export function updateGitHubContext(
   ).run(context, pr, kind, githubId);
 }
 
-/** Save GitHub's review thread and its resolution on the local thread. */
+/** Save GitHub's review thread and its resolution on the saved thread. */
 export function updateGitHubThread(
   db: Database,
   threadId: string,

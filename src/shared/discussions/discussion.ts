@@ -21,7 +21,7 @@ export interface ReviewMessage {
 
 export interface ReviewThread {
   id: string;
-  kind?: "review" | "github";
+  kind: "biff" | "pendingReview" | "github";
   discarded?: boolean;
   anchor: ReviewLine & {
     endLine: number;

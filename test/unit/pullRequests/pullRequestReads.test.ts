@@ -364,9 +364,9 @@ describe("pullRequestReads", () => {
   });
 
   it("a refresh links a published comment to the local message whose publish response was lost", async () => {
-    // Given a local thread whose message Biff published
+    // Given a Biff thread whose message Biff published
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(localThread());
+      discussion.threads.push(biffThread());
     });
     // And GitHub accepted it, but Biff never saved the response
     source.conversation = async () => published(`Local note\n\n${marker}`);
@@ -379,9 +379,9 @@ describe("pullRequestReads", () => {
   });
 
   it("repeated refreshes keep one message for a recovered publication", async () => {
-    // Given a local thread whose lost publication a refresh already recovered
+    // Given a Biff thread whose lost publication a refresh already recovered
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(localThread());
+      discussion.threads.push(biffThread());
     });
     source.conversation = async () => published(`Local note\n\n${marker}`);
     await reads.refresh("example/repo", "1");
@@ -396,7 +396,7 @@ describe("pullRequestReads", () => {
   it("a refresh leaves a message edited after its publication unsent", async () => {
     // Given a local message edited after GitHub accepted its earlier text
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(localThread());
+      discussion.threads.push(biffThread());
     });
     source.conversation = async () => published(`Earlier note\n\n${marker}`);
     // When the PR refreshes
@@ -423,9 +423,9 @@ describe("pullRequestReads", () => {
   });
 
   it("a held fetch cannot bring back a published message deleted through Biff", async () => {
-    // Given a local thread whose message a refresh linked to its GitHub comment
+    // Given a Biff thread whose message a refresh linked to its GitHub comment
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(localThread());
+      discussion.threads.push(biffThread());
     });
     source.conversation = async () => published(`Local note\n\n${marker}`);
     await reads.refresh("example/repo", "1");
@@ -445,9 +445,9 @@ describe("pullRequestReads", () => {
   });
 
   it("a held fetch cannot mark a message published through Biff as deleted", async () => {
-    // Given a local thread
+    // Given a Biff thread
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(localThread());
+      discussion.threads.push(biffThread());
     });
     // And a full fetch held in flight, from before the publish, without the comment
     const held = heldFetch();
@@ -487,10 +487,11 @@ const threadId = "11111111-1111-4111-8111-111111111111";
 const messageId = "22222222-2222-4222-8222-222222222222";
 const marker = `<!-- biff:${threadId}:${messageId} -->`;
 
-/** A local thread on the line that `conversation()`'s inline comment is on. */
-function localThread(): ReviewThread {
+/** A Biff thread on the line that `conversation()`'s inline comment is on. */
+function biffThread(): ReviewThread {
   return {
     id: threadId,
+    kind: "biff",
     resolved: false,
     humanSequence: 1,
     anchor: {

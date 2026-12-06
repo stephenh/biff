@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ModalHeader } from "../ui/ModalHeader";
 
-/** List a review's local threads in a side panel that Escape or the X closes. */
+/** List a review's Biff threads in a side panel that Escape or the X closes. */
 export function DiscussionDrawer(props: {
   title: string;
   closeLabel: string;

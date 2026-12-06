@@ -53,6 +53,7 @@ describe("Storage", () => {
     await updateDiscussion(storage, reviews.openAlias(session.id), (discussion) => {
       const thread: ReviewThread = {
         id: "thread",
+        kind: "biff",
         resolved: false,
         humanSequence: 0,
         anchor: {
@@ -193,6 +194,7 @@ describe("Storage", () => {
     await updateDiscussion(storage, "example/repo/1", (discussion) => {
       discussion.threads.push({
         id: "thread",
+        kind: "biff",
         resolved: false,
         humanSequence: 0,
         anchor: {

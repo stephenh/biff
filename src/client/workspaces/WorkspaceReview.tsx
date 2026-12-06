@@ -10,7 +10,7 @@ import { useDocumentTitle } from "../ui/reactHooks";
 import {
   LocalDiscussionButton,
   LocalDiscussionPanel,
-  LocalThreadComposer,
+  BiffThreadComposer,
   useLocalDiscussion,
 } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
@@ -105,7 +105,7 @@ export function WorkspaceReviewView(props: {
           comments={{
             inlineThreads: local.threads,
             threads: local.allThreads,
-            content: local.activeThreadId && <LocalThreadComposer local={local} />,
+            content: local.activeThreadId && <BiffThreadComposer local={local} />,
             activeId: local.activeThreadId,
             onRead: local.markRead,
             onResolve: local.resolveThread,

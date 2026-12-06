@@ -20,7 +20,7 @@ import {
   queryGitHubThread,
   queryFlaggedThreads,
   queryInlineMessageChangedAt,
-  queryLocalThreadId,
+  queryThreadId,
   updateThreadFollowUp,
 } from "../discussions/threadStore";
 import { insertPlaceholderAnchor, queryHasAnchor } from "../discussions/anchorStore";
@@ -49,11 +49,12 @@ export function followUps(
       const githubId =
         row.github_id ??
         (row.thread_key?.startsWith("inline:") ? Number(row.thread_key.slice(7)) : undefined);
-      // The PR page shows GitHub threads and published review comments by their GitHub ID. Local
+      // The PR page shows GitHub threads and published review comments by their GitHub ID. Biff
       // threads keep their own ID even when published, because the local discussion shows them.
       return {
         type: "thread",
-        id: row.kind !== null && githubId !== undefined ? `github:${githubId}` : `local:${row.id}`,
+        id:
+          row.kind !== "biff" && githubId !== undefined ? `github:${githubId}` : `local:${row.id}`,
         label: row.label?.slice(0, 120) || "Thread",
         location: { path: row.path, side: row.side, line: row.line },
         ...(githubId === undefined ? {} : { githubId }),
@@ -175,7 +176,7 @@ function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enable
   const local = flag.id.startsWith("local:");
   const remoteId = local ? null : Number(flag.id.slice(7));
   let thread = local
-    ? queryLocalThreadId(db, review, flag.id.slice(6))
+    ? queryThreadId(db, review, flag.id.slice(6))
     : queryGitHubThread(db, review, remoteId!);
   if (!thread && !enabled) return;
   if (!thread && local) throw new Error("Thread not found");

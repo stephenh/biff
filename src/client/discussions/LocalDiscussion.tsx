@@ -11,11 +11,11 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { DiscussionDrawer } from "./DiscussionDrawer";
 import {
-  LocalThreadDialog,
+  BiffThreadDialog,
   ThreadPublication,
-  localLineThread,
+  biffLineThread,
   messageAuthor,
-} from "./LocalThreadDialog";
+} from "./BiffThreadDialog";
 import { Markdown } from "../ui/Markdown";
 
 interface Snapshot {
@@ -26,10 +26,10 @@ interface Snapshot {
 export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
 
 /**
- * Share durable local threads between bookmark and PR views.
+ * Share durable Biff threads between bookmark and PR views.
  *
  * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
- * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `LocalThreadComposer` render what this
+ * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `BiffThreadComposer` render what this
  * hook loads. `viewer` is the reader's GitHub login, from the PR's conversation. It tells the
  * reader's published messages apart from other people's GitHub replies; a working copy's review
  * has none.
@@ -60,7 +60,9 @@ export function useLocalDiscussion(
       allData
         ? {
             ...allData,
-            threads: allData.threads.filter((thread) => !thread.kind && !thread.discarded),
+            threads: allData.threads.filter(
+              (thread) => thread.kind === "biff" && !thread.discarded,
+            ),
           }
         : undefined,
     [allData],
@@ -117,14 +119,14 @@ export function useLocalDiscussion(
     return thread;
   }
 
-  /** Existing local threads always use the local composer, even in a PR view. */
+  /** Existing Biff threads always use their own composer, even in a PR view. */
   function open(selection: CommentSelection) {
     setPanelOpen(false);
     setActive(selection);
   }
 
   /**
-   * Resolve the recorded local thread without moving its anchor or discarding a reply draft.
+   * Resolve the recorded Biff thread without moving its anchor or discarding a reply draft.
    *
    * The thread changes now. Resolving also reads its messages, so its unread count clears too.
    */
@@ -145,7 +147,7 @@ export function useLocalDiscussion(
           ),
         },
       async () => {
-        const result = await trpc.review.resolveLocalThread.mutate({
+        const result = await trpc.review.resolveBiffThread.mutate({
           review,
           threadId: entry.id,
           resolved,
@@ -167,7 +169,7 @@ export function useLocalDiscussion(
     else open(selection);
   }
 
-  /** Open a flagged follow-up's thread, if it is one of these local threads. */
+  /** Open a flagged follow-up's thread, if it is one of these Biff threads. */
   function openFollowUp(id: string) {
     const entry = data?.threads.find((thread) => `local:${thread.id}` === id);
     if (entry) openFromList(entry);
@@ -239,7 +241,7 @@ export function useLocalDiscussion(
   const threads = useMemo<LineThread[]>(
     () =>
       (data?.threads ?? []).map((entry) =>
-        localLineThread(entry, {
+        biffLineThread(entry, {
           id: `local:${entry.id}`,
           location: entry.attachment?.matched ? entry.attachment : entry.anchor,
           outdated: isOutdated(entry, snapshot),
@@ -339,13 +341,13 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
           </section>
         </DiscussionDrawer>
       )}
-      {!local.active?.embedded && <LocalThreadComposer local={local} />}
+      {!local.active?.embedded && <BiffThreadComposer local={local} />}
     </>
   );
 }
 
-/** Show the open local thread with its reply composer. */
-export function LocalThreadComposer(props: { local: LocalDiscussion }) {
+/** Show the open Biff thread with its reply composer. */
+export function BiffThreadComposer(props: { local: LocalDiscussion }) {
   const local = props.local;
   const review = local.review;
   const active = local.active;
@@ -354,7 +356,7 @@ export function LocalThreadComposer(props: { local: LocalDiscussion }) {
   const alias = reviewAlias(review);
   const reviewId = local.data?.identity?.id ?? alias;
   return (
-    <LocalThreadDialog
+    <BiffThreadDialog
       key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}

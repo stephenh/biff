@@ -4,10 +4,10 @@ import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
 import { holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
-test.describe("Local threads on a PR", () => {
+test.describe("Biff threads on a PR", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
-  test("publishing a local thread replaces its unpublished label with a GitHub receipt", async ({
+  test("publishing a Biff thread replaces its unpublished label with a GitHub receipt", async ({
     page,
     biff,
   }) => {
@@ -35,7 +35,7 @@ test.describe("Local threads on a PR", () => {
     page,
     biff,
   }) => {
-    // Given a local thread whose root has been published
+    // Given a Biff thread whose root has been published
     await createPullRequest(biff);
     await startThread(biff);
     await page.goto("/pr/example/project/12");
@@ -110,7 +110,7 @@ test.describe("Local threads on a PR", () => {
     await biff.fakes.githubHolds.delete.mutate(hold);
   });
 
-  test("a published local thread is listed once after a reload", async ({ page, biff }) => {
+  test("a published Biff thread is listed once after a reload", async ({ page, biff }) => {
     // Given a PR with an unpublished local note
     await createPullRequest(biff);
     await startThread(biff);
@@ -127,12 +127,12 @@ test.describe("Local threads on a PR", () => {
     await page.reload();
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
 
-    // Then the list shows the one local thread, not a second GitHub copy
+    // Then the list shows the one Biff thread, not a second GitHub copy
     await expect(page.getByText("1 thread · 1 unresolved", { exact: true })).toBeVisible();
   });
 
   test("another person's GitHub reply shows under their login", async ({ page, biff }) => {
-    // Given a published local thread that alice answered on GitHub
+    // Given a published Biff thread that alice answered on GitHub
     await createPullRequest(biff);
     await aliceReplies(biff, await startThread(biff));
 
@@ -152,7 +152,7 @@ test.describe("Local threads on a PR", () => {
   });
 
   test("the reader can mark another person's GitHub reply read", async ({ page, biff }) => {
-    // Given a published local thread that alice answered on GitHub
+    // Given a published Biff thread that alice answered on GitHub
     await createPullRequest(biff);
     const reply = await aliceReplies(biff, await startThread(biff));
     await page.goto("/pr/example/project/12");
@@ -193,7 +193,7 @@ async function createPullRequest(biff: Biff): Promise<void> {
 }
 
 /**
- * Start the reader's local thread, "A private review note.", on line 3 of `src/reviews.ts`.
+ * Start the reader's Biff thread, "A private review note.", on line 3 of `src/reviews.ts`.
  *
  * The server classifies the PR's diff first, as it does when the reader opens it.
  */
@@ -216,7 +216,7 @@ async function startThread(biff: Biff): Promise<string> {
 }
 
 /**
- * Publish the local thread, then have alice reply to it on GitHub, and wait until Biff imports it.
+ * Publish the Biff thread, then have alice reply to it on GitHub, and wait until Biff imports it.
  *
  * Publishing gives the root its GitHub ID, which alice's reply names as `inReplyTo`. Returns the
  * reply's GitHub ID.

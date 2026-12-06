@@ -5,7 +5,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import type { CodeLocation } from "../navigation/navigation";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
-import { LocalDiscussionPanel, LocalThreadComposer, type LocalDiscussion } from "./LocalDiscussion";
+import { LocalDiscussionPanel, BiffThreadComposer, type LocalDiscussion } from "./LocalDiscussion";
 import {
   buildDiscussionThreads,
   buildThreads,
@@ -93,7 +93,7 @@ export function PullRequestComments(props: {
         }
       />
     ) : (
-      props.local?.activeThreadId && <LocalThreadComposer local={props.local} />
+      props.local?.activeThreadId && <BiffThreadComposer local={props.local} />
     );
 
   return (

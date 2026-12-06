@@ -14,7 +14,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 - **Today:** 26 operations run inside `storage.serialize("review", …)`, so an operation on one review waits for every other review's operations.
 - **Goal:** check whether any of them wait on GitHub while holding the lock. If none do, the lock is cheap and this can close. If some do, move the GitHub call outside the lock or lock per review.
-- **Known:** editing, deleting, resolving and publishing a local thread call GitHub inside `updateDiscussion`, so they hold the lock for the request.
+- **Known:** editing, deleting, resolving and publishing a Biff thread call GitHub inside `updateDiscussion`, so they hold the lock for the request.
 
 ### B5 — Shutdown doesn't drain live streams
 

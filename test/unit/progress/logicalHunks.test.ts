@@ -243,6 +243,7 @@ describe("logicalHunks", () => {
 function thread(hunk: HunkIdentity): ReviewThread {
   return {
     id: "thread",
+    kind: "biff",
     resolved: false,
     humanSequence: 0,
     anchor: {

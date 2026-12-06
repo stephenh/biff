@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { replyToThread, resolveLocalThread } from "../discussions/discussionActions";
+import { replyToThread, resolveBiffThread } from "../discussions/discussionActions";
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, router } from "../trpc/init";
@@ -168,7 +168,7 @@ export const agentReviewRouter = router({
     .mutation(async (options): Promise<ReviewSession> => {
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
-      await resolveLocalThread(
+      await resolveBiffThread(
         options.ctx.services,
         sessions.openAlias(input.id),
         input.threadId,

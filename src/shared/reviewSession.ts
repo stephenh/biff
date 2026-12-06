@@ -14,7 +14,7 @@ export interface ReviewSession {
   acknowledged: number;
   updatedAt: string;
   finished: boolean;
-  /** The review's local threads, or the threads the session finished with. */
+  /** The review's Biff threads, or the threads the session finished with. */
   threads: ReviewThread[];
   /** The review whose discussion this session shares: its bookmark's review, or one of its own for a single commit. */
   reviewId: ReviewId;

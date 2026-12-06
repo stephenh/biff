@@ -246,10 +246,11 @@ function snapshot(workspace: string): LocalReview {
   };
 }
 
-/** A local thread with stable IDs, before its first message. */
+/** A Biff thread with stable IDs, before its first message. */
 function thread(): ReviewThread {
   return {
     id: "thread",
+    kind: "biff",
     humanSequence: 0,
     resolved: false,
     anchor: {

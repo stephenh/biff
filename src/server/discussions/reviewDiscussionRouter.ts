@@ -3,9 +3,9 @@ import {
   editOrDeleteMessage,
   createThread,
   discussionUpdates,
-  publishLocalThread,
+  publishBiffThread,
   replyToThread,
-  resolveLocalThread,
+  resolveBiffThread,
   type DiscussionSource,
 } from "./discussionActions";
 import { readDiscussion } from "./discussionThreads";
@@ -18,12 +18,16 @@ import type { Discussion } from "../../shared/discussions/discussion";
 /** A thread or message ID, which Biff generates as a UUID. */
 const LocalId = "0 < string <= 200";
 
-/** One local thread to act on. */
+/** One Biff thread to act on. */
 const ThreadRef = type({ review: DurableReviewRef, threadId: LocalId });
 
 /** Procedures for Biff's own comment threads, which work for PRs and local reviews alike. */
 export const reviewDiscussionRouter = {
-  /** Every local thread with its messages and read receipts. Reading a PR's discussion waits for shared reconciliation. */
+  /**
+   * Every anchored thread with its messages and read receipts; views show only the Biff threads.
+   *
+   * Reading a PR's discussion waits for shared reconciliation.
+   */
   discussion: procedure
     .input(type({ review: DurableReviewRef }))
     .query(async (options): Promise<Discussion> => {
@@ -42,7 +46,7 @@ export const reviewDiscussionRouter = {
     }),
 
   /**
-   * Start a local thread on lines of the comparison the reader saw. `endLine` defaults to `line`.
+   * Start a Biff thread on lines of the comparison the reader saw. `endLine` defaults to `line`.
    *
    * A retried `submissionId` returns the thread its first attempt saved, even if the comparison has since changed.
    */
@@ -79,10 +83,10 @@ export const reviewDiscussionRouter = {
   /** Publish a thread's unsent messages to the linked PR. A failure leaves them saved locally. */
   publishThread: procedure.input(ThreadRef).mutation(async (options): Promise<Discussion> => {
     const source = await discussionSource(options.ctx, options.input.review);
-    return publishLocalThread(options.ctx.services, source.alias, options.input.threadId);
+    return publishBiffThread(options.ctx.services, source.alias, options.input.threadId);
   }),
 
-  /** Reply to a local thread, which reopens it. A retried `submissionId` adds nothing. */
+  /** Reply to a Biff thread, which reopens it. A retried `submissionId` adds nothing. */
   replyToThread: procedure
     .input(ThreadRef.and({ body: CommentText, ...RequiredSubmissionId }))
     .mutation(async (options): Promise<Discussion> => {
@@ -113,13 +117,13 @@ export const reviewDiscussionRouter = {
       );
     }),
 
-  /** Resolve or reopen a local thread; `keys` are the displayed messages, which become read. */
-  resolveLocalThread: procedure
+  /** Resolve or reopen a Biff thread; `keys` are the displayed messages, which become read. */
+  resolveBiffThread: procedure
     .input(ThreadRef.and({ resolved: "boolean", keys: ReadKeys }))
     .mutation(async (options): Promise<Discussion> => {
       const input = options.input;
       const source = await discussionSource(options.ctx, input.review);
-      return resolveLocalThread(
+      return resolveBiffThread(
         options.ctx.services,
         source.alias,
         input.threadId,
