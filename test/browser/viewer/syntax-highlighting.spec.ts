@@ -1,61 +1,20 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
-import { isContents, localReviewFixture, fakeApi, serveContents } from "../fixtures/fakeApi";
+import { failRequests, holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 const declarationTokens = ["it", "(", '"hides proposed fields"', ",", "async", "()", "=>", "{"];
 
 test.describe("Syntax highlighting", () => {
-  let browser: Browser;
-  let page: Page;
-  let heldSource: Promise<void> | undefined;
-  let failSource: boolean;
-  const contents = syntaxContextFixture();
+  test.use({ reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
-    heldSource = undefined;
-    failSource = false;
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = {
-      commit_id: "a".repeat(40),
-      change_id: "qwerty",
-      description: "Syntax context fixture",
-    };
-    const other = {
-      oldFile: { name: "other.ts", contents: "const other = 1;\n" },
-      newFile: { name: "other.ts", contents: "const other = 2;\n" },
-    };
-    const patch =
-      contents.patch +
-      createTwoFilesPatch("other.ts", "other.ts", other.oldFile.contents, other.newFile.contents);
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    serveContents(
-      await fakeApi(page, {
-        "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-      }),
-      async (path) => {
-        if (path === "other.ts") return other;
-        await heldSource;
-        if (failSource) throw new Error("Source unavailable");
-        return contents;
-      },
-    );
-  });
-
-  test("a hunk beginning with a closing backtick retains normal syntax highlighting", async () => {
+  test("a hunk beginning with a closing backtick retains normal syntax highlighting", async ({
+    page,
+    biff,
+  }) => {
     // Given a template literal whose opening delimiter is omitted from the patch
+    await createWorkingCopy(biff);
     // When the review loads its full syntax context
     await page.goto("/workspaces/fixture");
 
@@ -63,10 +22,14 @@ test.describe("Syntax highlighting", () => {
     await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
   });
 
-  test("background syntax context preserves the latest reading cursor", async () => {
+  test("background syntax context preserves the latest reading cursor", async ({ page, biff }) => {
     // Given an initial partial diff with its full-source response held
-    const held = Promise.withResolvers<void>();
-    heldSource = held.promise;
+    await createWorkingCopy(biff);
+    const held = await holdRequests(
+      page,
+      "workspaces.contents",
+      (input) => input.path !== "other.ts",
+    );
     await page.goto("/workspaces/fixture");
     await declaration(page).click();
     // And the reader moves before source loading finishes
@@ -74,20 +37,17 @@ test.describe("Syntax highlighting", () => {
     const selected = page.locator("[data-biff-focused]");
     const text = await selected.textContent();
 
-    try {
-      // When the omitted syntax context arrives
-      held.resolve();
-      await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
+    // When the omitted syntax context arrives
+    await held.release();
+    await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
 
-      // Then it does not undo the reader's latest line selection
-      await expect(selected).toHaveText(text!);
-    } finally {
-      held.resolve();
-    }
+    // Then it does not undo the reader's latest line selection
+    await expect(selected).toHaveText(text!);
   });
 
-  test("loading syntax context does not expand unchanged source", async () => {
+  test("loading syntax context does not expand unchanged source", async ({ page, biff }) => {
     // Given a review with many unchanged snapshot lines
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
 
     // When full-source syntax highlighting is ready
@@ -99,8 +59,9 @@ test.describe("Syntax highlighting", () => {
     ).toHaveCount(0);
   });
 
-  test("the frozen reference shares complete syntax context", async () => {
+  test("the frozen reference shares complete syntax context", async ({ page, biff }) => {
     // Given a correctly highlighted main-pane declaration
+    await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
     await declaration(page).click();
@@ -114,9 +75,15 @@ test.describe("Syntax highlighting", () => {
     );
   });
 
-  test("unavailable syntax context leaves the cached diff navigable", async () => {
+  test("unavailable syntax context leaves the cached diff navigable", async ({ page, biff }) => {
     // Given a source lookup that fails
-    failSource = true;
+    await createWorkingCopy(biff);
+    await failRequests(
+      page,
+      "workspaces.contents",
+      "Source unavailable",
+      (input) => input.path !== "other.ts",
+    );
     await page.goto("/workspaces/fixture");
     await declaration(page).click();
 
@@ -129,32 +96,51 @@ test.describe("Syntax highlighting", () => {
     );
   });
 
-  test("late syntax context for a previous file does not change the current file", async () => {
+  test("late syntax context for a previous file does not change the current file", async ({
+    page,
+    biff,
+  }) => {
     // Given the first file's source response is held
-    const held = Promise.withResolvers<void>();
-    heldSource = held.promise;
+    await createWorkingCopy(biff);
+    const held = await holdRequests(
+      page,
+      "workspaces.contents",
+      (input) => input.path !== "other.ts",
+    );
     await page.goto("/workspaces/fixture");
     await declaration(page).waitFor();
     // And the reader has moved to another file
     await page.keyboard.press("l");
     await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
 
-    try {
-      // When the previous file's response arrives
-      const loaded = page.waitForResponse(
-        (response) =>
-          isContents(response.url()) && response.request().postDataJSON().path !== "other.ts",
-      );
-      held.resolve();
-      await loaded;
+    // When the previous file's response arrives
+    await held.release();
 
-      // Then the current reading file remains selected
-      await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
-    } finally {
-      held.resolve();
-    }
+    // Then the current reading file remains selected
+    await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
   });
 });
+
+/**
+ * Register the `fixture` working copy: a test file whose snapshot opens outside the diff's
+ * context, then `other.ts`.
+ */
+async function createWorkingCopy(biff: Biff): Promise<void> {
+  const contents = syntaxContextFixture();
+  const other = { before: "const other = 1;\n", after: "const other = 2;\n" };
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Syntax context fixture",
+    files: {
+      [contents.oldFile.name]: {
+        before: contents.oldFile.contents,
+        after: contents.newFile.contents,
+      },
+      "other.ts": other,
+    },
+    patch: contents.patch + createTwoFilesPatch("other.ts", "other.ts", other.before, other.after),
+  });
+}
 
 /** Find the source declaration without depending on its syntax span boundaries. */
 function declaration(page: Page) {

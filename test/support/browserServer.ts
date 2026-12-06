@@ -23,9 +23,14 @@ const listener = Bun.serve({
   // Each worker binds its own free port, so workers and other checkouts never share a server.
   port: 0,
   idleTimeout: 120,
-  maxRequestBodySize: 1_000_000,
+  // Test procedures send whole files, such as a 20,000-line working copy, so they may be larger.
+  maxRequestBodySize: 16_000_000,
   fetch(request) {
     const path = new URL(request.url).pathname;
+    // The app's own requests keep the daemon's 1 MB limit, so a browser test fails if it sends
+    // more than the real daemon accepts.
+    if (path.startsWith("/api/") && Number(request.headers.get("content-length")) > 1_000_000)
+      return new Response("Request body too large", { status: 413 });
     if (path.startsWith("/test/trpc/"))
       return fetchRequestHandler({
         endpoint: "/test/trpc",

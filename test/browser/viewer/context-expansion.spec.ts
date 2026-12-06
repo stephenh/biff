@@ -1,41 +1,16 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { createTwoFilesPatch } from "diff";
-import {
-  beforeContents,
-  isContents,
-  localReviewFixture,
-  fakeApi,
-  serveContents,
-  type ApiHandlers,
-} from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import { failRequests, holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Unmodified context expansion", () => {
-  let browser: Browser;
-  let page: Page;
-  let api: ApiHandlers;
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-    });
-    api = await openContextReview(page);
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-
-  test("expanding unmodified lines retains the focused source coordinate", async () => {
+  test("expanding unmodified lines retains the focused source coordinate", async ({
+    page,
+    biff,
+  }) => {
     // Given a focused hunk after a large omitted section
+    await openContextReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -50,8 +25,9 @@ test.describe("Unmodified context expansion", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const changed1500 = 1500;");
   });
 
-  test("expanding unmodified lines keeps the focused row centered", async () => {
+  test("expanding unmodified lines keeps the focused row centered", async ({ page, biff }) => {
     // Given a centered hunk after a large omitted section
+    await openContextReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -66,8 +42,9 @@ test.describe("Unmodified context expansion", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("collapsing unmodified lines keeps the focused row centered", async () => {
+  test("collapsing unmodified lines keeps the focused row centered", async ({ page, biff }) => {
     // Given expanded context around the second hunk
+    await openContextReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -85,8 +62,9 @@ test.describe("Unmodified context expansion", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("releasing a context peek retains the focused row in the middle", async () => {
+  test("releasing a context peek retains the focused row in the middle", async ({ page, biff }) => {
     // Given temporary context around a centered hunk
+    await openContextReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -106,8 +84,9 @@ test.describe("Unmodified context expansion", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("clicking a native context expander retains the focused hunk", async () => {
+  test("clicking a native context expander retains the focused hunk", async ({ page, biff }) => {
     // Given a focused hunk immediately below a native collapsed-context separator
+    await openContextReview(page, biff);
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -124,44 +103,39 @@ test.describe("Unmodified context expansion", () => {
     await expect.poll(() => focusedCenterOffset(page)).toBeLessThan(2);
   });
 
-  test("source hydration retains a newer line selected while expansion is loading", async () => {
+  test("source hydration retains a newer line selected while expansion is loading", async ({
+    page,
+    biff,
+  }) => {
     // Given an uncached source lookup after the initial syntax lookup failed
-    let failures = 1;
-    beforeContents(api, () => {
-      if (failures-- > 0) throw new Error("Source unavailable");
-    });
+    await createWorkingCopy(biff);
+    const failing = await failRequests(page, "workspaces.contents", "Source unavailable");
     const initial = page.waitForResponse((response) => isContents(response.url()));
-    await page.reload();
+    await page.goto("/workspaces/fixture");
     await initial;
+    await failing.stop();
     await page
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed10 = 10;" })
       .waitFor();
     // And a held retry for expanding unmodified lines
-    const held = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    beforeContents(api, async () => {
-      started.resolve();
-      await held.promise;
-    });
+    const held = await holdRequests(page, "workspaces.contents");
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed1500 = 1500;" })
       .waitFor();
+    const started = page.waitForRequest((request) => isContents(request.url()));
     await page.keyboard.press("u");
-    await started.promise;
+    await started;
 
     // When navigation moves to a newer line before the full source arrives
-    try {
-      await page.keyboard.press("j");
-      await page
-        .locator("[data-biff-focused]")
-        .filter({ hasText: "const value1501 = 1501;" })
-        .waitFor({ timeout: 5000 });
-    } finally {
-      held.resolve();
-    }
+    await page.keyboard.press("j");
+    await page
+      .locator("[data-biff-focused]")
+      .filter({ hasText: "const value1501 = 1501;" })
+      .waitFor({ timeout: 5000 });
+    await held.release();
     await page.locator('[data-content] > [data-line="1491"]').waitFor();
 
     // Then hydration does not restore the obsolete pre-expansion cursor
@@ -169,33 +143,31 @@ test.describe("Unmodified context expansion", () => {
   });
 });
 
-/** Load syntax context before exercising the already-hydrated expansion path. */
-async function openContextReview(page: Page): Promise<ApiHandlers> {
+/** Register the `fixture` working copy, whose 2000-line `large.ts` changes lines 11 and 1501. */
+async function createWorkingCopy(biff: Biff): Promise<void> {
   const lines = Array.from({ length: 2000 }, (_, index) => `const value${index} = ${index};`);
-  const oldSource = `${lines.join("\n")}\n`;
+  const before = `${lines.join("\n")}\n`;
   lines[10] = "const changed10 = 10;";
   lines[1500] = "const changed1500 = 1500;";
-  const newSource = `${lines.join("\n")}\n`;
-  const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
-  const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = {
-    commit_id: "a".repeat(40),
-    change_id: "qwerty",
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
     description: "Context expansion fixture",
-  };
-  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  const api = await fakeApi(page, {
-    "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+    files: { "large.ts": { before, after: `${lines.join("\n")}\n` } },
   });
-  serveContents(api, () => ({
-    oldFile: { name: "large.ts", contents: oldSource },
-    newFile: { name: "large.ts", contents: newSource },
-  }));
+}
+
+/** Load syntax context before exercising the already-hydrated expansion path. */
+async function openContextReview(page: Page, biff: Biff): Promise<void> {
+  await createWorkingCopy(biff);
   const loaded = page.waitForResponse((response) => isContents(response.url()));
   await page.goto("/workspaces/fixture");
   await loaded;
   await page.locator("[data-biff-focused]").filter({ hasText: "const changed10 = 10;" }).waitFor();
-  return api;
+}
+
+/** Whether a URL requests file contents, which the viewer loads for syntax highlighting and context. */
+function isContents(url: string): boolean {
+  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
 }
 
 /** Measure visual focus independently of renderer indexes and virtual scroll estimates. */

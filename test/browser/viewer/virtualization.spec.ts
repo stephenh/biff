@@ -1,42 +1,19 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import {
-  cachedRead,
-  localReviewFixture,
-  fakeApi,
-  prReviewFixture,
-  serveContents,
-} from "../fixtures/fakeApi";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Native diff virtualization", () => {
-  let browser: Browser;
-  let page: Page;
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-    });
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
-  test("multiplying file length does not multiply mounted source rows", async () => {
+  test("multiplying file length does not multiply mounted source rows", async ({ page, biff }) => {
     // Given two reviews with the same viewport and different source lengths
-    await openLargeReview(page, 100);
+    await openLargeReview(page, biff, 100);
     const smaller = await page.locator("[data-content] > [data-line]").count();
 
     // When a review ten times as large is opened
-    await openLargeReview(page, 1000);
+    await biff.fakes.workingCopies.delete.mutate({ id: "fixture" });
+    await openLargeReview(page, biff, 1000);
     const larger = await page.locator("[data-content] > [data-line]").count();
 
     // Then mounted rows remain bounded by the viewport and native overscan
@@ -44,9 +21,12 @@ test.describe("Native diff virtualization", () => {
     expect(larger).toBeLessThan(250);
   });
 
-  test("search reveals an offscreen source row and hunk navigation works in both directions", async () => {
+  test("search reveals an offscreen source row and hunk navigation works in both directions", async ({
+    page,
+    biff,
+  }) => {
     // Given the last business edit is outside the mounted window
-    await openLargeReview(page, 100);
+    await openLargeReview(page, biff, 100);
     await expect(page.locator('[data-line="1981"]')).toHaveCount(0);
 
     // When search selects that source coordinate and navigation moves back and forth
@@ -63,9 +43,9 @@ test.describe("Native diff virtualization", () => {
     expect(await page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
-  test("line navigation crosses the mounted window in both directions", async () => {
+  test("line navigation crosses the mounted window in both directions", async ({ page, biff }) => {
     // Given a file larger than the native window
-    await openLargeReview(page, 100);
+    await openLargeReview(page, biff, 100);
 
     // When the cursor moves beyond the initial window and returns
     for (let index = 0; index < 180; index++) await page.keyboard.press("j");
@@ -76,39 +56,22 @@ test.describe("Native diff virtualization", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "1");
   });
 
-  test("a comment jump from a deep-linked file reveals its offscreen source coordinate", async () => {
+  test("a comment jump from a deep-linked file reveals its offscreen source coordinate", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR discussion on an unmounted line in a deep-linked file
-    const patch = await openLargeReview(page, 100);
-    await fakeApi(page, {
-      "pr.review": () =>
-        prReviewFixture({
-          pr: {
-            title: "Virtual review",
-            user: { login: "author" },
-            state: "open",
-            head: { sha: "a".repeat(40), ref: "feature" },
-            base: { sha: "b".repeat(40), ref: "main" },
-          },
-          commit: "all",
-          commits: [],
-          patch,
-        }),
-      "pr.conversation": () =>
-        cachedRead({
-          comments: [],
-          reviews: [],
-          inline: [
-            {
-              id: 1,
-              path: "large.ts",
-              line: 1981,
-              side: "RIGHT",
-              body: "Offscreen discussion",
-              user: { login: "reviewer" },
-              html_url: "",
-            },
-          ],
-        }),
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      title: "Virtual review",
+      ...largeChange(100),
+    });
+    await biff.fakes.comments.create.mutate({
+      alias: "example/repo/1",
+      author: "reviewer",
+      body: "Offscreen discussion",
+      path: "large.ts",
+      line: 1981,
     });
     await page.goto("/pr/example/repo/1/f/large.ts");
     await page.locator("[data-biff-focused]").waitFor();
@@ -122,9 +85,12 @@ test.describe("Native diff virtualization", () => {
     await expect(page.locator("[data-biff-comments]")).toHaveCount(1);
   });
 
-  test("font-size and viewport changes retain an offscreen navigation target", async () => {
+  test("font-size and viewport changes retain an offscreen navigation target", async ({
+    page,
+    biff,
+  }) => {
     // Given a source coordinate revealed near the end of a large file
-    await openLargeReview(page, 100);
+    await openLargeReview(page, biff, 100);
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("newValue99");
     await page.locator(".search-result").click();
@@ -143,14 +109,17 @@ test.describe("Native diff virtualization", () => {
     expect(await page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
-  test("search hydrates omitted context without mounting the entire source", async () => {
+  test("search hydrates omitted context without mounting the entire source", async ({
+    page,
+    biff,
+  }) => {
     // Given two distant edits with the search target omitted from the patch
     const lines = Array.from({ length: 2000 }, (_, index) => `const context${index} = ${index};`);
     lines[1000] = "const hiddenNeedle = 1000;";
     const oldSource = `${lines.join("\n")}\n`;
     lines[0] = "const firstChange = 1;";
     lines[1999] = "const lastChange = 2;";
-    await openSourceReview(page, oldSource, `${lines.join("\n")}\n`);
+    await openSourceReview(page, biff, oldSource, `${lines.join("\n")}\n`);
 
     // When the omitted source coordinate is selected from search
     await page.keyboard.press("Control+f");
@@ -163,7 +132,10 @@ test.describe("Native diff virtualization", () => {
     expect(await page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
-  test("large import folds expand into a bounded window with original source coordinates", async () => {
+  test("large import folds expand into a bounded window with original source coordinates", async ({
+    page,
+    biff,
+  }) => {
     // Given an import replacement much larger than a viewport
     const oldSource =
       Array.from(
@@ -171,7 +143,7 @@ test.describe("Native diff virtualization", () => {
         (_, index) => `import { Old${index} } from "module${index}";`,
       ).join("\n") + "\n\nconst body = 1;\n";
     const newSource = oldSource.replaceAll("Old", "New").replace("body = 1", "body = 2");
-    await openSourceReview(page, oldSource, newSource);
+    await openSourceReview(page, biff, oldSource, newSource);
 
     // When imports are expanded and an offscreen import is selected
     await page.locator("[data-fold-toggle][aria-expanded=false]").first().click();
@@ -187,12 +159,15 @@ test.describe("Native diff virtualization", () => {
     expect(await page.locator("[data-content] > [data-line]").count()).toBeLessThan(250);
   });
 
-  test("collapsed imports do not duplicate boundary rows during incremental scrolling", async () => {
+  test("collapsed imports do not duplicate boundary rows during incremental scrolling", async ({
+    page,
+    biff,
+  }) => {
     // Given a folded import header followed by several virtual windows of additions
     const source =
       'import { value } from "module";\n\n' +
       Array.from({ length: 300 }, (_, index) => `const value${index} = ${index};\n`).join("");
-    await openSourceReview(page, "", source);
+    await openSourceReview(page, biff, "", source);
 
     // When the window grows, shrinks, and crosses the collapsed header in both directions
     for (let index = 0; index < 180; index++) await page.keyboard.press("j");
@@ -204,12 +179,15 @@ test.describe("Native diff virtualization", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "183");
   });
 
-  test("a short final source block stays visible when scrolling to the bottom", async () => {
+  test("a short final source block stays visible when scrolling to the bottom", async ({
+    page,
+    biff,
+  }) => {
     // Given a file whose final function crosses the last 50-row virtualization boundary
     const source =
       Array.from({ length: 254 }, (_, index) => `const value${index} = ${index};\n`).join("") +
       "/** The last helper must remain readable at the bottom. */\nfunction sqlTableSources() {\n  return [];\n}\n";
-    await openSourceReview(page, "", source);
+    await openSourceReview(page, biff, "", source);
     // When scrolling down through overlapping windows and reaching the bottom padding
     const viewport = page.getByRole("main", { name: "Diff reading surface" });
     const height = await viewport.evaluate((element) => element.scrollHeight);
@@ -230,50 +208,51 @@ test.describe("Native diff virtualization", () => {
   });
 });
 
-/** Use ordinary patch metadata so the test also exercises semantic review splitting. */
-async function openLargeReview(page: Page, blocks: number) {
-  await page.unroute("**/api/**");
+/**
+ * `large.ts` with `blocks` blocks of 20 lines, each a one-line change and 19 context lines.
+ *
+ * The diff is one hunk over the whole file, so the review splits it into semantic hunks itself.
+ * I.e. 100 blocks give a 2000-line file whose last change is line 1981.
+ */
+function largeChange(blocks: number): { files: Record<string, FileChange>; patch: string } {
   const lines = Array.from({ length: blocks }, (_, index) => [
     `-const oldValue${index} = ${index};`,
     `+const newValue${index} = ${index};`,
     ...Array.from({ length: 19 }, (_, offset) => ` const context${index}_${offset} = ${offset};`),
   ]).flat();
-  const patch = `diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n@@ -1,${blocks * 20} +1,${blocks * 20} @@\n${lines.join("\n")}\n`;
-  const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = {
-    commit_id: "a".repeat(40),
-    change_id: "qwerty",
-    description: "Virtualization fixture",
+  return {
+    files: { "large.ts": { before: side(lines, "-"), after: side(lines, "+") } },
+    patch: `diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n@@ -1,${blocks * 20} +1,${blocks * 20} @@\n${lines.join("\n")}\n`,
   };
-  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  await fakeApi(page, {
-    "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
+}
+
+/** One side of diff lines as file text: the context lines and the lines starting with `sign`. */
+function side(lines: string[], sign: "-" | "+"): string {
+  return lines
+    .filter((line) => line[0] === " " || line[0] === sign)
+    .map((line) => `${line.slice(1)}\n`)
+    .join("");
+}
+
+/** Use ordinary patch metadata so the test also exercises semantic review splitting. */
+async function openLargeReview(page: Page, biff: Biff, blocks: number) {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Virtualization fixture",
+    ...largeChange(blocks),
   });
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
-  return patch;
 }
 
-/** Serve full source through the same endpoint used by import preparation and hydration. */
-async function openSourceReview(page: Page, oldSource: string, newSource: string) {
-  const patch = createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource);
-  const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-  const revision = {
-    commit_id: "a".repeat(40),
-    change_id: "qwerty",
+/** Open the `fixture` working copy, whose one change edits `large.ts`, with its full source. */
+async function openSourceReview(page: Page, biff: Biff, oldSource: string, newSource: string) {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
     description: "Source fixture",
-  };
-  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-  // This catch-all replaces earlier routes, so typed procedures need their own mock after it.
-  serveContents(
-    await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-    }),
-    () => ({
-      oldFile: { name: "large.ts", contents: oldSource },
-      newFile: { name: "large.ts", contents: newSource },
-    }),
-  );
+    files: { "large.ts": { before: oldSource, after: newSource } },
+    patch: createTwoFilesPatch("large.ts", "large.ts", oldSource, newSource),
+  });
   await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }
