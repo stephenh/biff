@@ -1,4 +1,5 @@
 import { initTRPC } from "@trpc/server";
+import type { Conversation, DiscussionComment } from "../../src/shared/types";
 import type { Services } from "../../src/server/daemon/services";
 import { deleteWorkspace, upsertWorkspace } from "../../src/server/workspaces/workspaceStore";
 import {
@@ -40,6 +41,51 @@ export interface PullRequestInput {
   base?: string;
   /** A hand-written diff, for shapes `files` can't express, such as a rename. */
   patch?: string;
+  /** The head commit's message, which the PR's commit picker shows. */
+  commitMessage?: string;
+  /** The PR's branch, such as `second`, which stacked PRs use as their base. */
+  headRef?: string;
+  /** The branch the PR merges into, such as `main` or another PR's branch. */
+  baseRef?: string;
+}
+
+/** What `pullRequests.update` can change; each field left out stays as it is. */
+export interface PullRequestUpdate {
+  alias: string;
+  title?: string;
+  /** The new base commit's SHA. */
+  base?: string;
+  /** GitHub's overall decision, such as `APPROVED` or `CHANGES_REQUESTED`. */
+  reviewDecision?: string;
+  /** GitHub's CI summary for the head, such as `Passing` or `Failing`. */
+  checks?: string;
+  /** Whether GitHub requests the viewer's review; turning it on dates a new request now. */
+  reviewRequested?: boolean;
+}
+
+/** A review submitted on GitHub. */
+export interface ReviewInput {
+  alias: string;
+  author: string;
+  state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED";
+  body?: string;
+  /** The head it reviewed; the PR's current head by default. */
+  commitId?: string;
+  /** When it was submitted, such as `2026-01-01T00:00:00Z`; now by default. */
+  submittedAt?: string;
+}
+
+/** A comment written on GitHub: a general comment, or a line comment or reply in a review thread. */
+export interface CommentInput {
+  alias: string;
+  body: string;
+  author?: string;
+  /** A line comment's file and line; without them, the comment is a general comment. */
+  path?: string;
+  line?: number;
+  side?: "LEFT" | "RIGHT";
+  /** The root line comment this one replies to. */
+  inReplyTo?: number;
 }
 
 /** A push to a PR: its changed files after the push, and optionally the new head's SHA. */
@@ -123,19 +169,131 @@ export const testRouter = t.router({
         return options.ctx.server.github.open(input.alias, {
           head,
           base,
+          commits: [
+            {
+              ...commitAt(head),
+              commit: { ...commitAt(head).commit, message: input.commitMessage ?? "Commit" },
+            },
+          ],
           title: input.title,
           author: input.author,
           body: input.body ?? "",
           patch: input.patch ?? gitPatch(input.files),
           files: { [base]: side(input.files, "before"), [head]: side(input.files, "after") },
           changedFiles: Object.keys(input.files).length,
+          ...(input.headRef === undefined ? {} : { headRef: input.headRef }),
+          ...(input.baseRef === undefined ? {} : { baseRef: input.baseRef }),
         });
+      }),
+
+    /**
+     * Change what GitHub reports about a PR: its title, review decision, CI summary or review request.
+     *
+     * Moving the base is a rebase onto a newer base: files keep their old text there, so the diff
+     * stays the same.
+     */
+    update: t.procedure
+      .input((input: unknown) => input as PullRequestUpdate)
+      .mutation((options): FakePullRequest => {
+        const github = options.ctx.server.github;
+        const input = options.input;
+        const pr = github.pr(input.alias);
+        if (input.title !== undefined) pr.summary.title = input.title;
+        if (input.reviewDecision !== undefined) pr.activity.reviewDecision = input.reviewDecision;
+        if (input.checks !== undefined) pr.activity.checks = input.checks;
+        if (input.reviewRequested !== undefined)
+          pr.activity.reviewRequested = input.reviewRequested;
+        if (input.base !== undefined) {
+          pr.files[input.base] = pr.files[pr.base];
+          pr.base = input.base;
+        }
+        pr.summary.updatedAt = new Date(github.now()).toISOString();
+        return pr;
       }),
 
     /** What GitHub holds for a PR, such as its comments, reviews and Viewed marks. */
     read: t.procedure
       .input((input: unknown) => input as { alias: string })
       .query((options): FakePullRequest => options.ctx.server.github.pr(options.input.alias)),
+  }),
+
+  /** Comments on a PR, written on GitHub by other people. */
+  comments: t.router({
+    /** Add a comment, which Biff sees the next time it reads the PR's conversation. */
+    create: t.procedure
+      .input((input: unknown) => input as CommentInput)
+      .mutation((options): DiscussionComment => {
+        const github = options.ctx.server.github;
+        const input = options.input;
+        const conversation = conversationOf(github.pr(input.alias));
+        const id = github.nextId++;
+        const comment: DiscussionComment = {
+          id,
+          body: input.body,
+          user: { login: input.author ?? "author" },
+          html_url: `https://github.com/${input.alias.replace(/\/(\d+)$/, "/pull/$1")}#discussion_r${id}`,
+          created_at: new Date(github.now()).toISOString(),
+          ...(input.path === undefined
+            ? {}
+            : { path: input.path, line: input.line ?? 1, side: input.side ?? "RIGHT" }),
+          ...(input.inReplyTo === undefined ? {} : { in_reply_to_id: input.inReplyTo }),
+        };
+        (input.path === undefined && input.inReplyTo === undefined
+          ? conversation.comments
+          : conversation.inline
+        ).push(comment);
+        return comment;
+      }),
+
+    /** Edit a comment's text, as its author would on GitHub. */
+    update: t.procedure
+      .input((input: unknown) => input as { alias: string; id: number; body: string })
+      .mutation((options): void => {
+        const input = options.input;
+        const conversation = conversationOf(options.ctx.server.github.pr(input.alias));
+        const comment = [...conversation.comments, ...conversation.inline].find(
+          (entry) => entry.id === input.id,
+        );
+        if (!comment) throw new Error(`Comment not found: ${input.id}`);
+        comment.body = input.body;
+      }),
+  }),
+
+  /** Reviews of a PR, submitted on GitHub. */
+  reviews: t.router({
+    /** Submit a review, which Biff sees the next time it reads the PR's conversation. */
+    create: t.procedure
+      .input((input: unknown) => input as ReviewInput)
+      .mutation((options): DiscussionComment => {
+        const github = options.ctx.server.github;
+        const input = options.input;
+        const pr = github.pr(input.alias);
+        const id = github.nextId++;
+        const review: DiscussionComment = {
+          id,
+          body: input.body ?? "",
+          user: { login: input.author },
+          html_url: `${pr.summary.url}#pullrequestreview-${id}`,
+          state: input.state,
+          submitted_at: input.submittedAt ?? new Date(github.now()).toISOString(),
+          commit_id: input.commitId ?? pr.activity.head,
+        };
+        conversationOf(pr).reviews.push(review);
+        return review;
+      }),
+  }),
+
+  /** CI checks on a PR's head. */
+  checks: t.router({
+    /** Add a failing check, which also makes GitHub's CI summary `Failing`. */
+    create: t.procedure
+      .input((input: unknown) => input as { alias: string; name: string; url: string })
+      .mutation((options): void => {
+        const input = options.input;
+        const pr = options.ctx.server.github.pr(input.alias);
+        pr.failedChecks.push({ name: input.name, url: input.url });
+        pr.activity.checks = "Failing";
+      }),
   }),
 
   /** Pushes to a PR's branch. */
@@ -204,6 +362,16 @@ export const testRouter = t.router({
 });
 
 export type TestRouter = typeof testRouter;
+
+/**
+ * The PR's conversation as GitHub holds it, where tests add comments and reviews.
+ *
+ * A PR described only by `activity.events` gets an explicit, empty conversation first.
+ */
+function conversationOf(pr: FakePullRequest): Conversation {
+  pr.activity.conversation ??= { comments: [], inline: [], reviews: [] };
+  return pr.activity.conversation;
+}
 
 /** End one hold or failure by its ID. An ID that names neither is a mistake in the test, so it throws. */
 function endFault(server: TestServer, id: number): void {
