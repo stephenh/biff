@@ -3,7 +3,8 @@ import type { ReviewMessage, ReviewThread } from "../../shared/discussions/discu
 import type { ReviewRef } from "../../server/trpc/refs";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
+import { reviewAlias } from "../../shared/reviewAlias";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { CommentFrame } from "./CommentFrame";
 import { CommentHeader } from "./CommentHeader";
@@ -24,8 +25,8 @@ export function BiffThreadDialog(props: {
   readThread?: LineThread;
   /** The localStorage key that keeps the unsaved reply. */
   draftKey: string;
-  /** Prefixes each message's Activity scope while it is edited. */
-  messageScope: string;
+  /** The review's alias, which each message's edit Activity key includes. */
+  alias: string;
   selection: CommentSelection;
   thread?: ReviewThread;
   /** The reader's GitHub login, which tells their messages from other people's GitHub replies. */
@@ -57,6 +58,17 @@ export function BiffThreadDialog(props: {
   const followUp = props.thread && props.followUpReview && (
     <FollowUpButton review={props.followUpReview} thread={`local:${props.thread.id}`} />
   );
+  // The dialog's header shows this thread's saves, edits, reads, and follow-up flags.
+  const threadActivityKeys = [
+    key,
+    props.reads.activityKey,
+    ...(props.thread?.messages ?? []).map((message) =>
+      activityKeys.commentEdit(props.alias, message.id),
+    ),
+    props.thread && props.followUpReview
+      ? activityKeys.followUps(reviewAlias(props.followUpReview))
+      : undefined,
+  ];
 
   /** Failed saves/publications keep the Biff thread and draft available; Activity offers Retry. */
   function act(action: "save" | "publish") {
@@ -65,7 +77,7 @@ export function BiffThreadDialog(props: {
     const submissionId = submissionFor(key, text);
     backgroundWrite({
       id: key,
-      scope: key,
+      activityKey: key,
       label:
         action === "publish"
           ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
@@ -102,6 +114,7 @@ export function BiffThreadDialog(props: {
       label="Local comment thread"
       busy={busy}
       composer={composer}
+      activityKeys={threadActivityKeys}
       onClose={props.onClose}
     >
       <CommentHeader
@@ -111,6 +124,7 @@ export function BiffThreadDialog(props: {
         reviewWide={props.selection.reviewWide}
         outdated={props.outdated}
         busy={busy}
+        activityKeys={threadActivityKeys}
         onClose={props.onClose}
         status={
           props.thread ? (
@@ -130,7 +144,7 @@ export function BiffThreadDialog(props: {
           {props.thread?.messages.map((message) => (
             <article className="discussion-comment" key={message.id}>
               <EditableComment
-                scope={`${props.messageScope}:${message.id}`}
+                activityKey={activityKeys.commentEdit(props.alias, message.id)}
                 own={isReaderMessage(message, props.viewer)}
                 header={
                   <>
@@ -146,7 +160,6 @@ export function BiffThreadDialog(props: {
             </article>
           ))}
         </CommentMessages>
-        <ActivityScope scope={key} />
         <label className="comment-composer">
           {props.thread ? "Local reply" : "Local comment"}
           <textarea

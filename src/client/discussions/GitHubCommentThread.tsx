@@ -3,6 +3,7 @@ import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { useDiscussionDraft } from "./discussionDraft";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useConversation } from "./useConversation";
 import type { PullRequestRef } from "../../server/trpc/refs";
@@ -45,8 +46,8 @@ export function GitHubCommentThread(props: {
     const id = crypto.randomUUID();
     const body = draft.comment;
     backgroundWrite({
-      id: `github-comments:${alias}:${id}`,
-      scope: `github-comments:${alias}`,
+      id: `${activityKeys.githubComments(alias)}:${id}`,
+      activityKey: activityKeys.githubComments(alias),
       label: `Comment ${props.thread.location.path}`,
       send: async () => {
         setSaving(true);

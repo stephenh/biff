@@ -4,6 +4,7 @@ import type { SymbolIndex } from "../../shared/symbols";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
+import { activityKeys } from "../resources/activityKeys";
 
 /** The review to index and the comparison it shows. */
 export interface ReviewSymbolSource {
@@ -120,7 +121,7 @@ export function useReviewSymbols(
   return {
     index: result?.key === key ? result.index : { ...emptyIndex, total: files.length },
     retry: () => setAttempt((value) => value + 1),
-    scope: `symbols:${alias}:${source?.head}:${source?.base}:${source?.single === true}`,
+    activityKey: activityKeys.symbols(alias, source?.head, source?.base, source?.single === true),
   };
 }
 

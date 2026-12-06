@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxList, InboxTab } from "../../shared/inbox/inbox";
 import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import { useResourceEvents } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 
@@ -21,7 +22,7 @@ export function useInbox(tab: InboxTab, archived = false) {
     return loader.current();
   }, []);
   useActivity({
-    scope: `inbox:${tab}`,
+    activityKey: activityKeys.inbox(tab),
     label: "Refresh PR inbox",
     loading: !list || list.refreshing,
     error: error || list?.error,

@@ -15,6 +15,7 @@ import {
 import { useCommentReads } from "./useCommentReads";
 import { FileComments } from "./FileComments";
 import { GitHubCommentThread } from "./GitHubCommentThread";
+import { activityKeys } from "../resources/activityKeys";
 
 /** Feed PR discussions into the same list, keyboard navigation, and thread detail as file comments. */
 export function PullRequestComments(props: {
@@ -101,13 +102,12 @@ export function PullRequestComments(props: {
       files={files}
       path=""
       threads={allThreads}
-      saveScopes={[props.local?.scope]}
-      publicationScope={`github-comments:${alias}`}
+      activityKeys={[props.local?.activityKey, activityKeys.githubComments(alias)]}
       reviewOnly
       unreadOnly={props.unreadOnly}
       threadContent={content}
       activeThreadId={active?.threadId ?? props.local?.activeThreadId}
-      activityScope={`load:${alias}/conversation`}
+      activityKey={props.conversation.activityKey}
       loading={!props.conversation.data && props.conversation.loading}
       error={props.conversation.error}
       onRetry={props.conversation.refresh}

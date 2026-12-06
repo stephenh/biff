@@ -1,26 +1,27 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
-export interface Activity {
+/** One read or sync in Activity; `writeEntries` in backgroundWrite.ts holds the writes. */
+export interface ActivityEntry {
   id: string;
-  scope: string;
+  /** Decides which header shows the entry; see `activityKeys`. */
+  activityKey: string;
   label: string;
   kind: "loading" | "saving" | "syncing";
   error?: string;
   retry?: () => void;
 }
-export interface ActivityState {
-  scope?: string;
-  label: string;
-  loading?: boolean;
-  kind?: Activity["kind"];
-  error?: string;
-  retry?: () => void;
-}
 
-/** Read activity is ephemeral; durable writes belong to `writeReceipts` in backgroundWrite.ts. */
+/**
+ * Hold the reads in Activity, and which open dialog claims each Activity key.
+ *
+ * Reporters and dialogs only share a key, not a component tree, because a reporter is often not
+ * inside the dialog that shows its entries. Read activity is ephemeral; durable writes belong to
+ * `writeEntries` in backgroundWrite.ts.
+ */
 class ActivityRegistry {
-  private entries = new Map<string, Activity>();
-  private bindings = new Map<symbol, { scope: string; element: HTMLElement }>();
+  private entries = new Map<string, ActivityEntry>();
+  private claims = new Map<string, { keys: readonly string[]; order: number }>();
+  private claimCount = 0;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -39,7 +40,7 @@ class ActivityRegistry {
   }
 
   /** A loading operation can fail without being mistaken for an acknowledged save. */
-  update(entry: Activity) {
+  update(entry: ActivityEntry) {
     this.entries.set(entry.id, entry);
     this.notify();
   }
@@ -47,34 +48,36 @@ class ActivityRegistry {
     if (this.entries.delete(id)) this.notify();
   }
 
-  /** Route sibling content to its existing native dialog header without changing DOM or focus ownership. */
-  bind(scope: string, element: HTMLElement) {
-    const token = Symbol(scope);
-    this.bindings.set(token, { scope, element });
-    const owner = activityContainer(element);
-    const changed = () => this.notify();
-    owner?.addEventListener("toggle", changed);
-    owner?.addEventListener("close", changed);
+  /**
+   * Claim `keys` for the open dialog `id`, and return a release for when it closes.
+   *
+   * Claiming again with the same `id` replaces its keys but keeps its place in line. So a dialog
+   * whose keys change doesn't take keys back from a dialog that opened on top of it.
+   */
+  claim(id: string, keys: readonly string[]) {
+    const order = this.claims.get(id)?.order ?? ++this.claimCount;
+    this.claims.set(id, { keys, order });
     this.notify();
     return () => {
-      this.bindings.delete(token);
-      owner?.removeEventListener("toggle", changed);
-      owner?.removeEventListener("close", changed);
-      this.notify();
+      if (this.claims.delete(id)) this.notify();
     };
   }
 
-  /** The innermost open modal owns its operations; closing it returns them to the shell. */
-  owner(scope: string): HTMLElement | null {
-    let owner: HTMLElement | null = null;
-    for (const binding of this.bindings.values()) {
-      if (binding.scope !== scope) continue;
-      const candidate = activityContainer(binding.element);
-      if (!candidate || candidate.matches("dialog:not([open]), [popover]:not(:popover-open)"))
-        continue;
-      if (!owner || !candidate.contains(owner)) owner = candidate;
+  /**
+   * The open dialog that shows `activityKey`'s entries, or undefined for the page header.
+   *
+   * When several open dialogs claim the key, the one that opened last shows it. A nested dialog
+   * opens after the dialog beneath it, so it wins. I.e. while a thread dialog (order 3) is open on
+   * top of file comments (order 2), both claiming `github-comments:acme/app/12`, the thread dialog
+   * shows that key's entries; closing it releases order 3 and file comments shows them again.
+   */
+  claimant(activityKey: string): string | undefined {
+    let latest: { id: string; order: number } | undefined;
+    for (const [id, claim] of this.claims) {
+      if (!claim.keys.includes(activityKey)) continue;
+      if (!latest || claim.order > latest.order) latest = { id, order: claim.order };
     }
-    return owner;
+    return latest?.id;
   }
 
   private notify() {
@@ -85,31 +88,61 @@ class ActivityRegistry {
 
 export const activities = new ActivityRegistry();
 
-/** Register meaningful work, not individual polling requests or open event streams. */
-export function useActivity(state: ActivityState): string {
+/**
+ * Register meaningful work, not individual polling requests or open event streams.
+ *
+ * Returns the entry's Activity key, which is `activityKey` or, without one, a key unique to this
+ * component, so the dialog it renders in can claim it.
+ */
+export function useActivity(entry: {
+  activityKey?: string;
+  label: string;
+  kind?: ActivityEntry["kind"];
+  loading?: boolean;
+  error?: string;
+  retry?: () => void;
+}): string {
   const id = useId();
-  const scope = state.scope ?? id;
-  const retry = useRef(state.retry);
-  retry.current = state.retry;
-  const retryable = Boolean(state.retry);
+  const activityKey = entry.activityKey ?? id;
+  const retry = useRef(entry.retry);
+  retry.current = entry.retry;
+  const retryable = Boolean(entry.retry);
 
   useEffect(() => {
-    if (state.loading || state.error)
+    if (entry.loading || entry.error)
       activities.update({
         id,
-        scope,
-        label: state.label,
-        kind: state.kind ?? "loading",
-        error: state.error || undefined,
+        activityKey,
+        label: entry.label,
+        kind: entry.kind ?? "loading",
+        error: entry.error || undefined,
         ...(retryable ? { retry: () => retry.current?.() } : {}),
       });
     else activities.remove(id);
-  }, [id, scope, state.label, state.kind, state.loading, state.error, retryable]);
+  }, [id, activityKey, entry.label, entry.kind, entry.loading, entry.error, retryable]);
   useEffect(() => () => activities.remove(id), [id]);
-  return scope;
+  return activityKey;
 }
 
-/** Panels and popovers use the same ownership boundary as keyboard help. */
-export function activityContainer(element: HTMLElement): HTMLElement | null {
-  return element.closest<HTMLElement>("dialog, [popover], [data-modal-scope], [role='dialog']");
+/**
+ * Claim `keys` while `open`, and return the claim's ID, which the header's indicator shows.
+ *
+ * The claim starts when the dialog opens and ends when it closes or unmounts. A later change to
+ * `keys` updates the claim without moving it, so the first effect holds the claim and the second
+ * only replaces its keys.
+ */
+export function useActivityClaim(keys: readonly string[], open: boolean): string {
+  const id = useId();
+  const joined = keys.join("\n");
+  const latest = useRef(keys);
+  latest.current = keys;
+
+  // Layout effects claim before paint, so a dialog's entries never flash in the page header.
+  useLayoutEffect(() => {
+    if (open) return activities.claim(id, latest.current);
+  }, [id, open]);
+  useLayoutEffect(() => {
+    if (open) activities.claim(id, latest.current);
+  }, [id, open, joined]);
+  return id;
 }

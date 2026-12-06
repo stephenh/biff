@@ -1,6 +1,7 @@
 import type { FollowUp } from "../../shared/progress/followUps";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { useResource, resourceLabel } from "../resources/api";
+import { activityKeys } from "../resources/activityKeys";
 import { notifyResource, useResourceEvents } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -15,6 +16,8 @@ export function useFollowUps(review?: ReviewRef) {
       ? {
           key: `${alias}/follow-ups`,
           label: resourceLabel("Load follow-ups", review),
+          // Thread dialogs claim this key for the Follow up button inside them.
+          activityKey: activityKeys.followUps(reviewAlias(review)),
           load: (signal) => trpc.review.followUps.query({ review }, { signal }),
         }
       : null,
@@ -61,8 +64,6 @@ export function useFollowUps(review?: ReviewRef) {
   return {
     items: saved ?? [],
     ready: saved !== undefined,
-    scope: resource.activity,
-    activity: resource.activity,
     hasHunk,
     hasThread,
     hunk,

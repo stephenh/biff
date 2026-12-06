@@ -4,8 +4,17 @@ import { ActivityIndicator } from "../resources/ActivityIndicator";
 
 // An embedded composer owns the save, but its outer dialog owns the X button.
 export const ModalBusyContext = createContext<((busy: boolean) => void) | undefined>(undefined);
+// An embedded composer reports its own Activity keys, but its outer dialog's header shows them.
+export const ModalActivityContext = createContext<
+  ((activityKeys: readonly string[]) => void) | undefined
+>(undefined);
 
-/** Shared dialog chrome; the owner retains its native focus, dismissal, and draft lifecycle. */
+/**
+ * Shared dialog chrome; the owner retains its native focus, dismissal, and draft lifecycle.
+ *
+ * The header's Activity indicator shows the entries for `activityKeys` while `open`. A dialog that
+ * mounts only while open can omit `open`; a popover stays mounted while closed, so it passes it.
+ */
 export function ModalHeader(props: {
   title: ReactNode;
   titleId?: string;
@@ -16,13 +25,18 @@ export function ModalHeader(props: {
   onClose?(): void;
   popoverTarget?: string;
   activity?: boolean;
+  activityKeys?: readonly (string | undefined)[];
+  open?: boolean;
 }) {
+  const activityKeys = props.activityKeys?.filter((key) => key !== undefined);
   return (
     <div className="modal-header">
       <h2 id={props.titleId}>{props.title}</h2>
       <div className="modal-header-actions">
         {props.actions}
-        {props.activity !== false && <ActivityIndicator />}
+        {props.activity !== false && (
+          <ActivityIndicator activityKeys={activityKeys} open={props.open} />
+        )}
         <ShortcutHelp shortcuts={props.shortcuts ?? (props.closeDisabled ? [] : closeShortcuts)} />
         <button
           type="button"

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DiscussionComment } from "../../shared/types";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "../navigation/navigation";
-import { ActivityStatus, ActivityScope } from "../resources/ActivityStatus";
-import { ModalBusyContext, ModalHeader } from "../ui/ModalHeader";
+import { useActivity } from "../resources/activity";
+import { ModalActivityContext, ModalBusyContext, ModalHeader } from "../ui/ModalHeader";
 import { commentShortcuts, messageShortcuts } from "../app/shortcutDefinitions";
 import { EmbeddedThreadActions } from "./CommentFrame";
 import { isTyping } from "../app/shortcuts";
@@ -28,8 +28,8 @@ export function FileComments(props: {
   files: CommentFile[];
   path: string;
   threads: LineThread[];
-  /** Activity scopes of the resources whose writes this dialog starts, such as resolving a thread. */
-  saveScopes?: (string | undefined)[];
+  /** Activity keys of the work this dialog starts, such as resolving or publishing a thread. */
+  activityKeys?: readonly (string | undefined)[];
   threadContent?: ReactNode;
   activeThreadId?: string;
   returnFocus?: HTMLElement | null;
@@ -37,8 +37,8 @@ export function FileComments(props: {
   unreadOnly?: boolean;
   loading?: boolean;
   error?: string;
-  activityScope?: string;
-  publicationScope?: string;
+  /** The Activity key for loading the comments; `loading` and `error` report its state. */
+  activityKey?: string;
   context?: ReactNode;
   onRetry?(): void;
   onNewComment?(): void;
@@ -55,6 +55,14 @@ export function FileComments(props: {
   const [selected, setSelected] = useState<string>();
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
   const [threadBusy, setThreadBusy] = useState(false);
+  const [threadActivityKeys, setThreadActivityKeys] = useState<readonly string[]>([]);
+  const loadActivityKey = useActivity({
+    activityKey: props.activityKey,
+    label: "Load review comments",
+    loading: props.loading,
+    error: props.error,
+    retry: props.onRetry,
+  });
   const allGroups = groupFileComments(props.files, props.path, props.threads);
   const fileThreadCount = allGroups
     .filter((group) => group.path === props.path)
@@ -280,6 +288,7 @@ export function FileComments(props: {
         title={reviewWide ? "Review comments" : "File comments"}
         closeLabel={reviewWide ? "Close review comments" : "Close file comments"}
         closeDisabled={threadBusy}
+        activityKeys={[...(props.activityKeys ?? []), loadActivityKey, ...threadActivityKeys]}
         onClose={props.onClose}
         shortcuts={fileCommentShortcuts({
           inThread,
@@ -339,19 +348,8 @@ export function FileComments(props: {
         {canGoToCode && (
           <button onClick={() => props.onGoToCode?.(codeLocation!)}>Go to code</button>
         )}
-        {props.saveScopes?.map((scope) => (
-          <ActivityScope key={scope} scope={scope} />
-        ))}
-        <ActivityScope scope={props.publicationScope} />
       </div>
       <div className="file-comments-body" hidden={inThread}>
-        <ActivityStatus
-          scope={props.activityScope}
-          label="Load review comments"
-          loading={props.loading}
-          error={props.error}
-          retry={props.onRetry}
-        />
         {props.loading && (
           <p className="muted" aria-busy="true">
             Loading comments…
@@ -385,15 +383,17 @@ export function FileComments(props: {
         ))}
       </div>
       <ModalBusyContext value={setThreadBusy}>
-        <EmbeddedThreadActions
-          value={
-            thread?.resolved !== undefined && props.onResolve ? (
-              <div className="file-comment-detail-actions">{resolutionAction(thread)}</div>
-            ) : null
-          }
-        >
-          {props.threadContent}
-        </EmbeddedThreadActions>
+        <ModalActivityContext value={setThreadActivityKeys}>
+          <EmbeddedThreadActions
+            value={
+              thread?.resolved !== undefined && props.onResolve ? (
+                <div className="file-comment-detail-actions">{resolutionAction(thread)}</div>
+              ) : null
+            }
+          >
+            {props.threadContent}
+          </EmbeddedThreadActions>
+        </ModalActivityContext>
       </ModalBusyContext>
     </dialog>
   );

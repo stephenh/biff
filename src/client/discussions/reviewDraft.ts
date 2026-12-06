@@ -3,6 +3,7 @@ import type { ReviewDraft } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { subscribeDiscussion } from "../resources/resourceEvents";
 
@@ -49,7 +50,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     },
     () => store.snapshot,
   );
-  const scope = `review-draft:${alias}`;
+  const activityKey = activityKeys.reviewDraft(alias);
   const draft = useMemo(
     () => ({
       ...snapshot.draft,
@@ -138,8 +139,8 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     clearTimeout(store.timer);
     if (!store.snapshot.loaded || !store.pending) return;
     backgroundWrite({
-      id: scope,
-      scope,
+      id: activityKey,
+      activityKey,
       label: `Review draft · ${pr.repo} #${pr.number}`,
       send: sendLatest,
     });
@@ -228,7 +229,7 @@ export function useReviewDraft(pr: PullRequestRef, commitId: string, baseCommitI
     storageError: snapshot.storageError,
     loaded: snapshot.loaded,
     publishing: snapshot.publishing,
-    scope,
+    activityKey,
     flush,
     retryLoad,
     publish,

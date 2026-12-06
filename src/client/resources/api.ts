@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useActivity } from "./activity";
+import { activityKeys } from "./activityKeys";
 import { backgroundWrite } from "./backgroundWrite";
 import type { CachedRead, PullRequestSync } from "../../shared/types";
 import type { ReviewRef } from "../../server/trpc/refs";
@@ -13,15 +14,18 @@ interface ResourceOptions<T> {
  *
  * `key` identifies the resource. A review's resources start with its alias, such as `acme/app/12/status`,
  * so retrying that review's reconciliation can find them. `label` names the resource in Activity; see `resourceLabel`.
+ * `activityKey` defaults to `activityKeys.load(key)`; a resource whose key a dialog can't know, such as
+ * one that includes what the reader typed, passes a key the dialog can claim.
  *
  * `load` reads once. `cached` reads a saved PR projection: the resource polls it, and an explicit
  * Retry passes `refresh` so the server starts its shared background refresh.
  */
 export type ResourceSource<T> =
-  | { key: string; label: string; load(signal: AbortSignal): Promise<T> }
+  | { key: string; label: string; activityKey?: string; load(signal: AbortSignal): Promise<T> }
   | {
       key: string;
       label: string;
+      activityKey?: string;
       cached(signal: AbortSignal, refresh: boolean): Promise<CachedRead<T>>;
     };
 
@@ -96,6 +100,14 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     },
     [identity],
   );
+  const activityKey = useActivity({
+    activityKey:
+      source === null ? undefined : (source.activityKey ?? activityKeys.load(source.key)),
+    label: source?.label ?? "",
+    loading: visible.loading && !quiet.current,
+    error: visible.error,
+    retry: refresh,
+  });
 
   /**
    * Show `update` now and send the write without making the reader wait.
@@ -113,7 +125,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       send: () => Promise<T | void>,
     ) {
       backgroundWrite({
-        scope: `load:${key}`,
+        activityKey,
         label,
         send: async () => {
           setData(update);
@@ -129,19 +141,12 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
         failed: refreshQuiet,
       });
     },
-    [identity, setData, refreshQuiet],
+    [identity, activityKey, setData, refreshQuiet],
   );
 
   useEffect(() => {
     quiet.current = false;
   }, [key]);
-  const activity = useActivity({
-    scope: key ? `load:${key}` : undefined,
-    label: source?.label ?? "",
-    loading: visible.loading && !quiet.current,
-    error: visible.error,
-    retry: refresh,
-  });
   useEffect(() => {
     if (!key) {
       setState({ key, loading: false });
@@ -233,7 +238,15 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     window.addEventListener("biff-reconciliation-retry", retryReconciliation);
     return () => window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
   }, [key, state.error]);
-  return { ...visible, setData, mutate, refresh, refreshQuiet, activity, version };
+  return {
+    ...visible,
+    setData,
+    mutate,
+    refresh,
+    refreshQuiet,
+    activityKey,
+    version,
+  };
 }
 
 /** Explicit server revisions take precedence over fetch, stream, and mutation arrival order. */

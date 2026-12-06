@@ -13,6 +13,8 @@ export function CommentHeader(props: {
   embedded?: boolean;
   reviewWide?: boolean;
   hideLine?: boolean;
+  /** The keys the dialog's header claims; an embedded thread's outer dialog claims them instead. */
+  activityKeys: readonly (string | undefined)[];
   onClose(): void;
 }) {
   const location = (
@@ -54,6 +56,7 @@ export function CommentHeader(props: {
         titleId="comment-overlay-title"
         closeLabel="Close comment thread"
         closeDisabled={props.busy}
+        activityKeys={props.activityKeys}
         onClose={props.onClose}
         shortcuts={[
           ...(props.title !== "New comment" ? messageShortcuts : []),

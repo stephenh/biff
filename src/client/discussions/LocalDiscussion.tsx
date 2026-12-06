@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Discussion, ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "../resources/api";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { useCommentReads } from "./useCommentReads";
 import { FollowUpButton } from "../progress/FollowUpButton";
 import { subscribeDiscussion } from "../resources/resourceEvents";
@@ -271,7 +271,7 @@ export function useLocalDiscussion(
     openFollowUp,
     resolveThread,
     create,
-    scope: resource.activity,
+    activityKey: resource.activityKey,
     /** The open thread when file comments embeds its composer. */
     activeThreadId: active?.embedded ? active.threadId : undefined,
     review,
@@ -315,11 +315,14 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
         <DiscussionDrawer
           title="Local comments"
           closeLabel="Close local comments"
+          activityKeys={[
+            local.activityKey,
+            local.data?.threads.length ? activityKeys.followUps(reviewAlias(review)) : undefined,
+          ]}
           onClose={() => local.setPanelOpen(false)}
         >
           <section>
             <h3>Local comments ({local.data?.threads.length ?? 0})</h3>
-            <ActivityScope scope={local.scope} />
             {!local.data?.threads.length && (
               <p>
                 Select a diff line and press <kbd>c</kbd> to leave a local comment.
@@ -361,7 +364,7 @@ export function BiffThreadComposer(props: { local: LocalDiscussion }) {
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
       draftKey={`biff-local-comment:${reviewId}:${thread?.id ?? JSON.stringify(active.line)}`}
-      messageScope={alias}
+      alias={alias}
       selection={active}
       thread={thread}
       viewer={local.viewer}

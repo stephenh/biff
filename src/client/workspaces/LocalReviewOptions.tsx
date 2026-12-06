@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
 import type { LocalReview } from "../../shared/types";
 import { useResource, resourceLabel } from "../resources/api";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { PullRequestRef, ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -15,7 +15,7 @@ import { trpc } from "../resources/trpc";
  */
 export function LocalReviewOptions(props: { snapshot: LocalReview; review: ReviewRef }) {
   const resource = useReviewIdentity(props.review);
-  const scope = `new-review:${reviewAlias(props.review)}`;
+  const activityKey = activityKeys.newReview(reviewAlias(props.review));
   const [busy, setBusy] = useState(false);
   const identity = resource.data ?? props.snapshot.identity;
   const [owner, repo, number] = identity?.pr?.split("/") ?? [];
@@ -23,8 +23,8 @@ export function LocalReviewOptions(props: { snapshot: LocalReview; review: Revie
   /** A reused bookmark can start fresh even before its previous PR closes. */
   function startNew() {
     backgroundWrite({
-      id: scope,
-      scope,
+      id: activityKey,
+      activityKey,
       label: "Start new review",
       send: async () => {
         setBusy(true);
@@ -63,7 +63,6 @@ export function LocalReviewOptions(props: { snapshot: LocalReview; review: Revie
         <button disabled={busy} onClick={startNew}>
           Start new review
         </button>
-        <ActivityScope scope={scope} />
       </ReviewOptions>
     </>
   );

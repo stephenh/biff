@@ -3,7 +3,7 @@ import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { searchLines, type SearchLine } from "./search";
 import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
 
 interface SearchOverlayProps {
   files: FileDiffMetadata[];
@@ -23,6 +23,14 @@ export function SearchOverlay(props: SearchOverlayProps) {
   const [loading, setLoading] = useState(Boolean(props.loadContents));
   const [failures, setFailures] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const loadActivityKey = useActivity({
+    label: "Load sources for review search",
+    loading,
+    error: failures
+      ? `Full source unavailable for ${failures} files; searching their diff lines.`
+      : undefined,
+    retry: () => setAttempt((value) => value + 1),
+  });
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const restoreSelection = useRef(props.selected);
@@ -161,6 +169,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
       <ModalHeader
         title="Find in review"
         closeLabel="Close search"
+        activityKeys={[loadActivityKey]}
         onClose={props.onClose}
         shortcuts={[
           ...pickerShortcuts,
@@ -183,16 +192,6 @@ export function SearchOverlay(props: SearchOverlayProps) {
           }}
         />
       </div>
-      <ActivityStatus
-        label="Load sources for review search"
-        loading={loading}
-        error={
-          failures
-            ? `Full source unavailable for ${failures} files; searching their diff lines.`
-            : undefined
-        }
-        retry={() => setAttempt((value) => value + 1)}
-      />
       <p className="search-summary" role="status">
         {needle
           ? `${count} matching lines in ${groups.length} files`

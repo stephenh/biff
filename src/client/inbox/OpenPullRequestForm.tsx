@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
 import { trpc } from "../resources/trpc";
 
 /** Open any GitHub PR by pasting its URL, and keep it in the inbox afterwards. */
@@ -13,6 +13,7 @@ export function OpenPullRequestForm() {
     prUrl.trim(),
   );
   const path = match ? `/pr/${match[1]}/${match[2]}/${match[3]}` : undefined;
+  useActivity({ label: "Open PR from URL", loading: busy, error, retry: () => void openPR() });
 
   /** Remember URL-opened reviews before navigating so they survive the next inbox refresh. */
   async function openPR() {
@@ -39,12 +40,6 @@ export function OpenPullRequestForm() {
         void openPR();
       }}
     >
-      <ActivityStatus
-        label="Open PR from URL"
-        loading={busy}
-        error={error}
-        retry={() => void openPR()}
-      />
       <input
         aria-label="GitHub PR URL"
         placeholder="Or paste any GitHub PR URL…"

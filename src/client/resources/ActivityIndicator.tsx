@@ -1,44 +1,45 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-} from "react";
-import { activities, activityContainer } from "./activity";
-import { writeReceipts } from "./backgroundWrite";
+import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { activities, useActivityClaim, type ActivityEntry } from "./activity";
+import { writeEntries } from "./backgroundWrite";
 import { ModalHeader } from "../ui/ModalHeader";
 
-/** One reserved header slot summarizes activity; details stay inside its native focus boundary. */
-export function ActivityIndicator(props: { global?: boolean }) {
+/**
+ * One reserved header slot summarizes activity; details stay inside its native focus boundary.
+ *
+ * A dialog's indicator claims `activityKeys` while `open` and shows their entries, unless a dialog
+ * that opened later claims the same key. The page's `global` indicator shows every entry that no
+ * open dialog claims.
+ */
+export function ActivityIndicator(props: {
+  global?: boolean;
+  activityKeys?: readonly string[];
+  open?: boolean;
+}) {
   const id = useId();
-  const root = useRef<HTMLSpanElement>(null);
-  const [owner, setOwner] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
+  const claim = useActivityClaim(props.activityKeys ?? [], !props.global && props.open !== false);
   useSyncExternalStore(
     (listener) => activities.subscribe(listener),
     () => activities.getSnapshot(),
   );
   const saves = useSyncExternalStore(
-    (listener) => writeReceipts.subscribe(listener),
-    () => writeReceipts.getSnapshot(),
+    (listener) => writeEntries.subscribe(listener),
+    () => writeEntries.getSnapshot(),
   );
-  useLayoutEffect(() => {
-    if (!props.global && root.current) setOwner(activityContainer(root.current));
-  }, [props.global]);
 
-  const reads = new Map<string, ReturnType<typeof activities.all>[number]>();
+  // Reads that share a key show as one entry, preferring a failure.
+  const reads = new Map<string, ActivityEntry>();
   for (const entry of activities.all())
-    if (!reads.get(entry.scope)?.error || entry.error) reads.set(entry.scope, entry);
+    if (!reads.get(entry.activityKey)?.error || entry.error) reads.set(entry.activityKey, entry);
   const entries = [
     ...[...reads.values()].map((entry) => ({
       ...entry,
       status: entry.error ? "error" : entry.kind,
     })),
     ...saves.map((entry) => ({ ...entry, kind: "saving" as const })),
-  ].filter((entry) => activities.owner(entry.scope) === (props.global ? null : owner));
+  ].filter(
+    (entry) => activities.claimant(entry.activityKey) === (props.global ? undefined : claim),
+  );
   const failures = entries.filter((entry) => entry.status === "error");
   const pending = entries.filter((entry) => entry.status !== "error" && entry.status !== "saved");
   const saved = entries.some((entry) => entry.status === "saved");
@@ -71,8 +72,8 @@ export function ActivityIndicator(props: { global?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [busy]);
 
-  // Only the shell owns receipt expiry and the unsaved-work reload warning. Closing
-  // a modal must never remove either, even while it owns the visible indicator.
+  // Only the page's indicator expires saved entries and warns about unsaved work on reload.
+  // Closing a modal must never stop either, even while the modal shows the entries.
   const nextExpiry = saves
     .filter((entry) => entry.status === "saved")
     .reduce<number | undefined>(
@@ -83,7 +84,7 @@ export function ActivityIndicator(props: { global?: boolean }) {
   useEffect(() => {
     if (!props.global || nextExpiry === undefined) return;
     const timer = window.setTimeout(
-      () => writeReceipts.clearSaved(Date.now() - 2500),
+      () => writeEntries.clearSaved(Date.now() - 2500),
       Math.max(0, nextExpiry - Date.now()),
     );
     return () => window.clearTimeout(timer);
@@ -91,7 +92,7 @@ export function ActivityIndicator(props: { global?: boolean }) {
   useEffect(() => {
     if (!props.global || !unsaved) return;
     function warn(event: BeforeUnloadEvent) {
-      if (!writeReceipts.getSnapshot().some((entry) => entry.status !== "saved")) return;
+      if (!writeEntries.getSnapshot().some((entry) => entry.status !== "saved")) return;
       event.preventDefault();
       event.returnValue = "";
     }
@@ -102,7 +103,6 @@ export function ActivityIndicator(props: { global?: boolean }) {
   return (
     <span
       className="activity-slot"
-      ref={root}
       data-activity-state={state}
       style={{ "--activity-anchor": `--activity-${id.replace(/[^\w-]/g, "")}` } as CSSProperties}
     >

@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useId, useMemo, useRef, useState } from "react";
 import {
   VirtualizedFileDiff,
   type FileDiffContentsLoader,
@@ -17,7 +17,8 @@ import { lineLocation } from "../navigation/navigation";
 import { semanticDividerCSS } from "./DiffSurface";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
 import { useStableCallback } from "../ui/reactHooks";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import { ModalHeader } from "../ui/ModalHeader";
 import { readLineAnchor } from "./lineAnchor";
 import { textSelectionShortcuts } from "../app/shortcutDefinitions";
@@ -53,6 +54,16 @@ export function FrozenDiff(props: FrozenDiffProps) {
   const [showUnmodified, setShowUnmodified] = useState(frozen.showUnmodified);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const loadActivityKey = useActivity({
+    label: `Load frozen source · ${file.name}`,
+    loading,
+    error,
+    retry: () => {
+      setError("");
+      setShowUnmodified(true);
+    },
+  });
+  const copyActivityKey = activityKeys.copySelection(useId());
   const pending = useRef<{ location: ReviewLine; top: number } | undefined>({
     location: frozen.location,
     top: frozen.screenTop,
@@ -222,6 +233,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
             </span>
           }
           closeLabel="Close frozen diff"
+          activityKeys={[loadActivityKey, copyActivityKey]}
           onClose={props.onClose}
           shortcuts={[
             ...textSelectionShortcuts,
@@ -259,15 +271,6 @@ export function FrozenDiff(props: FrozenDiffProps) {
           }
         />
       </div>
-      <ActivityStatus
-        label={`Load frozen source · ${file.name}`}
-        loading={loading}
-        error={error}
-        retry={() => {
-          setError("");
-          setShowUnmodified(true);
-        }}
-      />
       <div
         ref={attachViewport}
         className="viewport"
@@ -292,6 +295,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
           <DiffSurface
             file={file}
             contents={props.contents}
+            copyActivityKey={copyActivityKey}
             virtualizer={virtualizer}
             metrics={virtualMetrics}
             options={{

@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
 import { installDiffTextSelection } from "./diffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
 
 /**
  * Share selection lifecycle and truthful clipboard feedback across reading panes.
  *
- * Keep one controller per shadow root and update its metadata after hydration.
+ * Keep one controller per shadow root and update its metadata after hydration. A pane inside a
+ * dialog passes `activityKey` so its header can claim a failed copy.
  */
-export function useDiffTextSelection() {
+export function useDiffTextSelection(activityKey?: string) {
   const mounted = useRef<
     { root: ShadowRoot; file: FileDiffMetadata; cleanup: () => void } | undefined
   >(undefined);
@@ -75,21 +76,19 @@ export function useDiffTextSelection() {
     },
     [],
   );
+  const copyActivityKey = useActivity({
+    activityKey,
+    label: "Copy selected code",
+    error: error || undefined,
+    retry: retry.current ? () => void copy(retry.current) : undefined,
+  });
   return {
     onRender,
-    status: (
-      <>
-        {copied && (
-          <div className="clipboard-notice" role="status">
-            Copied
-          </div>
-        )}
-        <ActivityStatus
-          label="Copy selected code"
-          error={error || undefined}
-          retry={retry.current ? () => void copy(retry.current) : undefined}
-        />
-      </>
+    activityKey: copyActivityKey,
+    status: copied && (
+      <div className="clipboard-notice" role="status">
+        Copied
+      </div>
     ),
   };
 }

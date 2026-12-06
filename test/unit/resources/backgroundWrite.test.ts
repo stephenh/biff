@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { backgroundWrite, writeReceipts } from "../../../src/client/resources/backgroundWrite";
+import { backgroundWrite, writeEntries } from "../../../src/client/resources/backgroundWrite";
 
 describe("backgroundWrite", () => {
   it("shows a write as saving before it completes", async () => {
     // Given a write the server holds
     const held = Promise.withResolvers<void>();
     // When it is sent
-    backgroundWrite({ id: "held", scope: "test", label: "Held", send: () => held.promise });
+    backgroundWrite({ id: "held", activityKey: "test", label: "Held", send: () => held.promise });
     // Then Activity already shows it as saving
     expect(entry("held")?.status).toEqual("saving");
     held.resolve();
@@ -15,7 +15,7 @@ describe("backgroundWrite", () => {
   it("keeps a failure in Activity", async () => {
     // Given a write the server rejects
     // When it is sent
-    backgroundWrite({ id: "rejected", scope: "test", label: "Rejected", send: reject });
+    backgroundWrite({ id: "rejected", activityKey: "test", label: "Rejected", send: reject });
     await Promise.resolve();
     // Then the failure stays visible
     expect(entry("rejected")?.status).toEqual("error");
@@ -27,7 +27,7 @@ describe("backgroundWrite", () => {
     // When it is sent
     backgroundWrite({
       id: "undone",
-      scope: "test",
+      activityKey: "test",
       label: "Undone",
       send: reject,
       failed: () => (undone = true),
@@ -42,7 +42,7 @@ describe("backgroundWrite", () => {
     let attempts = 0;
     backgroundWrite({
       id: "retried",
-      scope: "test",
+      activityKey: "test",
       label: "Retried",
       send: async () => {
         if (++attempts === 1) throw new Error("Offline");
@@ -60,7 +60,7 @@ describe("backgroundWrite", () => {
     // Given a failed write
     backgroundWrite({
       id: "resubmitted",
-      scope: "test",
+      activityKey: "test",
       label: "Resubmitted",
       send: reject,
     });
@@ -68,13 +68,13 @@ describe("backgroundWrite", () => {
     // When the same write is sent again and succeeds
     backgroundWrite({
       id: "resubmitted",
-      scope: "test",
+      activityKey: "test",
       label: "Resubmitted",
       send: async () => {},
     });
     await Promise.resolve();
     // Then one saved entry remains
-    expect(writeReceipts.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject([
+    expect(writeEntries.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject([
       { status: "saved" },
     ]);
   });
@@ -82,7 +82,7 @@ describe("backgroundWrite", () => {
 
 /** The Activity entry with this ID. */
 function entry(id: string) {
-  return writeReceipts.getSnapshot().find((save) => save.id === id);
+  return writeEntries.getSnapshot().find((save) => save.id === id);
 }
 
 /** A write the server rejects. */

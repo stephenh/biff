@@ -18,11 +18,13 @@ interface DiffSurfaceProps {
   virtualizer: Virtualizer;
   metrics: VirtualFileMetrics;
   options: FileDiffOptions<undefined, undefined>;
+  /** The Activity key of a failed copy, for a pane whose dialog header claims it. */
+  copyActivityKey?: string;
 }
 
 /** Render the same prepared diff and token options in the main and frozen reading windows. */
 export function DiffSurface(props: DiffSurfaceProps) {
-  const selection = useDiffTextSelection();
+  const selection = useDiffTextSelection(props.copyActivityKey);
   const symbols = useDiffSymbols();
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,

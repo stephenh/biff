@@ -4,6 +4,8 @@ import { ModalHeader } from "../ui/ModalHeader";
 /** Keep PR overview focus inside a native modal and return to its inbox row on dismissal. */
 export function OverviewDialog(props: {
   title: string;
+  /** The keys of the work inside the dialog, which its header shows in Activity. */
+  activityKeys: readonly (string | undefined)[];
   children: ReactNode;
   busy?: boolean;
   onClose(): void;
@@ -51,6 +53,7 @@ export function OverviewDialog(props: {
         title={props.title}
         closeLabel="Close PR overview"
         closeDisabled={props.busy}
+        activityKeys={props.activityKeys}
         onClose={props.onClose}
         shortcuts={props.busy ? [] : [{ keys: "Escape", description: "Close overview" }]}
       />
