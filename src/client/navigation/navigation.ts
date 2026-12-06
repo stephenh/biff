@@ -7,74 +7,6 @@ export interface CodeLocation extends ReviewLine {
   approximate?: boolean;
 }
 
-export interface HunkPosition {
-  fileIndex: number;
-  hunkIndex: number;
-  lineIndex?: number;
-}
-
-/** Move through hunks across files, stopping at the ends of the review. */
-export function nextHunk(
-  files: FileDiffMetadata[],
-  current: HunkPosition,
-  direction: 1 | -1,
-): HunkPosition {
-  const hunkIndex = current.hunkIndex + direction;
-  if (hunkIndex >= 0 && hunkIndex < hunkStarts(files[current.fileIndex]).length) {
-    return { fileIndex: current.fileIndex, hunkIndex };
-  }
-
-  // Binary or mode-only changes have no text hunks; they remain in the file picker.
-  for (
-    let fileIndex = current.fileIndex + direction;
-    fileIndex >= 0 && fileIndex < files.length;
-    fileIndex += direction
-  ) {
-    const count = hunkStarts(files[fileIndex]).length;
-    if (count > 0) return { fileIndex, hunkIndex: direction === 1 ? 0 : count - 1 };
-  }
-  return current;
-}
-
-/**
- * Order the hunks that next/previous unreviewed navigation tries, nearest first.
- *
- * Hunks are compared with the cursor's position in review order: file index, then
- * hunk index. The cursor doesn't need to be on a hunk, so a file without hunks
- * (such as a mode-only change) still counts from its place in the file order.
- * Navigation wraps: after the nearest hunks in the chosen direction, it continues from
- * the other end of the review, so unreviewed work anywhere is reachable.
- *
- * After a completion (`completed` is true, going forward), this file's earlier hunks
- * are tried before later files, so finishing a hunk doesn't strand earlier work.
- *
- * I.e. on file 8 with hunks in files 2 and 10, forward tries file 10 then file 2, and
- * backward tries file 2 then file 10. With hunks A1 A2 A3 B1, completing A2 tries A3,
- * A1, then B1.
- */
-export function unreviewedCandidates<T extends { fileIndex: number; hunkIndex: number }>(
-  hunks: readonly T[],
-  position: { fileIndex: number; hunkIndex: number },
-  direction: 1 | -1,
-  completed = false,
-): T[] {
-  // `hunks` is in review order, so filtering keeps that order.
-  const after = hunks.filter((hunk) => compareToPosition(hunk, position) > 0);
-  const before = hunks.filter((hunk) => compareToPosition(hunk, position) < 0);
-  // Backward: the nearest earlier hunk first, then wrap to the end of the review.
-  if (direction === -1) return [...before.reverse(), ...after.reverse()];
-  // Forward: the next hunk first, then wrap to the start of the review.
-  if (!completed) return [...after, ...before];
-  // After a completion: the rest of this file, this file's earlier hunks, later files,
-  // then wrap to earlier files.
-  return [
-    ...after.filter((hunk) => hunk.fileIndex === position.fileIndex),
-    ...before.filter((hunk) => hunk.fileIndex === position.fileIndex),
-    ...after.filter((hunk) => hunk.fileIndex !== position.fileIndex),
-    ...before.filter((hunk) => hunk.fileIndex !== position.fileIndex),
-  ];
-}
-
 /**
  * Locate each hunk's first non-blank new line, or deletion for removal-only hunks.
  *
@@ -289,16 +221,4 @@ export function lineText(file: FileDiffMetadata, location: ReviewLine): string |
       (old ? section.deletionStart : section.additionStart);
   }
   return lines[index]?.replace(/\r?\n$/, "");
-}
-
-/**
- * Compare a hunk with a review position: negative before it, 0 on it, positive after it.
- *
- * I.e. hunk 3 of file 2 is after file 2, hunk 1, and before file 4, hunk 0.
- */
-function compareToPosition(
-  hunk: { fileIndex: number; hunkIndex: number },
-  position: { fileIndex: number; hunkIndex: number },
-): number {
-  return hunk.fileIndex - position.fileIndex || hunk.hunkIndex - position.hunkIndex;
 }
