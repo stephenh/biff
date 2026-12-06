@@ -53,8 +53,8 @@ export interface ReviewStructure {
   reviewed(hunk: RenderedHunk): boolean;
   /** A file's import groups, classified from its full source once that has loaded. */
   importGroups(fileIndex: number): ImportGroup[];
-  /** The open file's import groups, read from the diff Pierre rendered after hydration. */
-  openImportGroups: ImportGroup[];
+  /** The open file's import groups, read when called from the diff Pierre rendered last. */
+  openImportGroups(): ImportGroup[];
   /** The import groups the reader expanded in a file, keyed by "side:line". */
   expandedImports(path: string): ReadonlySet<string>;
   /** The review's follow-ups, in file and line order. */
@@ -113,7 +113,7 @@ export function moveHunk(
 ): ViewerNavigation {
   if (structure.progressReady) return nextUnreviewed(nav, structure, direction);
   const file = structure.files[nav.fileIndex];
-  const groups = structure.openImportGroups;
+  const groups = structure.openImportGroups();
   const expanded = structure.expandedImports(file.name);
   const starts = hunkStarts(file);
   let next = nextHunk(structure.files, nav, direction);
@@ -261,7 +261,7 @@ export function resumeAtFileStart(
     (hunk) =>
       hunk.fileIndex === nav.fileIndex &&
       !structure.reviewed(hunk) &&
-      !foldedImportAt(structure.openImportGroups, expanded, hunk.selected),
+      !foldedImportAt(structure.openImportGroups(), expanded, hunk.selected),
   );
   if (!target || nav.lineIndex === target.selected) return nav;
   return { ...nav, hunkIndex: target.hunkIndex, lineIndex: target.selected };
@@ -279,7 +279,7 @@ export function leaveFoldedImport(
   structure: ReviewStructure,
 ): ViewerNavigation | undefined {
   const file = structure.files[nav.fileIndex];
-  const groups = structure.openImportGroups;
+  const groups = structure.openImportGroups();
   const expanded = structure.expandedImports(file.name);
   const row = cursorRow(nav, file);
   if (row === undefined || !foldedImportAt(groups, expanded, row)) return nav;
