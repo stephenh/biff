@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
-import type { ReviewId } from "../../shared/types";
+import type { DiscussionComment, ReviewId } from "../../shared/types";
 
 export interface ThreadRow {
   id: string;
@@ -265,4 +265,302 @@ function tombstone(db: Database, where: string, value: string, now: number): voi
     now,
     value,
   );
+}
+
+/** A published message with its thread's GitHub coordinates and resolution, for the PR conversation. */
+export interface GitHubMessageRow {
+  github_id: number;
+  github_kind: string;
+  body: string;
+  author: string;
+  login: string | null;
+  github_url: string | null;
+  published_at: string | null;
+  github_context: string | null;
+  github_thread: string | null;
+  resolved: number;
+  biff_resolved: number | null;
+  thread_id: string;
+}
+
+/** The PR's live published messages, ordered by GitHub ID. */
+export function queryGitHubMessages(db: Database, pr: string): GitHubMessageRow[] {
+  return db
+    .query<GitHubMessageRow, [string]>(`SELECT m.*,t.github_thread,t.resolved
+      FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL ORDER BY m.github_id`)
+    .all(pr);
+}
+
+/** The PR's live published messages as inbox events: general comments first, then inline, each by GitHub ID. */
+export function queryGitHubMessageEvents(
+  db: Database,
+  pr: string,
+): {
+  github_id: number;
+  github_kind: string;
+  login: string;
+  published_at: string;
+  thread_key: string | null;
+}[] {
+  return db
+    .query<
+      {
+        github_id: number;
+        github_kind: string;
+        login: string;
+        published_at: string;
+        thread_key: string | null;
+      },
+      [string]
+    >(`SELECT m.github_id,m.github_kind,m.login,m.published_at,t.thread_key
+      FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL ORDER BY CASE m.github_kind WHEN 'issue_comment' THEN 0 ELSE 1 END,m.github_id`)
+    .all(pr);
+}
+
+/** Save a resolution GitHub acknowledged, stamped so an import that started earlier keeps it. */
+export function updateGitHubResolution(
+  db: Database,
+  pr: string,
+  thread: NonNullable<DiscussionComment["reviewThread"]>,
+  at: number,
+): void {
+  db.query(
+    "UPDATE review_threads SET resolved=?,github_thread=?,biff_changed_at_ms=? WHERE id IN (SELECT thread_id FROM review_messages WHERE github_pr=?) AND json_extract(github_thread,'$.id')=?",
+  ).run(Number(thread.resolved), JSON.stringify(thread), at, pr, thread.id);
+}
+
+/** The thread holding the PR's message with this GitHub kind and ID. */
+export function queryGitHubMessageThread(
+  db: Database,
+  pr: string,
+  kind: "issue_comment" | "inline_comment",
+  githubId: number,
+): string | undefined {
+  return (
+    db
+      .query<
+        { id: string },
+        [string, string, number]
+      >(`SELECT t.id FROM review_threads t JOIN review_messages m ON m.thread_id=t.id
+      WHERE m.github_pr=? AND m.github_kind=? AND m.github_id=?`)
+      .get(pr, kind, githubId)?.id ?? undefined
+  );
+}
+
+/** Set the key that names a GitHub thread, such as `inline:<root ID>` or `general`. */
+export function updateThreadKey(db: Database, threadId: string, key: string | null): void {
+  db.query("UPDATE review_threads SET thread_key=? WHERE id=?").run(key, threadId);
+}
+
+/** The review's thread with this key. */
+export function queryThreadWithKey(
+  db: Database,
+  review: ReviewId,
+  key: string,
+): string | undefined {
+  return (
+    db
+      .query<{ id: string }, [string, string]>(
+        "SELECT id FROM review_threads WHERE review_id=? AND thread_key=?",
+      )
+      .get(review, key)?.id ?? undefined
+  );
+}
+
+/** When Biff last changed a published message and its thread, or undefined when the PR has no such message. */
+export function queryGitHubMessageStamps(
+  db: Database,
+  pr: string,
+  kind: "issue_comment" | "inline_comment",
+  githubId: number,
+): { message: number | null; thread: number | null } | undefined {
+  return (
+    db
+      .query<
+        { message: number | null; thread: number | null },
+        [string, string, number]
+      >(`SELECT m.biff_changed_at_ms AS message,t.biff_changed_at_ms AS thread
+      FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.github_pr=? AND m.github_kind=? AND m.github_id=?`)
+      .get(pr, kind, githubId) ?? undefined
+  );
+}
+
+/**
+ * Upsert a GitHub comment as a message of `threadId`, with its stripped `body`.
+ *
+ * `stamp` is Biff's change time, or null to keep the row's stamp. An agent's message keeps its
+ * text without the "**Agent:**" heading Biff published it with.
+ */
+export function upsertGitHubMessage(
+  db: Database,
+  threadId: string,
+  pr: string,
+  kind: "issue_comment" | "inline_comment",
+  comment: { id: number; user: { login: string }; created_at?: string; html_url: string },
+  body: string,
+  stamp: number | null,
+): void {
+  // A new message goes after the thread's existing ones. I.e. a GitHub reply to a local thread
+  // whose messages have sequences 1 and 2 gets 3. Updates keep their sequence.
+  db.query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_kind,github_id,github_url,published_at,biff_changed_at_ms)
+      VALUES (?,?,'user',?,?,?,(SELECT COALESCE(MAX(sequence),0)+1 FROM review_messages WHERE thread_id=?),?,?,?,?,?,?) ON CONFLICT(github_pr,github_kind,github_id) DO UPDATE SET
+      thread_id=excluded.thread_id,login=excluded.login,body=CASE WHEN review_messages.author='agent' AND substr(excluded.body,1,12)='**Agent:**\n\n' THEN substr(excluded.body,13) ELSE excluded.body END,
+      github_url=excluded.github_url,published_at=excluded.published_at,remote_deleted_at=NULL,
+      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`).run(
+    crypto.randomUUID(),
+    threadId,
+    comment.user.login,
+    body,
+    comment.created_at ?? "",
+    threadId,
+    pr,
+    kind,
+    comment.id,
+    comment.html_url,
+    comment.created_at ?? "",
+    stamp,
+  );
+}
+
+/** Save a published message's GitHub-only fields, as JSON. */
+export function updateGitHubContext(
+  db: Database,
+  pr: string,
+  kind: "issue_comment" | "inline_comment",
+  githubId: number,
+  context: string,
+): void {
+  db.query(
+    "UPDATE review_messages SET github_context=? WHERE github_pr=? AND github_kind=? AND github_id=?",
+  ).run(context, pr, kind, githubId);
+}
+
+/** Save GitHub's review thread and its resolution on the local thread. */
+export function updateGitHubThread(
+  db: Database,
+  threadId: string,
+  reviewThread: { resolved: boolean },
+): void {
+  db.query("UPDATE review_threads SET github_thread=?,resolved=? WHERE id=?").run(
+    JSON.stringify(reviewThread),
+    Number(reviewThread.resolved),
+    threadId,
+  );
+}
+
+/** Whether the PR already has the published inline comment with this GitHub ID. */
+export function queryHasInlineMessage(db: Database, pr: string, githubId: number): boolean {
+  return Boolean(
+    db
+      .query(
+        "SELECT 1 FROM review_messages WHERE github_pr=? AND github_kind='inline_comment' AND github_id=?",
+      )
+      .get(pr, githubId),
+  );
+}
+
+/** A local message of the review that has no GitHub ID yet. */
+export function queryUnpublishedMessage(
+  db: Database,
+  messageId: string,
+  review: ReviewId,
+): { thread_id: string; author: string; body: string } | undefined {
+  return (
+    db
+      .query<
+        { thread_id: string; author: string; body: string },
+        [string, string]
+      >(`SELECT m.thread_id,m.author,m.body FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE m.id=? AND t.review_id=? AND m.github_id IS NULL`)
+      .get(messageId, review) ?? undefined
+  );
+}
+
+/** Give a local message the GitHub ID of the inline comment it was published as. */
+export function updateInlineMessageClaimed(
+  db: Database,
+  messageId: string,
+  pr: string,
+  githubId: number,
+): void {
+  db.query(
+    "UPDATE review_messages SET github_pr=?,github_kind='inline_comment',github_id=? WHERE id=?",
+  ).run(pr, githubId, messageId);
+}
+
+/**
+ * Save the reader's resolution of a general comment, including reopening a bot's comment.
+ *
+ * Bot comments start resolved. Imports from GitHub never change this flag.
+ *
+ * Returns whether the PR has that comment.
+ */
+export function updateGitHubCommentResolved(
+  db: Database,
+  pr: string,
+  id: number,
+  resolved: boolean,
+): boolean {
+  const result = db
+    .query(`UPDATE review_messages SET biff_resolved=?
+      WHERE github_pr=? AND github_kind='issue_comment' AND github_id=? AND remote_deleted_at IS NULL`)
+    .run(Number(resolved), pr, id);
+  return result.changes > 0;
+}
+
+/**
+ * Save an edit GitHub accepted, or a deletion when `body` is undefined, before the next import.
+ *
+ * A deleted message stays as a stamped tombstone, so an import that started earlier can't bring
+ * it back.
+ */
+export function updateGitHubMessage(
+  db: Database,
+  pr: string,
+  id: number,
+  kind: "inline" | "general",
+  body?: string,
+): void {
+  const githubKind = kind === "inline" ? "inline_comment" : "issue_comment";
+  if (body === undefined)
+    db.query(
+      "UPDATE review_messages SET remote_deleted_at=?,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
+    ).run(new Date().toISOString(), Date.now(), pr, githubKind, id);
+  else
+    db.query(
+      "UPDATE review_messages SET body=?,biff_changed_at_ms=? WHERE github_pr=? AND github_kind=? AND github_id=?",
+    ).run(body, Date.now(), pr, githubKind, id);
+}
+
+/**
+ * Mark a published message deleted when a complete import didn't return it.
+ *
+ * A message Biff changed at or after `startedAt` stays. `keys` holds `general:<GitHub ID>` and
+ * `inline:<GitHub ID>` for each returned comment. Returns false when it left a message alone.
+ */
+export function updateMissingMessagesDeleted(
+  db: Database,
+  pr: string,
+  keys: Set<string>,
+  startedAt: number,
+  at: string,
+): boolean {
+  let complete = true;
+  for (const message of db
+    .query<
+      { id: string; github_kind: string; github_id: number; biff_changed_at_ms: number | null },
+      [string]
+    >(
+      "SELECT id,github_kind,github_id,biff_changed_at_ms FROM review_messages WHERE github_pr=? AND github_id IS NOT NULL AND remote_deleted_at IS NULL",
+    )
+    .all(pr)) {
+    const key = `${message.github_kind === "issue_comment" ? "general" : "inline"}:${message.github_id}`;
+    if (keys.has(key)) continue;
+    if ((message.biff_changed_at_ms ?? -1) >= startedAt) complete = false;
+    else db.query("UPDATE review_messages SET remote_deleted_at=? WHERE id=?").run(at, message.id);
+  }
+  return complete;
 }

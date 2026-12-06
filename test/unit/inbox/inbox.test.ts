@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { inboxMatches, type PullRequestRead } from "../../../src/shared/inbox/inbox";
 import type { Conversation, PullRequestSummary } from "../../../src/shared/types";
@@ -1623,7 +1623,8 @@ describe("Inbox", () => {
     const refresh = inbox.refresh("requested");
     await started.promise;
     // And Biff published a general comment GitHub acknowledged
-    new PrActivity(storage.db).comment(
+    saveCommentReceipt(
+      storage.db,
       id,
       { id: 7, body: "Thanks", user: { login: "me" }, html_url: "https://github.com/c/7" },
       "issue_comment",

@@ -2,12 +2,21 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { markCommentsRead } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import {
+  queryPullRequestStatus,
+  updateStatus,
+  storeSummary,
+} from "../../../src/server/pullRequests/pullRequestStore";
+import {
+  conversationEvents,
+  importConversation,
+  saveCommentReceipt,
+  saveReviewReceipt,
+} from "../../../src/server/pullRequests/conversationImport";
 import type { DiscussionComment } from "../../../src/shared/types";
 
-describe("PrActivity", () => {
+describe("conversationImport", () => {
   let storage: Storage;
-  let activities: PrActivity;
   const pr = "example/repo/1";
   const summary = {
     number: 1,
@@ -22,8 +31,7 @@ describe("PrActivity", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    activities = new PrActivity(storage.db);
-    activities.summary(summary);
+    storeSummary(storage.db, summary);
   });
   afterEach(async () => {
     await storage.close();
@@ -38,11 +46,11 @@ describe("PrActivity", () => {
     };
 
     // When a complete snapshot is saved
-    activities.saveStatus(pr, status, "me", 0);
-    activities.conversation(pr, conversation, Date.now());
+    updateStatus(storage.db, pr, status, "me", 0);
+    importConversation(storage.db, pr, conversation, Date.now());
 
     // Then the projection preserves each remote namespace and conversation
-    expect(activities.events(pr)).toEqual([
+    expect(conversationEvents(storage.db, pr)).toEqual([
       { key: "general:1", actor: "reviewer", at: "today", kind: "reply", thread: "general" },
       { key: "inline:1", actor: "reviewer", at: "today", kind: "reply", thread: "inline:1" },
       { key: "review:1", actor: "reviewer", at: "today", kind: "review", hasBody: true },
@@ -51,7 +59,8 @@ describe("PrActivity", () => {
 
   test("general comments share an unanchored conversation that progress updates preserve", async () => {
     // Given two top-level PR comments
-    activities.conversation(
+    importConversation(
+      storage.db,
       pr,
       {
         comments: [comment(1, "First"), comment(2, "Second")],
@@ -78,11 +87,12 @@ describe("PrActivity", () => {
 
   test("refreshes update message text without replacing its synthetic identity", () => {
     // Given a persisted comment
-    activities.comment(pr, comment(1, "Before"), "issue_comment");
+    saveCommentReceipt(storage.db, pr, comment(1, "Before"), "issue_comment");
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM review_messages").get()!;
 
     // When GitHub returns edited text to an import that starts after that receipt
-    activities.conversation(
+    importConversation(
+      storage.db,
       pr,
       { comments: [comment(1, "After")], inline: [], reviews: [] },
       Date.now() + 1,
@@ -106,11 +116,11 @@ describe("PrActivity", () => {
     };
 
     // When the snapshot is stored
-    activities.saveStatus(pr, status, "me", 0);
-    activities.conversation(pr, conversation, Date.now());
+    updateStatus(storage.db, pr, status, "me", 0);
+    importConversation(storage.db, pr, conversation, Date.now());
 
     // Then only the submitted review contributes activity
-    expect(activities.events(pr)).toEqual([
+    expect(conversationEvents(storage.db, pr)).toEqual([
       { key: "review:1", actor: "reviewer", at: "", kind: "review", hasBody: true },
     ]);
     expect(
@@ -124,14 +134,14 @@ describe("PrActivity", () => {
   test("a complete empty snapshot removes unread events but preserves comment history", () => {
     // Given a cached comment
     const conversation = { comments: [comment(1, "Deleted remotely")], inline: [], reviews: [] };
-    activities.saveStatus(pr, status, "me", 0);
-    activities.conversation(pr, conversation, Date.now());
+    updateStatus(storage.db, pr, status, "me", 0);
+    importConversation(storage.db, pr, conversation, Date.now());
 
     // When a complete successful remote fetch reports no comments
-    activities.conversation(pr, { comments: [], inline: [], reviews: [] }, Date.now());
+    importConversation(storage.db, pr, { comments: [], inline: [], reviews: [] }, Date.now());
 
     // Then history remains but no longer contributes an unread event
-    expect(activities.events(pr)).toEqual([]);
+    expect(conversationEvents(storage.db, pr)).toEqual([]);
     expect(
       storage.db
         .query("SELECT body,remote_deleted_at IS NOT NULL AS deleted FROM review_messages")
@@ -143,13 +153,13 @@ describe("PrActivity", () => {
     // Given a snapshot started before a comment was published
     const startedAt = Date.now();
     // And the newer publication has already been acknowledged
-    activities.comment(pr, comment(1, "Just published"), "issue_comment");
+    saveCommentReceipt(storage.db, pr, comment(1, "Just published"), "issue_comment");
 
     // When the older fetch completes without that comment
-    activities.conversation(pr, { comments: [], inline: [], reviews: [] }, startedAt);
+    importConversation(storage.db, pr, { comments: [], inline: [], reviews: [] }, startedAt);
 
     // Then the published comment remains active
-    expect(activities.events(pr)).toEqual([
+    expect(conversationEvents(storage.db, pr)).toEqual([
       { key: "general:1", actor: "reviewer", at: "today", kind: "reply", thread: "general" },
     ]);
   });
@@ -174,24 +184,24 @@ describe("PrActivity", () => {
     };
 
     // When the canonical conversation is saved
-    activities.saveStatus(pr, { ...status, reviewDecision: "CHANGES_REQUESTED" }, "me", 0);
-    activities.conversation(pr, conversation, Date.now());
+    updateStatus(storage.db, pr, { ...status, reviewDecision: "CHANGES_REQUESTED" }, "me", 0);
+    importConversation(storage.db, pr, conversation, Date.now());
 
     // Then comments do not erase the reviewer's requested changes
-    expect(activities.status(pr, "me")?.changeRequesters).toEqual(["reviewer"]);
+    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual(["reviewer"]);
   });
 
   test("a later approval replaces the same reviewer's requested changes", () => {
     // Given a persisted change request
-    activities.saveStatus(pr, status, "me", 0);
-    activities.review(pr, {
+    updateStatus(storage.db, pr, status, "me", 0);
+    saveReviewReceipt(storage.db, pr, {
       ...comment(1, "Please update this"),
       state: "CHANGES_REQUESTED",
       submitted_at: "2026-10-27T01:00:00Z",
     });
 
     // When that reviewer subsequently approves
-    activities.review(pr, {
+    saveReviewReceipt(storage.db, pr, {
       ...comment(2, "Looks good"),
       user: { login: "Reviewer" },
       state: "APPROVED",
@@ -199,32 +209,39 @@ describe("PrActivity", () => {
     });
 
     // Then the earlier requested changes are no longer current, regardless of login casing
-    expect(activities.status(pr, "me")?.changeRequesters).toEqual([]);
+    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual([]);
   });
 
   test("a dismissed change request is no longer presented as current", () => {
     // Given a persisted request for changes
-    activities.saveStatus(pr, status, "me", 0);
-    activities.review(pr, { ...comment(1, "Please update this"), state: "CHANGES_REQUESTED" });
+    updateStatus(storage.db, pr, status, "me", 0);
+    saveReviewReceipt(storage.db, pr, {
+      ...comment(1, "Please update this"),
+      state: "CHANGES_REQUESTED",
+    });
 
     // When GitHub reports that review dismissed
-    activities.review(pr, { ...comment(1, "Please update this"), state: "DISMISSED" });
+    saveReviewReceipt(storage.db, pr, { ...comment(1, "Please update this"), state: "DISMISSED" });
 
     // Then its former author is not listed as currently requesting changes
-    expect(activities.status(pr, "me")?.changeRequesters).toEqual([]);
+    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual([]);
   });
 
   test("approvers are reviewers whose latest decision approved, ignoring later comments", () => {
     // Given alice approved and then only commented
-    activities.saveStatus(pr, status, "me", 0);
-    activities.review(pr, review(1, "alice", "APPROVED", "2026-10-27T01:00:00Z"));
-    activities.review(pr, review(2, "alice", "COMMENTED", "2026-10-27T02:00:00Z"));
+    updateStatus(storage.db, pr, status, "me", 0);
+    saveReviewReceipt(storage.db, pr, review(1, "alice", "APPROVED", "2026-10-27T01:00:00Z"));
+    saveReviewReceipt(storage.db, pr, review(2, "alice", "COMMENTED", "2026-10-27T02:00:00Z"));
     // And bob approved and then requested changes
-    activities.review(pr, review(3, "bob", "APPROVED", "2026-10-27T01:00:00Z"));
-    activities.review(pr, review(4, "bob", "CHANGES_REQUESTED", "2026-10-27T02:00:00Z"));
+    saveReviewReceipt(storage.db, pr, review(3, "bob", "APPROVED", "2026-10-27T01:00:00Z"));
+    saveReviewReceipt(
+      storage.db,
+      pr,
+      review(4, "bob", "CHANGES_REQUESTED", "2026-10-27T02:00:00Z"),
+    );
 
     // When the PR's status is read
-    const approvers = activities.status(pr, "me")?.approvers;
+    const approvers = queryPullRequestStatus(storage.db, pr, "me")?.approvers;
 
     // Then only alice approves
     expect(approvers).toEqual(["alice"]);

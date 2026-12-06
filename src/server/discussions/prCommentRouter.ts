@@ -9,7 +9,8 @@ import type {
 } from "../../shared/types";
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
-import { PrActivity } from "../pullRequests/prActivity";
+import { saveCommentReceipt } from "../pullRequests/conversationImport";
+import { updateGitHubCommentResolved } from "./threadStore";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -27,7 +28,7 @@ export const prCommentRouter = {
     .mutation((options): { resolved: boolean } => {
       const input = options.input;
       const db = options.ctx.services.storage.db;
-      if (!new PrActivity(db).resolveComment(reviewAlias(input.pr), input.id, input.resolved))
+      if (!updateGitHubCommentResolved(db, reviewAlias(input.pr), input.id, input.resolved))
         throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found in this PR" });
       return { resolved: input.resolved };
     }),
@@ -166,7 +167,8 @@ export const prCommentRouter = {
       const storage = options.ctx.services.storage;
       await storage.serialize("review", async () =>
         storage.db.transaction(() =>
-          new PrActivity(storage.db).comment(
+          saveCommentReceipt(
+            storage.db,
             reviewAlias(input.pr),
             posted,
             "inline_comment",

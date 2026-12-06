@@ -1,7 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
+import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { beginHunkReconciliation } from "../../../src/server/progress/logicalHunks";
 import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
@@ -26,7 +27,7 @@ describe("hunkHistory", () => {
   const base = "c".repeat(40);
   beforeEach(async () => {
     storage = new Storage(":memory:");
-    new PrActivity(storage.db).summary({
+    storeSummary(storage.db, {
       number: 1,
       title: "History",
       url: "https://github.com/example/repo/pull/1",
@@ -87,7 +88,7 @@ describe("hunkHistory", () => {
   /** Keep the submitted comparison available to the legacy backfill path. */
   function submit() {
     const captured = captureSinceReview(storage.db, reviewIdFor(storage, scope), head, base)!;
-    new PrActivity(storage.db).review(scope, {
+    saveReviewReceipt(storage.db, scope, {
       id: 1,
       user: { login: "me" },
       state: "APPROVED",

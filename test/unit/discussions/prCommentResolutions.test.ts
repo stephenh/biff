@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
 import { GitHub } from "../../../src/server/github/github";
 import { Storage } from "../../../src/server/database/storage";
-import { PrActivity } from "../../../src/server/pullRequests/prActivity";
+import { importConversation } from "../../../src/server/pullRequests/conversationImport";
+import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
 import type { DiscussionComment } from "../../../src/shared/types";
 import { createCaller } from "../../../src/server/trpc/router";
@@ -22,8 +23,7 @@ describe("prCommentResolutions", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    const activities = new PrActivity(storage.db);
-    activities.summary({
+    storeSummary(storage.db, {
       number: 1,
       title: "PR",
       url: "https://github.com/example/repo/pull/1",
@@ -32,7 +32,12 @@ describe("prCommentResolutions", () => {
       isDraft: false,
       updatedAt: "today",
     });
-    activities.conversation("example/repo/1", { comments, inline: [], reviews: [] }, Date.now());
+    importConversation(
+      storage.db,
+      "example/repo/1",
+      { comments, inline: [], reviews: [] },
+      Date.now(),
+    );
     const github = new GitHub(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "graphql")
@@ -67,7 +72,8 @@ describe("prCommentResolutions", () => {
       id: 1,
       resolved: false,
     });
-    new PrActivity(storage.db).conversation(
+    importConversation(
+      storage.db,
       "example/repo/1",
       { comments, inline: [], reviews: [] },
       Date.now(),

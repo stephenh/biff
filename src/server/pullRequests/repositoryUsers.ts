@@ -1,16 +1,17 @@
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/types";
 import type { RunCommand } from "../daemon/commands";
+import {
+  queryRepositoryUsers,
+  storeRepositoryUsers,
+  type RepositoryUsersSnapshot,
+} from "./repositoryUserStore";
 
-interface Snapshot {
-  updatedAt: number;
-  users: MentionUser[];
-}
 const week = 7 * 24 * 60 * 60 * 1000;
 
 /** Persist complete repository mention lists and serve stale users during weekly refreshes. */
 export class RepositoryUsers {
-  private pending = new Map<string, Promise<Snapshot>>();
+  private pending = new Map<string, Promise<RepositoryUsersSnapshot>>();
   private retryAfter = new Map<string, number>();
 
   constructor(
@@ -22,7 +23,7 @@ export class RepositoryUsers {
   /** Share the repository cache while ranking each PR's author before the result limit. */
   async search(repo: string, query: string, preferredLogin?: string): Promise<MentionUser[]> {
     repo = repo.toLowerCase();
-    let snapshot = this.read(repo);
+    let snapshot = queryRepositoryUsers(this.storage.db, repo);
     if (!snapshot) snapshot = await this.refresh(repo);
     else if (
       this.now() - snapshot.updatedAt >= week &&
@@ -52,24 +53,8 @@ export class RepositoryUsers {
       .slice(0, 20);
   }
 
-  /** SQLite snapshots are shared by every repository lookup, even across service instances. */
-  private read(repo: string): Snapshot | undefined {
-    const row = this.storage.db
-      .query<{ users_fetched_at_ms: number | null }, [string]>(
-        "SELECT users_fetched_at_ms FROM repositories WHERE id=?",
-      )
-      .get(repo);
-    if (row?.users_fetched_at_ms == null) return undefined;
-    const users = this.storage.db
-      .query<MentionUser, [string]>(
-        "SELECT login, name FROM repository_users WHERE repository_id=? ORDER BY login",
-      )
-      .all(repo);
-    return { updatedAt: row.users_fetched_at_ms, users };
-  }
-
   /** Deduplicate refreshes and back off failures while keeping the last complete snapshot. */
-  private refresh(repo: string): Promise<Snapshot> {
+  private refresh(repo: string): Promise<RepositoryUsersSnapshot> {
     const existing = this.pending.get(repo);
     if (existing) return existing;
     const promise = this.fetch(repo)
@@ -83,7 +68,7 @@ export class RepositoryUsers {
   }
 
   /** Publish only a complete paginated list so searches never see a partial refresh. */
-  private async fetch(repo: string): Promise<Snapshot> {
+  private async fetch(repo: string): Promise<RepositoryUsersSnapshot> {
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $endCursor: String) {
       repository(owner: $owner, name: $name) {
@@ -112,25 +97,10 @@ export class RepositoryUsers {
     if (!pages.length || pages.some((page) => !page.data.repository))
       throw new Error("Repository is unavailable");
     const users = pages.flatMap((page) => page.data.repository!.mentionableUsers.nodes);
-    this.storage.db.transaction(() => {
-      this.storage.db
-        .query(`INSERT INTO repositories (id, users_fetched_at_ms) VALUES (?, ?)
-        ON CONFLICT(id) DO UPDATE SET users_fetched_at_ms=excluded.users_fetched_at_ms`)
-        .run(repo, this.now());
-      // Upsert retained users so their synthetic IDs survive a refresh.
-      const save = this.storage.db
-        .query(`INSERT INTO repository_users (repository_id, login, name) VALUES (?, ?, ?)
-        ON CONFLICT(repository_id, login) DO UPDATE SET login=excluded.login, name=excluded.name`);
-      for (const user of users) save.run(repo, user.login, user.name);
-      const logins = new Set(users.map((user) => user.login.toLowerCase()));
-      for (const user of this.read(repo)!.users) {
-        if (!logins.has(user.login.toLowerCase()))
-          this.storage.db
-            .query("DELETE FROM repository_users WHERE repository_id=? AND login=?")
-            .run(repo, user.login);
-      }
-    })();
+    this.storage.db.transaction(() =>
+      storeRepositoryUsers(this.storage.db, repo, users, this.now()),
+    )();
     this.retryAfter.delete(repo);
-    return this.read(repo)!;
+    return queryRepositoryUsers(this.storage.db, repo)!;
   }
 }

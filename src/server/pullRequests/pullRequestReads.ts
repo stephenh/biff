@@ -8,7 +8,19 @@ import type {
 import type { GitHub } from "../github/github";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
-import { PrActivity } from "./prActivity";
+import { importConversation, readConversation } from "./conversationImport";
+import {
+  queryHasPullRequest,
+  updateConversationStale,
+  queryPullRequestRow,
+  queryPullRequestStatus,
+  updateConversationViewer,
+  storeMetadata,
+  updateRefreshError,
+  updateRefreshSuccess,
+  updateStatus,
+  updateConversationRefreshedAt,
+} from "./pullRequestStore";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
   registerReviewChanges,
@@ -31,16 +43,6 @@ export interface CachedPrReads {
 }
 type Resource = keyof CachedPrReads;
 type Snapshot = CachedPrReads[Resource];
-interface Row {
-  metadata_json: string | null;
-  metadata_refreshed_at_ms: number | null;
-  status_refreshed_at_ms: number | null;
-  conversation_refreshed_at_ms: number | null;
-  status_viewer: string | null;
-  conversation_viewer: string | null;
-  refresh_attempted_at_ms: number | null;
-  refresh_error: string | null;
-}
 const interval = 120_000;
 
 /** Serve saved PR projections immediately; one background refresh owns each PR's remote reads. */
@@ -65,8 +67,7 @@ export class PullRequestReads {
   ): Promise<CachedRead<CachedPrReads[R]>> {
     const viewer = await this.github.viewerLogin();
     const alias = prAlias(repo, number);
-    const row = this.storage.db.query<Row, [string]>("SELECT * FROM prs WHERE id=?").get(alias);
-    const activities = new PrActivity(this.storage.db);
+    const row = queryPullRequestRow(this.storage.db, alias);
     const failure = this.failures.get(alias);
     const sameViewer =
       (resource === "status" ? row?.status_viewer : row?.conversation_viewer)?.toLowerCase() ===
@@ -81,7 +82,7 @@ export class PullRequestReads {
     if (resource === "metadata" && row?.metadata_json)
       data = JSON.parse(row.metadata_json) as PullRequest;
     if (resource === "status" && sameViewer) {
-      const status = activities.status(alias, viewer);
+      const status = queryPullRequestStatus(this.storage.db, alias, viewer);
       if (status)
         data = {
           ...status,
@@ -90,7 +91,7 @@ export class PullRequestReads {
         };
     }
     if (resource === "conversation" && row?.conversation_refreshed_at_ms)
-      data = activities.readConversation(this.storage, alias, viewer, sameViewer);
+      data = readConversation(this.storage, alias, viewer, sameViewer);
     const due = updatedAt === undefined || updatedAt === null || this.now() - updatedAt >= interval;
     const error = row?.refresh_error ?? failure?.error;
     const coolingDown =
@@ -115,9 +116,7 @@ export class PullRequestReads {
       .catch((cause) => {
         // An invalid URL need not allocate a fake PR merely to show its first-load failure.
         const error = cause instanceof Error ? cause.message : String(cause);
-        this.storage.db
-          .query("UPDATE prs SET refresh_error=?,refresh_attempted_at_ms=? WHERE id=?")
-          .run(error, this.now(), alias);
+        updateRefreshError(this.storage.db, alias, error, this.now());
         this.failures.set(alias, { error, at: this.now() });
         if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
       })
@@ -136,11 +135,10 @@ export class PullRequestReads {
    *
    * A failed status request must not withhold a successful overview; a failed discussion page must
    * never turn the last complete conversation into an empty or partially fetched conversation. The
-   * conversation import keeps rows Biff changed after the fetch started; see `PrActivity.conversation`.
+   * conversation import keeps rows Biff changed after the fetch started; see `importConversation`.
    */
   private async fetch(repo: string, number: string): Promise<void> {
     const alias = prAlias(repo, number);
-    const activities = new PrActivity(this.storage.db);
     const db = this.storage.db;
     const startedAt = Date.now();
     const viewer = await this.github.viewerLogin();
@@ -152,25 +150,21 @@ export class PullRequestReads {
     const saved = await this.storage.serialize("review", async () => {
       const now = this.now();
       if (metadata.status === "fulfilled")
-        db.transaction(() => activities.metadata(repo, metadata.value, now))();
+        db.transaction(() => storeMetadata(db, repo, metadata.value, now))();
       // An invalid URL need not allocate a fake PR; the overview is what first saves the PR.
-      if (!db.query("SELECT id FROM prs WHERE id=?").get(alias)) return false;
+      if (!queryHasPullRequest(db, alias)) return false;
       if (status.status === "fulfilled")
-        db.transaction(() => activities.saveStatus(alias, status.value, viewer, now))();
+        db.transaction(() => updateStatus(db, alias, status.value, viewer, now))();
       if (discussion.status === "fulfilled")
         db.transaction(() => {
           // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
-          if (!activities.conversation(alias, discussion.value, startedAt))
-            db.query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?").run(alias);
-          db.query(
-            "UPDATE prs SET conversation_refreshed_at_ms=?,conversation_viewer=? WHERE id=?",
-          ).run(now, viewer, alias);
+          if (!importConversation(db, alias, discussion.value, startedAt))
+            updateConversationStale(db, alias);
+          updateConversationRefreshedAt(db, alias, now);
+          updateConversationViewer(db, alias, viewer);
         })();
       db.transaction(() => {
-        db.query("UPDATE prs SET refresh_attempted_at_ms=?,refresh_error=NULL WHERE id=?").run(
-          now,
-          alias,
-        );
+        updateRefreshSuccess(db, alias, now);
         registerReviewChanges(db, alias, viewer);
         observeReviewChanges(db, alias, viewer);
         const review = queryReviewByAlias(db, alias);

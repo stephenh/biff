@@ -20,7 +20,8 @@ import {
 } from "../../shared/diffs/hunkIdentity";
 import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { queryChangesViewer, updateReviewableChanges } from "../inbox/inboxStore";
-import { invalidateSinceReview, latestSubmittedReview } from "./sinceReview";
+import { invalidateSinceReview } from "./sinceReview";
+import { queryLatestSubmittedReview } from "../pullRequests/pullRequestStore";
 import { captureHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import {
   upsertLogicalHunk,
@@ -129,7 +130,9 @@ export function recordLatestHunks(
       // Truthy when the viewer has submitted a review with a known base. Then hunks
       // seen for the first time are marked as new since that review.
       const hasSubmittedReview =
-        source === "pr" && viewer && latestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
+        source === "pr" &&
+        viewer &&
+        queryLatestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
       // Completion must include units nobody has interacted with yet.
       const present = new Set<string>();
       let newReviewableChanges = false;
