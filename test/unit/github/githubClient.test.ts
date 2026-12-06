@@ -405,13 +405,13 @@ describe("githubClient", () => {
     });
   });
   test("the inbox's conversation combines paginated replies with published reviews", async () => {
-    // Given paginated discussion and a pending draft review
+    // Given paginated discussion and a pending review
     const service = new GhClient(dashboardFixture);
 
     // When the inbox fetches the conversation
     const conversation = await service.conversation("example/project", "12");
 
-    // Then distinct comment types retain their identities and draft reviews stay private
+    // Then distinct comment types retain their identities and pending reviews stay private
     expect(conversationActivity(conversation).map((event) => event.key)).toEqual([
       "general:1",
       "general:2",
@@ -536,7 +536,7 @@ describe("githubClient", () => {
     // When discussion opens without asking for a diff snapshot
     const metadata = await github.pullRequest("example/project", "12");
 
-    // Then review drafts can use the current PR head
+    // Then pending reviews can use the current PR head
     expect(metadata).toMatchObject({ head: { sha: head } });
   });
 

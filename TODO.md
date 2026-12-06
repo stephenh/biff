@@ -39,7 +39,7 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 
 - **Zero-context @@ sections split import groups:** in `findImportGroups` (`src/shared/diffs/importGroups.ts:73` and `:118`), an @@ section with no lines on one side, such as `@@ -5,0 +6,2 @@` from `-U0`, names the line before. That leaves `previousOldEnd` one line short, so the old and new gaps differ and the unchanged gap rows are never added. Full source could have joined the import group across the gap.
 - **Flagging from a stale view:** `followUpHunk` (`src/server/progress/followUps.ts`) sets the hunk's `pr_head` to the head the reader saw. If the PR has moved on since then, that head is older than `pr_reconciled_head`. A flagged hunk missing from the latest diff then stays listed until the next push's comparison clears it. A flagged hunk still present drops out of the next comparison's previous units, so that push can count it as new.
-- **Merging reviews replaces the local draft:** `storeMergedDraft` (`src/server/discussions/draftStore.ts`) copies the PR review's draft over the local review's draft when both have one. Decide which draft should win, or keep both.
+- **Merging reviews replaces the local pending review:** `storeMergedPendingReview` (`src/server/discussions/pendingReviewStore.ts`) copies the PR review's pending review over the local review's when both have one. Decide which should win, or keep both.
 
 ## Done
 
@@ -52,7 +52,7 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 - **C3:** hunk approvals live in `hunk_approvals`, and file completion is derived from them.
 - **C4:** GitHub Viewed is push-only. Saving PR progress sets the file's Viewed checkbox; nothing imports GitHub's marks or syncs them in the background.
 - **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once.
-- **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The review draft uses "last save wins, and publishing locks the draft".
+- **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The pending review uses "last save wins, and publishing locks the draft".
 - **Q1:** CI runs the unit, e2e and full Playwright suites on every PR.
 - **Q2:** terminology follows the ARCHITECTURE.md domain table; an audit of remaining names is in progress.
 - **PR cache:** each GitHub response (discovery, status, conversation) writes only its own rows. Biff's own writes stamp `biff_changed_at_ms`, and an import that started earlier skips them, so no PR-wide version, `activityVersions` or `archiving` guard is left. Review requests and archives are compared by GitHub's timestamps, and approvers come from saved reviews.

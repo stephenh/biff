@@ -1,5 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { readReviewDraft, acknowledgeReview } from "../../../src/server/discussions/reviewDrafts";
+import {
+  readPendingReview,
+  clearPublishedPendingReview,
+} from "../../../src/server/discussions/pendingReviews";
 import {
   updateDiscussion,
   readDiscussion,
@@ -11,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
-import type { DiscussionComment, ReviewDraft } from "../../../src/shared/types";
+import type { DiscussionComment, PendingReview } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
@@ -90,12 +93,12 @@ describe("reviewThreads", () => {
 
   test("saved review text survives a storage restart without browser state", async () => {
     // Given a durable review comment and summary
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
 
     // When the daemon's storage is reopened
     await storage.close();
     storage = new Storage(`${directory}/biff.sqlite`);
-    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const saved = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the independent comment remains recoverable from the relational store
     expect(saved).toMatchObject({
@@ -106,13 +109,13 @@ describe("reviewThreads", () => {
 
   test("a draft follows its logical hunk without replacing original anchor evidence", async () => {
     // Given a saved comment on the first head
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     // And the edit moved on a new head
     remote.activity.head = second;
 
     // When PR synchronization follows the hunk
     await threadSync.refresh("example/project", "12");
-    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const saved = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the current attachment moved without changing the thread identity
     expect(saved.comments).toMatchObject([
@@ -145,14 +148,14 @@ describe("reviewThreads", () => {
 
   test("a changed edit remains in the review as needing re-anchoring", async () => {
     // Given a saved comment
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     // And its hunk's content changed
     remote.activity.head = second;
     setPatch(second, patch(40).replace("new second", "different second"));
 
     // When synchronizing the new comparison
     await threadSync.refresh("example/project", "12");
-    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const saved = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then no text is dropped or attached to the changed edit
     expect(saved.comments).toMatchObject([
@@ -162,21 +165,21 @@ describe("reviewThreads", () => {
 
   test("a save that arrives late cannot replace newer text", async () => {
     // Given a draft saved at time 1
-    await threadSync.saveDraft("example/project", "12", { ...draft(), version: 1 });
+    await threadSync.savePendingReview("example/project", "12", { ...draft(), version: 1 });
     // And a newer edit saved at time 3
-    await threadSync.saveDraft("example/project", "12", {
+    await threadSync.savePendingReview("example/project", "12", {
       ...draft(),
       body: "Newer summary.",
       version: 3,
     });
 
     // When an older save made at time 2 arrives last
-    await threadSync.saveDraft("example/project", "12", {
+    await threadSync.savePendingReview("example/project", "12", {
       ...draft(),
       body: "Older summary.",
       version: 2,
     });
-    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the newer summary remains
     expect(current.body).toEqual("Newer summary.");
@@ -184,15 +187,15 @@ describe("reviewThreads", () => {
 
   test("the newest save wins when two tabs edit one draft", async () => {
     // Given one tab saved a summary at time 1
-    await threadSync.saveDraft("example/project", "12", { ...draft(), version: 1 });
+    await threadSync.savePendingReview("example/project", "12", { ...draft(), version: 1 });
 
     // When another tab that read the same draft saves its own summary at time 2
-    await threadSync.saveDraft("example/project", "12", {
+    await threadSync.savePendingReview("example/project", "12", {
       ...draft(),
       body: "Other tab's summary.",
       version: 2,
     });
-    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the later save is the draft
     expect(current.body).toEqual("Other tab's summary.");
@@ -200,12 +203,12 @@ describe("reviewThreads", () => {
 
   test("manual re-anchoring appends evidence instead of erasing the first location", async () => {
     // Given a comment whose original edit was replaced
-    const saved = await threadSync.saveDraft("example/project", "12", draft());
+    const saved = await threadSync.savePendingReview("example/project", "12", draft());
     remote.activity.head = second;
     setPatch(second, patch(40).replace("new first", "different first"));
 
     // When the reviewer explicitly chooses its new line
-    await threadSync.saveDraft("example/project", "12", {
+    await threadSync.savePendingReview("example/project", "12", {
       ...saved,
       commitId: second,
       comments: [
@@ -224,9 +227,9 @@ describe("reviewThreads", () => {
 
   test("publication acknowledgement keeps text another tab changed meanwhile", async () => {
     // Given an immutable review submission
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
     // And another tab saved a newer edit before GitHub acknowledged it
-    await threadSync.saveDraft("example/project", "12", {
+    await threadSync.savePendingReview("example/project", "12", {
       ...sent,
       body: "Newer summary.",
       comments: [{ ...sent.comments[0], body: "Newer comment." }],
@@ -234,8 +237,8 @@ describe("reviewThreads", () => {
     });
 
     // When the older submission succeeds
-    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent);
-    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent);
+    const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the newer text remains in the draft, as the same comment
     expect(current).toMatchObject({
@@ -246,7 +249,7 @@ describe("reviewThreads", () => {
 
   test("publication translates an old draft into current GitHub coordinates", async () => {
     // Given a draft whose unchanged hunk has moved since composing
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
     remote.activity.head = second;
     const current = await github.pullRequestDiff("example/project", "12", "all");
 
@@ -261,7 +264,7 @@ describe("reviewThreads", () => {
 
   test("a changed head during synchronization cannot install an obsolete attachment", async () => {
     // Given a saved first-head comment and a held second-head diff request
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     remote.activity.head = second;
@@ -274,7 +277,7 @@ describe("reviewThreads", () => {
     remote.activity.head = first;
     held.resolve();
     await pending;
-    const saved = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const saved = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the obsolete second-head attachment was not installed
     expect(saved.comments).toMatchObject([{ id, line: 11, commitId: first }]);
@@ -282,7 +285,7 @@ describe("reviewThreads", () => {
 
   test("automatic hunk following never replaces original anchor evidence", async () => {
     // Given an original anchor saved on the first head
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     const original = storage.db.query("SELECT * FROM thread_anchors").all();
     // And the edit moves on another head
     remote.activity.head = second;
@@ -296,7 +299,7 @@ describe("reviewThreads", () => {
 
   test("review retry recovers remote success even after its hunk changes", async () => {
     // Given a saved draft and a response lost after GitHub accepts the review
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
     const api = createApi(services);
     const requestId = "22222222-2222-4222-8222-222222222222";
     loseWriteResponse = true;
@@ -314,7 +317,7 @@ describe("reviewThreads", () => {
 
   test("inline-comment retry recovers success before requiring its old anchor", async () => {
     // Given a durable line comment and a lost publication response
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
     const api = createApi(services);
     const requestId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
@@ -343,8 +346,8 @@ describe("reviewThreads", () => {
 
   test("an imported publication receipt preserves newer unsent text as its own draft", async () => {
     // Given an older submission and a newer saved edit on the same thread
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
-    await threadSync.saveDraft("example/project", "12", {
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", {
       ...sent,
       comments: [{ ...sent.comments[0], body: "Newer, still unsent." }],
     });
@@ -353,7 +356,7 @@ describe("reviewThreads", () => {
 
     // When importing the receipt
     await importInline(storage, threadSync, [published]);
-    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then only the newer text remains an unsent comment
     expect(current.comments).toMatchObject([{ body: "Newer, still unsent." }]);
@@ -381,7 +384,7 @@ describe("reviewThreads", () => {
 
   test("discussion message identities and publication receipts survive restart", async () => {
     // Given a review with a published Biff thread
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads[0].messages[0].published = {
         pr: scope,
@@ -412,7 +415,7 @@ describe("reviewThreads", () => {
     });
 
     // When both comments are durably saved
-    await threadSync.saveDraft("example/project", "12", source);
+    await threadSync.savePendingReview("example/project", "12", source);
 
     // Then both anchors reference one logical hunk, not duplicate per-comment hunk records
     expect(
@@ -433,7 +436,7 @@ describe("reviewThreads", () => {
     });
 
     // When storing their hunk-relative anchors
-    await threadSync.saveDraft("example/project", "12", source);
+    await threadSync.savePendingReview("example/project", "12", source);
 
     // Then each thread retains its own offset rather than sharing an absolute coordinate
     expect(storage.db.query("SELECT line_offset FROM thread_anchors ORDER BY id").all()).toEqual([
@@ -444,14 +447,14 @@ describe("reviewThreads", () => {
 
   test("replaying an acknowledged review cannot consume another identical summary", async () => {
     // Given an acknowledged review and another deliberately typed identical summary
-    const sent = await threadSync.saveDraft("example/project", "12", draft());
-    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
-    const empty = await readReviewDraft(storage, reviewIdFor(storage, scope));
-    await threadSync.saveDraft("example/project", "12", { ...empty, body: sent.body });
+    const sent = await threadSync.savePendingReview("example/project", "12", draft());
+    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent, 42);
+    const empty = await readPendingReview(storage, reviewIdFor(storage, scope));
+    await threadSync.savePendingReview("example/project", "12", { ...empty, body: sent.body });
 
     // When recovering the original review receipt again
-    await acknowledgeReview(storage, reviewIdFor(storage, scope), sent, 42);
-    const current = await readReviewDraft(storage, reviewIdFor(storage, scope));
+    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent, 42);
+    const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the later summary remains unsent
     expect(current.body).toEqual(sent.body);
@@ -459,7 +462,7 @@ describe("reviewThreads", () => {
 
   test("separate publications originating from one draft retain independent GitHub attachments", async () => {
     // Given two GitHub roots which originated from successive immutable submissions of one draft
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
     const original = { ...comment(), body: `Keep this comment.\n\n<!-- biff:${id}:${id} -->` };
     const later = {
       ...comment(),
@@ -570,10 +573,10 @@ describe("reviewThreads", () => {
     delete remote.comparisons[`${base}...${first}`];
 
     // When saving its comment
-    await threadSync.saveDraft("example/project", "12", draft());
+    await threadSync.savePendingReview("example/project", "12", draft());
 
     // Then its text remains recoverable from the backend
-    expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
+    expect((await readPendingReview(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
       { id, body: "Keep this comment.", needsReanchoring: true },
     ]);
   });
@@ -594,7 +597,7 @@ describe("reviewThreads", () => {
       .catch(() => undefined);
 
     // Then the backend still exposes the pending comment for recovery
-    expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
+    expect((await readPendingReview(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
       { id, body: "Keep this comment.", needsReanchoring: true },
     ]);
   });
@@ -606,13 +609,13 @@ describe("reviewThreads", () => {
     patchStarted = started.resolve;
 
     // When draft admission starts refreshing its anchor
-    const saving = threadSync.saveDraft("example/project", "12", draft());
+    const saving = threadSync.savePendingReview("example/project", "12", draft());
     await started.promise;
     try {
       // Then an independent backend read already contains the comment
-      expect((await readReviewDraft(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
-        { id, body: "Keep this comment." },
-      ]);
+      expect(
+        (await readPendingReview(storage, reviewIdFor(storage, scope))).comments,
+      ).toMatchObject([{ id, body: "Keep this comment." }]);
     } finally {
       held.resolve();
       await saving;
@@ -658,7 +661,7 @@ describe("reviewThreads", () => {
 });
 
 /** Keep coordinates explicit so original and current attachment evidence can be compared. */
-function draft(): ReviewDraft {
+function draft(): PendingReview {
   return {
     version: 0,
     commitId: first,
@@ -705,7 +708,11 @@ async function importInline(storage: Storage, threadSync: ThreadSync, inline: Di
 }
 
 /** Submit a retryable review through the HTTP boundary, never against real GitHub. */
-function submitReview(api: ReturnType<typeof createApi>, draft: ReviewDraft, submissionId: string) {
+function submitReview(
+  api: ReturnType<typeof createApi>,
+  draft: PendingReview,
+  submissionId: string,
+) {
   return apiClient(api, "http://127.0.0.1").pr.submitReview.mutate({
     pr: { repo: "example/project", number: 12 },
     ...draft,

@@ -1,5 +1,5 @@
 import type { Storage } from "../database/storage";
-import type { ReviewDraft, ReviewId } from "../../shared/types";
+import type { PendingReview, ReviewId } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
@@ -8,20 +8,20 @@ import { queryAttachmentHead } from "./anchorStore";
 import {
   insertPublicationReceipt,
   updateSentSummaryCleared,
-  queryDraftState,
-  upsertDraftState,
-  type DraftState,
-} from "./draftStore";
+  queryPendingReview,
+  upsertPendingReview,
+  type PendingReviewRow,
+} from "./pendingReviewStore";
 
 /** Review comments remain canonical threads; summary state belongs to the review, not its head. */
-export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<ReviewDraft> {
+export function readPendingReview(storage: Storage, reviewId: ReviewId): Promise<PendingReview> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const comparison = queryAttachmentHead(storage.db, reviewId);
       return {
-        ...draftOf(
+        ...pendingReviewOf(
           new DiscussionThreads(storage.db).get(reviewId),
-          queryDraftState(storage.db, reviewId),
+          queryPendingReview(storage.db, reviewId),
         ),
         ...(comparison ? { currentHead: comparison.head, currentBase: comparison.base } : {}),
       };
@@ -30,32 +30,34 @@ export function readReviewDraft(storage: Storage, reviewId: ReviewId): Promise<R
 }
 
 /**
- * Save the whole draft unless a newer save already arrived; the newest save wins, even across tabs.
+ * Save the whole pending review unless a newer save already arrived, so the newest save wins, even
+ * across tabs.
  *
  * `version` is the browser's edit time, so a save that arrives late cannot replace newer text. The
  * server keeps its own locations for existing comments, except when the reader re-anchors one.
  * Published or removed comments stay that way. `addOnly` admits new comments without touching the
  * summary, other comments, or the version, so publishing never loses a comment.
  */
-export async function saveReviewDraft(
+export async function savePendingReview(
   storage: Storage,
   reviewId: ReviewId,
-  draft: ReviewDraft,
+  pendingReview: PendingReview,
   incoming: ReviewThread[],
   addOnly = false,
-): Promise<ReviewDraft> {
+): Promise<PendingReview> {
   let changed = false;
   const result = await storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      const current = queryDraftState(db, reviewId) ?? {
+      const current = queryPendingReview(db, reviewId) ?? {
         version: 0,
         body: "",
-        commitId: draft.commitId,
+        commitId: pendingReview.commitId,
       };
       const before = new DiscussionThreads(db).get(reviewId);
       const threads = structuredClone(before);
-      if (!addOnly && (draft.version ?? 0) < current.version) return draftOf(threads, current);
+      if (!addOnly && (pendingReview.version ?? 0) < current.version)
+        return pendingReviewOf(threads, current);
       for (const thread of incoming) {
         const owner = queryThreadReviewId(db, thread.id);
         if (owner && owner !== reviewId) throw new Error("This comment belongs to another review.");
@@ -63,7 +65,7 @@ export async function saveReviewDraft(
         if (existing) {
           if (addOnly || existing.discarded || existing.messages[0]?.published) continue;
           existing.messages[0].body = thread.messages[0].body;
-          if (draft.comments.find((comment) => comment.id === thread.id)?.reanchor) {
+          if (pendingReview.comments.find((comment) => comment.id === thread.id)?.reanchor) {
             existing.anchor = thread.anchor;
             existing.hunk = thread.hunk;
             existing.attachment = thread.attachment;
@@ -81,12 +83,16 @@ export async function saveReviewDraft(
         }
       const next = addOnly
         ? current
-        : { version: draft.version ?? 0, body: draft.body, commitId: draft.commitId };
+        : {
+            version: pendingReview.version ?? 0,
+            body: pendingReview.body,
+            commitId: pendingReview.commitId,
+          };
       saveThreadChanges(db, reviewId, before, threads);
-      upsertDraftState(db, reviewId, next);
+      upsertPendingReview(db, reviewId, next);
       updateDiscussionVersion(db, reviewId);
       changed = true;
-      return draftOf(threads, next);
+      return pendingReviewOf(threads, next);
     })(),
   );
   if (changed) notifyDiscussion(storage);
@@ -96,14 +102,14 @@ export async function saveReviewDraft(
 /**
  * Clear what a published review sent, and keep anything whose text changed since.
  *
- * The browser locks the draft while it publishes, so normally nothing changed. A comment edited in
- * another tab meanwhile stays in the draft with its newer text. A publication receipt keeps a
- * recovered response from clearing a summary typed after the first acknowledgement.
+ * The browser locks the pending review while it publishes, so normally nothing changed. A comment
+ * edited in another tab meanwhile stays in the pending review with its newer text. A publication
+ * receipt keeps a recovered response from clearing a summary typed after the first acknowledgement.
  */
-export async function acknowledgeReview(
+export async function clearPublishedPendingReview(
   storage: Storage,
   reviewId: ReviewId,
-  sent: ReviewDraft,
+  sent: PendingReview,
   publicationId?: number,
 ): Promise<void> {
   let changed = false;
@@ -129,8 +135,8 @@ export async function acknowledgeReview(
   if (changed) notifyDiscussion(storage);
 }
 
-/** Missing attachments remain actionable draft notes rather than disappearing. */
-function draftOf(threads: ReviewThread[], state?: DraftState): ReviewDraft {
+/** Comments whose attachment is missing stay in the pending review, so the reader can re-anchor them. */
+function pendingReviewOf(threads: ReviewThread[], state?: PendingReviewRow): PendingReview {
   return {
     version: state?.version ?? 0,
     body: state?.body ?? "",

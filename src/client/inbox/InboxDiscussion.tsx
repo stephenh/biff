@@ -6,7 +6,7 @@ import { useResource, resourceLabel } from "../resources/api";
 import { OverviewDialog } from "../pullRequests/OverviewDialog";
 import { PullRequestOverview } from "../pullRequests/PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
-import { useReviewDraft } from "../discussions/reviewDraft";
+import { usePendingReview } from "../discussions/pendingReview";
 import { useConversation } from "../discussions/useConversation";
 import { useLocalDiscussion } from "../discussions/LocalDiscussion";
 import { FileComments } from "../discussions/FileComments";
@@ -88,7 +88,7 @@ function InboxOverview(props: {
   onMarkReviewed(head: string): void;
   onClose(): void;
 }) {
-  const draftState = useReviewDraft(
+  const pendingReview = usePendingReview(
     props.pr,
     props.pullRequest.head.sha,
     props.pullRequest.base.sha,
@@ -98,7 +98,7 @@ function InboxOverview(props: {
       pr={props.pr}
       pullRequest={props.pullRequest}
       status={props.status}
-      draftState={draftState}
+      pendingReview={pendingReview}
       onMarkReviewed={props.onMarkReviewed}
       onClose={props.onClose}
     />

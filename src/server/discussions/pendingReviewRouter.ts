@@ -1,9 +1,9 @@
 import { type } from "arktype";
-import type { DiscussionComment, ReviewDraft, ReviewSubmission } from "../../shared/types";
+import type { DiscussionComment, PendingReview, ReviewSubmission } from "../../shared/types";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
 import { recordNewChangesViewer } from "../inbox/newChanges";
-import { acknowledgeReview, readReviewDraft } from "./reviewDrafts";
+import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
 import { CommitSha, DraftCommentInput, SubmissionId } from "../trpc/schemas";
@@ -31,11 +31,11 @@ const ReviewContent = {
 } as const;
 
 /** Procedures for the reader's pending GitHub review on one PR. */
-export const prDraftRouter = {
-  /** The durable review draft, with its comments moved to the PR's current head where they still match. */
-  reviewDraft: procedure
+export const pendingReviewRouter = {
+  /** The durable pending review, with its comments moved to the PR's current head where they still match. */
+  pendingReview: procedure
     .input(type({ pr: PullRequestRef }))
-    .query(async (options): Promise<ReviewDraft> => {
+    .query(async (options): Promise<PendingReview> => {
       const storage = options.ctx.services.storage;
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
@@ -44,11 +44,15 @@ export const prDraftRouter = {
           options.input.pr.repo,
           String(options.input.pr.number),
         );
-      return readReviewDraft(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
+      return readPendingReview(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
     }),
 
-  /** Save the whole draft. `version` is the browser's edit time; a save older than the stored one is ignored. */
-  saveReviewDraft: procedure
+  /**
+   * Save the whole pending review.
+   *
+   * `version` is the browser's edit time, and the server ignores a save older than the stored one.
+   */
+  savePendingReview: procedure
     .input(
       type({
         pr: PullRequestRef,
@@ -56,23 +60,24 @@ export const prDraftRouter = {
         version: "number.integer >= 0",
       }),
     )
-    .mutation((options): Promise<ReviewDraft> => {
+    .mutation((options): Promise<PendingReview> => {
       const input = options.input;
-      const draft: ReviewDraft = {
+      const pendingReview: PendingReview = {
         commitId: input.commitId,
         body: input.body,
         comments: input.comments,
         version: input.version,
       };
-      return options.ctx.services.threadSync.saveDraft(
+      return options.ctx.services.threadSync.savePendingReview(
         input.pr.repo,
         String(input.pr.number),
-        draft,
+        pendingReview,
       );
     }),
 
   /**
-   * Submit a GitHub review, then remove what was sent from the draft and record what the reader reviewed.
+   * Submit a GitHub review, then remove what was sent from the pending review and record what the
+   * reader reviewed.
    *
    * Line comments are saved and moved to the PR's head first, so a failed submission never loses them.
    * A retried `submissionId` recovers an earlier success instead of submitting twice.
@@ -106,7 +111,7 @@ export const prDraftRouter = {
 
       // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
       const seenChanges = services.inbox.newChangesVersion(alias, submission.commitId);
-      let sent: ReviewDraft = submission;
+      let sent: PendingReview = submission;
       const receipt = input.submissionId
         ? await services.publication.submittedReview(repo, number, input.submissionId, submission)
         : undefined;
@@ -123,7 +128,7 @@ export const prDraftRouter = {
 
       // Admit line comments first and follow them to the current head, so a rejected review keeps them.
       if (!receipt && submission.comments.length) {
-        await services.threadSync.saveDraft(repo, number, submission, true);
+        await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");
         if (
           current.pr.head.sha !== submission.commitId ||
@@ -142,9 +147,10 @@ export const prDraftRouter = {
         receipt ??
         (await services.publication.submitReview(repo, number, submission, input.submissionId));
 
-      // Remove the sent text from the draft and record the review for the inbox and "since review" diffs.
+      // Remove the sent text from the pending review, and record the review for the inbox and for
+      // "since review" diffs.
       // GitHub calls came in between, so each step looks the review up again rather than reusing `reviewed`.
-      await acknowledgeReview(
+      await clearPublishedPendingReview(
         storage,
         await findOrCreateReviewId(options.ctx, input.pr),
         sent,

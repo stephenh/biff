@@ -44,6 +44,7 @@ export const schemaMigrations: Migration[] = [
   { version: 48, apply: knownMessageText },
   { version: 49, apply: stateUndo },
   { version: 50, apply: threadKinds },
+  { version: 51, apply: pendingReviews },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -629,4 +630,15 @@ function threadKinds(db: Database): void {
       row.id,
     );
   }
+}
+
+/**
+ * Name the unsent GitHub review's tables after GitHub's own term, a pending review.
+ *
+ * `review_draft_state` becomes `pending_reviews` and `review_draft_receipts` becomes
+ * `pending_review_receipts`. No other table references them, so renaming keeps every row.
+ */
+function pendingReviews(db: Database): void {
+  db.exec(`ALTER TABLE review_draft_state RENAME TO pending_reviews;
+    ALTER TABLE review_draft_receipts RENAME TO pending_review_receipts;`);
 }
