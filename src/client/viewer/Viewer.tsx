@@ -34,11 +34,15 @@ import {
   closestDiffLine,
   lineLocation,
   lineText,
+  type CodeLocation,
+} from "../navigation/navigation";
+import {
+  focusedHunk,
+  initialReviewStop,
   nextHunk,
   unreviewedCandidates,
-  type CodeLocation,
   type HunkPosition,
-} from "../navigation/navigation";
+} from "../navigation/viewerNavigation";
 import type { FileViewedState, ReviewLine } from "../../shared/types";
 import {
   syncLineComments,
@@ -82,11 +86,7 @@ import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
 import { findDiffLine, revealDiffLine } from "./diffViewport";
-import {
-  initialReviewStop,
-  readReviewPosition,
-  saveReviewPosition,
-} from "../navigation/reviewPosition";
+import { readReviewPosition, saveReviewPosition } from "../navigation/reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
 import { useSinceReview } from "../pullRequests/useSinceReview";
@@ -2030,33 +2030,6 @@ export function Viewer(props: ViewerProps) {
     scrolling.current?.cancel();
     focusRequest.current = location;
     pendingScroll.current = false;
-  }
-}
-
-/** Source coordinates survive hydration; unchanged context must not mark a nearby hunk seen. */
-function focusedHunk(
-  file: FileDiffMetadata,
-  hunks: RenderedHunk[],
-  location: ReviewLine,
-): RenderedHunk | undefined {
-  let hunkIndex = 0;
-  for (const section of file.hunks) {
-    let oldLine = section.deletionStart;
-    let newLine = section.additionStart;
-    for (const content of section.hunkContent) {
-      if (content.type === "context") {
-        oldLine += content.lines;
-        newLine += content.lines;
-        continue;
-      }
-      const start = location.side === "LEFT" ? oldLine : newLine;
-      const count = location.side === "LEFT" ? content.deletions : content.additions;
-      if (location.line >= start && location.line < start + count)
-        return hunks.find((hunk) => hunk.path === file.name && hunk.hunkIndex === hunkIndex);
-      hunkIndex++;
-      oldLine += content.deletions;
-      newLine += content.additions;
-    }
   }
 }
 

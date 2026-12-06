@@ -1,60 +1,15 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import { hydratePartialDiff, type FileDiffMetadata } from "@pierre/diffs";
+import { describe, expect, test } from "bun:test";
+import { hydratePartialDiff } from "@pierre/diffs";
 import {
   hunkStarts,
   closestDiffLine,
   lineLocation,
   lineText,
-  nextHunk,
-  unreviewedCandidates,
 } from "../../../src/client/navigation/navigation";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 
 describe("navigation", () => {
-  let files: FileDiffMetadata[];
-  beforeAll(async () => {
-    files = parseInput(
-      await Bun.file(new URL("../../fixtures/graphql-service-9658.diff", import.meta.url)).text(),
-    );
-  });
-
-  test("stops at the start of a review", () => {
-    // Given the first hunk of the first file
-    const position = { fileIndex: 0, hunkIndex: 0 };
-
-    // When navigating backward
-    const next = nextHunk(files, position, -1);
-
-    // Then the position stays at the start
-    expect(next).toEqual(position);
-  });
-
-  test("stops at the end of a review", () => {
-    // Given the last hunk of the last file
-    const position = { fileIndex: 1, hunkIndex: hunkStarts(files[1]).length - 1 };
-
-    // When navigating forward
-    const next = nextHunk(files, position, 1);
-
-    // Then the position stays at the end
-    expect(next).toEqual(position);
-  });
-
-  test("skips mode-only files when looking for a hunk", () => {
-    // Given a mode-only change between two files with text hunks
-    const modeOnly = parseInput(
-      "diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n",
-    );
-    const review = [files[0], ...modeOnly, files[1]];
-
-    // When advancing from the first file's last hunk
-    const next = nextHunk(review, { fileIndex: 0, hunkIndex: hunkStarts(files[0]).length - 1 }, 1);
-
-    // Then the next file with a text hunk is selected
-    expect(next).toEqual({ fileIndex: 2, hunkIndex: 0 });
-  });
-
   test("separates edits inside one Git hunk and focuses their new code", async () => {
     // Given the demo's three separate edits within a single @@ hunk
     const demo = parseInput(
@@ -349,54 +304,4 @@ describe("navigation", () => {
       "RIGHT 11",
     ]);
   });
-
-  test("next unreviewed from a file without hunks goes to a later file", () => {
-    // Given unreviewed hunks in files 2 and 10
-    const hunks = [renderedHunk(2, 0), renderedHunk(10, 0)];
-    // When moving forward from file 8, which has no hunks
-    const candidates = unreviewedCandidates(hunks, { fileIndex: 8, hunkIndex: 0 }, 1);
-    // Then file 10 is tried first, not the start of the review
-    expect(candidates).toEqual([renderedHunk(10, 0), renderedHunk(2, 0)]);
-  });
-
-  test("previous unreviewed from a file without hunks goes to an earlier file", () => {
-    // Given unreviewed hunks in files 2 and 10
-    const hunks = [renderedHunk(2, 0), renderedHunk(10, 0)];
-    // When moving backward from file 8, which has no hunks
-    const candidates = unreviewedCandidates(hunks, { fileIndex: 8, hunkIndex: 0 }, -1);
-    // Then file 2 is tried first
-    expect(candidates).toEqual([renderedHunk(2, 0), renderedHunk(10, 0)]);
-  });
-
-  test("completing a hunk tries the rest of its file before later files", () => {
-    // Given three hunks in file 0 and one in file 1
-    const hunks = [renderedHunk(0, 0), renderedHunk(0, 1), renderedHunk(0, 2), renderedHunk(1, 0)];
-    // When the middle hunk of file 0 is completed
-    const candidates = unreviewedCandidates(hunks, { fileIndex: 0, hunkIndex: 1 }, 1, true);
-    // Then the later hunk, the earlier hunk, and then file 1 are tried
-    expect(candidates).toEqual([renderedHunk(0, 2), renderedHunk(0, 0), renderedHunk(1, 0)]);
-  });
-
-  test("next unreviewed on the last hunk wraps to the start of the review", () => {
-    // Given unreviewed hunks in files 0 and 1, and the cursor on file 2's only hunk
-    const hunks = [renderedHunk(0, 0), renderedHunk(1, 0), renderedHunk(2, 0)];
-    // When moving forward
-    const candidates = unreviewedCandidates(hunks, { fileIndex: 2, hunkIndex: 0 }, 1);
-    // Then the search continues from file 0
-    expect(candidates).toEqual([renderedHunk(0, 0), renderedHunk(1, 0)]);
-  });
-
-  test("previous unreviewed on the first hunk wraps to the end of the review", () => {
-    // Given unreviewed hunks in files 1 and 2, and the cursor on file 0's only hunk
-    const hunks = [renderedHunk(0, 0), renderedHunk(1, 0), renderedHunk(2, 0)];
-    // When moving backward
-    const candidates = unreviewedCandidates(hunks, { fileIndex: 0, hunkIndex: 0 }, -1);
-    // Then the search continues from the last file
-    expect(candidates).toEqual([renderedHunk(2, 0), renderedHunk(1, 0)]);
-  });
 });
-
-/** A hunk's position in review order; navigation order reads nothing else. */
-function renderedHunk(fileIndex: number, hunkIndex: number) {
-  return { fileIndex, hunkIndex };
-}
