@@ -5,6 +5,7 @@ import {
   closestDiffLine,
   lineLocation,
   lineText,
+  rowOf,
 } from "../../../src/client/navigation/navigation";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -304,4 +305,56 @@ describe("navigation", () => {
       "RIGHT 11",
     ]);
   });
+
+  test("every row maps back to itself from its source line", () => {
+    // Given the hydrated two-hunk file from lineLocation's JSDoc example
+    const full = hydratedExample();
+    // When each row's new-side line is mapped back to a row
+    const rows = Array.from({ length: full.unifiedLineCount }, (_, index) =>
+      rowOf(full, lineLocation(full, index)!),
+    );
+    // Then every row is found again
+    expect(rows).toEqual(Array.from({ length: full.unifiedLineCount }, (_, index) => index));
+  });
+
+  test("every row maps back to itself from its old-side line", () => {
+    // Given the hydrated two-hunk file from lineLocation's JSDoc example
+    const full = hydratedExample();
+    // When each row's old-side line, or its new line for additions, is mapped back to a row
+    const rows = Array.from({ length: full.unifiedLineCount }, (_, index) =>
+      rowOf(full, lineLocation(full, index, "LEFT")!),
+    );
+    // Then every row is found again
+    expect(rows).toEqual(Array.from({ length: full.unifiedLineCount }, (_, index) => index));
+  });
+
+  test("a line past the end of the file has no row", () => {
+    // Given the hydrated two-hunk file, whose new side has 11 lines
+    const full = hydratedExample();
+    // When line 99 is mapped to a row
+    const row = rowOf(full, { path: "a.ts", line: 99, side: "RIGHT" });
+    // Then no row shows it
+    expect(row).toBeUndefined();
+  });
+
+  test("a line outside a partial patch's sections has no row", () => {
+    // Given the two-hunk patch before full source arrives
+    const partial = parseInput(examplePatch)[0];
+    // When new line 7, an omitted unchanged line, is mapped to a row
+    const row = rowOf(partial, { path: "a.ts", line: 7, side: "RIGHT" });
+    // Then no row shows it
+    expect(row).toBeUndefined();
+  });
 });
+
+/** The two-hunk patch from `lineLocation`'s JSDoc example. */
+const examplePatch =
+  "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -3,2 +3,3 @@\n-old\n+new\n+new2\n last\n@@ -8 +9 @@\n-x\n+y\n";
+
+/** `examplePatch` hydrated with its full old and new source. */
+function hydratedExample() {
+  return hydratePartialDiff("clone", parseInput(examplePatch)[0], {
+    oldFile: { name: "a.ts", contents: "1\n2\nold\nlast\n5\n6\n7\nx\n9\n10\n" },
+    newFile: { name: "a.ts", contents: "1\n2\nnew\nnew2\nlast\n5\n6\n7\ny\n9\n10\n" },
+  });
+}

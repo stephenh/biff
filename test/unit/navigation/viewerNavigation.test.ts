@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { hunkStarts } from "../../../src/client/navigation/navigation";
 import {
+  anchorContext,
+  cursorHunk,
   followUpStep,
   goToHunk,
   initialNavigation,
@@ -13,15 +15,15 @@ import {
   nextUnreviewed,
   openFile,
   openFollowUp,
-  resumeAtFileStart,
-  revealLine,
+  requestLine,
+  resolve,
   selectRow,
   unreviewedCandidates,
   updateReveal,
   type ReviewStructure,
   type ViewerNavigation,
 } from "../../../src/client/navigation/viewerNavigation";
-import { importGroups } from "../../../src/client/folds/importFolds";
+import { importGroupId, importGroups } from "../../../src/client/folds/importFolds";
 import type { FollowUpTarget } from "../../../src/client/progress/FollowUpList";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
@@ -164,36 +166,40 @@ describe("viewerNavigation", () => {
     expect(stop).toEqual(undefined);
   });
 
-  test("opening a file starts at its first hunk and hides revealed lines", () => {
-    // Given a reader on a.txt's second line with deletions shown and a follow-up selected
+  test("opening a file starts at its first hunk and hides revealed lines", async () => {
+    // Given a reader in a.txt with deletions shown and a follow-up selected
+    const review = await structureOf(parseInput(twoFiles));
     const nav: ViewerNavigation = {
-      ...initialNavigation(0),
-      lineIndex: 10,
-      hunkIndex: 1,
-      reveal: { deletions: true, deletionPeek: false, unmodified: true, unmodifiedPeek: false },
+      ...updateReveal(initialNavigation(review.files, 0), { deletions: true }),
       followUp: "thread-1",
       seq: 3,
     };
     // When b.txt opens
-    const next = openFile(nav, 1);
-    // Then b.txt starts at its first hunk with nothing revealed and the navigation counted
-    expect(next).toEqual({ ...initialNavigation(1), seq: 4 });
+    const next = openFile(nav, review, 1);
+    // Then b.txt starts at its first addition with nothing revealed and the navigation counted
+    expect(next).toEqual({
+      ...initialNavigation(review.files, 1),
+      scroll: { mode: "fileStart", id: 1 },
+      seq: 4,
+    });
   });
 
-  test("a hunk in the same file keeps revealed lines", () => {
+  test("a hunk in the same file keeps revealed lines", async () => {
     // Given a reader in a.txt with deletions shown
-    const nav = updateReveal(initialNavigation(0), { deletions: true });
+    const review = await structureOf(parseInput(twoFiles));
+    const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When the reader moves to a.txt's second hunk
-    const next = goToHunk(nav, { fileIndex: 0, hunkIndex: 1 });
+    const next = goToHunk(nav, review, { fileIndex: 0, hunkIndex: 1 });
     // Then the deletions stay shown
     expect(next.reveal.deletions).toBe(true);
   });
 
-  test("a hunk in another file hides revealed lines", () => {
+  test("a hunk in another file hides revealed lines", async () => {
     // Given a reader in a.txt with deletions shown
-    const nav = updateReveal(initialNavigation(0), { deletions: true });
+    const review = await structureOf(parseInput(twoFiles));
+    const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When the reader moves to b.txt's hunk
-    const next = goToHunk(nav, { fileIndex: 1, hunkIndex: 0 });
+    const next = goToHunk(nav, review, { fileIndex: 1, hunkIndex: 0 });
     // Then the deletions are hidden again
     expect(next.reveal.deletions).toBe(false);
   });
@@ -201,17 +207,23 @@ describe("viewerNavigation", () => {
   test("outside a review, the next hunk after a file's last hunk is in the next file", async () => {
     // Given a reader on a.txt's last hunk outside a review
     const review = await structureOf(parseInput(twoFiles));
-    const nav = { ...initialNavigation(0), hunkIndex: 1 };
+    const nav = goToHunk(initialNavigation(review.files, 0), review, {
+      fileIndex: 0,
+      hunkIndex: 1,
+    });
     // When the reader moves to the next hunk
     const next = moveHunk(nav, review, 1);
-    // Then b.txt's first hunk is selected
-    expect(next).toMatchObject({ fileIndex: 1, hunkIndex: 0 });
+    // Then b.txt's addition is the cursor
+    expect(next).toMatchObject({ fileIndex: 1, cursor: { path: "b.txt", line: 1, side: "RIGHT" } });
   });
 
   test("moving back stays put when only a folded import is above", async () => {
-    // Given a reader on the hunk after a folded import
+    // Given a reader on the code hunk after a folded import
     const review = await structureOf(parseInput(importAndCode));
-    const nav = { ...initialNavigation(0), hunkIndex: 1, lineIndex: 5 };
+    const nav = goToHunk(initialNavigation(review.files, 0), review, {
+      fileIndex: 0,
+      hunkIndex: 1,
+    });
     // When the reader moves to the previous hunk
     const next = moveHunk(nav, review, -1);
     // Then the cursor stays where it was
@@ -223,40 +235,44 @@ describe("viewerNavigation", () => {
     const diff = parseInput(twoFiles);
     const hunks = await identifyHunks(diff);
     const review = await structureOf(diff, {
+      hunks,
       progressReady: true,
       reviewed: (entry) => entry === hunks[1],
     });
     // When the reader moves to the next hunk from a.txt's first hunk
-    const next = moveHunk(initialNavigation(0), { ...review, hunks }, 1);
-    // Then b.txt's hunk is selected
-    expect(next).toMatchObject({ fileIndex: 1, hunkIndex: 0 });
+    const next = moveHunk(initialNavigation(diff, 0), review, 1);
+    // Then b.txt's hunk is the cursor
+    expect(next).toMatchObject({ fileIndex: 1, cursor: { path: "b.txt", line: 1 } });
   });
 
   test("completing a file's last hunk returns to its earlier unreviewed hunk", async () => {
     // Given a reader on a.txt's second hunk, with every hunk unreviewed
     const review = await structureOf(parseInput(twoFiles), { progressReady: true });
-    const nav = { ...initialNavigation(0), hunkIndex: 1 };
+    const nav = goToHunk(initialNavigation(review.files, 0), review, {
+      fileIndex: 0,
+      hunkIndex: 1,
+    });
     // When the reader completes it
     const next = nextUnreviewed(nav, review, 1, [review.hunks[1]]);
-    // Then a.txt's first hunk is selected before b.txt
-    expect(next).toMatchObject({ fileIndex: 0, hunkIndex: 0 });
+    // Then a.txt's first addition is the cursor, before b.txt
+    expect(next).toMatchObject({ fileIndex: 0, cursor: { path: "a.txt", line: 1, side: "RIGHT" } });
   });
 
   test("a context row below a hunk belongs to that hunk", async () => {
     // Given a reader in a.txt, whose hunks start at rows 0 and 9
     const review = await structureOf(parseInput(twoFiles));
     // When the reader selects context row 5
-    const next = selectRow(initialNavigation(0), review, 5);
-    // Then the cursor is on row 5 in the first hunk
-    expect(next).toMatchObject({ hunkIndex: 0, lineIndex: 5 });
+    const next = selectRow(initialNavigation(review.files, 0), review, 5, "none");
+    // Then the cursor is in the first hunk
+    expect(cursorHunk(next, review)).toBe(0);
   });
 
-  test("selecting the cursor's own row keeps the same navigation", async () => {
-    // Given a reader on row 5
+  test("selecting the cursor's own row again keeps the same navigation", async () => {
+    // Given a reader who clicked row 5
     const review = await structureOf(parseInput(twoFiles));
-    const nav = selectRow(initialNavigation(0), review, 5);
-    // When the reader selects row 5 again
-    const next = selectRow(nav, review, 5);
+    const nav = selectRow(initialNavigation(review.files, 0), review, 5, "none");
+    // When the reader clicks row 5 again
+    const next = selectRow(nav, review, 5, "none");
     // Then nothing changes, so React skips the render
     expect(next).toBe(nav);
   });
@@ -290,50 +306,107 @@ describe("viewerNavigation", () => {
     expect(next).toBe(undefined);
   });
 
-  test("a file opening in a review resumes at its first unreviewed hunk", async () => {
+  test("a file's first scroll in a review resumes at its first unreviewed hunk", async () => {
     // Given a review whose first a.txt hunk is reviewed
     const diff = parseInput(twoFiles);
     const hunks = await identifyHunks(diff);
     const review = await structureOf(diff, {
+      hunks,
       progressReady: true,
       reviewed: (entry) => entry === hunks[0],
     });
-    // When a.txt opens at its first hunk
-    const next = resumeAtFileStart(initialNavigation(0), { ...review, hunks });
-    // Then the cursor moves to the second hunk's first addition
-    expect(next).toMatchObject({ hunkIndex: 1, lineIndex: 10 });
+    // When a.txt opens and its rows render for the first time
+    const resolution = resolve(initialNavigation(diff, 0), review, true);
+    // Then the cursor moves to the second hunk's addition
+    expect(resolution.nav.cursor).toEqual({ path: "a.txt", line: 9, side: "RIGHT" });
+  });
+
+  test("a requested line that the rendered diff shows becomes the cursor", async () => {
+    // Given a request for a.txt's context line 5
+    const review = await structureOf(parseInput(twoFiles));
+    const line = { path: "a.txt", line: 5, side: "RIGHT" as const };
+    const nav = requestLine(initialNavigation(review.files, 0), line, false);
+    // When the rendered diff resolves it
+    const resolution = resolve(nav, review, true);
+    // Then the line is the cursor and nothing is requested
+    expect(resolution.nav).toMatchObject({ cursor: line, request: undefined });
+  });
+
+  test("a requested line past the end of the file reports that the diff lacks it", async () => {
+    // Given a request for a.txt's line 99, which doesn't exist
+    const review = await structureOf(parseInput(twoFiles));
+    const line = { path: "a.txt", line: 99, side: "RIGHT" as const };
+    const nav = requestLine(initialNavigation(review.files, 0), line, false);
+    // When the rendered diff resolves it
+    const resolution = resolve(nav, review, true);
+    // Then the viewer explains why it can't select the line
+    expect(resolution.error).toBe("That line is outside the context included in this diff.");
+  });
+
+  test("a requested unmodified line waits while full source loads", async () => {
+    // Given a request for an unmodified line in a partial patch that can load full source
+    const review = await structureOf(parseInput(twoFiles), { canLoadSource: true });
+    const line = { path: "a.txt", line: 20, side: "RIGHT" as const };
+    const nav = requestLine(initialNavigation(review.files, 0), line, true);
+    // When the partial diff tries to resolve it
+    const resolution = resolve(nav, review, true);
+    // Then the viewer waits for the hydrated diff
+    expect(resolution.wait).toBe(true);
+  });
+
+  test("a requested line in a folded import group expands the group first", async () => {
+    // Given a request for the replacement import on new line 1
+    const review = await structureOf(parseInput(importAndCode));
+    const line = { path: "a.ts", line: 1, side: "RIGHT" as const };
+    const nav = requestLine(initialNavigation(review.files, 0), line, false);
+    // When the rendered diff resolves it
+    const resolution = resolve(nav, review, true);
+    // Then the import group that hides it expands
+    expect(resolution.expandImport).toBe(importGroupId(review.openImportGroups()[0]));
   });
 
   test("a cursor in a folded import moves to the next hunk with code", async () => {
     // Given the cursor on a hunk hidden in a folded import
     const review = await structureOf(parseInput(importAndCode));
     // When the cursor leaves the fold
-    const next = leaveFoldedImport(initialNavigation(0), review);
-    // Then it is on the code hunk's first addition
-    expect(next).toMatchObject({ hunkIndex: 1, lineIndex: 5 });
+    const next = leaveFoldedImport(initialNavigation(review.files, 0), review);
+    // Then it is on the code hunk's addition
+    expect(next?.cursor).toEqual({ path: "a.ts", line: 4, side: "RIGHT" });
   });
 
-  test("a cursor in a folded import has no hunk to move to in an import-only file", async () => {
+  test("a cursor in a folded import is hidden when the file only edits imports", async () => {
     // Given a file whose only hunk replaces an import
     const review = await structureOf(parseInput(importOnly));
-    // When the cursor leaves the fold
-    const next = leaveFoldedImport(initialNavigation(0), review);
-    // Then no hunk has code to move to
-    expect(next).toBe(undefined);
+    // When the rendered diff resolves the cursor
+    const resolution = resolve(initialNavigation(review.files, 0), review, true);
+    // Then no line is left to show
+    expect(resolution.hidden).toBe(true);
   });
 
-  test("a requested deleted line opens the nearby deletions", () => {
+  test("anchoring context asks for the cursor's own line", async () => {
+    // Given a reader on a.txt's first addition
+    const review = await structureOf(parseInput(twoFiles));
+    const nav = initialNavigation(review.files, 0);
+    // When unmodified lines expand around it
+    const next = anchorContext(nav, review);
+    // Then the cursor's line is requested, so it stays put once full source loads
+    expect(next.request).toEqual(nav.cursor);
+  });
+
+  test("a requested deleted line opens the nearby deletions", async () => {
     // Given a reader with deletions hidden
-    const nav = initialNavigation(0);
+    const review = await structureOf(parseInput(twoFiles));
+    const nav = initialNavigation(review.files, 0);
     // When a search requests an old-side line
-    const next = revealLine(nav, { path: "a.txt", line: 9, side: "LEFT" }, false);
+    const next = requestLine(nav, { path: "a.txt", line: 9, side: "LEFT" }, false);
     // Then the nearby deletions are shown
     expect(next.reveal).toEqual({ ...nav.reveal, deletions: true });
   });
 
-  test("showing lines that are already shown keeps the same navigation", () => {
+  test("showing lines that are already shown keeps the same navigation", async () => {
     // Given a reader with deletions shown
-    const nav = updateReveal(initialNavigation(0), { deletions: true });
+    const review = await structureOf(parseInput(twoFiles));
+    const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When deletions are shown again
     const next = updateReveal(nav, { deletions: true });
     // Then nothing changes, so React skips the render
@@ -345,7 +418,7 @@ describe("viewerNavigation", () => {
     const review = await structureOf(parseInput(twoFiles));
     const target = review.hunks[2];
     // When the reader opens it
-    const next = openFollowUp(initialNavigation(0), review, {
+    const next = openFollowUp(initialNavigation(review.files, 0), review, {
       ...target,
       type: "hunk",
       head: "head",
@@ -354,8 +427,7 @@ describe("viewerNavigation", () => {
     // Then the cursor is on that hunk and the follow-up is selected
     expect(next).toMatchObject({
       fileIndex: 1,
-      hunkIndex: 0,
-      lineIndex: target.selected,
+      cursor: { path: "b.txt", line: 1, side: "RIGHT" },
       followUp: `hunk:b.txt:${target.hash}:unique`,
     });
   });
@@ -365,7 +437,7 @@ describe("viewerNavigation", () => {
     const review = await structureOf(parseInput(twoFiles), {
       followUps: [threadTarget("first", 0, 1), threadTarget("second", 1, 1)],
     });
-    const nav = { ...initialNavigation(1), followUp: "second" };
+    const nav = { ...initialNavigation(review.files, 1), followUp: "second" };
     // When the reader asks for the next follow-up
     const next = followUpStep(nav, review, 1);
     // Then the first follow-up is chosen
@@ -378,7 +450,7 @@ describe("viewerNavigation", () => {
       followUps: [threadTarget("first", 0, 1), threadTarget("second", 0, 9)],
     });
     // When the reader asks for the previous follow-up
-    const next = followUpStep(initialNavigation(1), review, -1);
+    const next = followUpStep(initialNavigation(review.files, 1), review, -1);
     // Then the follow-up on line 9 is chosen
     expect(next?.item).toMatchObject({ id: "second" });
   });
@@ -443,6 +515,8 @@ async function structureOf(
 ): Promise<ReviewStructure> {
   return {
     files,
+    rendered: (fileIndex) => files[fileIndex],
+    canLoadSource: false,
     hunks: await identifyHunks(files),
     progressReady: false,
     reviewed: () => false,
