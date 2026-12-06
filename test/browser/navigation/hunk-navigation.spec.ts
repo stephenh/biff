@@ -1,50 +1,20 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { localReviewFixture, fakeApi } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Hunk navigation", () => {
-  let browser: Browser;
-  let page: Page;
+  test.use({ reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173", reducedMotion: "reduce" });
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = {
-      commit_id: "a".repeat(40),
-      change_id: "qwerty",
-      description: "Blank line navigation",
-    };
-    const patch =
-      "diff --git a/first.txt b/first.txt\n--- a/first.txt\n+++ b/first.txt\n@@ -1 +1,7 @@\n+\n+ \t\n+new first\n context\n+\n+ \t\n+new second\n" +
-      "diff --git a/second.txt b/second.txt\n--- a/second.txt\n+++ b/second.txt\n@@ -1 +1,3 @@\n context\n+\n+new third\n";
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-    });
-    await page.goto("/workspaces/fixture");
-    await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
-    await page.locator("[data-biff-focused]").waitFor();
-  });
-
-  test("opening a hunk selects its first non-blank addition", async () => {
+  test("opening a hunk selects its first non-blank addition", async ({ page, biff }) => {
     // Given a review whose first hunk starts with blank additions
+    await openReview(page, biff);
     // When the initial hunk receives focus
     // Then the first code line is selected
     await expect(page.locator("[data-biff-focused]")).toHaveText("new first");
   });
 
-  test("n selects the next hunk's first non-blank line", async () => {
+  test("n selects the next hunk's first non-blank line", async ({ page, biff }) => {
     // Given the first hunk is selected
+    await openReview(page, biff);
     // When the reader advances to the next hunk
     await page.keyboard.press("n");
 
@@ -52,8 +22,9 @@ test.describe("Hunk navigation", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("new second");
   });
 
-  test("p selects the preceding hunk's first non-blank line", async () => {
+  test("p selects the preceding hunk's first non-blank line", async ({ page, biff }) => {
     // Given the reader has advanced to the second hunk
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await expect(page.locator("[data-biff-focused]")).toHaveText("new second");
 
@@ -64,8 +35,9 @@ test.describe("Hunk navigation", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("new first");
   });
 
-  test("hunk navigation across files skips leading blank lines", async () => {
+  test("hunk navigation across files skips leading blank lines", async ({ page, biff }) => {
     // Given the reader has reached the last hunk of the first file
+    await openReview(page, biff);
     await page.keyboard.press("n");
     await expect(page.locator("[data-biff-focused]")).toHaveText("new second");
 
@@ -76,3 +48,23 @@ test.describe("Hunk navigation", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("new third");
   });
 });
+
+/**
+ * Open the `fixture` working copy. Each hunk in its change starts with blank additions.
+ *
+ * `first.txt` has two hunks, each led by an empty line and a whitespace-only line, and
+ * `second.txt` has one hunk led by an empty line.
+ */
+async function openReview(page: Page, biff: Biff): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Blank line navigation",
+    files: {
+      "first.txt": { before: "context\n", after: "\n \t\nnew first\ncontext\n\n \t\nnew second\n" },
+      "second.txt": { before: "context\n", after: "context\n\nnew third\n" },
+    },
+  });
+  await page.goto("/workspaces/fixture");
+  await expect(page.getByLabel("File reviewed", { exact: true })).toBeEnabled();
+  await page.locator("[data-biff-focused]").waitFor();
+}
