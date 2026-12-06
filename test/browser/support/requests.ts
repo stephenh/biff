@@ -1,4 +1,4 @@
-import type { Page, Request, Route } from "@playwright/test";
+import type { APIResponse, Page, Request, Route } from "@playwright/test";
 import type { inferRouterInputs } from "@trpc/server";
 import type { AppRouter } from "../../../src/server/trpc/router";
 
@@ -53,6 +53,53 @@ export async function holdRequests<Path extends ProcedurePath>(
     async fail(message) {
       holding = false;
       for (const route of held.splice(0)) await fulfillError(route, path, message);
+    },
+  };
+}
+
+/** One procedure's answers. The server has already given them, and the test holds them back. */
+export interface HeldResponses {
+  /** Resolves once the server has answered the first held request. */
+  answered: Promise<void>;
+  /** Pass the server's answers to the browser. */
+  release(): Promise<void>;
+  /** Answer the browser with an error instead, as if the connection dropped after the server saved. */
+  lose(message: string): Promise<void>;
+}
+
+/**
+ * Send the browser's requests to one procedure to the server, but hold its answers until released.
+ *
+ * Use it for "the server saved, but the browser hasn't heard yet". I.e. GitHub accepts a
+ * publication while the reader navigates elsewhere, or a response is lost on the way back. `when`
+ * picks which requests to hold. After `release` or `lose`, later answers pass straight through.
+ */
+export async function holdResponses<Path extends ProcedurePath>(
+  page: Page,
+  path: Path,
+  when: (input: ProcedureInput<Path>) => boolean = () => true,
+): Promise<HeldResponses> {
+  const held: { route: Route; response: APIResponse }[] = [];
+  const answered = Promise.withResolvers<void>();
+  let holding = true;
+  await page.route(procedureUrl(path), async (route) => {
+    if (!holding || !when(inputOf(route.request()) as ProcedureInput<Path>))
+      return route.fallback();
+    const response = await route.fetch();
+    // A test can release before the server answers; that answer then goes straight to the browser.
+    if (!holding) return route.fulfill({ response });
+    held.push({ route, response });
+    answered.resolve();
+  });
+  return {
+    answered: answered.promise,
+    async release() {
+      holding = false;
+      for (const entry of held.splice(0)) await entry.route.fulfill({ response: entry.response });
+    },
+    async lose(message) {
+      holding = false;
+      for (const entry of held.splice(0)) await fulfillError(entry.route, path, message);
     },
   };
 }
