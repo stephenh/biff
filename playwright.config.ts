@@ -15,6 +15,9 @@ const serverSpecs = [
   "**/navigation/*.spec.ts",
   "**/search/*.spec.ts",
   "**/viewer/*.spec.ts",
+  "**/folds/deletion-folds.spec.ts",
+  "**/folds/imports.spec.ts",
+  "**/symbols/*.spec.ts",
 ];
 
 export default defineConfig({
