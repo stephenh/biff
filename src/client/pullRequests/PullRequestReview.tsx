@@ -93,7 +93,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     status.setData((current) => current && { ...current, viewerNewChanges: false });
     // The overview reports this write under the key the inbox uses for the same action.
     backgroundWrite({
-      activityKey: activityKeys.reviewChanges(),
+      activityKey: activityKeys.newChanges(),
       label: `Mark changes reviewed · ${repository} #${props.number}`,
       send: async () => {
         await trpc.inbox.acknowledgeChanges.mutate({ pr, head, version });

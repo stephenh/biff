@@ -10,7 +10,7 @@ import { saveCommentReceipt } from "../../../src/server/pullRequests/conversatio
 import { Storage } from "../../../src/server/database/storage";
 import { startReviewReconciliation } from "../../../src/server/reviews/reviewReconciliation";
 import type { Conversation, PullRequest, PullRequestStatus } from "../../../src/shared/types";
-import { reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
+import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
 import {

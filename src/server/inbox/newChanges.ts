@@ -21,13 +21,19 @@ import {
   queryWaitingReview,
 } from "./inboxStore";
 
-export interface ReviewChangesReceipt {
+/** The PR head and new-changes version the reader saw, so a later push isn't marked reviewed. */
+export interface NewChangesVersion {
   head: string;
   version: number;
 }
 
-/** Register the authenticated reader without inheriting another account's review attention. */
-export function registerReviewChanges(db: Database, pr: string, viewer: string): void {
+/**
+ * Record which account's new changes the PR tracks.
+ *
+ * When the account changes, this wipes the old account's since-review labels (`since_review`) and
+ * review comparison bases (`comparison_base_sha`), so the new reader doesn't inherit them.
+ */
+export function recordNewChangesViewer(db: Database, pr: string, viewer: string): void {
   const previous = queryChangesViewer(db, pr);
   if (previous && previous.toLowerCase() !== viewer.toLowerCase()) {
     const review = queryReviewByAlias(db, pr);
@@ -39,7 +45,7 @@ export function registerReviewChanges(db: Database, pr: string, viewer: string):
 }
 
 /** Project the durable boolean and the previous review's context onto all PR surfaces. */
-export function reviewChangesStatus(
+export function newChangesStatus(
   db: Database,
   pr: string,
   viewer: string,
@@ -73,22 +79,24 @@ export function reviewWaitingStatus(
 }
 
 /** Imported completed reviews need one quiet inventory before future changes can be detected. */
-export function needsReviewChangesBaseline(db: Database, pr: string): boolean {
+export function needsNewChangesBaseline(db: Database, pr: string): boolean {
   const review = queryReviewByAlias(db, pr);
   const cursors = review && queryReconciledCursors(db, review.id);
   return Boolean(cursors && cursors.prBase === null && queryFollowsReview(db, pr));
 }
 
 /**
- * Observe each submitted review once; an old receipt must never clear a newer push.
+ * Measure new changes from the reader's latest completed review, once per review.
  *
- * Head identity protects older commits; the admission version also protects base changes at the same head.
+ * When that review covered the current head, this clears the PR's new changes. A version the reader saw
+ * (`seen`) must never clear a newer push: its head protects against older commits, and its version
+ * also protects against a base change at the same head.
  */
-export function observeReviewChanges(
+export function followLatestReview(
   db: Database,
   pr: string,
   viewer: string,
-  receipt?: ReviewChangesReceipt,
+  seen?: NewChangesVersion,
   submittedReview?: number,
 ): void {
   const review = queryReviewByAlias(db, pr);
@@ -111,29 +119,27 @@ export function observeReviewChanges(
   if (previous !== undefined && previous >= latest.github_id) return;
 
   const comparison = review && queryReconciledCursors(db, review.id);
-  const head = receipt?.head ?? latest.commit_sha;
+  const head = seen?.head ?? latest.commit_sha;
   const covered = Boolean(
-    head &&
-    head === comparison?.prHead &&
-    (!receipt || receipt.version === current.changes_version),
+    head && head === comparison?.prHead && (!seen || seen.version === current.changes_version),
   );
 
   updateChangesReceipt(db, pr, latest.id, covered);
 }
 
 /** Acknowledge only the displayed version; retries are harmless until another change is discovered. */
-export function acknowledgeReviewChanges(
+export function acknowledgeNewChanges(
   storage: Storage,
   pr: string,
   viewer: string,
-  receipt: ReviewChangesReceipt,
+  seen: NewChangesVersion,
 ): Promise<void> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      const status = reviewChangesStatus(storage.db, pr, viewer);
+      const status = newChangesStatus(storage.db, pr, viewer);
       const review = queryReviewByAlias(storage.db, pr);
       const comparison = review && queryReconciledCursors(storage.db, review.id);
-      if (status.newChangesVersion !== receipt.version || comparison?.prHead !== receipt.head) {
+      if (status.newChangesVersion !== seen.version || comparison?.prHead !== seen.head) {
         throw new Error("The PR changed. Refresh it before marking its changes reviewed.");
       }
       updateNewChangesCleared(storage.db, pr);

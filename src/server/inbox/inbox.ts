@@ -43,14 +43,14 @@ import {
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
-  registerReviewChanges,
-  observeReviewChanges,
-  reviewChangesStatus,
+  recordNewChangesViewer,
+  followLatestReview,
+  newChangesStatus,
   reviewWaitingStatus,
-  needsReviewChangesBaseline,
-  acknowledgeReviewChanges,
-  type ReviewChangesReceipt,
-} from "./reviewChanges";
+  needsNewChangesBaseline,
+  acknowledgeNewChanges,
+  type NewChangesVersion,
+} from "./newChanges";
 import { prAlias, parsePrAlias } from "../../shared/reviewAlias";
 import {
   deleteAutoArchived,
@@ -260,24 +260,24 @@ export class Inbox {
    * is not guessed; the caller refreshes the PR for it. The receipt omits inline comment IDs, so
    * the next inbox refresh reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
    */
-  recordReview(id: string, review: DiscussionComment, receipt?: ReviewChangesReceipt): void {
+  recordReview(id: string, review: DiscussionComment, seen?: NewChangesVersion): void {
     if (!queryPullRequestRow(this.db, id)) return;
     this.db.transaction(() => {
       saveReviewReceipt(this.db, id, review);
-      registerReviewChanges(this.db, id, this.viewer);
-      observeReviewChanges(this.db, id, this.viewer, receipt, review.id);
+      recordNewChangesViewer(this.db, id, this.viewer);
+      followLatestReview(this.db, id, this.viewer, seen, review.id);
       updateConversationStale(this.db, id);
     })();
   }
 
   /** Pin review acknowledgment before publication starts, using the already authenticated inbox reader. */
-  reviewChangesReceipt(id: string, head: string): ReviewChangesReceipt {
-    return { head, version: reviewChangesStatus(this.db, id, this.viewer).newChangesVersion ?? 0 };
+  newChangesVersion(id: string, head: string): NewChangesVersion {
+    return { head, version: newChangesStatus(this.db, id, this.viewer).newChangesVersion ?? 0 };
   }
 
   /** Explicit acknowledgment changes only Biff's attention, never GitHub requests or message receipts. */
-  acknowledgeChanges(id: string, receipt: ReviewChangesReceipt): Promise<void> {
-    return acknowledgeReviewChanges(this.storage, id, this.viewer, receipt);
+  acknowledgeChanges(id: string, seen: NewChangesVersion): Promise<void> {
+    return acknowledgeNewChanges(this.storage, id, this.viewer, seen);
   }
 
   /** Finish refresh work before the owner closes the shared database. */
@@ -427,7 +427,7 @@ export class Inbox {
     }
 
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
-    if (needsReviewChangesBaseline(this.db, id) && queryTrackedPr(this.db, id)?.state === "OPEN")
+    if (needsNewChangesBaseline(this.db, id) && queryTrackedPr(this.db, id)?.state === "OPEN")
       await this.threadSync.refresh(repo, number);
   }
 
@@ -451,7 +451,7 @@ export class Inbox {
     this.db.transaction(() => {
       const complete = importConversation(this.db, id, conversation, startedAt);
       updateConversationImport(this.db, id, complete ? read.pr.updatedAt : null, this.viewer);
-      observeReviewChanges(this.db, id, this.viewer);
+      followLatestReview(this.db, id, this.viewer);
     })();
     // Importing the conversation may have published local messages that open discussions show.
     notifyDiscussion(this.storage);
@@ -477,7 +477,7 @@ export class Inbox {
       Object.assign(
         status,
         viewerReviewStatus(status, this.viewer),
-        reviewChangesStatus(this.db, id, this.viewer),
+        newChangesStatus(this.db, id, this.viewer),
       );
     const summary: PullRequestSummary = {
       number: row.number,
@@ -609,8 +609,8 @@ export class Inbox {
       queryTrackedPr(this.db, id)?.state === "OPEN"
     )
       updateUnarchived(this.db, id);
-    registerReviewChanges(this.db, id, this.viewer);
-    observeReviewChanges(this.db, id, this.viewer);
+    recordNewChangesViewer(this.db, id, this.viewer);
+    followLatestReview(this.db, id, this.viewer);
   }
 
   /** The personal choices the browser sees. */

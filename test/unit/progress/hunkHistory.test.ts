@@ -11,7 +11,7 @@ import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { backfillHunkHistory, seeHunk } from "../../../src/server/progress/hunkHistory";
 import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
-import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
+import { recordNewChangesViewer } from "../../../src/server/inbox/newChanges";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -36,7 +36,7 @@ describe("hunkHistory", () => {
       isDraft: false,
       updatedAt: "2026-11-04",
     });
-    registerReviewChanges(storage.db, scope, "me");
+    recordNewChangesViewer(storage.db, scope, "me");
     await reconcile(head, "first");
   });
   afterEach(async () => {

@@ -10,10 +10,7 @@ import {
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
-import {
-  acknowledgeReviewChanges,
-  reviewChangesStatus,
-} from "../../../src/server/inbox/reviewChanges";
+import { acknowledgeNewChanges, newChangesStatus } from "../../../src/server/inbox/newChanges";
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
 import type {
   DiscussionComment,
@@ -33,7 +30,7 @@ import { followUpHunk } from "../../../src/server/progress/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 
-describe("reviewChanges", () => {
+describe("newChanges", () => {
   let storage: Storage;
   let inbox: Inbox;
   let github: FakeGitHub;
@@ -231,7 +228,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then the attention retains my prior review's context
-    expect(reviewChangesStatus(storage.db, id, "me")).toMatchObject({
+    expect(newChangesStatus(storage.db, id, "me")).toMatchObject({
       viewerNewChanges: true,
       previousReviewState: "CHANGES_REQUESTED",
     });
@@ -269,7 +266,7 @@ describe("reviewChanges", () => {
     await publish("COMMENTED");
 
     // Then the pending new-code work is complete
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
   });
 
   test("explicit acknowledgment clears only its displayed version", async () => {
@@ -277,13 +274,13 @@ describe("reviewChanges", () => {
     await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
-    const version = reviewChangesStatus(storage.db, id, "me").newChangesVersion!;
+    const version = newChangesStatus(storage.db, id, "me").newChangesVersion!;
 
     // When I explicitly mark those changes reviewed
-    await acknowledgeReviewChanges(storage, id, "me", { head: nextHead, version });
+    await acknowledgeNewChanges(storage, id, "me", { head: nextHead, version });
 
     // Then the boolean is cleared without publishing a GitHub review
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
   });
 
   test("another push defeats an older explicit acknowledgment", async () => {
@@ -291,7 +288,7 @@ describe("reviewChanges", () => {
     await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
-    const version = reviewChangesStatus(storage.db, id, "me").newChangesVersion!;
+    const version = newChangesStatus(storage.db, id, "me").newChangesVersion!;
     // And a newer comparison with additional code, even at the same head after a base update
     current = {
       ...comparison(nextHead, "changed again"),
@@ -300,7 +297,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // When an old acknowledgment arrives
-    const attempt = acknowledgeReviewChanges(storage, id, "me", { head: nextHead, version });
+    const attempt = acknowledgeNewChanges(storage, id, "me", { head: nextHead, version });
 
     // Then it cannot clear unseen changes
     await expect(attempt).rejects.toThrow("The PR changed");
@@ -317,7 +314,7 @@ describe("reviewChanges", () => {
     await publish("COMMENTED", firstHead, 0);
 
     // Then the newer work is still pending
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("replaying the same review receipt never acknowledges a later push", async () => {
@@ -330,7 +327,7 @@ describe("reviewChanges", () => {
     inbox.recordReview(id, reviews[0]);
 
     // Then attention survives the replay
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("checking all hunks does not implicitly acknowledge the PR", async () => {
@@ -364,7 +361,7 @@ describe("reviewChanges", () => {
     await hunkApprovals(storage, reviewIdFor(storage, id));
 
     // Then completion still needs an explicit acknowledgment or submitted review
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("new changes on a completed PR do not become Todo", async () => {
@@ -379,7 +376,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then completed work does not acquire new review attention
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges ?? false).toEqual(false);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges ?? false).toEqual(false);
   });
 
   test("repeated unchanged refreshes do not undo a later snooze", async () => {
@@ -416,7 +413,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then posting an ordinary inline comment has not acknowledged the PR
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("an explicit inline-only review can clear attention", async () => {
@@ -439,7 +436,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
 
     // Then the empty summary does not prevent acknowledgment
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(false);
   });
 
   test("incomplete comparisons preserve the previous inventory and snooze", async () => {
@@ -464,14 +461,14 @@ describe("reviewChanges", () => {
     await publish();
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
-    await acknowledgeReviewChanges(storage, id, "me", { head: nextHead, version: 1 });
+    await acknowledgeNewChanges(storage, id, "me", { head: nextHead, version: 1 });
 
     // When the old hunk returns in a later comparison
     current = comparison("d".repeat(40), "after");
     await inbox.refresh("requested");
 
     // Then reusing its historical identity still creates attention
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("a held API review submission cannot acknowledge a newer base comparison", async () => {
@@ -508,7 +505,7 @@ describe("reviewChanges", () => {
     await submitted;
 
     // Then the API's admission version protects the newer code from the older receipt
-    expect(reviewChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
+    expect(newChangesStatus(storage.db, id, "me").viewerNewChanges).toEqual(true);
   });
 
   test("a Comment review enters Waiting with the review's submission time", async () => {
@@ -760,7 +757,7 @@ describe("reviewChanges", () => {
     current = comparison(nextHead, "changed");
     await inbox.refresh("requested");
     // When I mark the new changes reviewed without another review
-    await inbox.acknowledgeChanges(id, inbox.reviewChangesReceipt(id, nextHead));
+    await inbox.acknowledgeChanges(id, inbox.newChangesVersion(id, nextHead));
     // Then the PR waits on the author again
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });

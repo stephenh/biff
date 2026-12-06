@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import { updateStatus, storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
-import { reviewChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
+import { newChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
 import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 
@@ -93,7 +93,7 @@ describe("inboxPersistence", () => {
     await reopen();
 
     // Then both attention and its context are immediately available
-    expect(reviewChangesStatus(storage.db, id, "ME")).toEqual({
+    expect(newChangesStatus(storage.db, id, "ME")).toEqual({
       viewerNewChanges: true,
       newChangesVersion: 1,
       previousReviewState: "CHANGES_REQUESTED",
@@ -114,7 +114,7 @@ describe("inboxPersistence", () => {
     updateReviewableChanges(storage.db, id);
 
     // When a different authenticated reader projects the cached status
-    const status = reviewChangesStatus(storage.db, id, "other");
+    const status = newChangesStatus(storage.db, id, "other");
 
     // Then my pending work is not attributed to that reader
     expect(status).toEqual({});

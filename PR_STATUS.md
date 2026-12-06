@@ -285,5 +285,5 @@ hunk/thread genuinely disappears.
 - [Dashboard actions and author hierarchy](src/client/inbox/PullRequests.tsx)
 - [Shared thread receipts](src/client/discussions/useCommentReads.ts)
 - [Follow-up persistence](src/server/progress/followUps.ts)
-- [New-change attention and acknowledgment](src/server/inbox/reviewChanges.ts)
+- [New-change attention and acknowledgment](src/server/inbox/newChanges.ts)
 - [Classified PR comparison](src/server/progress/recordPrHunks.ts)
