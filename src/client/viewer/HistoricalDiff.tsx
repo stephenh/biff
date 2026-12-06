@@ -89,12 +89,6 @@ export function HistoricalDiff(props: {
       {Boolean(history.data?.missing) && (
         <p className="historical-summary">Some older hunk text is unavailable.</p>
       )}
-      {!history.loading && !history.error && !groups.length && !history.data?.missing && (
-        <p className="historical-summary">
-          No historical hunks: previously seen hunks are still current, or no older hunks were kept
-          for this file.
-        </p>
-      )}
       <div
         className="historical-reading"
         role="complementary"
