@@ -3,7 +3,7 @@ import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/types";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
 import type { Storage } from "../database/storage";
-import type { LocalReview } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -57,7 +57,7 @@ export class AgentSessions {
    *
    * A new session has acknowledged nothing, so the agent receives comments the reader left before it started.
    */
-  async start(snapshot: LocalReview, agentSession: string): Promise<ReviewSession> {
+  async start(snapshot: LocalSnapshot, agentSession: string): Promise<ReviewSession> {
     return this.storage.serialize(`agent_workspace:${snapshot.workspace.id}`, async () => {
       const db = this.storage.db;
       deleteSessionsBefore(db, new Date(Date.now() - sessionExpiryMs).toISOString());
@@ -184,7 +184,7 @@ export class AgentSessions {
    */
   async refresh(
     id: string,
-    load: (previous: LocalReview) => Promise<LocalReview>,
+    load: (previous: LocalSnapshot) => Promise<LocalSnapshot>,
   ): Promise<ReviewSession> {
     const previous = await this.get(id);
     if (previous.finished) throw new Error("Review is finished. Start a new review.");
@@ -212,7 +212,7 @@ export class AgentSessions {
    * A snapshot of a bookmark names its review. A single commit has none, so its session keeps a
    * review of its own, which `current` names after the first capture.
    */
-  private async sessionReview(snapshot: LocalReview, current?: ReviewId): Promise<ReviewId> {
+  private async sessionReview(snapshot: LocalSnapshot, current?: ReviewId): Promise<ReviewId> {
     // Linking a PR keeps the bookmark review's ID, so the snapshot's ID stays valid.
     if (snapshot.identity) return snapshot.identity.id as ReviewId;
     return commitReview(this.storage, snapshot.workspace.id, snapshot.selected.commit_id, current);
@@ -238,7 +238,7 @@ function sessionAlias(row: SessionRow): string {
 }
 
 /** Conversations outlive PRs; a new bookmark, or a new review of a reused bookmark, needs a new session. */
-function sameReview(previous: LocalReview, current: LocalReview): boolean {
+function sameReview(previous: LocalSnapshot, current: LocalSnapshot): boolean {
   if (previous.identity || current.identity) return previous.identity?.id === current.identity?.id;
   // Explicit revisions and older snapshots may not have a durable review identity.
   return (

@@ -38,7 +38,7 @@ describe("githubViewed", () => {
     services.threadSync.refresh = async () => {};
     hunks = await identifyHunks(parseInput(patch));
     // Opening the PR records its hunks, which says what the file's completion is.
-    await createCaller(services).pr.review({ pr });
+    await createCaller(services).pr.openDiff({ pr });
     await settleReviewReconciliations(storage);
   });
   afterEach(async () => {

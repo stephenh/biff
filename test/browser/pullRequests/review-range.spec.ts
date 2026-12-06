@@ -161,7 +161,7 @@ test.describe("Review range selector", () => {
     // Given a working copy whose `feature` bookmark has been reviewed in Biff
     const files = { "a.ts": { before: "old\n", after: "new\n" } };
     const copy = await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
-    await biff.api.workspaces.review.query({ id: "fixture" });
+    await biff.api.workspaces.openDiff.query({ id: "fixture" });
     // And a PR whose head is that bookmark's tip. Reading the PR links its review to the bookmark's.
     await biff.fakes.pullRequests.create.mutate({
       alias: "example/repo/1",
@@ -169,7 +169,7 @@ test.describe("Review range selector", () => {
       head: copy.selected.commit_id,
       files,
     });
-    await biff.api.pr.review.query({ pr: { repo: "example/repo", number: 1 } });
+    await biff.api.pr.openDiff.query({ pr: { repo: "example/repo", number: 1 } });
     await page.goto("/pr/example/repo/1");
 
     // When opening the review options

@@ -663,7 +663,7 @@ async function createPullRequest(
 /** How many hunk approvals the server saved for the `project` working copy's review. */
 async function approvalCount(biff: Biff): Promise<number> {
   // The page loaded this review already; loading it again finds the same one.
-  const review = await biff.api.workspaces.review.query({ id: "project" });
+  const review = await biff.api.workspaces.openDiff.query({ id: "project" });
   const approvals = await biff.api.review.approvals.query({
     review: { workspace: "project", id: review.identity!.id },
   });

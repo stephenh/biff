@@ -48,18 +48,18 @@ export const prRouter = router({
   /**
    * The PR and its patch, for all changes or one `commit`, and the start of shared reconciliation.
    *
-   * Loading also records the PR's commits and head, which links a local review whose bookmark tip is that head.
+   * Opening also records the PR's commits and head, which links a local review whose bookmark tip is that head.
    * For all changes, thread sync and hunk classification run in the background reconciliation,
    * and the answer says so with `reconciliation: true`.
    */
-  review: procedure
+  openDiff: procedure
     .input(type({ pr: PullRequestRef, "commit?": "string <= 200" }))
     .query(async (options): Promise<PullRequestDiff> => {
       const services = options.ctx.services;
       const repo = options.input.pr.repo;
       const number = String(options.input.pr.number);
       const alias = prAlias(repo, number);
-      const review = await services.github.pullRequestDiff(
+      const diff = await services.github.pullRequestDiff(
         repo,
         number,
         options.input.commit || "all",
@@ -67,29 +67,29 @@ export const prRouter = router({
       await recordPullRequest(
         services.storage,
         alias,
-        review.commits.map((commit) => commit.sha),
-        review.pr.state === "closed",
-        review.pr.head.sha,
+        diff.commits.map((commit) => commit.sha),
+        diff.pr.state === "closed",
+        diff.pr.head.sha,
       );
-      if (review.commit !== "all") return review;
+      if (diff.commit !== "all") return diff;
 
-      const files = parsePatchFiles(review.patch, undefined, true).flatMap((entry) =>
+      const files = parsePatchFiles(diff.patch, undefined, true).flatMap((entry) =>
         entry.files.map((file) => file.name),
       );
       startReviewReconciliation(
         services.storage,
         alias,
-        { head: review.pr.head.sha, base: review.pr.base.sha },
+        { head: diff.pr.head.sha, base: diff.pr.base.sha },
         files,
         async (reporter) => {
-          await services.threadSync.refresh(repo, number, review);
+          await services.threadSync.refresh(repo, number, diff);
           // Saved-state reads wait only for threads to move to this comparison, not for
           // classification, which can download sources for seconds.
           reporter.sharedReady();
-          await recordComparison(services, alias, review, reporter);
+          await recordComparison(services, alias, diff, reporter);
         },
       );
-      return { ...review, reconciliation: true };
+      return { ...diff, reconciliation: true };
     }),
 
   /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */

@@ -1,5 +1,5 @@
 import type { Storage } from "../database/storage";
-import type { WorkingCopy, LocalReview } from "../../shared/types";
+import type { WorkingCopy, LocalSnapshot } from "../../shared/types";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkspaceProvider } from "./localWorkspaceProvider";
 import type { WorkspaceProvider } from "./workspaceProvider";
@@ -52,21 +52,21 @@ export class Workspaces {
   }
 
   /** Resolve selectors at the provider; the server owns acceptance of the returned snapshot. */
-  async review(id: string, revision: string): Promise<LocalReview> {
-    return this.accept(id, await this.provider.review(this.workspace(id), revision));
+  async revisionSnapshot(id: string, revision: string): Promise<LocalSnapshot> {
+    return this.accept(id, await this.provider.revisionSnapshot(this.workspace(id), revision));
   }
 
   /** Preserve bookmark and base selection semantics across the provider boundary. */
-  async bookmarkReview(
+  async bookmarkSnapshot(
     id: string,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
-  ): Promise<LocalReview> {
+  ): Promise<LocalSnapshot> {
     return this.accept(
       id,
-      await this.provider.bookmarkReview(
+      await this.provider.bookmarkSnapshot(
         this.workspace(id),
         bookmark,
         changes,
@@ -92,7 +92,7 @@ export class Workspaces {
   }
 
   /** A provider result cannot select another workspace's review namespace. */
-  private accept(workspace: string, snapshot: LocalReview): LocalReview {
+  private accept(workspace: string, snapshot: LocalSnapshot): LocalSnapshot {
     if (snapshot.workspace.id !== workspace)
       throw new Error("Snapshot belongs to another workspace.");
     return acceptSnapshot(this.storage.db, snapshot);

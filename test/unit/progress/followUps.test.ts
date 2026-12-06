@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { identifyHunks, type HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
-import type { LocalReview } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";
@@ -533,7 +533,7 @@ function thread(id: string, hunk: HunkIdentity): ReviewThread {
 }
 
 /** A local bookmark matches the PR through its published tip while local edits are ahead. */
-function snapshot(): LocalReview {
+function snapshot(): LocalSnapshot {
   const revision = {
     commit_id: "shared",
     change_id: "change",

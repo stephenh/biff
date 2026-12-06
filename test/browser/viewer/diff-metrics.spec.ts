@@ -153,7 +153,7 @@ const hunkProgressFiles: Record<string, FileChange> = {
  * Open the `fixture` working copy's review from Vite, with the page's API answered by the real server.
  *
  * `route.continue` rewrites each `/api` request in the browser's network stack, so the server's
- * streamed subscriptions keep streaming. I.e. `/api/trpc/workspaces.review` on Vite's port goes to
+ * streamed subscriptions keep streaming. I.e. `/api/trpc/workspaces.openDiff` on Vite's port goes to
  * the same path on the worker's server.
  */
 async function openThroughVite(

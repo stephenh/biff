@@ -110,7 +110,7 @@ test.describe("Review reconciliation", () => {
       alias: "example/repo/1",
       files: { "first.ts": { before: "old\n", after: "newer\n" } },
     });
-    await biff.api.pr.review.query({ pr: { repo: "example/repo", number: 1 } });
+    await biff.api.pr.openDiff.query({ pr: { repo: "example/repo", number: 1 } });
 
     // When the older displayed comparison's status check answers
     await held.release();

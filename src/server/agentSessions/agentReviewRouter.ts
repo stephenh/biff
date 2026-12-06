@@ -52,8 +52,8 @@ export const agentReviewRouter = router({
       // An omitted target uses the browser's unbookmarked scope so its comments reach this agent.
       const snapshot =
         input.revision === undefined || input.revision === "@"
-          ? await services.workspaces.bookmarkReview(workspace.id, input.bookmark ?? "")
-          : await services.workspaces.review(workspace.id, input.revision);
+          ? await services.workspaces.bookmarkSnapshot(workspace.id, input.bookmark ?? "")
+          : await services.workspaces.revisionSnapshot(workspace.id, input.revision);
       return options.ctx.services.agentSessions.start(
         await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces),
         input.agentSession ?? "",
@@ -115,14 +115,14 @@ export const agentReviewRouter = router({
       // Older agent sessions did not record inference, but their bookmark ranges were
       // always selected automatically at startup. Let those sessions follow edits too.
       const loaded = previous.tip
-        ? await services.workspaces.bookmarkReview(
+        ? await services.workspaces.bookmarkSnapshot(
             previous.workspace.id,
             previous.bookmark,
             previous.changes,
             undefined,
             previous.followWorkingCopy ?? true,
           )
-        : await services.workspaces.review(previous.workspace.id, "@");
+        : await services.workspaces.revisionSnapshot(previous.workspace.id, "@");
       return prepareLocalReview(services.storage, loaded, services.github, services.workspaces);
     });
   }),

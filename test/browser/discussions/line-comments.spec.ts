@@ -933,7 +933,7 @@ const hundredLines: Record<string, FileChange> = {
 };
 
 /** The `fixture` working copy's review, with its current change's head and base. A new thread's anchor names both. */
-interface LocalReview {
+interface LocalSnapshot {
   ref: { workspace: string; id: string };
   head: string;
   base: string;
@@ -943,9 +943,9 @@ interface LocalReview {
 async function createWorkingCopy(
   biff: Biff,
   files: Record<string, FileChange> = demoFiles,
-): Promise<LocalReview> {
+): Promise<LocalSnapshot> {
   const copy = await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
-  const local = await biff.api.workspaces.review.query({ id: "fixture" });
+  const local = await biff.api.workspaces.openDiff.query({ id: "fixture" });
   return {
     ref: { workspace: "fixture", id: local.identity!.id },
     head: copy.selected.commit_id,
@@ -974,7 +974,7 @@ async function openReview(page: Page): Promise<void> {
 /** Start a thread as the reader on `line` of `src/reviews.ts`, and return its ID. */
 async function startThread(
   biff: Biff,
-  review: LocalReview,
+  review: LocalSnapshot,
   body: string,
   line = 3,
 ): Promise<string> {
@@ -1009,7 +1009,7 @@ async function agentReplies(biff: Biff, threadId: string, bodies: string[]): Pro
 }
 
 /** Resolve a thread as the reader, without reading any of its messages. */
-async function resolveThread(biff: Biff, review: LocalReview, threadId: string): Promise<void> {
+async function resolveThread(biff: Biff, review: LocalSnapshot, threadId: string): Promise<void> {
   await biff.api.review.resolveBiffThread.mutate({
     review: review.ref,
     threadId,
@@ -1019,7 +1019,7 @@ async function resolveThread(biff: Biff, review: LocalReview, threadId: string):
 }
 
 /** The read receipts the server saved for the review, such as `local:<message id>`. */
-async function commentReads(biff: Biff, review: LocalReview): Promise<string[]> {
+async function commentReads(biff: Biff, review: LocalSnapshot): Promise<string[]> {
   return (await biff.api.review.discussion.query({ review: review.ref })).commentReads ?? [];
 }
 

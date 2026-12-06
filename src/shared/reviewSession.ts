@@ -1,4 +1,4 @@
-import type { LocalReview } from "./types";
+import type { LocalSnapshot } from "./types";
 import type { ReviewThread } from "./discussions/discussion";
 import type { ReviewId } from "./types";
 
@@ -7,7 +7,7 @@ export interface ReviewSession {
   version: 1;
   id: string;
   agentSession: string;
-  snapshot: LocalReview;
+  snapshot: LocalSnapshot;
   /** The discussion version of the reader's last change to the review, which the agent acknowledges. */
   humanSequence: number;
   /** The `humanSequence` the agent has handled; threads stamped later are new feedback. */

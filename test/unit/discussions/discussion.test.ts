@@ -12,7 +12,7 @@ import { runCommand } from "../../../src/server/daemon/commands";
 import { Storage } from "../../../src/server/database/storage";
 import type { Discussion } from "../../../src/shared/discussions/discussion";
 import type { ReviewSession } from "../../../src/shared/reviewSession";
-import type { DiscussionComment, LocalReview } from "../../../src/shared/types";
+import type { DiscussionComment, LocalSnapshot } from "../../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "../../support/apiClient";
 import type { WorkspaceReviewRef } from "../../../src/server/trpc/refs";
@@ -24,7 +24,7 @@ describe("discussion", () => {
   let storage: Storage;
   let services: Services;
   let api: ReturnType<typeof createApi>;
-  let snapshot: LocalReview;
+  let snapshot: LocalSnapshot;
   let local: WorkspaceReviewRef;
   let github: FakeGitHub;
   let remoteHead: string;
@@ -58,7 +58,7 @@ describe("discussion", () => {
     services = testServices(storage, github);
     const workspace = await services.workspaces.add(directory);
     api = createApi(services);
-    snapshot = await client().workspaces.review.query({ id: workspace.id, bookmark: "feature" });
+    snapshot = await client().workspaces.openDiff.query({ id: workspace.id, bookmark: "feature" });
     local = { workspace: workspace.id, id: snapshot.progressScope! };
     loseResponse = false;
     rejectChanges = false;
@@ -197,7 +197,7 @@ describe("discussion", () => {
     await comment();
 
     // When the matching PR establishes its automatic association
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then GitHub receives no writes
     expect(published()).toEqual([]);
@@ -208,7 +208,7 @@ describe("discussion", () => {
     const localDiscussion = await comment();
 
     // When opening its PR and reading its local discussion
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const discussion = await client().review.discussion.query({ review: pr });
 
     // Then both views address exactly the same thread
@@ -218,7 +218,7 @@ describe("discussion", () => {
   test("explicit publication records a GitHub receipt for the exact message", async () => {
     // Given a Biff thread on a linked PR
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the user explicitly publishes it
     const result = await client().review.publishThread.mutate({
@@ -237,7 +237,7 @@ describe("discussion", () => {
   test("publication preserves the selected line range", async () => {
     // Given a two-line local comment
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When publishing the thread
     await client().review.publishThread.mutate({
@@ -258,7 +258,7 @@ describe("discussion", () => {
   test("new replies to a published thread remain local", async () => {
     // Given a published root comment
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -279,7 +279,7 @@ describe("discussion", () => {
   test("a lost publication response fails the publish", async () => {
     // Given a publication whose GitHub response will be lost
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     loseResponse = true;
 
     // When publishing the comment
@@ -295,7 +295,7 @@ describe("discussion", () => {
   test("retrying an interrupted publication does not duplicate the GitHub comment", async () => {
     // Given a comment accepted by GitHub whose response was lost
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     loseResponse = true;
     await client()
       .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
@@ -314,7 +314,7 @@ describe("discussion", () => {
   test("an unchanged hunk remains publishable after the head changes", async () => {
     // Given a Biff thread and a PR that has moved to another commit
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     moveRemote({ head: "a".repeat(40) });
 
     // When publishing the old thread
@@ -330,7 +330,7 @@ describe("discussion", () => {
   test("a different PR base still receives a comment whose lines are unchanged", async () => {
     // Given identical head content but different old-side source on the PR
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     moveRemote({ old: "Different base contents\n", base: "d".repeat(40) });
 
     // When publishing the local snapshot's comment
@@ -395,7 +395,7 @@ describe("discussion", () => {
       id: snapshot.workspace.id,
       bookmark: "feature",
     });
-    const next = await client().workspaces.review.query({
+    const next = await client().workspaces.openDiff.query({
       id: snapshot.workspace.id,
       bookmark: "feature",
     });
@@ -410,7 +410,7 @@ describe("discussion", () => {
   test("an agent reply does not inherit the root comment's publication status", async () => {
     // Given a published Biff thread with an attached agent
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -437,7 +437,7 @@ describe("discussion", () => {
   test("publishing a new reply reuses the already-published root", async () => {
     // Given a published root and a saved local reply
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -462,7 +462,7 @@ describe("discussion", () => {
   test("two tabs publishing the same thread create only one GitHub comment", async () => {
     // Given one Biff thread visible in both linked views
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const threadId = discussion.threads[0].id;
 
     // When both tabs publish concurrently
@@ -478,7 +478,7 @@ describe("discussion", () => {
   test("a reply saved during publication is not added to the outgoing batch", async () => {
     // Given a linked thread whose GitHub write is in flight
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     publicationStarted = started.resolve;
@@ -506,7 +506,7 @@ describe("discussion", () => {
 
   test("comments saved locally from the PR view appear in its bookmark review", async () => {
     // Given an automatically associated PR and bookmark
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When saving a PR-side comment locally
     await client().review.createThread.mutate({
@@ -528,7 +528,7 @@ describe("discussion", () => {
   test("editing a local comment updates the shared PR discussion", async () => {
     // Given a linked local comment
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const thread = discussion.threads[0];
 
     // When the user edits the local message
@@ -596,7 +596,7 @@ describe("discussion", () => {
     // Given a published Biff comment
     const discussion = await comment();
     const thread = discussion.threads[0];
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
 
     // When the user edits it
@@ -617,7 +617,7 @@ describe("discussion", () => {
   test("deleting a published comment through the PR also removes its local copy", async () => {
     // Given a published local comment
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -640,7 +640,7 @@ describe("discussion", () => {
     // Given a published comment whose author permissions no longer allow editing
     const discussion = await comment();
     const thread = discussion.threads[0];
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
     rejectChanges = true;
 
@@ -666,7 +666,7 @@ describe("discussion", () => {
     // Given a published Biff thread
     const discussion = await comment();
     const thread = discussion.threads[0];
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
 
     // When resolving it from the local discussion
@@ -684,7 +684,7 @@ describe("discussion", () => {
   test("resolving a GitHub thread updates its durable Biff copy", async () => {
     // Given a published Biff thread
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -930,7 +930,10 @@ describe("discussion", () => {
     // Given working-copy edits above a feature bookmark and the browser's explicit WIP view
     await runCommand(["jj", "new"], { cwd: directory });
     await writeFile(`${directory}/file.ts`, "const first = 30;\nconst second = 40;\n");
-    snapshot = await client().workspaces.review.query({ id: snapshot.workspace.id, bookmark: "" });
+    snapshot = await client().workspaces.openDiff.query({
+      id: snapshot.workspace.id,
+      bookmark: "",
+    });
     local = { workspace: snapshot.workspace.id, id: snapshot.progressScope! };
     // And a comment posted before the agent starts its default review
     const discussion = await comment();
@@ -979,7 +982,7 @@ describe("discussion", () => {
 
   test("a retried PR comment is recognized after the PR moves on", async () => {
     // Given a saved comment on the PR's current comparison
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     const input = {
       review: pr,
       path: "file.ts",
@@ -1103,7 +1106,7 @@ describe("discussion", () => {
   test("a failed publication leaves its message local", async () => {
     // Given a Biff thread whose publish GitHub accepted without Biff hearing back
     const discussion = await comment();
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     loseResponse = true;
     await client()
       .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
@@ -1119,7 +1122,7 @@ describe("discussion", () => {
   test("a conversation refresh links a comment whose publish response was lost", async () => {
     // Given a Biff thread whose publish GitHub accepted without Biff hearing back
     const discussion = await comment();
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     loseResponse = true;
     await client()
       .review.publishThread.mutate({ review: local, threadId: discussion.threads[0].id })
@@ -1143,7 +1146,7 @@ describe("discussion", () => {
     // Given a local message whose publish GitHub accepted without Biff hearing back
     const discussion = await comment();
     const thread = discussion.threads[0];
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     loseResponse = true;
     await client()
       .review.publishThread.mutate({ review: local, threadId: thread.id })
@@ -1170,7 +1173,7 @@ describe("discussion", () => {
   test("the PR conversation leaves a published Biff thread to the local discussion", async () => {
     // Given a published Biff thread
     const discussion = await comment();
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -1194,7 +1197,7 @@ describe("discussion", () => {
   test("a GitHub reply to a published Biff thread keeps its author's login", async () => {
     // Given a published Biff thread
     const discussion = await comment();
-    await client().pr.review.query({ pr });
+    await client().pr.openDiff.query({ pr });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,
@@ -1229,7 +1232,7 @@ describe("discussion", () => {
   /** Set up a real shared discussion and publication before exercising either route. */
   async function publishedSession(): Promise<ReviewSession> {
     const discussion = await comment();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
       review: local,
       threadId: discussion.threads[0].id,

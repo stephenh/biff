@@ -299,8 +299,8 @@ async function saveDraft(
 async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>): Promise<void> {
   const before = await biff.fakes.pullRequests.read.query({ alias: "example/repo/1" });
   const held = await holdRequests(page, "pr.reviewDraft");
-  // The page shows the comparison from its `pr.review` answer, then reads the draft.
-  const loaded = page.waitForResponse((response) => procedureOf(response.url()) === "pr.review");
+  // The page shows the comparison from its `pr.openDiff` answer, then reads the draft.
+  const loaded = page.waitForResponse((response) => procedureOf(response.url()) === "pr.openDiff");
   const drafted = page.waitForRequest((request) => procedureOf(request.url()) === "pr.reviewDraft");
   const seen = page.waitForResponse((response) => procedureOf(response.url()) === "review.seeHunk");
   await page.goto("/pr/example/repo/1");
@@ -317,7 +317,7 @@ async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>
   await seen;
 }
 
-/** The procedure in a request URL, such as `pr.review`. */
+/** The procedure in a request URL, such as `pr.openDiff`. */
 function procedureOf(url: string): string {
   return new URL(url).pathname.replace("/api/trpc/", "");
 }

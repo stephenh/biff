@@ -45,7 +45,7 @@ describe("workspaces", () => {
     const workspace = await workspaces.add(repo);
 
     // When the current commit is opened
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
 
     // Then its patch contains the edited new content
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
@@ -56,7 +56,7 @@ describe("workspaces", () => {
     const workspace = await workspaces.add(repo);
 
     // When the previous commit is opened
-    const review = await workspaces.review(workspace.id, "@-");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@-");
 
     // Then its patch and metadata refer to the first change
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 1;\n"]);
@@ -69,7 +69,7 @@ describe("workspaces", () => {
     const workspace = await workspaces.add(repo);
 
     // When its diff is requested
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
 
     // Then it can be presented as a normal empty state
     expect(review.patch).toBe("");
@@ -80,7 +80,7 @@ describe("workspaces", () => {
     const workspace = await workspaces.add(repo);
 
     // When a shell-like revision is supplied
-    const result = workspaces.review(workspace.id, "@; touch injected");
+    const result = workspaces.revisionSnapshot(workspace.id, "@; touch injected");
 
     // Then validation rejects it
     await expect(result).rejects.toThrow("Choose @, @-, or a revision from the recent list.");
@@ -89,7 +89,7 @@ describe("workspaces", () => {
   test("full context uses the reviewed revision after the working copy moves", async () => {
     // Given the previous commit changed value 1 to value 2
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@-");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@-");
 
     // When its full file contents are requested
     const contents = await workspaces.contents(
@@ -111,7 +111,7 @@ describe("workspaces", () => {
     const workspace = await workspaces.add(repo);
 
     // When JJ generates the review
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
 
     // Then the native diff is empty before browser processing
     expect(review.patch).toBe("");

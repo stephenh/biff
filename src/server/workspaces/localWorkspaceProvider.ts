@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import type { GitWorkingTree, LocalReview, Revision, WorkingCopy } from "../../shared/types";
+import type { GitWorkingTree, LocalSnapshot, Revision, WorkingCopy } from "../../shared/types";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { parsePatchFiles } from "@pierre/diffs";
 import type { WorkspaceProvider } from "./workspaceProvider";
@@ -41,9 +41,9 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Snapshot once, then render an immutable commit ID so metadata and patch agree. */
-  async review(workspace: WorkingCopy, revision: string): Promise<LocalReview> {
+  async revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot> {
     if (!(await isJjWorkspace(workspace.path)))
-      return new GitWorkspaceProvider(this.run).review(workspace, revision);
+      return new GitWorkspaceProvider(this.run).revisionSnapshot(workspace, revision);
     if (!/^(@-?|[a-z0-9]{4,64})$/.test(revision))
       throw new Error("Choose @, @-, or a revision from the recent list.");
     const options = { cwd: workspace.path };
@@ -167,15 +167,15 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
    * Inferred reviews follow unbookmarked work above their bookmark. Explicit selections
    * stop at the bookmark; refreshing an inferred review preserves its original base policy.
    */
-  async bookmarkReview(
+  async bookmarkSnapshot(
     workspace: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
-  ): Promise<LocalReview> {
+  ): Promise<LocalSnapshot> {
     if (!(await isJjWorkspace(workspace.path)))
-      return new GitWorkspaceProvider(this.run).bookmarkReview(
+      return new GitWorkspaceProvider(this.run).bookmarkSnapshot(
         workspace,
         bookmark,
         changes,

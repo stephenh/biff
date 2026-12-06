@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
-import type { LocalReview, Revision } from "../../shared/types";
+import type { LocalSnapshot, Revision } from "../../shared/types";
 import type { WorkspaceReviewRef } from "../../server/trpc/refs";
 import { useResource } from "../resources/api";
 import { trpc } from "../resources/trpc";
@@ -20,11 +20,11 @@ import { ReviewPage } from "../app/ReviewPage";
 export function WorkingCopyReview(props: { id: string }) {
   const search = useSearch();
   const revision = new URLSearchParams(search).get("rev") || "all";
-  const resource = useResource<LocalReview>({
+  const resource = useResource<LocalSnapshot>({
     key: `workspaces/${props.id}/review?${search}`,
     label: "Load review",
     load: (signal) =>
-      trpc.workspaces.review.query(workspaceReviewQuery(props.id, search), { signal }),
+      trpc.workspaces.openDiff.query(workspaceReviewQuery(props.id, search), { signal }),
   });
   return (
     <WorkspaceReviewView
@@ -41,7 +41,7 @@ export function WorkingCopyReview(props: { id: string }) {
 export function WorkspaceReviewView(props: {
   id: string;
   revision: string;
-  data?: LocalReview;
+  data?: LocalSnapshot;
   loading?: boolean;
   error?: string;
   controls?: ReactNode;
@@ -143,7 +143,7 @@ export function WorkspaceReviewView(props: {
  * A bookmark review offers All changes or one of its commits. Without a bookmark, the title picks
  * any recent revision, including the mutable @ and @-.
  */
-function WorkspaceReviewTitle(props: { id: string; revision: string; data?: LocalReview }) {
+function WorkspaceReviewTitle(props: { id: string; revision: string; data?: LocalSnapshot }) {
   const [, navigate] = useLocation();
   const data = props.data;
   const revision = props.revision;

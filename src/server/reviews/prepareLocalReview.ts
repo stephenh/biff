@@ -1,7 +1,7 @@
 import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
 import type { Workspaces } from "../workspaces/workspaces";
-import type { LocalReview } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/types";
 import { findOrCreateLocalReview, closeReview } from "./reviews";
 import {
   beginHunkReconciliation,
@@ -14,10 +14,10 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 /** Attach the shared logical review and PR comparison to a local or agent snapshot. */
 export async function prepareLocalReview(
   storage: Storage,
-  snapshot: LocalReview,
+  snapshot: LocalSnapshot,
   github: GitHubClient,
   workspaces?: Workspaces,
-): Promise<LocalReview> {
+): Promise<LocalSnapshot> {
   if (snapshot.changes !== "all") return snapshot;
   let identity = await findOrCreateLocalReview(storage, snapshot);
   const reconciliation = beginHunkReconciliation(storage, identity.id, "local");
@@ -30,7 +30,7 @@ export async function prepareLocalReview(
     } else if (workspaces && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.
       const base = await github.mergeBase(repo, pr.base.sha, pr.head.sha);
-      snapshot = await workspaces.bookmarkReview(
+      snapshot = await workspaces.bookmarkSnapshot(
         snapshot.workspace.id,
         snapshot.bookmark,
         snapshot.changes,

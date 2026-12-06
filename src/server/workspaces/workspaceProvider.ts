@@ -1,4 +1,4 @@
-import type { GitWorkingTree, LocalReview, WorkingCopy } from "../../shared/types";
+import type { GitWorkingTree, LocalSnapshot, WorkingCopy } from "../../shared/types";
 
 export interface SnapshotContents {
   oldFile: { name: string; contents: string };
@@ -7,14 +7,14 @@ export interface SnapshotContents {
 
 /** Source operations use registered workspaces; review state always belongs to the server. */
 export interface WorkspaceProvider {
-  review(workspace: WorkingCopy, revision: string): Promise<LocalReview>;
-  bookmarkReview(
+  revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot>;
+  bookmarkSnapshot(
     workspace: WorkingCopy,
     bookmark?: string,
     changes?: string,
     baseOverride?: string,
     followWorkingCopy?: boolean,
-  ): Promise<LocalReview>;
+  ): Promise<LocalSnapshot>;
   contents(
     workspace: WorkingCopy,
     commit: string,

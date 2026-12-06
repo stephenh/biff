@@ -1236,7 +1236,7 @@ async function triage(biff: Biff, number: number, change: InboxAction): Promise<
 /** Load PR `number` as a reader's browser would, and wait until the server has classified its diff. */
 async function loadPullRequest(biff: Biff, number: number): Promise<void> {
   const pr = { repo: "example/repo", number };
-  await biff.api.pr.review.query({ pr });
+  await biff.api.pr.openDiff.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");

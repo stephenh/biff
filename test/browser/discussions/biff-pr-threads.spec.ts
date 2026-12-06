@@ -198,7 +198,7 @@ async function createPullRequest(biff: Biff): Promise<void> {
  * The server classifies the PR's diff first, as it does when the reader opens it.
  */
 async function startThread(biff: Biff): Promise<string> {
-  await biff.api.pr.review.query({ pr });
+  await biff.api.pr.openDiff.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");

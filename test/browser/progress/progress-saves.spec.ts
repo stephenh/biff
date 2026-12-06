@@ -331,7 +331,7 @@ async function openReview(page: Page): Promise<void> {
 /** The approvals the server saved for the `fixture` review, as `path:old line`, such as `first.ts:20`. */
 async function approvedHunks(biff: Biff): Promise<string[]> {
   // The page loaded this review already; loading it again finds the same one.
-  const review = await biff.api.workspaces.review.query({ id: "fixture" });
+  const review = await biff.api.workspaces.openDiff.query({ id: "fixture" });
   const approvals = await biff.api.review.approvals.query({
     review: { workspace: "fixture", id: review.identity!.id },
   });

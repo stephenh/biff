@@ -17,7 +17,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import { Workspaces } from "../../../src/server/workspaces/workspaces";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import type { LocalReview } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 
@@ -240,7 +240,7 @@ describe("Storage", () => {
 });
 
 /** Supply a minimal immutable session snapshot without invoking JJ. */
-function snapshot(path: string): LocalReview {
+function snapshot(path: string): LocalSnapshot {
   const revision = {
     commit_id: "a".repeat(40),
     change_id: "change",

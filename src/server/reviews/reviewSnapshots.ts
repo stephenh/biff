@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import type { GitWorkingTree, LocalReview } from "../../shared/types";
+import type { GitWorkingTree, LocalSnapshot } from "../../shared/types";
 
 /** Accept complete captures only; subsequent session saves reference rather than rewrite them. */
-export function acceptSnapshot(db: Database, snapshot: LocalReview): LocalReview {
+export function acceptSnapshot(db: Database, snapshot: LocalSnapshot): LocalSnapshot {
   const captured = { ...snapshot };
   delete captured.snapshotId;
   const json = JSON.stringify(captured);
@@ -20,7 +20,7 @@ export function acceptSnapshot(db: Database, snapshot: LocalReview): LocalReview
 }
 
 /** Read an accepted capture without needing a live provider or its old commits. */
-export function readSnapshot(db: Database, id: string): LocalReview {
+export function readSnapshot(db: Database, id: string): LocalSnapshot {
   const row = db
     .query<{ snapshot_json: string }, [string]>(
       "SELECT snapshot_json FROM review_snapshots WHERE id=?",
@@ -40,5 +40,5 @@ export function readWorkingTree(
     .query<{ snapshot_json: string }, [string, string]>(`SELECT snapshot_json FROM review_snapshots
     WHERE workspace_id=? AND json_extract(snapshot_json,'$.selected.commit_id')=? LIMIT 1`)
     .get(workspace, version);
-  return row ? (JSON.parse(row.snapshot_json) as LocalReview).workingTree : undefined;
+  return row ? (JSON.parse(row.snapshot_json) as LocalSnapshot).workingTree : undefined;
 }

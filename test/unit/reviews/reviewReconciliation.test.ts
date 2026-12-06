@@ -53,7 +53,7 @@ describe("reviewReconciliation", () => {
 
     try {
       // When the review route returns before the slow source and the first file finishes
-      const loaded = await apiClient(api, "http://localhost").pr.review.query({
+      const loaded = await apiClient(api, "http://localhost").pr.openDiff.query({
         pr: { repo: "example/repo", number: 1 },
       });
       expect(loaded.reconciliation).toEqual(true);
