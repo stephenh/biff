@@ -6,13 +6,13 @@ import type {
   HunkObservation,
   SeenHunks,
 } from "../../shared/progress/hunkHistory";
-import { toHunkIdentity, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/types";
 import { queryReconciledCursors } from "../reviews/reviewStore";
 import { updateAnchorsToHunk } from "../discussions/anchorStore";
 
-export interface LogicalHunkRow {
+interface LogicalHunkRow {
   id: string;
   path: string;
   hash: string;
@@ -31,21 +31,48 @@ export interface LogicalHunkRow {
   seen_at: string | null;
 }
 
-type SeenHunkRow = Pick<
+/** The columns of a hunk row that make up its identity. */
+type HunkIdentityRow = Pick<
   LogicalHunkRow,
-  "id" | "path" | "hash" | "old_line" | "new_line" | "duplicate" | "kind" | "seen_at"
+  "path" | "hash" | "old_line" | "new_line" | "duplicate" | "kind"
 >;
 
+type SeenHunkRow = HunkIdentityRow & Pick<LogicalHunkRow, "id" | "seen_at">;
+
 /** A hunk as one comparison observed it, with the coordinates of that observation. */
-export type ObservedHunkRow = SeenHunkRow &
+type ObservedHunkRow = SeenHunkRow &
   Pick<LogicalHunkRow, "diff_text"> & { observed_old: number; observed_new: number };
 
+/** A hunk row's ID and identity. */
+export interface StoredHunk {
+  id: string;
+  identity: HunkIdentity;
+}
+
+/** A flagged hunk and its head in the requested source: `local_head` for a local review, `pr_head` for a PR. */
+export interface FlaggedHunk extends StoredHunk {
+  head: string;
+}
+
+/** A hunk one comparison observed. `observed` is its identity with the comparison's coordinates. */
+export interface ObservedHunk {
+  id: string;
+  observed: HunkIdentity;
+  seenAt: string | null;
+  diffText: string | null;
+}
+
+/** A hunk labeled new or existing since the reader's last review. */
+export interface SinceReviewHunk {
+  identity: HunkIdentity;
+  sinceReview: "existing" | "new";
+  prHead: string | null;
+}
+
 /** One hunk by its ID, such as the hunk a comment anchor names. */
-export function queryHunkById(db: Database, id: string): LogicalHunkRow | undefined {
-  return (
-    db.query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE id=?").get(id) ??
-    undefined
-  );
+export function queryHunkById(db: Database, id: string): HunkIdentity | undefined {
+  const row = db.query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE id=?").get(id);
+  return row ? toHunkIdentity(row) : undefined;
 }
 
 /** Whether the review has recorded any hunk yet. */
@@ -59,12 +86,13 @@ export function queryHunksWithContent(
   reviewId: ReviewId,
   path: string,
   hash: string,
-): LogicalHunkRow[] {
+): StoredHunk[] {
   return db
     .query<LogicalHunkRow, [string, string, string]>(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
     )
-    .all(reviewId, path, hash);
+    .all(reviewId, path, hash)
+    .map((row) => ({ id: row.id, identity: toHunkIdentity(row) }));
 }
 
 /**
@@ -79,17 +107,18 @@ export function upsertLogicalHunk(db: Database, review: ReviewId, hunk: HunkIden
   // Rows with the same path and hash that `matchesHunk` accepts. When either side
   // is a duplicate, that means the same old and new line too.
   const candidates = queryHunksWithContent(db, review, hunk.path, hunk.hash).filter((row) =>
-    matchesHunk(toHunkIdentity(row), hunk),
+    matchesHunk(row.identity, hunk),
   );
   // Prefer a row at the same coordinates. Otherwise take the first match, which
   // only happens for unique content that moved; any such row is the same edit.
   const existing =
-    candidates.find((row) => row.old_line === hunk.oldLine && row.new_line === hunk.newLine) ??
-    candidates[0];
+    candidates.find(
+      (row) => row.identity.oldLine === hunk.oldLine && row.identity.newLine === hunk.newLine,
+    ) ?? candidates[0];
   if (existing) {
     // The content now appears more than once, so mark the row a duplicate. Otherwise an approval
     // given while it was unique would also approve the other copies.
-    if (hunk.duplicate && !existing.duplicate)
+    if (hunk.duplicate && !existing.identity.duplicate)
       db.query("UPDATE logical_hunks SET duplicate=1 WHERE id=?").run(existing.id);
     return existing.id;
   }
@@ -317,13 +346,17 @@ export function queryFlaggedHunks(
   db: Database,
   reviewId: ReviewId,
   source: "local" | "pr",
-): LogicalHunkRow[] {
+): FlaggedHunk[] {
   const head = source === "local" ? "local_head" : "pr_head";
-  return db
-    .query<LogicalHunkRow, [string]>(
-      `SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND ${head} IS NOT NULL ORDER BY rowid`,
-    )
-    .all(reviewId);
+  return (
+    db
+      .query<LogicalHunkRow, [string]>(
+        `SELECT * FROM logical_hunks WHERE review_id=? AND follow_up=1 AND ${head} IS NOT NULL ORDER BY rowid`,
+      )
+      .all(reviewId)
+      // The WHERE keeps only rows that have this source's head, so `row[head]` is set.
+      .map((row) => ({ id: row.id, identity: toHunkIdentity(row), head: row[head]! }))
+  );
 }
 
 /** Whether any hunk of the review is flagged. */
@@ -367,12 +400,20 @@ export function queryHunksAtPrHead(db: Database, reviewId: ReviewId, head: strin
 }
 
 /** Hunks labeled new or existing since the reader's last review. */
-export function querySinceReviewHunks(db: Database, reviewId: ReviewId): LogicalHunkRow[] {
-  return db
-    .query<LogicalHunkRow, [string]>(
-      "SELECT * FROM logical_hunks WHERE review_id=? AND since_review IS NOT NULL ORDER BY rowid",
-    )
-    .all(reviewId);
+export function querySinceReviewHunks(db: Database, reviewId: ReviewId): SinceReviewHunk[] {
+  return (
+    db
+      .query<LogicalHunkRow, [string]>(
+        "SELECT * FROM logical_hunks WHERE review_id=? AND since_review IS NOT NULL ORDER BY rowid",
+      )
+      .all(reviewId)
+      // The WHERE keeps only labeled rows, so `since_review` is set.
+      .map((row) => ({
+        identity: toHunkIdentity(row),
+        sinceReview: row.since_review!,
+        prHead: row.pr_head,
+      }))
+  );
 }
 
 /** Forget every since-review label. */
@@ -437,7 +478,7 @@ export function queryObservedHunks(
   reviewId: ReviewId,
   identity: HunkIdentity,
   comparison: Comparison,
-): ObservedHunkRow[] {
+): ObservedHunk[] {
   return db
     .query<
       ObservedHunkRow,
@@ -445,7 +486,13 @@ export function queryObservedHunks(
     >(`SELECT h.id,h.path,h.hash,h.old_line,h.new_line,h.duplicate,h.kind,h.seen_at,h.diff_text,o.old_line AS observed_old,o.new_line AS observed_new
       FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
       WHERE h.review_id=? AND h.path=? AND h.hash=? AND o.comparison_head_sha=? AND o.comparison_base_sha=?`)
-    .all(reviewId, identity.path, identity.hash, comparison.head, comparison.base);
+    .all(reviewId, identity.path, identity.hash, comparison.head, comparison.base)
+    .map((row) => ({
+      id: row.id,
+      observed: { ...toHunkIdentity(row), oldLine: row.observed_old, newLine: row.observed_new },
+      seenAt: row.seen_at,
+      diffText: row.diff_text,
+    }));
 }
 
 /** Record when the reader first saw a hunk. */
@@ -526,4 +573,16 @@ export function queryHunkHistory(
       AND (h.diff_text IS NULL OR NOT EXISTS (SELECT 1 FROM logical_hunk_observations o WHERE o.logical_hunk_id=h.id))`)
     .get(...parameters)!.count;
   return { observations, missing };
+}
+
+/** A saved row's hunk identity: path, hash, coordinates and duplicate flag, without the row's ID. */
+function toHunkIdentity(row: HunkIdentityRow): HunkIdentity {
+  return {
+    path: row.path,
+    hash: row.hash,
+    oldLine: row.old_line,
+    newLine: row.new_line,
+    duplicate: Boolean(row.duplicate),
+    ...(row.kind === "metadata" ? { kind: "metadata" as const } : {}),
+  };
 }

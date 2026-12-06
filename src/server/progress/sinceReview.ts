@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { toHunkIdentity, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import type { HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SinceReview } from "../../shared/progress/sinceReview";
 import { queryReconciledCursors, queryReviewPr } from "../reviews/reviewStore";
 import type { ReviewId } from "../../shared/types";
@@ -57,10 +57,10 @@ export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string
     head: current?.prHead ?? null,
     base: current?.prBase ?? null,
     hunks: review
-      ? querySinceReviewHunks(db, reviewId).map((row) => ({
-          ...toHunkIdentity(row),
-          sinceReview: row.since_review!,
-          present: row.pr_head !== null && row.pr_head === current?.prHead,
+      ? querySinceReviewHunks(db, reviewId).map((hunk) => ({
+          ...hunk.identity,
+          sinceReview: hunk.sinceReview,
+          present: hunk.prHead !== null && hunk.prHead === current?.prHead,
         }))
       : [],
   };

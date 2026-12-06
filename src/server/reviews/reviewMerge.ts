@@ -11,7 +11,7 @@ import { storeMergedDraft } from "../discussions/draftStore";
 import { updateMergedThreads } from "../discussions/threadStore";
 import { moveActiveTime } from "../progress/activeTime";
 import { storeMergedHunks } from "../progress/hunkStore";
-import { moveAgentSessions } from "../agentSessions/agentSessions";
+import { updateMergedSessions } from "../agentSessions/agentSessionStore";
 import { invalidateReconciliations } from "./reconciliation";
 
 /**
@@ -51,7 +51,7 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   storeMergedHunks(db, from, to);
   // Merged hunks change what each source last saw, so both reconcile again.
   updateReconciledHeadsCleared(db, to);
-  moveAgentSessions(db, from, to);
+  updateMergedSessions(db, from, to);
   deleteReview(db, from);
   invalidateReconciliations(storage, from);
   invalidateReconciliations(storage, to);
