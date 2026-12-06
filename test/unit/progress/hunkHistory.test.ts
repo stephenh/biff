@@ -12,7 +12,7 @@ import { backfillHunkHistory, seeHunk } from "../../../src/server/progress/hunkH
 import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hunkText";
@@ -239,11 +239,12 @@ describe("hunkHistory", () => {
     // Given a retained submitted hunk followed by replacement code
     submit();
     await reconcile("b".repeat(40), "replacement");
-    // And only the authenticated identity can be read from GitHub
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "me" });
+    // And GitHub can't serve the historical comparison
+    const github = new FakeGitHub();
+    github.login = "me";
+    github.patch = async () => {
       throw new Error("Historical commit unavailable");
-    });
+    };
     const caller = createCaller(testServices(storage, github, "me"));
     // When the file's historical pane loads
     const result = await caller.review.historicalHunks({
@@ -305,10 +306,11 @@ describe("hunkHistory", () => {
       .query("UPDATE logical_hunks SET diff_text=NULL WHERE diff_text=?")
       .run("-before\n+first\n");
     // And GitHub can no longer supply the missing submitted comparison
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "me" });
+    const github = new FakeGitHub();
+    github.login = "me";
+    github.patch = async () => {
       throw new Error("Historical commit unavailable");
-    });
+    };
     const caller = createCaller(testServices(storage, github, "me"));
     // When the historical pane loads
     const history = await caller.review.historicalHunks({
@@ -318,7 +320,7 @@ describe("hunkHistory", () => {
     // Then the retained version is still usable alongside the recoverable error
     expect(history).toMatchObject({
       observations: [{ diffText: "-before\n+second\n" }],
-      backfillError: `Read GitHub repos/example/repo/compare/${base}...${head}: Historical commit unavailable`,
+      backfillError: "Historical commit unavailable",
     });
   });
 });

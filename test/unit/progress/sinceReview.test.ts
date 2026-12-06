@@ -14,7 +14,7 @@ import {
 } from "../../../src/server/progress/sinceReview";
 import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
 import { createApi } from "../../../src/server/daemon/api";
-import { GhClient } from "../../../src/server/github/githubClient";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
@@ -44,6 +44,14 @@ describe("sinceReview", () => {
   afterEach(async () => {
     await storage.close();
   });
+
+  /** GitHub with this test's PR at its first head, where "me" reviews. */
+  function reviewer(): FakeGitHub {
+    const github = new FakeGitHub();
+    github.login = "me";
+    github.open(scope, { head: firstHead, base });
+    return github;
+  }
 
   /** Reconcile real patches, including identities nobody has checked. */
   async function reconcile(head: string, contents: string, comparisonBase = base) {
@@ -206,22 +214,13 @@ describe("sinceReview", () => {
     // Given a submission held at GitHub
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    const github = new GhClient(async (args) => {
-      if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
-      if (args[2] !== "repos/example/repo/pulls/1/reviews")
-        throw new Error(`Unexpected request: ${args.join(" ")}`);
+    const github = reviewer();
+    const submit = github.submitReview.bind(github);
+    github.submitReview = async (...args) => {
       started.resolve();
       await held.promise;
-      return JSON.stringify({
-        id: 1,
-        state: "APPROVED",
-        body: "",
-        user: { login: "me" },
-        commit_id: firstHead,
-        submitted_at: "2026-11-04T12:00:01Z",
-        html_url: current.pr.html_url,
-      });
-    });
+      return submit(...args);
+    };
     const api = createApi(testServices(storage, github, "me"));
     const pending = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
@@ -249,9 +248,10 @@ describe("sinceReview", () => {
     await reconcile(secondHead, "replacement");
     const before = readSinceReview(storage.db, reviewIdFor(storage, scope), "me");
     // When GitHub rejects the next submission
-    const github = new GhClient(async () => {
+    const github = reviewer();
+    github.submitReview = async () => {
       throw new Error("Submission rejected");
-    });
+    };
     const api = createApi(testServices(storage, github, "me"));
     await apiClient(api)
       .pr.submitReview.mutate({

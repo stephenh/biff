@@ -21,7 +21,6 @@ import type {
   PullRequestSummary,
 } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
-import { GhClient } from "../../../src/server/github/githubClient";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 import {
@@ -37,6 +36,7 @@ import { parseInput } from "../../../src/client/viewer/patches";
 describe("reviewChanges", () => {
   let storage: Storage;
   let inbox: Inbox;
+  let github: FakeGitHub;
   let current: PullRequestDiff;
   let reviews: DiscussionComment[];
   let reviewRequested: boolean;
@@ -49,7 +49,8 @@ describe("reviewChanges", () => {
     reviews = [];
     reviewRequested = false;
     current = comparison(firstHead, "after");
-    inbox = new Inbox(storage, "me", comparisonSource(), { refresh: reconcile });
+    github = comparisonSource();
+    inbox = new Inbox(storage, "me", github, { refresh: reconcile });
     // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
     await inbox.track("example/repo", "1");
     await inbox.refresh("requested");
@@ -109,7 +110,7 @@ describe("reviewChanges", () => {
       current.pr.state === "closed",
       current.pr.head.sha,
     );
-    const github = {
+    const remote = {
       pullRequest: async () => current.pr,
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before" },
@@ -118,8 +119,8 @@ describe("reviewChanges", () => {
     };
     await recordPrHunks(
       storage,
-      github,
-      github,
+      remote,
+      remote,
       id,
       current,
       beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"),
@@ -480,22 +481,13 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    const github = new GhClient(async (args) => {
-      if (args[2] === "user") return JSON.stringify({ login: "me" });
-      if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
-      if (args[2] !== "repos/example/repo/pulls/1/reviews")
-        throw new Error(`Unexpected request: ${args.join(" ")}`);
+    github.login = "me";
+    const submit = github.submitReview.bind(github);
+    github.submitReview = async (...args) => {
       started.resolve();
       await held.promise;
-      return JSON.stringify({
-        id: 2,
-        state: "COMMENTED",
-        body: "Reviewed",
-        user: { login: "me" },
-        commit_id: nextHead,
-        html_url: current.pr.html_url,
-      });
-    });
+      return submit(...args);
+    };
     const api = createApi({ ...testServices(storage, github, "me"), inbox });
     const submitted = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
