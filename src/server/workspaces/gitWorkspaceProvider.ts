@@ -5,7 +5,7 @@ import { parsePatchFiles } from "@pierre/diffs";
 import type {
   GitFileStamp,
   GitWorkingTree,
-  LocalReview,
+  LocalSnapshot,
   Revision,
   WorkingCopy,
 } from "../../shared/types";
@@ -32,7 +32,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
   constructor(private run: RunCommand = runCommand) {}
 
   /** @ reviews all local changes against HEAD; @- reviews HEAD's commit diff. */
-  async review(workspace: WorkingCopy, revision: string): Promise<LocalReview> {
+  async revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot> {
     const head = await this.head(workspace);
     const revisions = head ? await this.log(workspace, ["--max-count=10", head.commit_id]) : [];
     const bookmark = await this.branch(workspace);
@@ -66,13 +66,13 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
    * The empty bookmark is the agent's working-copy scope. Inferred branches follow local
    * edits too, while explicit branch names use only their committed tip.
    */
-  async bookmarkReview(
+  async bookmarkSnapshot(
     workspace: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
-  ): Promise<LocalReview> {
+  ): Promise<LocalSnapshot> {
     const options = { cwd: workspace.path, env: gitReadEnvironment };
     const bookmarks = (
       await this.run(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"], options)
@@ -354,7 +354,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
   private async workingReview(
     workspace: WorkingCopy,
     base?: string,
-  ): Promise<LocalReview & { workingTree: GitWorkingTree }> {
+  ): Promise<LocalSnapshot & { workingTree: GitWorkingTree }> {
     const options = { cwd: workspace.path, env: gitReadEnvironment };
     const head = await this.headId(workspace);
     const branch = await this.branch(workspace);

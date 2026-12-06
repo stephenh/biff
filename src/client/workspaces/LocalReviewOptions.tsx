@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
-import type { LocalReview } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/types";
 import { useResource, resourceLabel } from "../resources/api";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -13,7 +13,7 @@ import { trpc } from "../resources/trpc";
  *
  * Opening either review discovers associations from recorded immutable commit IDs.
  */
-export function LocalReviewOptions(props: { snapshot: LocalReview; review: ReviewRef }) {
+export function LocalReviewOptions(props: { snapshot: LocalSnapshot; review: ReviewRef }) {
   const resource = useReviewIdentity(props.review);
   const activityKey = activityKeys.newReview(reviewAlias(props.review));
   const [busy, setBusy] = useState(false);
@@ -126,7 +126,7 @@ function useReviewIdentity(review: ReviewRef) {
   const resource = useResource<ReviewIdentity>({
     key: `${alias}/identity`,
     label: resourceLabel("Find linked review", review),
-    load: (signal) => trpc.review.identity.query({ review }, { signal }),
+    load: (signal) => trpc.review.findOrCreate.query({ review }, { signal }),
   });
   useEffect(() => {
     window.addEventListener("focus", resource.refresh);

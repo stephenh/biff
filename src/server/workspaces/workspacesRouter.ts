@@ -5,7 +5,7 @@ import { findOrCreateLocalReview } from "../reviews/reviews";
 import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "../trpc/init";
-import type { LocalReview, WorkingCopy } from "../../shared/types";
+import type { LocalSnapshot, WorkingCopy } from "../../shared/types";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
 
 /** A filesystem path the reader typed, such as `~/homebound/graphql-service`. */
@@ -53,12 +53,13 @@ export const workspacesRouter = router({
     }),
 
   /**
-   * One working copy's review: a revision (`rev`), or a bookmark's changes since its base.
+   * One working copy's snapshot: a revision (`rev`), or a bookmark's changes since its base.
    *
-   * `changes` narrows a bookmark review to one commit, chosen after the bookmark's base is known, because
-   * the PR range can include commits below the locally inferred parent bookmark. `follow` tracks `@`.
+   * Opening also finds or creates the bookmark's review. `changes` narrows a bookmark snapshot to one
+   * commit, chosen after the bookmark's base is known, because the PR range can include commits below
+   * the locally inferred parent bookmark. `follow` tracks `@`.
    */
-  review: procedure
+  openDiff: procedure
     .input(
       type({
         id: "0 < string <= 200",
@@ -68,12 +69,12 @@ export const workspacesRouter = router({
         "follow?": "boolean",
       }),
     )
-    .query(async (options): Promise<LocalReview> => {
+    .query(async (options): Promise<LocalSnapshot> => {
       const input = options.input;
       const services = options.ctx.services;
       const snapshot = input.rev
-        ? await services.workspaces.review(input.id, input.rev)
-        : await services.workspaces.bookmarkReview(
+        ? await services.workspaces.revisionSnapshot(input.id, input.rev)
+        : await services.workspaces.bookmarkSnapshot(
             input.id,
             input.bookmark,
             "all",
@@ -88,7 +89,7 @@ export const workspacesRouter = router({
       );
       const changes = input.changes || "all";
       if (input.rev || changes === "all") return prepared;
-      const selected = await services.workspaces.bookmarkReview(
+      const selected = await services.workspaces.bookmarkSnapshot(
         input.id,
         prepared.bookmark,
         changes,
@@ -103,7 +104,7 @@ export const workspacesRouter = router({
   startReview: procedure
     .input(type({ id: "0 < string <= 200", bookmark: "string <= 1000" }))
     .mutation(async (options): Promise<ReviewIdentity> => {
-      const snapshot = await options.ctx.services.workspaces.bookmarkReview(
+      const snapshot = await options.ctx.services.workspaces.bookmarkSnapshot(
         options.input.id,
         options.input.bookmark,
       );

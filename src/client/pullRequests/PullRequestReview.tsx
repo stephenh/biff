@@ -51,7 +51,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const resource = useResource<PullRequestDiff>({
     key: `${alias}/review?commit=${encodeURIComponent(commit)}`,
     label: resourceLabel("Load review", pr),
-    load: (signal) => trpc.pr.review.query({ pr, commit }, { signal }),
+    load: (signal) => trpc.pr.openDiff.query({ pr, commit }, { signal }),
   });
   const stack = useResource<StackPosition | null>({
     key: `${alias}/stack`,

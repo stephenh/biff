@@ -565,7 +565,7 @@ async function pushAfterMyReview(
 
 /** Load PR 22 as a reader's browser would, and wait until the server has classified and refreshed it. */
 async function loadPullRequest(biff: Biff): Promise<void> {
-  await biff.api.pr.review.query({ pr });
+  await biff.api.pr.openDiff.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");

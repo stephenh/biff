@@ -15,7 +15,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { runCommand } from "../../../src/server/daemon/commands";
 import { Workspaces } from "../../../src/server/workspaces/workspaces";
 import { Storage } from "../../../src/server/database/storage";
-import type { LocalReview } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/types";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { createCaller } from "../../../src/server/trpc/router";
@@ -31,7 +31,7 @@ describe("reviewIdentity", () => {
   let github: FakeGitHub;
   let api: ReturnType<typeof createApi>;
   let id: string;
-  let remote: LocalReview;
+  let remote: LocalSnapshot;
   let state: string;
   let targetTip: string | undefined;
   const pullRequest = { repo: "example/project", number: 12 };
@@ -56,7 +56,7 @@ describe("reviewIdentity", () => {
     services = testServices(storage, github);
     workspaces = services.workspaces;
     id = (await workspaces.add(directory)).id;
-    remote = await workspaces.bookmarkReview(id, "feature");
+    remote = await workspaces.bookmarkSnapshot(id, "feature");
     state = "open";
     targetTip = undefined;
     api = createApi(services);
@@ -89,8 +89,8 @@ describe("reviewIdentity", () => {
   }
 
   /** Open the bookmark's combined review through normal routing. */
-  function local(): Promise<LocalReview> {
-    return client().workspaces.review.query({ id: id, bookmark: "feature" });
+  function local(): Promise<LocalSnapshot> {
+    return client().workspaces.openDiff.query({ id: id, bookmark: "feature" });
   }
 
   /** Sync GitHub, then return the browser's typed client, which sends HTTP requests to the API. */
@@ -106,7 +106,7 @@ describe("reviewIdentity", () => {
   }
 
   /** Name a snapshot's local review for typed procedures. */
-  function localRef(snapshot: LocalReview) {
+  function localRef(snapshot: LocalSnapshot) {
     return { workspace: id, id: snapshot.progressScope! };
   }
 
@@ -121,7 +121,7 @@ describe("reviewIdentity", () => {
     });
 
     // When its exact pushed commit is opened as a PR
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const records = await caller().review.approvals({ review: pullRequest });
 
     // Then the PR sees the local approval
@@ -137,7 +137,7 @@ describe("reviewIdentity", () => {
       head: snapshot.selected.commit_id,
       changes: [{ identity: hunk, reviewed: true }],
     });
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the PR removes the approval and the daemon restarts
     await caller().review.saveApprovals({
@@ -172,7 +172,7 @@ describe("reviewIdentity", () => {
     };
 
     // When opening a PR with the same patch and no shared commit identity
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then exact identity is required even though the patch is identical
     expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
@@ -185,8 +185,8 @@ describe("reviewIdentity", () => {
     await local();
 
     // When opening the PR that still contains the older snapshot
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
-    const identity = await caller().review.identity({ review: pullRequest });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
+    const identity = await caller().review.findOrCreate({ review: pullRequest });
 
     // Then the stable JJ change keeps the same logical review
     expect(identity.id).toBe(snapshot.identity!.id);
@@ -201,7 +201,7 @@ describe("reviewIdentity", () => {
       head: snapshot.selected.commit_id,
       changes: [{ identity: hunk, reviewed: true }],
     });
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     // And its PR has closed
     state = "closed";
 
@@ -221,11 +221,11 @@ describe("reviewIdentity", () => {
       head: snapshot.selected.commit_id,
       changes: [{ identity: hunk, reviewed: true }],
     });
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the bookmark starts another review and its file is unmarked
     await client().workspaces.startReview.mutate({ id: id, bookmark: "feature" });
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const next = await local();
     await caller().review.saveApprovals({
       review: localRef(next),
@@ -262,7 +262,7 @@ describe("reviewIdentity", () => {
   test("file review through the PR approves its local hunks in the same transaction", async () => {
     // Given a linked local and PR review
     const snapshot = await local();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const files = parseInput(snapshot.patch);
     const hunks = await identifyHunks(files);
 
@@ -293,10 +293,10 @@ describe("reviewIdentity", () => {
 
     // And another bookmark review contains the same exact commit
     await jj("bookmark", "create", "other-feature");
-    await client().workspaces.review.query({ id: id, bookmark: "other-feature" });
+    await client().workspaces.openDiff.query({ id: id, bookmark: "other-feature" });
 
     // When opening the PR with ambiguous identity evidence
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then it does not guess which review to adopt
     expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
@@ -313,7 +313,7 @@ describe("reviewIdentity", () => {
     });
 
     // When opening the PR with an existing local review
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local view inherits the PR approval
     expect(
@@ -325,7 +325,7 @@ describe("reviewIdentity", () => {
 
   test("opening the local review after the PR also discovers shared progress", async () => {
     // Given a reviewed PR before Biff has recorded its local snapshot
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const [hunk] = await identifyHunks(parseInput(remote.patch));
     await caller().review.saveApprovals({
       review: pullRequest,
@@ -380,7 +380,7 @@ describe("reviewIdentity", () => {
     state = "closed";
 
     // When the closed PR is opened
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local review is not adopted by that ended review
     expect(await caller().review.approvals({ review: pullRequest })).toEqual([]);
@@ -416,7 +416,7 @@ describe("reviewIdentity", () => {
     await caller().review.saveCommentReads({ review: pullRequest, keys: ["github:42"] });
 
     // When the shared commit links the reviews
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then both receipts are available through the local review
     expect((await caller().review.discussion({ review: localRef(snapshot) })).commentReads).toEqual(
@@ -447,11 +447,11 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "create", "child");
-    const child = await workspaces.bookmarkReview(id, "child", "all", "main");
+    const child = await workspaces.bookmarkSnapshot(id, "child", "all", "main");
     const identity = await findOrCreateLocalReview(storage, child);
 
     // When the parent PR is opened
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then ancestor overlap does not associate the child with the parent PR
     expect((await findOrCreateReview(storage, identity.id)).pr).toBeUndefined();
@@ -459,7 +459,7 @@ describe("reviewIdentity", () => {
 
   test("a parent PR recorded first does not adopt a later child range", async () => {
     // Given the parent PR was opened before any local review
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     // And the child range includes the parent's commits
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
@@ -468,7 +468,7 @@ describe("reviewIdentity", () => {
     // When the child is recorded against main
     const child = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkReview(id, "child", "all", "main"),
+      await workspaces.bookmarkSnapshot(id, "child", "all", "main"),
     );
 
     // Then it remains independent of the parent PR
@@ -479,11 +479,11 @@ describe("reviewIdentity", () => {
     // Given unbookmarked agent edits above the pushed feature tip
     await jj("new");
     await writeFile(`${directory}/agent.ts`, "agent();\n");
-    const snapshot = await workspaces.bookmarkReview(id);
+    const snapshot = await workspaces.bookmarkSnapshot(id);
     const identity = await findOrCreateLocalReview(storage, snapshot);
 
     // When the PR for the bookmark is opened
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the bookmark tip, not the unpushed working tip, links the review
     expect(queryReviewMetadata(storage.db, identity.id).pr).toBe("example/project/12");
@@ -495,9 +495,9 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
+    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the linked bookmark is loaded with no base parameter
     const snapshot = await local();
@@ -513,12 +513,12 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
+    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the parent commit is selected from the PR-derived range
-    const selected = await client().workspaces.review.query({
+    const selected = await client().workspaces.openDiff.query({
       id: id,
       bookmark: "feature",
       changes: parent,
@@ -531,7 +531,7 @@ describe("reviewIdentity", () => {
   test("a linked target tip need not have been fetched locally", async () => {
     // Given a linked review whose GitHub target advanced beyond the local repository
     await local();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     targetTip = "b".repeat(40);
 
     // When the local review is reloaded
@@ -547,12 +547,12 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkReview(id, "feature", "all", "main");
+    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const before = await local();
     // And the PR now targets its parent feature
-    remote = await workspaces.bookmarkReview(id, "feature", "all", "parent");
+    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "parent");
 
     // When reloading without any base parameter
     const after = await local();
@@ -571,10 +571,10 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "create", "child");
-    remote = await workspaces.bookmarkReview(id, "child", "all", "main");
+    remote = await workspaces.bookmarkSnapshot(id, "child", "all", "main");
 
     // When the child PR is opened
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then only a PR head, not an arbitrary PR commit, can establish the association
     expect((await findOrCreateReview(storage, parent.identity!.id)).pr).toBeUndefined();
@@ -621,7 +621,7 @@ describe("reviewIdentity", () => {
     });
 
     // When the shared commit links the reviews
-    await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
+    await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // Then the local review reports both minutes
     expect((await caller().review.activeTime({ review: localRef(snapshot) })).totalMs).toBe(
@@ -632,16 +632,16 @@ describe("reviewIdentity", () => {
   test("a linked PR stays with its local review after the bookmark moves on", async () => {
     // Given a local review linked to its PR by the pushed commit
     const snapshot = await local();
-    await client().pr.review.query({ pr: pullRequest });
+    await client().pr.openDiff.query({ pr: pullRequest });
     // And a local amendment that hasn't been pushed
     await writeFile(`${directory}/file.ts`, "newer();\n");
     await local();
 
     // When the PR is opened again at its old head
-    await client().pr.review.query({ pr: pullRequest });
+    await client().pr.openDiff.query({ pr: pullRequest });
 
     // Then the PR still resolves to the local review
-    expect((await caller().review.identity({ review: pullRequest })).id).toBe(
+    expect((await caller().review.findOrCreate({ review: pullRequest })).id).toBe(
       snapshot.identity!.id,
     );
   });

@@ -37,7 +37,7 @@ export interface GitWorkingTree {
     { stamp: GitFileStamp | null; oldPath: string; added: boolean; deleted: boolean }
   >;
 }
-export interface LocalReview {
+export interface LocalSnapshot {
   snapshotId?: string;
   workspace: WorkingCopy;
   revisions: Revision[];

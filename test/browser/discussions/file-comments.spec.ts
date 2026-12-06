@@ -1662,7 +1662,7 @@ async function approveHunk(biff: Biff, newLine: number, path?: string): Promise<
 
 /** Load PR 1 as the reader's browser would, and wait until the server has classified its diff. */
 async function loadReview(biff: Biff): Promise<void> {
-  await biff.api.pr.review.query({ pr });
+  await biff.api.pr.openDiff.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");

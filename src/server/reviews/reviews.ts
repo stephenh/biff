@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Storage } from "../database/storage";
-import type { LocalReview, ReviewId } from "../../shared/types";
+import type { LocalSnapshot, ReviewId } from "../../shared/types";
 import {
   insertReviewIfMissing,
   queryReviewByAlias,
@@ -37,7 +37,7 @@ export function findOrCreateReview(storage: Storage, alias: string): Promise<Sto
  */
 export function findOrCreateLocalReview(
   storage: Storage,
-  snapshot: LocalReview,
+  snapshot: LocalSnapshot,
   fresh = false,
 ): Promise<StoredReview> {
   return storage.serialize("review", async () =>

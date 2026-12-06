@@ -78,7 +78,7 @@ export const reviewRouter = router({
 
   /** The logical review, created on first read, with its linked PR or local bookmark. */
   // Identity creates the review, so local reads accept only durable review IDs, not jj change IDs.
-  identity: procedure
+  findOrCreate: procedure
     .input(type({ review: DurableReviewRef }))
     .query(async (options): Promise<ReviewIdentity> => {
       return findOrCreateReview(

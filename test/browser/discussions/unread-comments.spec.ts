@@ -94,7 +94,7 @@ test.describe("Unread comment inbox", () => {
     await syncInbox(biff);
     const diffRequests: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/trpc/pr.review")
+      if (new URL(request.url()).pathname === "/api/trpc/pr.openDiff")
         diffRequests.push(request.url());
     });
     await page.goto("/needs-review?author=alice");

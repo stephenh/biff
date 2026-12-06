@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { Workspaces } from "../../../src/server/workspaces/workspaces";
 import type { WorkspaceProvider } from "../../../src/server/workspaces/workspaceProvider";
-import type { LocalReview, WorkingCopy } from "../../../src/shared/types";
+import type { LocalSnapshot, WorkingCopy } from "../../../src/shared/types";
 import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 
 describe("workspaceProvider", () => {
@@ -20,7 +20,7 @@ describe("workspaceProvider", () => {
   test("accepted snapshots remain readable without a provider or registration", async () => {
     // Given a capture returned by a provider whose path does not exist on this server
     const workspaces = new Workspaces(storage, undefined, new CapturedProvider());
-    const accepted = await workspaces.review("workspace", "@");
+    const accepted = await workspaces.revisionSnapshot("workspace", "@");
     // And the registration is subsequently removed
     await workspaces.remove("workspace");
 
@@ -38,7 +38,7 @@ describe("workspaceProvider", () => {
     const workspaces = new Workspaces(storage, undefined, provider);
 
     // When its response is rejected
-    await workspaces.review("workspace", "@").catch(() => {});
+    await workspaces.revisionSnapshot("workspace", "@").catch(() => {});
 
     // Then no capture is accepted
     expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([]);
@@ -48,11 +48,11 @@ describe("workspaceProvider", () => {
     // Given an accepted capture followed by provider disconnection
     const provider = new CapturedProvider();
     const workspaces = new Workspaces(storage, undefined, provider);
-    const accepted = await workspaces.review("workspace", "@");
+    const accepted = await workspaces.revisionSnapshot("workspace", "@");
     provider.offline = true;
 
     // When preparation of a replacement fails
-    await workspaces.review("workspace", "@").catch(() => {});
+    await workspaces.revisionSnapshot("workspace", "@").catch(() => {});
 
     // Then the previous capture remains the only accepted snapshot
     expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([
@@ -67,7 +67,7 @@ class CapturedProvider implements WorkspaceProvider {
   workspaceOverride?: string;
 
   /** Return immutable source data rather than executing any local JJ command. */
-  async review(workspace: WorkingCopy): Promise<LocalReview> {
+  async revisionSnapshot(workspace: WorkingCopy): Promise<LocalSnapshot> {
     if (this.offline) throw new Error("Provider offline");
     const selected = {
       commit_id: "a".repeat(40),
@@ -84,8 +84,8 @@ class CapturedProvider implements WorkspaceProvider {
   }
 
   /** The provider contract also supports bookmark selection. */
-  async bookmarkReview(workspace: WorkingCopy): Promise<LocalReview> {
-    return this.review(workspace);
+  async bookmarkSnapshot(workspace: WorkingCopy): Promise<LocalSnapshot> {
+    return this.revisionSnapshot(workspace);
   }
 
   /** Content capture is a separate source operation, not implicit in reading a stored snapshot. */

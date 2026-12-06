@@ -184,7 +184,7 @@ export const testRouter = t.router({
       .input((input: unknown) => input as { workingCopy: string })
       .mutation(async (options): Promise<ReviewSession> => {
         const services = options.ctx.server.services;
-        const snapshot = await services.workspaces.bookmarkReview(options.input.workingCopy, "");
+        const snapshot = await services.workspaces.bookmarkSnapshot(options.input.workingCopy, "");
         const review = await prepareLocalReview(
           services.storage,
           snapshot,

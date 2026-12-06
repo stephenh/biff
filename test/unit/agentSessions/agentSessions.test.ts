@@ -15,7 +15,7 @@ import {
 import { commitReview } from "../../../src/server/reviews/reviews";
 import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviewAlias";
-import type { LocalReview } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import type { ReviewSession } from "../../../src/shared/reviewSession";
 
@@ -231,7 +231,7 @@ describe("agentSessions", () => {
 });
 
 /** Two providers may use the same filesystem path; the central ID distinguishes them. */
-function snapshot(workspace: string): LocalReview {
+function snapshot(workspace: string): LocalSnapshot {
   const selected = {
     commit_id: "a".repeat(40),
     change_id: "change",

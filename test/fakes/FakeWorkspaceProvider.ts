@@ -3,7 +3,7 @@ import type {
   SnapshotContents,
   WorkspaceProvider,
 } from "../../src/server/workspaces/workspaceProvider";
-import type { LocalReview, Revision, WorkingCopy } from "../../src/shared/types";
+import type { LocalSnapshot, Revision, WorkingCopy } from "../../src/shared/types";
 
 /** One file's text before and after the change; a missing side means the file was added or deleted. */
 export interface FileChange {
@@ -119,9 +119,9 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   }
 
   /**
-   * One revision's review: the change as `@`, or its parent as `@-`, each by commit or change ID too.
+   * One revision's snapshot: the change as `@`, or its parent as `@-`, each by commit or change ID too.
    */
-  async review(workspace: WorkingCopy, selector: string): Promise<LocalReview> {
+  async revisionSnapshot(workspace: WorkingCopy, selector: string): Promise<LocalSnapshot> {
     const copy = this.find(workspace);
     const parent = copy.parent;
     const revisions = parent ? [copy.selected, parent.revision] : [copy.selected];
@@ -138,13 +138,13 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** The bookmark's changes since its base. The fake has one commit, so this is that commit's diff. */
-  async bookmarkReview(
+  async bookmarkSnapshot(
     workspace: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
-  ): Promise<LocalReview> {
+  ): Promise<LocalSnapshot> {
     const copy = this.find(workspace);
     if (bookmark !== undefined && bookmark !== "" && bookmark !== copy.bookmark)
       throw new Error(`Bookmark not found: ${bookmark}`);

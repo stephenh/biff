@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
-import type { LocalReview, ReviewId } from "../../shared/types";
+import type { LocalSnapshot, ReviewId } from "../../shared/types";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { queryCommentReads } from "../discussions/commentReadStore";
 
@@ -126,7 +126,7 @@ export function queryReviewPr(db: Database, reviewId: ReviewId): string | undefi
  */
 export function storeLocalSnapshot(
   db: Database,
-  snapshot: LocalReview,
+  snapshot: LocalSnapshot,
   fresh: boolean,
   newId: ReviewId,
 ): ReviewId {

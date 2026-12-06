@@ -334,7 +334,7 @@ async function viewedOnGitHub(biff: Biff, path: string): Promise<boolean | undef
  */
 async function approveFile(biff: Biff, path: string): Promise<void> {
   // The server only pushes Viewed marks once it has classified the PR's diff.
-  await biff.api.pr.review.query({ pr });
+  await biff.api.pr.openDiff.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");

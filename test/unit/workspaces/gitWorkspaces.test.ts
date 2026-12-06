@@ -68,7 +68,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "untracked.ts"), "new\n");
     const workspace = await workspaces.add(repo);
     // When the working tree is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then all final working-tree changes appear together
     expect(
       parseInput(review.patch).map((file) => ({ name: file.name, additions: file.additionLines })),
@@ -87,7 +87,7 @@ describe("gitWorkspaces", () => {
     const before = await readFile(join(repo, ".git/index"));
     const workspace = await workspaces.add(repo);
     // When a working-tree snapshot is captured
-    await workspaces.review(workspace.id, "@");
+    await workspaces.revisionSnapshot(workspace.id, "@");
     // Then the user's index is unchanged
     expect(await readFile(join(repo, ".git/index"))).toEqual(before);
   });
@@ -98,7 +98,7 @@ describe("gitWorkspaces", () => {
     const before = await git("rev-parse", "HEAD");
     const workspace = await workspaces.add(repo);
     // When its snapshot is captured
-    await workspaces.review(workspace.id, "@");
+    await workspaces.revisionSnapshot(workspace.id, "@");
     // Then HEAD still identifies the user's commit
     expect(await git("rev-parse", "HEAD")).toBe(before);
   });
@@ -109,7 +109,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "not committed\n");
     const workspace = await workspaces.add(repo);
     // When the previous commit is selected
-    const review = await workspaces.review(workspace.id, "@-");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@-");
     // Then only the committed change is shown
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
@@ -119,7 +119,7 @@ describe("gitWorkspaces", () => {
     await featureCommit();
     const workspace = await workspaces.add(repo);
     // When the parent of HEAD is selected
-    const review = await workspaces.review(workspace.id, "HEAD~1");
+    const review = await workspaces.revisionSnapshot(workspace.id, "HEAD~1");
     // Then the root commit can be reviewed
     expect(review.selected.description.trim()).toBe("Initial commit");
   });
@@ -128,7 +128,7 @@ describe("gitWorkspaces", () => {
     // Given a capture of local edits
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // And later edits to the same file
     await writeFile(join(repo, "example.ts"), "later edits\n");
     // When full context is loaded
@@ -143,8 +143,8 @@ describe("gitWorkspaces", () => {
     const workspace = await workspaces.add(repo);
     const before = await git("count-objects", "-v");
     // When both working-tree and branch reviews are generated
-    await workspaces.review(workspace.id, "@");
-    await workspaces.bookmarkReview(workspace.id);
+    await workspaces.revisionSnapshot(workspace.id, "@");
+    await workspaces.bookmarkSnapshot(workspace.id);
     // Then no blobs, trees, or commits have been created
     expect(await git("count-objects", "-v")).toBe(before);
   });
@@ -153,9 +153,9 @@ describe("gitWorkspaces", () => {
     // Given local edits
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const workspace = await workspaces.add(repo);
-    const first = await workspaces.review(workspace.id, "@");
+    const first = await workspaces.revisionSnapshot(workspace.id, "@");
     // When the same tree is captured again
-    const second = await workspaces.review(workspace.id, "@");
+    const second = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then its freshness token is unchanged
     expect(second.selected.commit_id).toBe(first.selected.commit_id);
   });
@@ -164,7 +164,7 @@ describe("gitWorkspaces", () => {
     // Given a clean Git working copy
     const workspace = await workspaces.add(repo);
     // When @ is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then committed changes are not mistaken for local edits
     expect(review.patch).toBe("");
   });
@@ -175,7 +175,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "secret.txt"), "private\n");
     const workspace = await workspaces.add(repo);
     // When the working tree is captured
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then only the ignore rule is reviewed
     expect(parseInput(review.patch).map((file) => file.name)).toEqual([".gitignore"]);
   });
@@ -187,7 +187,7 @@ describe("gitWorkspaces", () => {
     await git("add", "--force", "forced.txt");
     const workspace = await workspaces.add(repo);
     // When the working tree is captured
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then the staged ignored file remains included
     expect(
       parseInput(review.patch)
@@ -202,7 +202,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
     const workspace = await workspaces.add(repo);
     // When the current branch is reviewed
-    const review = await workspaces.bookmarkReview(workspace.id);
+    const review = await workspaces.bookmarkSnapshot(workspace.id);
     // Then the complete branch range is shown
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 3;\n"]);
   });
@@ -213,7 +213,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "not committed\n");
     const workspace = await workspaces.add(repo);
     // When that branch is explicitly selected
-    const review = await workspaces.bookmarkReview(workspace.id, "feature/test");
+    const review = await workspaces.bookmarkSnapshot(workspace.id, "feature/test");
     // Then the branch tip, not the working tree, is reviewed
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
@@ -229,7 +229,7 @@ describe("gitWorkspaces", () => {
     await git("switch", "feature/test");
     const workspace = await workspaces.add(repo);
     // When the branch is reviewed
-    const review = await workspaces.bookmarkReview(workspace.id);
+    const review = await workspaces.bookmarkSnapshot(workspace.id);
     // Then upstream changes do not appear as reversions
     expect(parseInput(review.patch).map((file) => file.name)).toEqual(["example.ts"]);
   });
@@ -241,7 +241,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "not committed\n");
     const workspace = await workspaces.add(repo);
     // When just the committed change is selected
-    const review = await workspaces.bookmarkReview(workspace.id, undefined, head);
+    const review = await workspaces.bookmarkSnapshot(workspace.id, undefined, head);
     // Then the selected commit excludes later edits
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
@@ -252,7 +252,7 @@ describe("gitWorkspaces", () => {
     await git("switch", "--detach");
     const workspace = await workspaces.add(repo);
     // When the unnamed range is reviewed
-    const review = await workspaces.bookmarkReview(workspace.id);
+    const review = await workspaces.bookmarkSnapshot(workspace.id);
     // Then its committed changes are shown
     expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
@@ -265,7 +265,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(unborn, "new.ts"), "new\n");
     const workspace = await workspaces.add(unborn);
     // When its initial work is reviewed
-    const review = await workspaces.bookmarkReview(workspace.id);
+    const review = await workspaces.bookmarkSnapshot(workspace.id);
     // Then the initial file is visible without requiring Git identity configuration
     expect(parseInput(review.patch)[0].additionLines).toEqual(["new\n"]);
   });
@@ -274,7 +274,7 @@ describe("gitWorkspaces", () => {
     // Given a renamed file with retained content
     await git("mv", "example.ts", "renamed.ts");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // When its full context is loaded
     const contents = await workspaces.contents(
       workspace.id,
@@ -293,7 +293,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "  export const value=1;  \n");
     const workspace = await workspaces.add(repo);
     // When @ is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then formatting-only files are omitted
     expect(review.patch).toBe("");
   });
@@ -316,7 +316,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(linked, "example.ts"), "linked edit\n");
     const workspace = await workspaces.add(linked);
     // When its working tree is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then the primary working tree is not used
     expect(parseInput(review.patch)[0].additionLines).toEqual(["linked edit\n"]);
   });
@@ -327,14 +327,14 @@ describe("gitWorkspaces", () => {
     const workspace = await workspaces.add(repo);
     const first = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkReview(workspace.id),
+      await workspaces.bookmarkSnapshot(workspace.id),
     );
     // And a later edit on the same branch
     await writeFile(join(repo, "example.ts"), "second edit\n");
     // When the range is refreshed
     const second = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkReview(workspace.id),
+      await workspaces.bookmarkSnapshot(workspace.id),
     );
     // Then comments and progress retain the same review
     expect(second.id).toBe(first.id);
@@ -344,7 +344,7 @@ describe("gitWorkspaces", () => {
     // Given a registered Git working copy
     const workspace = await workspaces.add(repo);
     // When a command-line switch is supplied as a revision
-    const result = workspaces.review(workspace.id, "--output=injected");
+    const result = workspaces.revisionSnapshot(workspace.id, "--output=injected");
     // Then validation rejects it
     await expect(result).rejects.toThrow("Choose @, @-, a Git ref, or a commit ID.");
   });
@@ -363,7 +363,7 @@ describe("gitWorkspaces", () => {
     // Given a Git commit review with a SHA-1 commit ID
     await featureCommit();
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "HEAD");
+    const review = await workspaces.revisionSnapshot(workspace.id, "HEAD");
     const caller = createCaller(services);
     // When its progress is read
     const approvals = caller.review.approvals({
@@ -379,7 +379,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "split index edit\n");
     const workspace = await workspaces.add(repo);
     // When the working tree is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then the shared index is resolved without changing the user's staging state
     expect(parseInput(review.patch)[0].additionLines).toEqual(["split index edit\n"]);
   });
@@ -390,7 +390,7 @@ describe("gitWorkspaces", () => {
     const workspace = await workspaces.add(repo);
     const first = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkReview(workspace.id),
+      await workspaces.bookmarkSnapshot(workspace.id),
     );
     // And those exact edits become a normal Git commit
     await git("add", ".");
@@ -398,7 +398,7 @@ describe("gitWorkspaces", () => {
     // When the branch review is refreshed
     const second = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkReview(workspace.id),
+      await workspaces.bookmarkSnapshot(workspace.id),
     );
     // Then the capture's comments remain in the same review
     expect(second.id).toBe(first.id);
@@ -411,7 +411,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "JJ edit\n");
     const workspace = await workspaces.add(repo);
     // When its current work is reviewed
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // Then the selected identity is a real JJ change ID
     expect(/^[k-z]{32}$/.test(review.selected.change_id)).toBe(true);
   });
@@ -458,7 +458,7 @@ describe("gitWorkspaces", () => {
     // Given a live review of local edits
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // When full context is loaded without an intervening edit
     const contents = await workspaces.contents(
       workspace.id,
@@ -476,7 +476,7 @@ describe("gitWorkspaces", () => {
     // Given a live review of an eight-byte file
     await writeFile(join(repo, "example.ts"), "before!\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     const before = await stat(join(repo, "example.ts"));
     // And a same-size replacement with a later modification time
     await writeFile(join(repo, "example.ts"), "after!!\n");
@@ -491,7 +491,7 @@ describe("gitWorkspaces", () => {
     // Given a working-tree review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // And an empty commit that moves HEAD without touching the file
     await git("commit", "--allow-empty", "-m", "Move HEAD");
     // When old diff context is requested
@@ -504,7 +504,7 @@ describe("gitWorkspaces", () => {
     // Given an unstaged working-tree review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // And the edit is staged without changing its working file
     await git("add", "example.ts");
     // When old diff context is requested
@@ -518,7 +518,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     await writeFile(join(repo, "other.ts"), "first edit\n");
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "@");
+    const review = await workspaces.revisionSnapshot(workspace.id, "@");
     // And only the unrelated file changes
     await writeFile(join(repo, "other.ts"), "later edit\n");
     // When context for the unchanged reviewed file is requested
@@ -537,7 +537,7 @@ describe("gitWorkspaces", () => {
     const workspace = await workspaces.add(repo);
     const before = await git("for-each-ref", "--format=%(refname) %(objectname)");
     // When local edits are reviewed
-    await workspaces.review(workspace.id, "@");
+    await workspaces.revisionSnapshot(workspace.id, "@");
     // Then no snapshot refs or branch changes are introduced
     expect(await git("for-each-ref", "--format=%(refname) %(objectname)")).toBe(before);
   });
@@ -586,7 +586,7 @@ describe("gitWorkspaces", () => {
       return output;
     });
     const workspace = await heldWorkspaces.add(repo);
-    const review = heldWorkspaces.review(workspace.id, "@");
+    const review = heldWorkspaces.revisionSnapshot(workspace.id, "@");
     await ready;
     // When the reviewed file changes before that output is accepted
     await writeFile(join(repo, "example.ts"), "different edit\n");
@@ -599,7 +599,7 @@ describe("gitWorkspaces", () => {
     // Given an ordinary committed revision
     await featureCommit();
     const workspace = await workspaces.add(repo);
-    const review = await workspaces.review(workspace.id, "HEAD");
+    const review = await workspaces.revisionSnapshot(workspace.id, "HEAD");
     // And a later edit to its working file
     await writeFile(join(repo, "example.ts"), "not committed\n");
     // When committed context is requested
@@ -620,7 +620,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(unborn, "new.ts"), "new\n");
     const workspace = await workspaces.add(unborn);
     const api = createApi(services);
-    const review = await apiClient(api, "http://localhost").workspaces.review.query({
+    const review = await apiClient(api, "http://localhost").workspaces.openDiff.query({
       id: workspace.id,
     });
     // When a local comment is saved on its initial work
@@ -652,7 +652,7 @@ describe("gitWorkspaces", () => {
     const workspace = await workspaces.add(partial);
     const before = await runCommand(["git", "count-objects", "-v"], { cwd: partial });
     // When a committed diff requires a missing blob
-    await workspaces.review(workspace.id, "HEAD").catch(() => undefined);
+    await workspaces.revisionSnapshot(workspace.id, "HEAD").catch(() => undefined);
     // Then the review has not fetched and persisted the blob
     expect(await runCommand(["git", "count-objects", "-v"], { cwd: partial })).toBe(before);
   });
