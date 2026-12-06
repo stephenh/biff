@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { ReviewSession } from "../../shared/reviewSession";
+import type { AgentSession } from "../../shared/agentSession";
 import { WorkspaceReviewView } from "./WorkspaceReview";
 import { useActivity } from "../resources/activity";
-import { subscribeAgentReview } from "../resources/resourceEvents";
+import { subscribeAgentSession } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 
 /**
@@ -12,36 +12,39 @@ import { trpc } from "../resources/trpc";
  * to the session's review, so the page comments through that review's local discussion like any other.
  */
 export function WorkspaceCollaboration(props: { id: string; workspaceId: string }) {
-  const [review, setReview] = useState<ReviewSession>();
+  const [session, setSession] = useState<AgentSession>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useActivity({
     label: "Connect to collaborative review",
-    loading: !review,
+    loading: !session,
     error,
     retry: () => setAttempt((value) => value + 1),
   });
 
   useEffect(() => {
     const controller = new AbortController();
-    const unsubscribe = subscribeAgentReview(
+    const unsubscribe = subscribeAgentSession(
       props.id,
       (next) => {
-        acceptReview(next);
+        acceptSession(next);
         setError("");
       },
       () => setError("Review connection interrupted. Reconnecting…"),
     );
 
-    trpc.agentReview.get
+    trpc.agentSessions.get
       .query({ id: props.id }, { signal: controller.signal })
       .then(async (current) => {
         // Show the saved diff without waiting for the stream or a fresh working-copy capture.
-        acceptReview(current);
+        acceptSession(current);
         // Reloading the workspace picks up edits; finished sessions keep their final snapshot.
         if (!current.finished && !controller.signal.aborted) {
-          acceptReview(
-            await trpc.agentReview.refresh.mutate({ id: props.id }, { signal: controller.signal }),
+          acceptSession(
+            await trpc.agentSessions.refresh.mutate(
+              { id: props.id },
+              { signal: controller.signal },
+            ),
           );
         }
       })
@@ -54,20 +57,20 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
     };
 
     /** Keep a delayed HTTP answer from replacing a newer stream event; ISO times sort as text. */
-    function acceptReview(next: ReviewSession) {
+    function acceptSession(next: AgentSession) {
       if (controller.signal.aborted) return;
-      setReview((current) => (!current || next.updatedAt >= current.updatedAt ? next : current));
+      setSession((current) => (!current || next.updatedAt >= current.updatedAt ? next : current));
       if (next.finished) unsubscribe();
     }
   }, [props.id, attempt]);
 
-  if (!review)
+  if (!session)
     return (
       <p className="muted">
         {error ? "Review unavailable. Open Activity to retry." : "Loading review…"}
       </p>
     );
-  const snapshot = review.snapshot;
+  const snapshot = session.snapshot;
   if (snapshot.workspace.id !== props.workspaceId)
     return <p role="alert">This review belongs to a different workspace.</p>;
   return (
@@ -76,8 +79,8 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       revision={snapshot.selected.change_id}
       data={snapshot}
       error={error}
-      discussion={{ workspace: snapshot.workspace.id, id: review.reviewId }}
-      controls={<span className="muted">{review.finished ? "Finished" : "Agent connected"}</span>}
+      discussion={{ workspace: snapshot.workspace.id, id: session.reviewId }}
+      controls={<span className="muted">{session.finished ? "Finished" : "Agent connected"}</span>}
     />
   );
 }

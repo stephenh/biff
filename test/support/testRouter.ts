@@ -2,7 +2,7 @@ import { initTRPC } from "@trpc/server";
 import type { Conversation, DiscussionComment } from "../../src/shared/types";
 import type { Services } from "../../src/server/daemon/services";
 import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
-import type { ReviewSession } from "../../src/shared/reviewSession";
+import type { AgentSession } from "../../src/shared/agentSession";
 import { deleteWorkspace, upsertWorkspace } from "../../src/server/workspaces/workspaceStore";
 import {
   commitAt,
@@ -177,12 +177,12 @@ export const testRouter = t.router({
     /**
      * Start a session on a working copy's unbookmarked review, as `biff review start` does.
      *
-     * `agentReview.start` first registers the path with real jj or Git, and a fake working copy has
+     * `agentSessions.start` first registers the path with real jj or Git, and a fake working copy has
      * no real repository. So this starts the session the same way for a registered working copy.
      */
     create: t.procedure
       .input((input: unknown) => input as { workingCopy: string })
-      .mutation(async (options): Promise<ReviewSession> => {
+      .mutation(async (options): Promise<AgentSession> => {
         const services = options.ctx.server.services;
         const snapshot = await services.workspaces.bookmarkSnapshot(options.input.workingCopy, "");
         const review = await prepareLocalReview(

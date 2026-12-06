@@ -1,4 +1,4 @@
-import type { ReviewSession } from "../shared/reviewSession";
+import type { AgentSession } from "../shared/agentSession";
 
 export interface FeedbackPrompt {
   sessionID: string;
@@ -8,30 +8,32 @@ export interface FeedbackPrompt {
 }
 
 /** Deliver feedback at least once, with stable host IDs to deduplicate admission retries. */
-export async function forwardReview(options: {
-  review: ReviewSession;
+export async function forwardFeedback(options: {
+  session: AgentSession;
   signal: AbortSignal;
-  read(): Promise<ReviewSession>;
+  read(): Promise<AgentSession>;
   acknowledge(sequence: number): Promise<unknown>;
   deliver(prompt: FeedbackPrompt): Promise<unknown>;
 }) {
-  const sessionID = options.review.agentSession.slice("opencode:".length);
+  const sessionID = options.session.agentSession.slice("opencode:".length);
   while (!options.signal.aborted) {
-    const review = await options.read();
-    if (review.humanSequence > review.acknowledged) {
-      const threads = review.threads.filter((thread) => thread.humanSequence > review.acknowledged);
-      const instructions = review.finished
+    const session = await options.read();
+    if (session.humanSequence > session.acknowledged) {
+      const threads = session.threads.filter(
+        (thread) => thread.humanSequence > session.acknowledged,
+      );
+      const instructions = session.finished
         ? "The user finished the review. Stop waiting and summarize outstanding threads; posting is now closed."
         : "Read these threads as user feedback, address the requests, and reply with biff review reply. After edits, run biff review refresh. Do not repeat already-addressed message IDs.";
       await options.deliver({
         sessionID,
-        id: `msg_biff_${review.id}_${review.humanSequence}`,
+        id: `msg_biff_${session.id}_${session.humanSequence}`,
         delivery: "steer",
-        text: `Biff review ${review.id}. Push delivery is active; do not run wait or ack. ${instructions}\n${JSON.stringify({ sequence: review.humanSequence, finished: review.finished, threads })}`,
+        text: `Biff review ${session.id}. Push delivery is active; do not run wait or ack. ${instructions}\n${JSON.stringify({ sequence: session.humanSequence, finished: session.finished, threads })}`,
       });
       // Only advance the batch we admitted, not feedback posted while admission was in flight.
-      await options.acknowledge(review.humanSequence);
+      await options.acknowledge(session.humanSequence);
     }
-    if (review.finished) return;
+    if (session.finished) return;
   }
 }

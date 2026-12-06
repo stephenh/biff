@@ -3,7 +3,7 @@ import type { ReviewThread } from "./discussions/discussion";
 import type { ReviewId } from "./types";
 
 /** An agent session as `biff review` prints it and the browser follows it. */
-export interface ReviewSession {
+export interface AgentSession {
   version: 1;
   id: string;
   agentSession: string;
