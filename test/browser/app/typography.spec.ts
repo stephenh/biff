@@ -1,45 +1,9 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { fakeApi, prReviewFixture } from "../fixtures/fakeApi";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Typography", () => {
-  let browser: Browser;
-  let page: Page;
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "pr.review": () =>
-        prReviewFixture({
-          pr: {
-            number: 1,
-            title: "Keep review discussion readable",
-            body: "Review `descriptions` and comments share a comfortable reading scale.\n\n```ts\nconst review = 123;\n```",
-            state: "OPEN",
-            user: { login: "author" },
-            head: { sha: "a".repeat(40), ref: "feature" },
-            base: { sha: "b".repeat(40), ref: "main" },
-          },
-          commit: "all",
-          commits: [],
-          patch:
-            "diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-old value\n+new value\n",
-        }),
-    });
-  });
-
-  test("default code fonts load without Google Fonts access", async () => {
+  test("default code fonts load without Google Fonts access", async ({ page, biff }) => {
     // Given third-party font services are unavailable
+    await createPullRequest(biff);
     await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
     await page.route("https://fonts.gstatic.com/**", (route) => route.abort());
     // When the default code font is requested
@@ -52,8 +16,9 @@ test.describe("Typography", () => {
     expect(loadedFaces).toBeGreaterThan(0);
   });
 
-  test("review summaries use the discussion prose scale", async () => {
+  test("review summaries use the discussion prose scale", async ({ page, biff }) => {
     // Given an open PR overview
+    await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the summary composer appears
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -64,8 +29,12 @@ test.describe("Typography", () => {
     );
   });
 
-  test("review summaries use the prose family rather than the diff font", async () => {
+  test("review summaries use the prose family rather than the diff font", async ({
+    page,
+    biff,
+  }) => {
     // Given an open PR overview
+    await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the summary composer appears
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -76,8 +45,9 @@ test.describe("Typography", () => {
     );
   });
 
-  test("long dialog titles do not squeeze the header controls together", async () => {
+  test("long dialog titles do not squeeze the header controls together", async ({ page, biff }) => {
     // Given a PR overview on a narrow display
+    await createPullRequest(biff);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/pr/example/repo/1");
     // When the title must wrap beside its actions
@@ -93,8 +63,9 @@ test.describe("Typography", () => {
     expect(gap).toBeGreaterThanOrEqual(8);
   });
 
-  test("Geist Mono loads without third-party font services", async () => {
+  test("Geist Mono loads without third-party font services", async ({ page, biff }) => {
     // Given third-party font services are unavailable
+    await createPullRequest(biff);
     await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
     await page.route("https://fonts.gstatic.com/**", (route) => route.abort());
     // When the reader selects Geist Mono
@@ -110,8 +81,9 @@ test.describe("Typography", () => {
     expect(loadedFaces).toBeGreaterThan(0);
   });
 
-  test("inline Markdown code follows the selected code font", async () => {
+  test("inline Markdown code follows the selected code font", async ({ page, biff }) => {
     // Given a PR description containing inline code
+    await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the reader changes the code font and opens the description
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
@@ -126,8 +98,9 @@ test.describe("Typography", () => {
     );
   });
 
-  test("Markdown code blocks follow the selected code font", async () => {
+  test("Markdown code blocks follow the selected code font", async ({ page, biff }) => {
     // Given a PR description containing a fenced code block
+    await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the reader changes the code font and opens the description
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
@@ -142,7 +115,7 @@ test.describe("Typography", () => {
     );
   });
 
-  test("code outside Markdown updates with the code font preference", async () => {
+  test("code outside Markdown updates with the code font preference", async ({ page }) => {
     // Given the working-copies page with its inline CLI instructions
     await page.goto("/workspaces");
     // When the reader changes the code font without reloading
@@ -155,3 +128,13 @@ test.describe("Typography", () => {
     );
   });
 });
+
+/** Open PR 1, whose description has inline code and a code block, and which changes `example.ts`. */
+async function createPullRequest(biff: Biff): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: "example/repo/1",
+    title: "Keep review discussion readable",
+    body: "Review `descriptions` and comments share a comfortable reading scale.\n\n```ts\nconst review = 123;\n```",
+    files: { "example.ts": { before: "old value\n", after: "new value\n" } },
+  });
+}
