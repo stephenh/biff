@@ -37,23 +37,26 @@ import {
   type CodeLocation,
 } from "../navigation/navigation";
 import {
+  anchorContext,
   countNavigation,
+  cursorHunk,
   cursorRow,
   focusedHunk,
   followUpStep,
   initialNavigation,
   initialReviewStop,
-  leaveFoldedImport,
   moveHunk,
   nextReadableRow,
   nextUnreviewed,
   openFile,
   openFollowUp,
-  resumeAtFileStart,
-  revealLine,
+  placeAtHunk,
+  requestLine,
+  resolve,
   selectRow,
   updateReveal,
   type ReviewStructure,
+  type ScrollMode,
   type ViewerNavigation,
 } from "../navigation/viewerNavigation";
 import type { FileViewedState, ReviewLine } from "../../shared/types";
@@ -70,12 +73,7 @@ import { highlightMovedLines } from "./movedLines";
 import { semanticDividerCSS } from "./DiffSurface";
 import { createSmoothScroll, type SmoothScroll } from "../ui/smoothScroll";
 import { useStableCallback } from "../ui/reactHooks";
-import {
-  foldedImportAt,
-  firstNonImportHunk,
-  importGroups,
-  importGroupId,
-} from "../folds/importFolds";
+import { firstNonImportHunk, importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useReconciliation } from "../progress/useReconciliation";
 import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
@@ -98,7 +96,7 @@ import { DiffSurface } from "./DiffSurface";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
-import { findDiffLine, revealDiffLine } from "./diffViewport";
+import { revealDiffLine } from "./diffViewport";
 import { readReviewPosition, saveReviewPosition } from "../navigation/reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
@@ -189,7 +187,7 @@ export function Viewer(props: ViewerProps) {
   const initialFollowUp = useRef(false);
   const initialReviewSelection = useRef(false);
   const [nav, setNav] = useState(() =>
-    initialNavigation(Math.max(0, routeNames.indexOf(initialRoute.current?.file ?? ""))),
+    initialNavigation(files, Math.max(0, routeNames.indexOf(initialRoute.current?.file ?? ""))),
   );
   // Transitions read the latest navigation, so several updates in one handler build on each other.
   // Callbacks that run between renders, such as a slow source request, also see the latest move.
@@ -262,20 +260,19 @@ export function Viewer(props: ViewerProps) {
   const [searchSelection, setSearchSelection] = useState<string>();
   const { viewport, virtualizer, diffInstance, attachViewport, virtualMetrics } =
     useDiffVirtualizer(() => {
-      if (!pendingScroll.current && !openAtFileStart.current && renderedFile.current === file) {
-        // Resizing may replace the mounted window. Keep the latest navigation
-        // intent, rather than reviving a row selected before the last keypress.
-        focusRequest.current ??= cursorLocation(activeDiff.current);
-        pendingScroll.current = true;
-      }
+      // Resizing may replace the mounted window, so scroll to the cursor again.
+      const scroll = latestNav.current.scroll;
+      if (!scrollPending() && scroll.mode !== "fileStart" && renderedFile.current === file)
+        rescroll.current = scroll.id;
     });
   const stage = useRef<HTMLDivElement>(null);
   const fileSlide = useRef<{ file: (typeof files)[number]; slide: FileSlide } | undefined>(
     undefined,
   );
-  const focusRequest = useRef<ReviewLine | undefined>(undefined);
-  const pendingScroll = useRef(true);
-  const openAtFileStart = useRef(true);
+  // The last `nav.scroll.id` the viewport scrolled for, or showed without scrolling.
+  const handledScroll = useRef<number | undefined>(undefined);
+  // A `nav.scroll.id` to scroll for again, after a resize or a fold change moved the rows.
+  const rescroll = useRef<number | undefined>(undefined);
   const file = files[index];
   // Readiness includes waits for source/progress, but not the review API request or patch parsing.
   const fileTiming = useRef({ file, started: performance.now(), finished: false });
@@ -310,10 +307,9 @@ export function Viewer(props: ViewerProps) {
   const scrolling = useRef<SmoothScroll | undefined>(undefined);
   const rememberScrollHeight = useResizeAnchor(viewport, {
     // A pending navigation positions the code itself; before the first scroll there is nothing to keep.
-    canAnchor: () => Boolean(lastScrolledFile.current) && !pendingScroll.current,
+    canAnchor: () => Boolean(lastScrolledFile.current) && !scrollPending(),
     cancelScroll: () => scrolling.current?.cancel(),
   });
-  const followLine = useRef(false);
   const activeDiff = useRef(file);
   const renderedFile = useRef<FileDiffMetadata | null>(null);
   const preparedFile = useRef<FileDiffMetadata | null>(null);
@@ -322,20 +318,15 @@ export function Viewer(props: ViewerProps) {
     files,
     file,
     index,
-    navigationSeq: () => latestNav.current.seq,
-    onSourceUpgrade: preserveSourceLocation,
   });
   const needsImportSource = sources.needsImportSource;
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
-  const currentHunk = progress.hunks.find(
-    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === nav.hunkIndex,
-  );
   const historicalHunkCount = (history.data?.hunks ?? []).filter(
     (unit) => unit.path === file.name && !unit.present,
   ).length;
   const fileImportGroups = importGroups(file, sources.contentsOf(file));
-  const selectedLocation = cursorLocation(file);
+  const selectedLocation = nav.cursor;
   const deletions = useDeletionFolds(
     file,
     collapseOld,
@@ -369,6 +360,11 @@ export function Viewer(props: ViewerProps) {
   );
   const structure: ReviewStructure = {
     files,
+    rendered: (fileIndex) =>
+      fileIndex === index && activeDiff.current.name === file.name
+        ? activeDiff.current
+        : files[fileIndex],
+    canLoadSource: Boolean(props.loadDiffFiles),
     hunks: progress.hunks,
     progressReady: Boolean(props.review) && progress.ready,
     reviewed: progress.reviewed,
@@ -378,6 +374,9 @@ export function Viewer(props: ViewerProps) {
     expandedImports: folds.expandedIn,
     followUps: followUpTargets,
   };
+  const currentHunk = progress.hunks.find(
+    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === cursorHunk(nav, structure),
+  );
   // Cursor movement must not reclassify every file in a large review.
   const reviewedFiles = useMemo<Record<string, FileViewedState>>(
     () =>
@@ -482,8 +481,9 @@ export function Viewer(props: ViewerProps) {
     // Preserve that row, not whichever row Pierre happens to find near the center.
     // The spring targets the old layout. Retry navigation after Pierre restores
     // its anchor, even if the new cursor is already painted outside the viewport.
-    if (scrolling.current?.cancel() === "navigation") pendingScroll.current = true;
-    const location = focusRequest.current ?? cursorLocation(diff);
+    if (scrolling.current?.cancel() === "navigation")
+      rescroll.current = latestNav.current.scroll.id;
+    const location = latestNav.current.request ?? latestNav.current.cursor;
     return readLineAnchor(diffRoot(), diff, location);
   });
   const onRender = useStableCallback<
@@ -609,7 +609,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Reveal only a rendered, classified pane; slow or failed source lookups cannot flash raw imports. */
   function finishImportPreparation() {
-    if (!sourceReady || renderedFile.current !== file || pendingScroll.current) return;
+    if (!sourceReady || renderedFile.current !== file || scrollPending()) return;
     if (!fileTiming.current.finished && fileTiming.current.file === file) {
       fileTiming.current.finished = true;
       recordFileTiming(file, {
@@ -737,18 +737,7 @@ export function Viewer(props: ViewerProps) {
   /** Context expansion can unmount the selected row; reveal its source coordinate after rendering. */
   function anchorUnmodified() {
     scrolling.current?.cancel();
-    const lineIndex = cursorLineIndex();
-    // An import-only file has no visible cursor. Expanding context must not turn
-    // its folded first hunk into an explicit request to reveal imports.
-    if (
-      lineIndex === undefined ||
-      !foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)
-    ) {
-      focusRequest.current ??= cursorLocation(activeDiff.current);
-    }
-    openAtFileStart.current = false;
-    followLine.current = false;
-    pendingScroll.current = true;
+    update((current) => anchorContext(current, structure));
     pendingLayoutRender.current = true;
   }
 
@@ -756,14 +745,10 @@ export function Viewer(props: ViewerProps) {
   function selectFile(fileIndex: number, animate = true) {
     if (fileIndex !== index)
       fileTiming.current = { file: files[fileIndex], started: performance.now(), finished: false };
-    focusRequest.current = undefined;
-    openAtFileStart.current = true;
-    followLine.current = false;
     scrolling.current?.cancel();
     if (animate) slideToFile(fileIndex);
     releaseRevealKeys();
-    pendingScroll.current = true;
-    update((current) => openFile(current, fileIndex));
+    update((current) => openFile(current, structure, fileIndex));
   }
 
   /** Explicit file choices are jumps; reading across hunks still uses selectFile directly. */
@@ -776,7 +761,7 @@ export function Viewer(props: ViewerProps) {
   function currentNavigationTarget(): ReviewNavigationTarget {
     return {
       path: file.name,
-      line: focusRequest.current ?? cursorLocation(activeDiff.current),
+      line: latestNav.current.request ?? latestNav.current.cursor,
     };
   }
 
@@ -820,19 +805,7 @@ export function Viewer(props: ViewerProps) {
   /** Search uses source coordinates so folded and hydrated rows remain addressable. */
   function selectSearchResult(fileIndex: number, line?: ReviewLine & { hidden?: boolean }) {
     selectFile(fileIndex);
-    if (line) requestLine(line, Boolean(line.hidden));
-  }
-
-  /**
-   * Ask the next render to put the cursor on a source line, revealing the rows it needs.
-   *
-   * A deleted line needs nearby deletions open; a line outside the patch's hunks needs unmodified
-   * lines open.
-   */
-  function requestLine(line: ReviewLine, unmodified: boolean) {
-    focusRequest.current = line;
-    openAtFileStart.current = false;
-    update((current) => revealLine(current, line, unmodified));
+    if (line) update((current) => requestLine(current, line, Boolean(line.hidden)));
   }
 
   /** Slash-search replaces review search rather than stacking on it. */
@@ -844,10 +817,7 @@ export function Viewer(props: ViewerProps) {
   /** Reveal a match using source coordinates, preserving this file's existing reveal state. */
   function selectFileSearchResult(match: FileSearchMatch) {
     navigation.jump({ path: file.name, line: match }, currentNavigationTarget());
-    requestLine(match, Boolean(match.hidden));
-    followLine.current = false;
-    pendingScroll.current = true;
-    update(countNavigation);
+    update((current) => countNavigation(requestLine(current, match, Boolean(match.hidden))));
   }
 
   /** Escape clears highlights and returns keyboard reading to the diff. */
@@ -894,7 +864,7 @@ export function Viewer(props: ViewerProps) {
     setFrozen(undefined);
     setHistorical({
       path: file.name,
-      location: cursorLocation(activeDiff.current),
+      location: nav.cursor,
       request: (historical?.request ?? 0) + 1,
     });
     viewport.current?.focus({ preventScroll: true });
@@ -926,19 +896,15 @@ export function Viewer(props: ViewerProps) {
   function navigateTo(next: ViewerNavigation) {
     if (next === latestNav.current) return;
     const fileChanged = next.fileIndex !== index;
-    focusRequest.current = undefined;
     if (fileChanged)
       fileTiming.current = {
         file: files[next.fileIndex],
         started: performance.now(),
         finished: false,
       };
-    openAtFileStart.current = fileChanged && next.hunkIndex === 0;
-    followLine.current = false;
     if (fileChanged) scrolling.current?.cancel();
     slideToFile(next.fileIndex);
     if (fileChanged) releaseRevealKeys();
-    pendingScroll.current = true;
     update(() => next);
   }
 
@@ -971,18 +937,9 @@ export function Viewer(props: ViewerProps) {
     if (!stop) return;
     const fileIndex = stop.fileIndex;
     const hunk = stop.hunk;
-    if (fileIndex === index && (!hunk || cursorLineIndex() === hunk.selected)) return;
+    if (fileIndex === index && (!hunk || cursorRow(nav, structure) === hunk.selected)) return;
     if (fileIndex !== index) selectFile(fileIndex, false);
-    if (hunk) {
-      openAtFileStart.current = false;
-      pendingScroll.current = true;
-      update((current) => ({
-        ...current,
-        fileIndex,
-        hunkIndex: hunk.hunkIndex,
-        lineIndex: hunk.selected,
-      }));
-    }
+    if (hunk) update((current) => placeAtHunk(current, structure, hunk));
   }, [files, progress, alias, props.focus]);
 
   /** Navigate immediately; saving the reviewed file must not block further navigation. */
@@ -1010,8 +967,6 @@ export function Viewer(props: ViewerProps) {
 
   /** Step through readable rows, skipping collapsed deletion strips. */
   function moveLine(direction: 1 | -1) {
-    // A keypress supersedes an unfinished resize anchor from opening the split.
-    focusRequest.current = undefined;
     // Keyboard reading resumes even at a file boundary; Space must not click a stale toolbar button.
     viewport.current?.focus({ preventScroll: true });
     const root = diffRoot();
@@ -1030,7 +985,7 @@ export function Viewer(props: ViewerProps) {
     if (!target) {
       // A viewport edge is not a file edge. Locate the next source row before
       // asking Pierre to mount it and measure its actual bounds.
-      const from = cursorLineIndex();
+      const from = cursorRow(nav, structure);
       if (from === undefined) return;
       const diff = activeDiff.current;
       const row = nextReadableRow(diff, from, direction, {
@@ -1039,22 +994,17 @@ export function Viewer(props: ViewerProps) {
         expanded,
         renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
       });
-      if (row !== undefined) selectLine(row, true, true);
+      if (row !== undefined) selectLine(row, "follow");
       return;
     }
 
-    const lineIndex = rowLineIndex(target);
-    selectLine(lineIndex, true, true);
+    selectLine(rowLineIndex(target), "follow");
   }
 
   /** Share the navigation cursor between mouse selection and keyboard movement. */
-  function selectLine(lineIndex: number, center: boolean, follow = false) {
-    openAtFileStart.current = false;
-    followLine.current = follow;
-    if (!center) scrolling.current?.cancel();
-
-    pendingScroll.current = center;
-    update((current) => selectRow(current, structure, lineIndex));
+  function selectLine(row: number, mode: ScrollMode) {
+    if (mode === "none") scrolling.current?.cancel();
+    update((current) => selectRow(current, structure, row, mode));
   }
 
   /** Include scroll/layout work from layout effects, which can run after onPostRender returns. */
@@ -1065,128 +1015,83 @@ export function Viewer(props: ViewerProps) {
   /**
    * Use rendered row positions because wrapping and collapsed deletions change heights.
    *
-   * This runs after Pierre renders, and from an effect when the cursor, the file
-   * or the shown context changes. Most early returns wait for one of those later calls: the right
-   * file, source or layout is not mounted yet.
-   * The steps are: wait until ready, maybe move the cursor (resume, focus request,
+   * This runs after Pierre renders, and from an effect when navigation, the file or the shown
+   * context changes. Most early returns wait for one of those later calls: the right file, source
+   * or layout is not mounted yet, or a newer navigation hasn't rendered.
+   * The steps are: wait until ready, let `resolve` settle the cursor (resume, requested line,
    * folded import), then mark the cursor's row and scroll to it if a scroll is pending.
    */
   function scrollToHunkNow() {
     const element = viewport.current;
     if (!element) return;
+    // A newer navigation is waiting to render, and its effect will land back here.
+    if (latestNav.current !== nav) return;
     // File switches can run effects before Pierre replaces the previous file's rows.
     if (renderedFile.current !== file || activeDiff.current.name !== file.name) return;
     // Asynchronous context expansion can leave the previous source layout mounted.
     if (pendingLayoutRender.current) return;
-    // A focus request for another file means the file switch has not landed yet.
-    if (
-      focusRequest.current &&
-      focusRequest.current.path !== file.name &&
-      focusRequest.current.path !== file.prevName
-    )
-      return;
     // Wait for full source while it may still fold imports and move rows.
     // A failed lookup stops waiting and shows the patch as it is.
     if (needsImportSource && !sources.contentsOf(file) && !sources.failed(file)) return;
     // The file has no hunks, such as a mode-only change: show its top.
-    const lineIndex = cursorLineIndex();
-    if (lineIndex === undefined) {
+    if (!nav.cursor) {
       scrolling.current?.cancel();
       element.scrollTop = 0;
-      pendingScroll.current = false;
+      finishScroll();
       return;
     }
     // Pierre has not rendered this file's rows yet.
     const root = diffRoot();
     if (!root) return;
-    // Explicit comment/search targets win over resuming at an unreviewed hunk.
-    // On the first scroll of a newly opened file in a review, move the cursor to
-    // the first unreviewed hunk that is not inside a folded import group. The
-    // position change renders again and lands back here with the new cursor.
-    if (!focusRequest.current && openAtFileStart.current && lastScrolledFile.current !== file) {
-      const resumed = resumeAtFileStart(nav, structure);
-      if (resumed !== nav) {
-        update(() => resumed);
-        return;
-      }
-    }
-    // Resolve a focus request (a comment, search hit or restored line) to a row.
-    if (focusRequest.current && root) {
-      const request = focusRequest.current;
-      // Unmodified lines were requested but full source is still loading.
-      if (
-        (reveal.unmodified || reveal.unmodifiedPeek) &&
-        activeDiff.current.isPartial &&
-        props.loadDiffFiles
-      )
-        return;
-      // The target is inside a folded import group; this expands it, then renders again.
-      if (folds.revealImportLocation(request)) return;
-      const match = findDiffLine(root, activeDiff.current, request);
-      if (match) {
-        const matchedIndex = rowLineIndex(match);
-        if (nav.lineIndex !== matchedIndex) {
-          // Pierre can render again before React commits the remapped cursor.
-          // Retain the file coordinate until the new renderer index is in state.
-          selectLine(matchedIndex, pendingScroll.current, followLine.current);
-          return;
-        }
-        // The cursor is already on the target, so the request is done.
-        focusRequest.current = undefined;
-      }
-      // Not mounted: ask Pierre to mount it, then render again.
-      if (!match && revealVirtualLine(request)) return;
-      // Rows are mounted but none matches, so the line is not in this diff. With
-      // no rows mounted yet, keep the request for a later render.
-      if (!match && root.querySelector("[data-line]")) {
-        focusRequest.current = undefined;
-        setError("That line is outside the context included in this diff.");
-      }
-    }
-    // The cursor sits inside a folded import group. Move it to the next visible
-    // hunk, or with none left, clear the highlight and show the top of the diff.
-    const unfolded = leaveFoldedImport(nav, structure);
-    if (unfolded !== nav) {
-      if (unfolded) {
-        pendingScroll.current = true;
-        update(() => unfolded);
-      } else {
-        for (const previous of root!.querySelectorAll("[data-biff-focused]"))
-          previous.removeAttribute("data-biff-focused");
-        // Scroll the diff's top to 8px below the viewport's top, past the centering
-        // spacer. The 8px is a small visual gap, as in the file-start scroll below.
-        element.scrollTop +=
-          diffContainer()!.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
-        lastScrolledFile.current = file;
-        pendingScroll.current = false;
-      }
+    // Settle the cursor. A changed navigation renders again and lands back here.
+    const resolution = resolve(nav, structure, lastScrolledFile.current !== file);
+    if (resolution.error) setError(resolution.error);
+    if (resolution.expandImport) {
+      folds.setImportExpanded(resolution.expandImport, true);
       return;
     }
-    const sourceLine = root.querySelector<HTMLElement>(
-      `[data-line][data-line-index^="${lineIndex},"], [data-line][data-line-index="${lineIndex}"]`,
-    );
+    if (resolution.wait) return;
+    if (resolution.nav !== nav) {
+      update(() => resolution.nav);
+      return;
+    }
+    // The cursor sits inside a folded import group with no code after it: clear
+    // the highlight and show the top of the diff.
+    if (resolution.hidden) {
+      for (const previous of root.querySelectorAll("[data-biff-focused]"))
+        previous.removeAttribute("data-biff-focused");
+      // Scroll the diff's top to 8px below the viewport's top, past the centering
+      // spacer. The 8px is a small visual gap, as in the file-start scroll below.
+      element.scrollTop +=
+        diffContainer()!.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+      lastScrolledFile.current = file;
+      finishScroll();
+      return;
+    }
+    const location = nav.cursor;
+    const lineIndex = cursorRow(nav, structure);
+    const sourceLine =
+      lineIndex === undefined
+        ? null
+        : root.querySelector<HTMLElement>(
+            `[data-line][data-line-index^="${lineIndex},"], [data-line][data-line-index="${lineIndex}"]`,
+          );
     // The cursor's row is outside the mounted window. Only a pending scroll asks
     // Pierre to mount it; otherwise leave the viewport where the user put it.
     if (!sourceLine) {
-      if (pendingScroll.current) {
-        const location = lineLocation(activeDiff.current, lineIndex);
-        if (location) revealVirtualLine(location);
-      }
+      if (scrollPending()) revealVirtualLine(location);
       return;
     }
     const line = sourceLine;
-    for (const previous of root!.querySelectorAll("[data-biff-focused]"))
+    for (const previous of root.querySelectorAll("[data-biff-focused]"))
       previous.removeAttribute("data-biff-focused");
     line.setAttribute("data-biff-focused", "");
-    const location = lineLocation(activeDiff.current, lineIndex);
-    if (location) {
-      saveReviewPosition(positionScope, location);
-      if (!searchOpen) navigation.remember({ path: file.name, line: location });
-      const hunk = focusedHunk(file, progress.hunks, location);
-      if (hunk) history.see(hunk);
-    }
+    saveReviewPosition(positionScope, location);
+    if (!searchOpen) navigation.remember({ path: file.name, line: location });
+    const hunk = focusedHunk(file, progress.hunks, location);
+    if (hunk) history.see(hunk);
     // The row is marked and remembered. Only scroll when a caller asked to.
-    if (!pendingScroll.current) return;
+    if (!scrollPending()) return;
     const bounds = measureFileTiming(file, "selected-row layout read", () =>
       line.getBoundingClientRect(),
     );
@@ -1194,7 +1099,7 @@ export function Viewer(props: ViewerProps) {
     // when opening a new file. Repeated keypresses share one moving scroll target.
     const smooth =
       lastScrolledFile.current === file && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const openingAtStart = lastScrolledFile.current !== file && openAtFileStart.current;
+    const openingAtStart = lastScrolledFile.current !== file && nav.scroll.mode === "fileStart";
     const content = diffContainer()!;
     // Skip the centering spacer on file load so code starts beside the picker.
     // Both branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
@@ -1224,11 +1129,11 @@ export function Viewer(props: ViewerProps) {
             element.clientHeight / 2,
         );
     scrolling.current ??= createSmoothScroll(element);
-    if (followLine.current) scrolling.current.follow(top, smooth);
+    if (nav.scroll.mode === "follow") scrolling.current.follow(top, smooth);
     else scrolling.current.to(top, smooth, "navigation");
     rememberScrollHeight(element);
     lastScrolledFile.current = file;
-    pendingScroll.current = false;
+    finishScroll();
   }
 
   /** Reveal an offscreen source coordinate through Pierre's native layout estimate. */
@@ -1247,16 +1152,7 @@ export function Viewer(props: ViewerProps) {
   useEffect(() => {
     scrollToHunk();
     finishImportPreparation();
-  }, [
-    file,
-    nav.fileIndex,
-    nav.hunkIndex,
-    nav.lineIndex,
-    nav.seq,
-    reveal,
-    progress.ready,
-    reconciliation.complete,
-  ]);
+  }, [file, nav, progress.ready, reconciliation.complete]);
 
   useEffect(() => {
     const container = diffContainer();
@@ -1317,7 +1213,7 @@ export function Viewer(props: ViewerProps) {
         const count = line.side === "LEFT" ? section.deletionCount : section.additionCount;
         return line.line >= start && line.line < start + count;
       });
-      requestLine(line, !included);
+      update((current) => requestLine(current, line, !included));
     }
     setFileCommentsOpen(false);
     requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }));
@@ -1326,8 +1222,7 @@ export function Viewer(props: ViewerProps) {
   useEffect(() => {
     if (!viewport.current) return;
     return installClickSelection(viewport.current, (lineIndex) => {
-      focusRequest.current = undefined;
-      selectLine(lineIndex, false);
+      selectLine(lineIndex, "none");
     });
   }, [file]);
 
@@ -1624,7 +1519,7 @@ export function Viewer(props: ViewerProps) {
               file={file}
               query={fileSearch.query}
               request={fileSearch.request}
-              location={cursorLocation(activeDiff.current)}
+              location={nav.cursor}
               loadContents={props.loadDiffFiles ? loadSearchContents : undefined}
               onQueryChange={fileSearch.setQuery}
               onSelect={selectFileSearchResult}
@@ -1865,15 +1760,19 @@ export function Viewer(props: ViewerProps) {
     </SymbolNavigationContext.Provider>
   );
 
-  /** The unified row the cursor is on: its explicit line, or the first changed row of its hunk. */
-  function cursorLineIndex(): number | undefined {
-    return cursorRow(nav, file);
+  /** Whether the latest navigation still needs a scroll, or a resize asked for one again. */
+  function scrollPending(): boolean {
+    const scroll = latestNav.current.scroll;
+    return (
+      (scroll.id !== handledScroll.current && scroll.mode !== "none") ||
+      rescroll.current === scroll.id
+    );
   }
 
-  /** The cursor's source line in `diff`; undefined when the cursor has no row or the row no line. */
-  function cursorLocation(diff: FileDiffMetadata): ReviewLine | undefined {
-    const row = cursorLineIndex();
-    return row === undefined ? undefined : lineLocation(diff, row);
+  /** Record that the viewport has shown the latest navigation, so it doesn't scroll for it again. */
+  function finishScroll() {
+    handledScroll.current = latestNav.current.scroll.id;
+    rescroll.current = undefined;
   }
 
   /** Pierre's custom element for the mounted file, whose shadow root holds the diff rows. */
@@ -1894,10 +1793,7 @@ export function Viewer(props: ViewerProps) {
   async function loadContext(diff: Parameters<FileDiffContentsLoader>[0]) {
     const version = latestNav.current.seq;
     try {
-      const contents = await sources.fetchSource(diff);
-      if (version !== latestNav.current.seq) return contents;
-      preserveSourceLocation();
-      return contents;
+      return await sources.fetchSource(diff);
     } catch (cause) {
       if (version === latestNav.current.seq) {
         setError(cause instanceof Error ? cause.message : "Could not load unmodified lines.");
@@ -1905,22 +1801,6 @@ export function Viewer(props: ViewerProps) {
       }
       throw cause;
     }
-  }
-
-  /**
-   * Keep the latest reading cursor still when background syntax context upgrades the renderer.
-   *
-   * Source identity survives hydration even if the native renderer changes unified indexes.
-   */
-  function preserveSourceLocation() {
-    if (focusRequest.current || renderedFile.current !== file) return;
-    const root = diffRoot();
-    const selected = root?.querySelector<HTMLElement>("[data-biff-focused]");
-    const location = selected && lineLocation(activeDiff.current, rowLineIndex(selected));
-    if (!location || !selected) return;
-    scrolling.current?.cancel();
-    focusRequest.current = location;
-    pendingScroll.current = false;
   }
 }
 

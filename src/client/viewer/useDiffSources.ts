@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffContentsLoader, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { recordFileTiming } from "./diffMetrics";
-import { canLoadDiffSource, fullSourceDiff } from "./fullSourceDiff";
+import { canLoadDiffSource } from "./fullSourceDiff";
 import { importGroups } from "../folds/importFolds";
 
 /**
@@ -12,19 +12,12 @@ import { importGroups } from "../folds/importFolds";
  * source may classify, in reading order from the open file. Requests are shared, so a file that a
  * worker is loading does not load twice when the reader opens it. A failure is remembered per file
  * until `retry`; a failed background load retries when its file opens.
- *
- * The open file's source can change how Pierre numbers its rows. When it arrives and navigation has
- * not moved on since the request started, `onSourceUpgrade` lets the viewer keep the cursor on the
- * same source line.
  */
 export function useDiffSources(options: {
   load?: FileDiffContentsLoader;
   files: FileDiffMetadata[];
   file: FileDiffMetadata;
   index: number;
-  /** Counts navigations, so a slow request can tell whether the reader moved since it started. */
-  navigationSeq(): number;
-  onSourceUpgrade(): void;
 }) {
   const load = options.load;
   const files = options.files;
@@ -101,7 +94,6 @@ export function useDiffSources(options: {
     const existing = requests.current.get(diff);
     if (existing) return existing;
     const started = performance.now();
-    const navigation = options.navigationSeq();
     setLoads((count) => count + 1);
     const request = Promise.resolve()
       .then(() => load!(diff))
@@ -116,12 +108,6 @@ export function useDiffSources(options: {
           failures.current.delete(diff);
           // Prepare classification while this file is still in the background too.
           importGroups(diff, loaded);
-          if (
-            navigation === options.navigationSeq() &&
-            diff === file &&
-            fullSourceDiff(diff, loaded) !== diff
-          )
-            options.onSourceUpgrade();
           setVersion((version) => version + 1);
           return loaded;
         },

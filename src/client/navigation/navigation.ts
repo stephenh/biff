@@ -120,6 +120,59 @@ export function lineLocation(
 }
 
 /**
+ * Find the unified row that shows a source line: the inverse of `lineLocation`.
+ *
+ * A context row shows both an old and a new line, so a LEFT line finds context rows by their old
+ * number, as `lineLocation(file, row, "LEFT")` names them. Returns undefined when no row shows the
+ * line, such as a line outside a partial patch's sections or past the end of the file.
+ *
+ * I.e. in `lineLocation`'s example, RIGHT 4 is row 4, LEFT 8 is row 9, LEFT 5 is context row 5
+ * (RIGHT 5), and RIGHT 10 is trailing row 11.
+ */
+export function rowOf(file: FileDiffMetadata, line: ReviewLine): number | undefined {
+  const old = line.side === "LEFT";
+  for (const section of file.hunks) {
+    // Walk the unified row with the old and new line numbers, as `lineLocation` does.
+    let row = section.unifiedLineStart;
+    let oldLine = section.deletionStart;
+    let newLine = section.additionStart;
+
+    // The line is one of the collapsed unchanged lines just above this section.
+    // I.e. a section starting at new line 3 with 2 collapsed rows puts new line 1 two rows up.
+    const first = old ? oldLine : newLine;
+    if (!file.isPartial && line.line < first && line.line >= first - section.collapsedBefore)
+      return row - (first - line.line);
+
+    for (const content of section.hunkContent) {
+      // Context shows both sides; a hunk shows its deletions, then its additions.
+      const start = old ? oldLine : newLine;
+      const count =
+        content.type === "context" ? content.lines : old ? content.deletions : content.additions;
+      if (line.line >= start && line.line < start + count) {
+        // Additions follow the hunk's deleted rows.
+        const skipped = content.type === "change" && !old ? content.deletions : 0;
+        return row + skipped + line.line - start;
+      }
+      const rows =
+        content.type === "context" ? content.lines : content.deletions + content.additions;
+      row += rows;
+      oldLine += content.type === "context" ? content.lines : content.deletions;
+      newLine += content.type === "context" ? content.lines : content.additions;
+    }
+  }
+
+  // Unchanged lines after the last section fill the rows up to `unifiedLineCount`.
+  // I.e. the last section covers rows 9–10 and ends before new line 10, so new line 10 is row 11.
+  const last = file.hunks.at(-1);
+  if (file.isPartial || !last) return;
+  const end = old
+    ? last.deletionStart + last.deletionCount
+    : last.additionStart + last.additionCount;
+  const row = last.unifiedLineStart + last.unifiedLineCount + line.line - end;
+  if (line.line >= end && row < file.unifiedLineCount) return row;
+}
+
+/**
  * Find the closest included line on the original side, falling back to the other side if empty.
  *
  * Outdated coordinates cannot identify the original code. Clamp to a current @@ section instead
