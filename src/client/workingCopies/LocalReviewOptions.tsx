@@ -29,8 +29,8 @@ export function LocalReviewOptions(props: { snapshot: LocalSnapshot; review: Rev
       send: async () => {
         setBusy(true);
         try {
-          await trpc.workspaces.startReview.mutate({
-            id: props.snapshot.workspace.id,
+          await trpc.workingCopies.startReview.mutate({
+            id: props.snapshot.workingCopy.id,
             bookmark: props.snapshot.bookmark || "",
           });
         } finally {
@@ -77,7 +77,7 @@ export function LinkedLocalReview(props: { pr: PullRequestRef }) {
   return (
     <ReviewOptions>
       <a
-        href={`/workspaces/${identity.local.workspace}?${new URLSearchParams({ bookmark: identity.local.bookmark, changes: "all" })}`}
+        href={`/workspaces/${identity.local.workingCopy}?${new URLSearchParams({ bookmark: identity.local.bookmark, changes: "all" })}`}
         target="_blank"
         rel="noreferrer"
       >

@@ -5,17 +5,17 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { GitWorkingTree, LocalSnapshot, Revision, WorkingCopy } from "../../shared/types";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { parsePatchFiles } from "@pierre/diffs";
-import type { WorkspaceProvider } from "./workspaceProvider";
-import { GitWorkspaceProvider } from "./gitWorkspaceProvider";
+import type { WorkingCopyProvider } from "./workingCopyProvider";
+import { GitWorkingCopyProvider } from "./gitWorkingCopyProvider";
 
-/** Route local JJ and Git operations without owning review state or the workspace registry. */
-export class LocalWorkspaceProvider implements WorkspaceProvider {
+/** Route local JJ and Git operations without owning review state or the working-copy registry. */
+export class LocalWorkingCopyProvider implements WorkingCopyProvider {
   constructor(private run: RunCommand = runCommand) {}
 
-  /** Resolve a subdirectory to its workspace root and register it once. */
+  /** Resolve a subdirectory to its working-copy root and register it once. */
   async add(path: string, name?: string): Promise<WorkingCopy> {
     const expanded = path.startsWith("~/") ? join(homedir(), path.slice(2)) : resolve(path);
-    const root = await workspaceRoot(expanded, this.run);
+    const root = await workingCopyRoot(expanded, this.run);
     const entry = {
       id: createHash("sha256").update(root).digest("hex").slice(0, 16),
       name: name?.trim() || basename(root),
@@ -41,12 +41,12 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Snapshot once, then render an immutable commit ID so metadata and patch agree. */
-  async revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot> {
-    if (!(await isJjWorkspace(workspace.path)))
-      return new GitWorkspaceProvider(this.run).revisionSnapshot(workspace, revision);
+  async revisionSnapshot(workingCopy: WorkingCopy, revision: string): Promise<LocalSnapshot> {
+    if (!(await isJjWorkspace(workingCopy.path)))
+      return new GitWorkingCopyProvider(this.run).revisionSnapshot(workingCopy, revision);
     if (!/^(@-?|[a-z0-9]{4,64})$/.test(revision))
       throw new Error("Choose @, @-, or a revision from the recent list.");
-    const options = { cwd: workspace.path };
+    const options = { cwd: workingCopy.path };
     const template = 'json(self) ++ "\\n"';
     const selected = parseRevisions(
       await this.run(
@@ -108,7 +108,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
       )
     ).trim();
     return {
-      workspace,
+      workingCopy,
       revisions,
       selected: selected[0],
       patch: omitHeaderOnlyFiles(patch),
@@ -118,15 +118,15 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
 
   /** Recover omitted context from the same immutable JJ revision. */
   async contents(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     commit: string,
     path: string,
     base?: string,
     workingTree?: GitWorkingTree,
   ) {
-    if (!(await isJjWorkspace(workspace.path)))
-      return new GitWorkspaceProvider(this.run).contents(
-        workspace,
+    if (!(await isJjWorkspace(workingCopy.path)))
+      return new GitWorkingCopyProvider(this.run).contents(
+        workingCopy,
         commit,
         path,
         base,
@@ -149,7 +149,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
         "--",
         `root-file:${path}`,
       ],
-      { cwd: workspace.path },
+      { cwd: workingCopy.path },
     );
     const file = parsePatchFiles(patch)
       .flatMap((entry) => entry.files)
@@ -168,22 +168,22 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
    * stop at the bookmark; refreshing an inferred review preserves its original base policy.
    */
   async bookmarkSnapshot(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
   ): Promise<LocalSnapshot> {
-    if (!(await isJjWorkspace(workspace.path)))
-      return new GitWorkspaceProvider(this.run).bookmarkSnapshot(
-        workspace,
+    if (!(await isJjWorkspace(workingCopy.path)))
+      return new GitWorkingCopyProvider(this.run).bookmarkSnapshot(
+        workingCopy,
         bookmark,
         changes,
         baseOverride,
         followWorkingCopy,
       );
     const run = this.run;
-    const options = { cwd: workspace.path };
+    const options = { cwd: workingCopy.path };
 
     /** Resolve revsets generated here, never arbitrary user-supplied expressions. */
     async function revisions(expression: string, snapshot = false): Promise<Revision[]> {
@@ -367,7 +367,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
             .digest("hex")
         : selected.change_id;
     return {
-      workspace,
+      workingCopy,
       revisions: commits,
       selected,
       patch: omitHeaderOnlyFiles(patch),
@@ -386,7 +386,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
 }
 
 /** Prefer JJ in colocated repositories, but respect nested Git repositories and linked worktrees. */
-export async function workspaceRoot(path: string, run: RunCommand = runCommand): Promise<string> {
+export async function workingCopyRoot(path: string, run: RunCommand = runCommand): Promise<string> {
   let directory = await realpath(path);
   while (true) {
     if (await isJjWorkspace(directory))

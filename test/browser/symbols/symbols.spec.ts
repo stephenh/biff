@@ -461,7 +461,7 @@ test.describe("Review symbols", () => {
     );
     const held = await holdRequests(
       page,
-      "workspaces.contents",
+      "workingCopies.contents",
       (input) => input.path === "definitions.ts",
     );
     await openSymbols(page, "saveReview");
@@ -657,7 +657,7 @@ async function createWorkingCopy(biff: Biff, ambiguous = false): Promise<void> {
 
 /** Whether a URL requests file contents. The viewer loads them for syntax and context. */
 function isContents(url: string): boolean {
-  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
+  return /\/api\/trpc\/(?:pr|workingCopies)\.contents(?:\?|$)/.test(url);
 }
 
 /**

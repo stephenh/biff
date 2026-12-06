@@ -3,7 +3,10 @@ import type { Conversation, DiscussionComment } from "../../src/shared/types";
 import type { Services } from "../../src/server/daemon/services";
 import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
 import type { AgentSession } from "../../src/shared/agentSession";
-import { deleteWorkspace, upsertWorkspace } from "../../src/server/workspaces/workspaceStore";
+import {
+  deleteWorkingCopy,
+  upsertWorkingCopy,
+} from "../../src/server/workingCopies/workingCopyStore";
 import {
   commitAt,
   type FakeGitHub,
@@ -14,15 +17,15 @@ import {
   gitPatch,
   type FakeWorkingCopy,
   type FakeWorkingCopyOptions,
-  type FakeWorkspaceProvider,
+  type FakeWorkingCopyProvider,
   type FileChange,
-} from "../fakes/FakeWorkspaceProvider";
+} from "../fakes/FakeWorkingCopyProvider";
 
 /** What the browser-test server holds for one test: the real services and the fakes behind them. */
 export interface TestServer {
   services: Services;
   github: FakeGitHub;
-  workingCopies: FakeWorkspaceProvider;
+  workingCopies: FakeWorkingCopyProvider;
   /** Every GitHub hold and failure in this test, by ID, with the function that ends it. */
   faults: Map<number, () => void>;
   /** End every hold and failure, then replace the database, the fakes and the services with fresh ones. */
@@ -148,7 +151,7 @@ export const testRouter = t.router({
         if (server.workingCopies.workingCopies.has(options.input.id))
           throw new Error(`Working copy already exists: ${options.input.id}`);
         const copy = server.workingCopies.save(options.input);
-        upsertWorkspace(server.services.storage.db, copy.workspace);
+        upsertWorkingCopy(server.services.storage.db, copy.workingCopy);
         return copy;
       }),
 
@@ -168,7 +171,7 @@ export const testRouter = t.router({
       .mutation((options): void => {
         const server = options.ctx.server;
         server.workingCopies.workingCopies.delete(options.input.id);
-        deleteWorkspace(server.services.storage.db, options.input.id);
+        deleteWorkingCopy(server.services.storage.db, options.input.id);
       }),
   }),
 
@@ -184,12 +187,15 @@ export const testRouter = t.router({
       .input((input: unknown) => input as { workingCopy: string })
       .mutation(async (options): Promise<AgentSession> => {
         const services = options.ctx.server.services;
-        const snapshot = await services.workspaces.bookmarkSnapshot(options.input.workingCopy, "");
+        const snapshot = await services.workingCopies.bookmarkSnapshot(
+          options.input.workingCopy,
+          "",
+        );
         const review = await prepareLocalReview(
           services.storage,
           snapshot,
           services.github,
-          services.workspaces,
+          services.workingCopies,
         );
         return services.agentSessions.start(review, "");
       }),

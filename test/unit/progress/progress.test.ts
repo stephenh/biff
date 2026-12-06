@@ -117,21 +117,21 @@ describe("progress", () => {
     }
   });
   test.each([
-    { workspace: "first", change: "k".repeat(32), expected: 1 },
-    { workspace: "first", change: "z".repeat(32), expected: 0 },
-    { workspace: "second", change: "k".repeat(32), expected: 0 },
-  ])("JJ progress is scoped to $workspace / $change", async (scenario) => {
-    // Given two registered workspaces and a completed edit on one JJ change
+    { workingCopy: "first", change: "k".repeat(32), expected: 1 },
+    { workingCopy: "first", change: "z".repeat(32), expected: 0 },
+    { workingCopy: "second", change: "k".repeat(32), expected: 0 },
+  ])("JJ progress is scoped to $workingCopy / $change", async (scenario) => {
+    // Given two registered working copies and a completed edit on one JJ change
     const directory = await mkdtemp("/tmp/opencode/biff-jj-progress-");
     const storage = new Storage(`${directory}/biff.sqlite`);
     try {
       for (const id of ["first", "second"])
         storage.db
-          .query("INSERT INTO workspaces VALUES (?, ?, ?)")
+          .query("INSERT INTO working_copies VALUES (?, ?, ?)")
           .run(id, id, `${directory}/${id}`);
       const [identity] = await identifyHunks(parseInput(patch(1)));
       await createCaller(testServices(storage)).review.saveApprovals({
-        review: { workspace: "first", id: "k".repeat(32) },
+        review: { workingCopy: "first", id: "k".repeat(32) },
         head: "a".repeat(40),
         changes: [{ identity, reviewed: true }],
       });
@@ -139,10 +139,10 @@ describe("progress", () => {
       // When a new server instance loads progress without using the old commit ID
       const restarted = createCaller(testServices(storage));
       const loaded = await restarted.review.approvals({
-        review: { workspace: scenario.workspace, id: scenario.change },
+        review: { workingCopy: scenario.workingCopy, id: scenario.change },
       });
 
-      // Then only the same workspace and stable JJ change retain completion
+      // Then only the same working copy and stable JJ change retain completion
       expect(loaded).toHaveLength(scenario.expected);
     } finally {
       await storage.close();

@@ -18,7 +18,7 @@ describe("reviewStore", () => {
   const metadata = {
     id,
     pr: "example/repo/1",
-    local: { workspace: "workspace", bookmark: "" },
+    local: { workingCopy: "workingCopy", bookmark: "" },
     closed: false,
     discussionVersion: 7,
     commits: ["second", "first"],

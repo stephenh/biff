@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { failRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
@@ -663,9 +663,9 @@ async function createPullRequest(
 /** How many hunk approvals the server saved for the `project` working copy's review. */
 async function approvalCount(biff: Biff): Promise<number> {
   // The page loaded this review already; loading it again finds the same one.
-  const review = await biff.api.workspaces.openDiff.query({ id: "project" });
+  const review = await biff.api.workingCopies.openDiff.query({ id: "project" });
   const approvals = await biff.api.review.approvals.query({
-    review: { workspace: "project", id: review.identity!.id },
+    review: { workingCopy: "project", id: review.identity!.id },
   });
   return approvals.length;
 }

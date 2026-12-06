@@ -40,10 +40,10 @@ export class AgentSessions {
   }
 
   /** Recover host subscriptions from saved sessions after a plugin restart. */
-  async list(workspace: string): Promise<AgentSession[]> {
+  async list(workingCopy: string): Promise<AgentSession[]> {
     const ids = queryResumableSessionIds(
       this.storage.db,
-      workspace,
+      workingCopy,
       new Date(Date.now() - sessionExpiryMs).toISOString(),
     );
     const sessions = await Promise.all(ids.map((id) => this.get(id)));
@@ -58,10 +58,10 @@ export class AgentSessions {
    * A new session has acknowledged nothing, so the agent receives comments the reader left before it started.
    */
   async start(snapshot: LocalSnapshot, agentSession: string): Promise<AgentSession> {
-    return this.storage.serialize(`agent_workspace:${snapshot.workspace.id}`, async () => {
+    return this.storage.serialize(`agent_working_copy:${snapshot.workingCopy.id}`, async () => {
       const db = this.storage.db;
       deleteSessionsBefore(db, new Date(Date.now() - sessionExpiryMs).toISOString());
-      for (const openId of queryOpenSessionIds(db, snapshot.workspace.id, agentSession)) {
+      for (const openId of queryOpenSessionIds(db, snapshot.workingCopy.id, agentSession)) {
         const session = await this.get(openId);
         if (agentSession && sameReview(session.snapshot, snapshot)) return session;
       }
@@ -71,7 +71,7 @@ export class AgentSessions {
       insertSession(
         db,
         id,
-        snapshot.workspace.id,
+        snapshot.workingCopy.id,
         agentSession,
         accepted.snapshotId!,
         await this.sessionReview(accepted),
@@ -189,8 +189,8 @@ export class AgentSessions {
     const previous = await this.get(id);
     if (previous.finished) throw new Error("Review is finished. Start a new review.");
     const snapshot = await load(previous.snapshot);
-    if (snapshot.workspace.id !== previous.snapshot.workspace.id)
-      throw new Error("Snapshot belongs to another workspace.");
+    if (snapshot.workingCopy.id !== previous.snapshot.workingCopy.id)
+      throw new Error("Snapshot belongs to another working copy.");
 
     const accepted = acceptSnapshot(this.storage.db, snapshot);
     const reviewId = await this.sessionReview(accepted, previous.reviewId);
@@ -215,7 +215,12 @@ export class AgentSessions {
   private async sessionReview(snapshot: LocalSnapshot, current?: ReviewId): Promise<ReviewId> {
     // Linking a PR keeps the bookmark review's ID, so the snapshot's ID stays valid.
     if (snapshot.identity) return snapshot.identity.id as ReviewId;
-    return commitReview(this.storage, snapshot.workspace.id, snapshot.selected.commit_id, current);
+    return commitReview(
+      this.storage,
+      snapshot.workingCopy.id,
+      snapshot.selected.commit_id,
+      current,
+    );
   }
 
   /** Session IDs are opaque keys and must already exist. */
@@ -232,9 +237,9 @@ export class AgentSessions {
   }
 }
 
-/** The alias of a session's review, which every local review answers to, such as `jj/<workspace>/<review>`. */
+/** The alias of a session's review, which every local review answers to, such as `jj/<workingCopy>/<review>`. */
 function sessionAlias(row: SessionRow): string {
-  return reviewAlias({ workspace: row.workspace_id, id: row.review_id });
+  return reviewAlias({ workingCopy: row.working_copy_id, id: row.review_id });
 }
 
 /** Conversations outlive PRs; a new bookmark, or a new review of a reused bookmark, needs a new session. */

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test } from "../support/server";
 
 test.describe("Automatically reviewed files", () => {

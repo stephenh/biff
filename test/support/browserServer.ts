@@ -6,7 +6,7 @@ import { createApi, serveApp } from "../../src/server/daemon/api";
 import { createServices, stopServices } from "../../src/server/daemon/services";
 import { Storage } from "../../src/server/database/storage";
 import { FakeGitHub } from "../fakes/FakeGitHub";
-import { FakeWorkspaceProvider } from "../fakes/FakeWorkspaceProvider";
+import { FakeWorkingCopyProvider } from "../fakes/FakeWorkingCopyProvider";
 import { testRouter, type TestServer } from "./testRouter";
 
 // Playwright's global setup builds the app here before any worker starts.
@@ -73,7 +73,7 @@ function fresh(): Omit<TestServer, "reset"> {
     (await search(tab)).filter(
       (read) => tab === "requested" || read.pr.author.login.toLowerCase() === github.login,
     );
-  const workingCopies = new FakeWorkspaceProvider();
+  const workingCopies = new FakeWorkingCopyProvider();
   const services = createServices(new Storage(":memory:"), github, github.login, workingCopies);
   return { services, github, workingCopies, faults: new Map() };
 }

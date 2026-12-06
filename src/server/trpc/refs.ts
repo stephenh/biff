@@ -19,14 +19,14 @@ export type PullRequestRef = typeof PullRequestRef.infer;
  * `id` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z),
  * matching the two forms `/api/workspaces/:id/changes/:review` has always accepted.
  */
-export const WorkspaceReviewRef = type({
-  workspace: "string > 0",
+export const WorkingCopyReviewRef = type({
+  workingCopy: "string > 0",
   id: /^(?:[k-z]{32}|[a-f0-9]{64})$/,
 });
-export type WorkspaceReviewRef = typeof WorkspaceReviewRef.infer;
+export type WorkingCopyReviewRef = typeof WorkingCopyReviewRef.infer;
 
 /** Either kind of review; procedures that work for both take this. */
-export const ReviewRef = PullRequestRef.or(WorkspaceReviewRef);
+export const ReviewRef = PullRequestRef.or(WorkingCopyReviewRef);
 export type ReviewRef = typeof ReviewRef.infer;
 
 /**
@@ -35,13 +35,13 @@ export type ReviewRef = typeof ReviewRef.infer;
  * Unlike `ReviewRef`, a jj change ID is not accepted: discussions and reconciliation belong to a logical review, not a change.
  */
 export const DurableReviewRef = PullRequestRef.or({
-  workspace: "string > 0",
+  workingCopy: "string > 0",
   id: /^[a-f0-9]{64}$/,
 });
 export type DurableReviewRef = typeof DurableReviewRef.infer;
 
 /**
- * The alias a request names a review by: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review.
+ * The alias a request names a review by: `owner/name/12` for a PR, or `jj/<workingCopy>/<review>` for a local review.
  *
  * Aliases map to a `reviews.id` through `review_aliases`. Reconciliation jobs and discussion edits stay keyed by
  * alias, because a merge can move it to another review while they wait on GitHub.
@@ -50,7 +50,9 @@ export async function requestAlias(ctx: ApiContext, ref: ReviewRef): Promise<str
   // Local routes only serve registered working copies, never an arbitrary path the browser names.
   if (
     !("repo" in ref) &&
-    !(await ctx.services.workspaces.list()).some((workspace) => workspace.id === ref.workspace)
+    !(await ctx.services.workingCopies.list()).some(
+      (workingCopy) => workingCopy.id === ref.workingCopy,
+    )
   ) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Working copy not found" });
   }

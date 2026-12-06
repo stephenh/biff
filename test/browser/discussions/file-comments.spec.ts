@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import type { CommentInput } from "../../support/testRouter";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests, recordRequests } from "../support/requests";

@@ -14,8 +14,8 @@ export function acceptSnapshot(db: Database, snapshot: LocalSnapshot): LocalSnap
   if (existing) return { ...captured, snapshotId: existing.id };
   const id = crypto.randomUUID();
   db.query(
-    "INSERT INTO review_snapshots (id,digest,workspace_id,captured_at,snapshot_json) VALUES (?,?,?,?,?)",
-  ).run(id, digest, snapshot.workspace.id, new Date().toISOString(), json);
+    "INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json) VALUES (?,?,?,?,?)",
+  ).run(id, digest, snapshot.workingCopy.id, new Date().toISOString(), json);
   return { ...captured, snapshotId: id };
 }
 
@@ -33,12 +33,12 @@ export function readSnapshot(db: Database, id: string): LocalSnapshot {
 /** Recover server-recorded freshness stamps, never caller-supplied filesystem coordinates. */
 export function readWorkingTree(
   db: Database,
-  workspace: string,
+  workingCopy: string,
   version: string,
 ): GitWorkingTree | undefined {
   const row = db
     .query<{ snapshot_json: string }, [string, string]>(`SELECT snapshot_json FROM review_snapshots
-    WHERE workspace_id=? AND json_extract(snapshot_json,'$.selected.commit_id')=? LIMIT 1`)
-    .get(workspace, version);
+    WHERE working_copy_id=? AND json_extract(snapshot_json,'$.selected.commit_id')=? LIMIT 1`)
+    .get(workingCopy, version);
   return row ? (JSON.parse(row.snapshot_json) as LocalSnapshot).workingTree : undefined;
 }

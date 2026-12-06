@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentSession } from "../../shared/agentSession";
-import { WorkspaceReviewView } from "./WorkspaceReview";
+import { WorkingCopyReviewView } from "./WorkingCopyReview";
 import { useActivity } from "../resources/activity";
 import { subscribeAgentSession } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
@@ -11,7 +11,7 @@ import { trpc } from "../resources/trpc";
  * The session supplies the snapshot to show, which the agent refreshes as it edits. Threads belong
  * to the session's review, so the page comments through that review's local discussion like any other.
  */
-export function WorkspaceCollaboration(props: { id: string; workspaceId: string }) {
+export function WorkingCopyCollaboration(props: { id: string; workingCopyId: string }) {
   const [session, setSession] = useState<AgentSession>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -38,7 +38,7 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       .then(async (current) => {
         // Show the saved diff without waiting for the stream or a fresh working-copy capture.
         acceptSession(current);
-        // Reloading the workspace picks up edits; finished sessions keep their final snapshot.
+        // Reloading the working copy picks up edits; finished sessions keep their final snapshot.
         if (!current.finished && !controller.signal.aborted) {
           acceptSession(
             await trpc.agentSessions.refresh.mutate(
@@ -71,15 +71,15 @@ export function WorkspaceCollaboration(props: { id: string; workspaceId: string 
       </p>
     );
   const snapshot = session.snapshot;
-  if (snapshot.workspace.id !== props.workspaceId)
-    return <p role="alert">This review belongs to a different workspace.</p>;
+  if (snapshot.workingCopy.id !== props.workingCopyId)
+    return <p role="alert">This review belongs to a different working copy.</p>;
   return (
-    <WorkspaceReviewView
-      id={snapshot.workspace.id}
+    <WorkingCopyReviewView
+      id={snapshot.workingCopy.id}
       revision={snapshot.selected.change_id}
       data={snapshot}
       error={error}
-      discussion={{ workspace: snapshot.workspace.id, id: session.reviewId }}
+      discussion={{ workingCopy: snapshot.workingCopy.id, id: session.reviewId }}
       controls={<span className="muted">{session.finished ? "Finished" : "Agent connected"}</span>}
     />
   );

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { failRequests, holdRequests, recordRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
@@ -151,7 +151,7 @@ test.describe("Import folding", () => {
     await openImports(page, biff);
     await page.getByRole("button", { name: "5 Import changes", exact: true }).waitFor();
     // And full-source lookup is delayed on reload
-    const held = await holdRequests(page, "workspaces.contents");
+    const held = await holdRequests(page, "workingCopies.contents");
 
     // When source classification is still pending
     const requested = page.waitForRequest((request) => isContents(request.url()));
@@ -300,7 +300,7 @@ test.describe("Import folding", () => {
   test("other files are prefetched and navigation reuses their source", async ({ page, biff }) => {
     // Given a review with import changes in two files
     const patch = stanzaPatch + stanzaPatch.replaceAll("file.ts", "next.ts");
-    const requests = recordRequests(page, "workspaces.contents");
+    const requests = recordRequests(page, "workingCopies.contents");
     const prefetched = page.waitForResponse(
       (response) =>
         isContents(response.url()) && response.request().postDataJSON().path === "next.ts",
@@ -323,8 +323,8 @@ test.describe("Import folding", () => {
     const patch = Array.from({ length: 8 }, (_, index) =>
       stanzaPatch.replaceAll("file.ts", `file${index}.ts`),
     ).join("");
-    const requests = recordRequests(page, "workspaces.contents");
-    await holdRequests(page, "workspaces.contents");
+    const requests = recordRequests(page, "workingCopies.contents");
+    await holdRequests(page, "workingCopies.contents");
 
     // When the review starts fetching source
     await openImports(page, biff, { patch });
@@ -343,7 +343,7 @@ test.describe("Import folding", () => {
     let attempts = 0;
     await failRequests(
       page,
-      "workspaces.contents",
+      "workingCopies.contents",
       "Temporary failure",
       (input) => input.path === "next.ts" && ++attempts === 1,
     );
@@ -466,5 +466,5 @@ async function openImports(page: Page, biff: Biff, fixture: ImportsFixture = {})
 
 /** Whether a URL requests file contents. The viewer loads them to classify imports. */
 function isContents(url: string): boolean {
-  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
+  return /\/api\/trpc\/(?:pr|workingCopies)\.contents(?:\?|$)/.test(url);
 }

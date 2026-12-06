@@ -79,13 +79,13 @@ export function recordPullRequest(
  */
 export function commitReview(
   storage: Storage,
-  workspace: string,
+  workingCopy: string,
   commitId: string,
   id: ReviewId = newReviewId(),
 ): Promise<ReviewId> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      storeCommitReview(storage.db, workspace, commitId, id);
+      storeCommitReview(storage.db, workingCopy, commitId, id);
       return id;
     })(),
   );

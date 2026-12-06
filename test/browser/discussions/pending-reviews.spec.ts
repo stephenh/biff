@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 

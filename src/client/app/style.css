@@ -1948,13 +1948,13 @@ textarea::placeholder {
   flex: 1;
   min-width: 250px;
 }
-.workspace-grid {
+.working-copy-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 16px;
   margin-top: 32px;
 }
-.workspace-card,
+.working-copy-card,
 .pr-card {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1964,25 +1964,25 @@ textarea::placeholder {
     border-color 120ms,
     background-color 120ms;
 }
-.workspace-card:hover,
+.working-copy-card:hover,
 .pr-card:hover {
   border-color: var(--border-strong);
   background: var(--raised);
 }
-.workspace-card .card-actions {
+.working-copy-card .card-actions {
   border-top: 1px solid var(--border);
   margin-top: 24px;
   padding-top: 16px;
 }
-.workspace-card .card-actions .text-button {
+.working-copy-card .card-actions .text-button {
   margin-left: auto;
 }
-.workspace-card p {
+.working-copy-card p {
   font-family: var(--biff-code-font);
   font-size: 11px;
   margin-top: 8px;
 }
-.workspace-card p {
+.working-copy-card p {
   overflow-wrap: anywhere;
 }
 .card-title {
@@ -3298,7 +3298,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
 }
 @media (prefers-reduced-motion: reduce) {
   button,
-  .workspace-card,
+  .working-copy-card,
   .pr-card {
     transition: none;
   }

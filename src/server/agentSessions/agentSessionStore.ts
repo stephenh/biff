@@ -4,7 +4,7 @@ import type { ReviewId } from "../../shared/types";
 
 export interface SessionRow {
   id: string;
-  workspace_id: string;
+  working_copy_id: string;
   agent_session: string;
   snapshot_id: string;
   review_id: ReviewId;
@@ -25,32 +25,36 @@ export function querySession(db: Database, id: string): SessionRow | undefined {
 }
 
 /**
- * The IDs of a workspace's recent sessions that still matter to its agent.
+ * The IDs of a working copy's recent sessions that still matter to its agent.
  *
  * A session counts when it was active since `since` and is open, or finished with feedback the
  * agent hasn't acknowledged.
  */
-export function queryResumableSessionIds(db: Database, workspace: string, since: string): string[] {
+export function queryResumableSessionIds(
+  db: Database,
+  workingCopy: string,
+  since: string,
+): string[] {
   return db
     .query<{ id: string }, [string, string]>(
-      `SELECT id FROM agent_sessions WHERE workspace_id=? AND updated_at>=?
+      `SELECT id FROM agent_sessions WHERE working_copy_id=? AND updated_at>=?
         AND (finished=0 OR finished_human_sequence>acknowledged)`,
     )
-    .all(workspace, since)
+    .all(workingCopy, since)
     .map((row) => row.id);
 }
 
-/** The IDs of one agent conversation's open sessions in a workspace. */
+/** The IDs of one agent conversation's open sessions in a working copy. */
 export function queryOpenSessionIds(
   db: Database,
-  workspace: string,
+  workingCopy: string,
   agentSession: string,
 ): string[] {
   return db
     .query<{ id: string }, [string, string]>(
-      "SELECT id FROM agent_sessions WHERE workspace_id=? AND agent_session=? AND finished=0",
+      "SELECT id FROM agent_sessions WHERE working_copy_id=? AND agent_session=? AND finished=0",
     )
-    .all(workspace, agentSession)
+    .all(workingCopy, agentSession)
     .map((row) => row.id);
 }
 
@@ -58,16 +62,16 @@ export function queryOpenSessionIds(
 export function insertSession(
   db: Database,
   id: string,
-  workspace: string,
+  workingCopy: string,
   agentSession: string,
   snapshotId: string,
   reviewId: ReviewId,
   updatedAt: string,
 ): void {
-  db.query(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,
+  db.query(`INSERT INTO agent_sessions (id,working_copy_id,agent_session,snapshot_id,review_id,
     acknowledged,updated_at,finished,finished_human_sequence) VALUES (?,?,?,?,?,0,?,0,0)`).run(
     id,
-    workspace,
+    workingCopy,
     agentSession,
     snapshotId,
     reviewId,

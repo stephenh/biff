@@ -5,7 +5,7 @@ import { createCallerFactory, router } from "./init";
 import { inboxRouter } from "../inbox/inboxRouter";
 import { prRouter } from "../pullRequests/prRouter";
 import { reviewRouter } from "../reviews/reviewRouter";
-import { workspacesRouter } from "../workspaces/workspacesRouter";
+import { workingCopiesRouter } from "../workingCopies/workingCopiesRouter";
 
 /**
  * Every typed procedure, for the browser, the `biff` CLI, and the OpenCode plugin.
@@ -17,7 +17,7 @@ const appRouter = router({
   inbox: inboxRouter,
   pr: prRouter,
   review: reviewRouter,
-  workspaces: workspacesRouter,
+  workingCopies: workingCopiesRouter,
 });
 
 export type AppRouter = typeof appRouter;

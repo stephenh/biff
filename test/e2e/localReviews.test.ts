@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { chromium, expect as browserExpect, type Browser } from "@playwright/test";
 import { createApi } from "../../src/server/daemon/api";
 import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
-import { Workspaces } from "../../src/server/workspaces/workspaces";
+import { WorkingCopies } from "../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../src/server/database/storage";
 import { runCommand } from "../../src/server/daemon/commands";
 import type { AgentSession } from "../../src/shared/agentSession";
@@ -19,7 +19,7 @@ describe("localReviews", () => {
   let repo: string;
   let sessions: AgentSessions;
   let services: Services;
-  let workspaces: Workspaces;
+  let workingCopies: WorkingCopies;
   let server: ReturnType<typeof Bun.serve>;
   let uiServer: ReturnType<typeof Bun.spawn>;
   const uiOrigin = "http://127.0.0.1:5176";
@@ -30,7 +30,7 @@ describe("localReviews", () => {
 
   beforeAll(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-reviews-");
-    repo = join(directory, "workspace");
+    repo = join(directory, "workingCopy");
     await mkdir(repo);
     await runCommand(["jj", "git", "init"], { cwd: repo });
     await writeFile(join(repo, "example.ts"), "export const value = 1;\n");
@@ -38,7 +38,7 @@ describe("localReviews", () => {
     storage = new Storage(join(directory, "biff.sqlite"));
     services = testServices(storage);
     sessions = services.agentSessions;
-    workspaces = services.workspaces;
+    workingCopies = services.workingCopies;
     const api = createApi(services);
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, fetch: api });
     biff = biffClient(server.url.origin);
@@ -77,8 +77,8 @@ describe("localReviews", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 2;\n");
     await rm(join(repo, "other.ts"), { force: true });
     // Agent sessions share durable threads within a review; each test starts independent work.
-    const workspace = await workspaces.add(repo);
-    await startReview(workspace.id);
+    const workingCopy = await workingCopies.add(repo);
+    await startReview(workingCopy.id);
     review = await biff.agentSessions.start.mutate({
       path: repo,
       agentSession: crypto.randomUUID(),
@@ -95,12 +95,12 @@ describe("localReviews", () => {
 
   /** Start a fresh review of the working copy's default bookmark, as the toolbar's New review does. */
   async function startReview(id: string): Promise<void> {
-    await biff.workspaces.startReview.mutate({ id, bookmark: "" });
+    await biff.workingCopies.startReview.mutate({ id, bookmark: "" });
   }
 
   /** The session's review, as the collaboration page names it to comment. */
   function sessionReview() {
-    return { workspace: review.snapshot.workspace.id, id: review.reviewId };
+    return { workingCopy: review.snapshot.workingCopy.id, id: review.reviewId };
   }
 
   /** Post an anchored comment through real JJ content lookup, then read the session it reaches. */
@@ -247,7 +247,7 @@ describe("localReviews", () => {
     });
   });
 
-  test("starting again resumes only the same workspace and conversation", async () => {
+  test("starting again resumes only the same working copy and conversation", async () => {
     // Given an existing review with feedback
     await comment();
     // When the same conversation starts again
@@ -273,7 +273,9 @@ describe("localReviews", () => {
     // Given the real UI connected to a review
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
       await page.locator("[data-biff-focused]").click();
       await page.keyboard.press("c");
       // When the user posts and the agent replies through the CLI
@@ -366,13 +368,15 @@ describe("localReviews", () => {
     });
   });
 
-  test("attached collaboration uses workspace revision navigation", async () => {
-    // Given a workspace with an attached collaboration session
+  test("attached collaboration uses working-copy revision navigation", async () => {
+    // Given a working copy with an attached collaboration session
     const page = await browser.newPage();
     try {
       // When the link is opened
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
-      // Then the shared workspace revision picker is available
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
+      // Then the shared working-copy revision picker is available
       await browserExpect(page.getByRole("combobox", { name: "Changes", exact: true })).toHaveValue(
         "all",
       );
@@ -381,12 +385,12 @@ describe("localReviews", () => {
     }
   });
 
-  test("completion in a workspace is shared with its attached collaboration session", async () => {
-    // Given a workspace review without collaboration attached
+  test("completion in a working copy is shared with its attached collaboration session", async () => {
+    // Given a working-copy review without collaboration attached
     const page = await browser.newPage();
-    const workspace = `${uiOrigin}/workspaces/${review.snapshot.workspace.id}`;
+    const workingCopy = `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}`;
     try {
-      await page.goto(workspace);
+      await page.goto(workingCopy);
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
       await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
@@ -394,8 +398,8 @@ describe("localReviews", () => {
         "1 of 1 hunks reviewed",
       );
 
-      // When the same workspace is opened with collaboration attached
-      await page.goto(`${workspace}?review=${review.id}`);
+      // When the same working copy is opened with collaboration attached
+      await page.goto(`${workingCopy}?review=${review.id}`);
 
       // Then both entry points use the same durable completion
       await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
@@ -411,7 +415,9 @@ describe("localReviews", () => {
     // Given a reviewed edit in an attached collaboration session
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
       await page.locator("[data-biff-focused]").waitFor();
       await page.keyboard.press("Space");
       await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
@@ -435,7 +441,7 @@ describe("localReviews", () => {
       // Reload keeps the original edit selected even when another file now needs review.
       await page.getByLabel("Current file").filter({ hasText: "example.ts" }).waitFor();
 
-      // Then completion remains visible in the shared workspace viewer
+      // Then completion remains visible in the shared working-copy viewer
       await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
         "aria-valuetext",
         "1 of 1 hunks reviewed",
@@ -447,10 +453,10 @@ describe("localReviews", () => {
 
   test("reviewing a local file persists all of its hunks across reload", async () => {
     // Given a local review with an unreviewed file
-    await startReview(review.snapshot.workspace.id);
+    await startReview(review.snapshot.workingCopy.id);
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
+      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}`);
       await browserExpect(page.getByRole("button", { name: "File reviewed" })).toBeEnabled();
 
       // When the whole file is reviewed and the page reloads
@@ -473,10 +479,10 @@ describe("localReviews", () => {
 
   test("unmarking a reviewed file clears its hunk approvals", async () => {
     // Given a file completed through its individual hunk
-    await startReview(review.snapshot.workspace.id);
+    await startReview(review.snapshot.workingCopy.id);
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
+      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}`);
       await page.locator("[data-biff-focused]").waitFor();
       await browserExpect(page.getByRole("button", { name: "File reviewed" })).toBeEnabled();
       await page.keyboard.press("Space");
@@ -502,7 +508,7 @@ describe("localReviews", () => {
     // Given a bookmark review without an agent-session query parameter
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
+      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}`);
       await page.locator("[data-biff-focused]").waitFor();
 
       // When a local inline comment is saved and the page reloads
@@ -529,7 +535,7 @@ describe("localReviews", () => {
     await comment("Original local note.");
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}`);
+      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}`);
       await page.getByRole("button", { name: "Local comments (1)", exact: true }).click();
       await page.getByRole("button", { name: "example.ts:1 · Open", exact: true }).click();
 
@@ -557,7 +563,9 @@ describe("localReviews", () => {
     await comment("Remove this note.");
     const page = await browser.newPage();
     try {
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
       await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 1$/ }).click();
 
       // When the user deletes the comment
@@ -587,7 +595,7 @@ describe("localReviews", () => {
       });
       try {
         await page.goto(
-          `${uiOrigin}/workspaces/${review.snapshot.workspace.id}${view === "agent review" ? `?review=${review.id}` : ""}`,
+          `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}${view === "agent review" ? `?review=${review.id}` : ""}`,
         );
         await browserExpect(page.locator("[data-biff-focused]")).toBeVisible();
         // And keyboard navigation has selected a line below the first diff row
@@ -612,7 +620,7 @@ describe("localReviews", () => {
     await comment();
 
     // And the working copy's review has ended and been restarted
-    await startReview(review.snapshot.workspace.id);
+    await startReview(review.snapshot.workingCopy.id);
 
     // When the same conversation invokes Biff again
     const started = await biff.agentSessions.start.mutate({
@@ -663,7 +671,9 @@ describe("localReviews", () => {
       const connected = page.waitForResponse((response) =>
         response.url().startsWith(`${uiOrigin}/api/trpc/agentSessions.updates`),
       );
-      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
       const stream = (await connected).request();
 
       // And the tab goes into the background, releasing the browser connection
@@ -706,7 +716,7 @@ describe("localReviews", () => {
 
       // When the reader follows a link to a line in the saved snapshot
       await page.goto(
-        `${uiOrigin}/workspaces/${review.snapshot.workspace.id}/f/example.ts?review=${review.id}#R1`,
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}/f/example.ts?review=${review.id}#R1`,
       );
       await refreshing.promise;
 

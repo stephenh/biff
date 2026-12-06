@@ -12,24 +12,24 @@ import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
 const Path = type("string.nonblank").and("string <= 4096");
 
 /** Registered working copies. The browser and the `biff` CLI both register them with `add`. */
-export const workspacesRouter = router({
+export const workingCopiesRouter = router({
   /** Every registered working copy. */
   list: procedure.query((options): Promise<WorkingCopy[]> =>
-    options.ctx.services.workspaces.list(),
+    options.ctx.services.workingCopies.list(),
   ),
 
   /** Register one JJ or Git working copy. */
   add: procedure
     .input(type({ path: Path, "name?": Path }))
     .mutation((options): Promise<WorkingCopy> =>
-      options.ctx.services.workspaces.add(options.input.path, options.input.name),
+      options.ctx.services.workingCopies.add(options.input.path, options.input.name),
     ),
 
   /** Register every working copy found inside a folder. */
   discover: procedure
     .input(type({ path: Path }))
     .mutation((options): Promise<WorkingCopy[]> =>
-      options.ctx.services.workspaces.discover(options.input.path),
+      options.ctx.services.workingCopies.discover(options.input.path),
     ),
 
   /** Both versions of one file at a working-copy commit, for the local diff viewer. */
@@ -44,7 +44,7 @@ export const workspacesRouter = router({
     )
     .mutation((options): Promise<FileDiffLoadedFiles> => {
       const input = options.input;
-      return options.ctx.services.workspaces.contents(
+      return options.ctx.services.workingCopies.contents(
         input.id,
         input.commit,
         input.path,
@@ -73,8 +73,8 @@ export const workspacesRouter = router({
       const input = options.input;
       const services = options.ctx.services;
       const snapshot = input.rev
-        ? await services.workspaces.revisionSnapshot(input.id, input.rev)
-        : await services.workspaces.bookmarkSnapshot(
+        ? await services.workingCopies.revisionSnapshot(input.id, input.rev)
+        : await services.workingCopies.bookmarkSnapshot(
             input.id,
             input.bookmark,
             "all",
@@ -85,11 +85,11 @@ export const workspacesRouter = router({
         services.storage,
         snapshot,
         services.github,
-        services.workspaces,
+        services.workingCopies,
       );
       const changes = input.changes || "all";
       if (input.rev || changes === "all") return prepared;
-      const selected = await services.workspaces.bookmarkSnapshot(
+      const selected = await services.workingCopies.bookmarkSnapshot(
         input.id,
         prepared.bookmark,
         changes,
@@ -104,7 +104,7 @@ export const workspacesRouter = router({
   startReview: procedure
     .input(type({ id: "0 < string <= 200", bookmark: "string <= 1000" }))
     .mutation(async (options): Promise<ReviewIdentity> => {
-      const snapshot = await options.ctx.services.workspaces.bookmarkSnapshot(
+      const snapshot = await options.ctx.services.workingCopies.bookmarkSnapshot(
         options.input.id,
         options.input.bookmark,
       );
@@ -115,6 +115,6 @@ export const workspacesRouter = router({
   remove: procedure
     .input(type({ id: "0 < string <= 200" }))
     .mutation(async (options): Promise<void> => {
-      await options.ctx.services.workspaces.remove(options.input.id);
+      await options.ctx.services.workingCopies.remove(options.input.id);
     }),
 });

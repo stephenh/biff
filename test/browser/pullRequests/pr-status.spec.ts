@@ -1,4 +1,4 @@
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import type { ReviewInput } from "../../support/testRouter";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests } from "../support/requests";

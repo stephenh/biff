@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
 
 /** The demo review's diff: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */

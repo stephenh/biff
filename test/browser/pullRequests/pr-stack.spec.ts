@@ -1,7 +1,7 @@
 import type { PullRequestInput } from "../../support/testRouter";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 

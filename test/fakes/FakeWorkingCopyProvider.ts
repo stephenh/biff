@@ -1,8 +1,8 @@
 import { structuredPatch } from "diff";
 import type {
   SnapshotContents,
-  WorkspaceProvider,
-} from "../../src/server/workspaces/workspaceProvider";
+  WorkingCopyProvider,
+} from "../../src/server/workingCopies/workingCopyProvider";
 import type { LocalSnapshot, Revision, WorkingCopy } from "../../src/shared/types";
 
 /** One file's text before and after the change; a missing side means the file was added or deleted. */
@@ -13,7 +13,7 @@ export interface FileChange {
 
 /** A working copy as the fake holds it: one bookmark with a commit above its base, and maybe a parent. */
 export interface FakeWorkingCopy {
-  workspace: WorkingCopy;
+  workingCopy: WorkingCopy;
   bookmark: string;
   /** The base bookmark's name, such as `main`, which the review's toolbar shows. */
   baseLabel: string;
@@ -27,7 +27,7 @@ export interface FakeWorkingCopy {
   parent?: { revision: Revision; files: Record<string, FileChange>; patch: string };
 }
 
-/** `FakeWorkspaceProvider.save`'s options: the files, and any field a test cares about. */
+/** `FakeWorkingCopyProvider.save`'s options: the files, and any field a test cares about. */
 export interface FakeWorkingCopyOptions {
   id: string;
   files: Record<string, FileChange>;
@@ -46,9 +46,9 @@ export interface FakeWorkingCopyOptions {
  *
  * Each working copy has one bookmark whose single commit changes `files`. Reviews and file
  * contents answer from that state, so the server loads, records and serves them as it would from
- * a real repository. Real jj and Git stay covered by `test/e2e` and the workspace unit tests.
+ * a real repository. Real jj and Git stay covered by `test/e2e` and the working-copy unit tests.
  */
-export class FakeWorkspaceProvider implements WorkspaceProvider {
+export class FakeWorkingCopyProvider implements WorkingCopyProvider {
   readonly workingCopies = new Map<string, FakeWorkingCopy>();
   /** Holds and failures on reading one file's contents, from `hold` and `fail`. */
   private faults = new Set<{ path: string; before(): Promise<void> }>();
@@ -86,7 +86,7 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
       ? Number.parseInt(previous.selected.commit_id.slice(0, 8), 16) + 1
       : 1;
     const copy: FakeWorkingCopy = {
-      workspace: {
+      workingCopy: {
         id: options.id,
         name: options.name ?? options.id,
         path: `/${options.id}`,
@@ -121,15 +121,20 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   /**
    * One revision's snapshot: the change as `@`, or its parent as `@-`, each by commit or change ID too.
    */
-  async revisionSnapshot(workspace: WorkingCopy, selector: string): Promise<LocalSnapshot> {
-    const copy = this.find(workspace);
+  async revisionSnapshot(workingCopy: WorkingCopy, selector: string): Promise<LocalSnapshot> {
+    const copy = this.find(workingCopy);
     const parent = copy.parent;
     const revisions = parent ? [copy.selected, parent.revision] : [copy.selected];
     if (["@", copy.selected.commit_id, copy.selected.change_id].includes(selector))
-      return { workspace: copy.workspace, revisions, selected: copy.selected, patch: copy.patch };
+      return {
+        workingCopy: copy.workingCopy,
+        revisions,
+        selected: copy.selected,
+        patch: copy.patch,
+      };
     if (parent && ["@-", parent.revision.commit_id, parent.revision.change_id].includes(selector))
       return {
-        workspace: copy.workspace,
+        workingCopy: copy.workingCopy,
         revisions,
         selected: parent.revision,
         patch: parent.patch,
@@ -139,17 +144,17 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
 
   /** The bookmark's changes since its base. The fake has one commit, so this is that commit's diff. */
   async bookmarkSnapshot(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
   ): Promise<LocalSnapshot> {
-    const copy = this.find(workspace);
+    const copy = this.find(workingCopy);
     if (bookmark !== undefined && bookmark !== "" && bookmark !== copy.bookmark)
       throw new Error(`Bookmark not found: ${bookmark}`);
     return {
-      workspace: copy.workspace,
+      workingCopy: copy.workingCopy,
       revisions: [copy.selected],
       selected: copy.selected,
       patch: copy.patch,
@@ -166,9 +171,13 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Both versions of one file: the old side at the base, the new side at the commit. */
-  async contents(workspace: WorkingCopy, commit: string, path: string): Promise<SnapshotContents> {
+  async contents(
+    workingCopy: WorkingCopy,
+    commit: string,
+    path: string,
+  ): Promise<SnapshotContents> {
     for (const fault of this.faults) if (fault.path === path) await fault.before();
-    const copy = this.find(workspace);
+    const copy = this.find(workingCopy);
     const files =
       commit === copy.selected.commit_id
         ? copy.files
@@ -185,9 +194,9 @@ export class FakeWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** The working copy with this registration's ID. */
-  private find(workspace: WorkingCopy): FakeWorkingCopy {
-    const copy = this.workingCopies.get(workspace.id);
-    if (!copy) throw new Error(`Working copy not found: ${workspace.id}`);
+  private find(workingCopy: WorkingCopy): FakeWorkingCopy {
+    const copy = this.workingCopies.get(workingCopy.id);
+    if (!copy) throw new Error(`Working copy not found: ${workingCopy.id}`);
     return copy;
   }
 }

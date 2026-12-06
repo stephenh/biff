@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 

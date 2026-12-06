@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests, type ProcedureInput } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
@@ -331,9 +331,9 @@ async function openReview(page: Page): Promise<void> {
 /** The approvals the server saved for the `fixture` review, as `path:old line`, such as `first.ts:20`. */
 async function approvedHunks(biff: Biff): Promise<string[]> {
   // The page loaded this review already; loading it again finds the same one.
-  const review = await biff.api.workspaces.openDiff.query({ id: "fixture" });
+  const review = await biff.api.workingCopies.openDiff.query({ id: "fixture" });
   const approvals = await biff.api.review.approvals.query({
-    review: { workspace: "fixture", id: review.identity!.id },
+    review: { workingCopy: "fixture", id: review.identity!.id },
   });
   return approvals.map((approval) => `${approval.path}:${approval.oldLine}`).sort();
 }

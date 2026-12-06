@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import type { CommentInput } from "../../support/testRouter";
 import { activity } from "../fixtures/activity";
 import { holdRequests } from "../support/requests";

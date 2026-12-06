@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
@@ -934,7 +934,7 @@ const hundredLines: Record<string, FileChange> = {
 
 /** The `fixture` working copy's review, with its current change's head and base. A new thread's anchor names both. */
 interface LocalSnapshot {
-  ref: { workspace: string; id: string };
+  ref: { workingCopy: string; id: string };
   head: string;
   base: string;
 }
@@ -945,9 +945,9 @@ async function createWorkingCopy(
   files: Record<string, FileChange> = demoFiles,
 ): Promise<LocalSnapshot> {
   const copy = await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
-  const local = await biff.api.workspaces.openDiff.query({ id: "fixture" });
+  const local = await biff.api.workingCopies.openDiff.query({ id: "fixture" });
   return {
-    ref: { workspace: "fixture", id: local.identity!.id },
+    ref: { workingCopy: "fixture", id: local.identity!.id },
     head: copy.selected.commit_id,
     base: copy.base.commit_id,
   };

@@ -127,7 +127,7 @@ describe("reviewPersistence", () => {
     seedReview(storage.db, {
       id: "local" as ReviewId,
       closed: false,
-      local: { workspace: "workspace", bookmark: "feature" },
+      local: { workingCopy: "workingCopy", bookmark: "feature" },
       commits: ["shared"],
       changes: ["change"],
       bookmarkTips: ["shared"],

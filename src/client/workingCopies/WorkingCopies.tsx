@@ -11,7 +11,7 @@ export function WorkingCopies() {
   const resource = useResource<WorkingCopy[]>({
     key: "working-copies",
     label: "Load working copies",
-    load: () => trpc.workspaces.list.query(),
+    load: () => trpc.workingCopies.list.query(),
   });
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,7 @@ export function WorkingCopies() {
       send: async () => {
         setBusy(true);
         try {
-          await (discover ? trpc.workspaces.discover : trpc.workspaces.add).mutate({
+          await (discover ? trpc.workingCopies.discover : trpc.workingCopies.add).mutate({
             path: requested,
           });
           setPath("");
@@ -43,7 +43,7 @@ export function WorkingCopies() {
     resource.mutate(
       `Forget working copy · ${entry.path}`,
       (current) => current?.filter((item) => item.id !== entry.id),
-      () => trpc.workspaces.remove.mutate({ id: entry.id }),
+      () => trpc.workingCopies.remove.mutate({ id: entry.id }),
     );
   }
 
@@ -85,7 +85,7 @@ export function WorkingCopies() {
           Loading working copies…
         </p>
       )}
-      <div className="workspace-grid">
+      <div className="working-copy-grid">
         {resource.data?.map((entry) => (
           <WorkingCopyCard key={entry.id} entry={entry} onForget={() => forget(entry)} />
         ))}
@@ -102,7 +102,7 @@ function WorkingCopyCard(props: { entry: WorkingCopy; onForget(): void }) {
   const entry = props.entry;
 
   return (
-    <article className="workspace-card">
+    <article className="working-copy-card">
       <Link href={`/workspaces/${entry.id}`} className="card-title">
         {entry.name}
       </Link>

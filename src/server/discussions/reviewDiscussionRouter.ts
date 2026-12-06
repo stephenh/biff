@@ -138,5 +138,5 @@ async function discussionSource(ctx: ApiContext, ref: DurableReviewRef): Promise
   const alias = await requestAlias(ctx, ref);
   return "repo" in ref
     ? { alias, repo: ref.repo, number: String(ref.number) }
-    : { alias, workspace: ref.workspace };
+    : { alias, workingCopy: ref.workingCopy };
 }

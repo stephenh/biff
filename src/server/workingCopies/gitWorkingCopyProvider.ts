@@ -10,7 +10,7 @@ import type {
   WorkingCopy,
 } from "../../shared/types";
 import { runCommand, type RunCommand } from "../daemon/commands";
-import type { WorkspaceProvider } from "./workspaceProvider";
+import type { WorkingCopyProvider } from "./workingCopyProvider";
 
 const diffOptions = [
   "--no-ext-diff",
@@ -28,32 +28,32 @@ const staleWorkingTree =
 const gitReadEnvironment = { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" };
 
 /** Read native Git diffs without creating commits, objects, refs, or a private index. */
-export class GitWorkspaceProvider implements WorkspaceProvider {
+export class GitWorkingCopyProvider implements WorkingCopyProvider {
   constructor(private run: RunCommand = runCommand) {}
 
   /** @ reviews all local changes against HEAD; @- reviews HEAD's commit diff. */
-  async revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot> {
-    const head = await this.head(workspace);
-    const revisions = head ? await this.log(workspace, ["--max-count=10", head.commit_id]) : [];
-    const bookmark = await this.branch(workspace);
-    if (revision === "@" || revision === workingProgressScope(workspace)) {
-      const working = await this.workingReview(workspace, head?.commit_id);
+  async revisionSnapshot(workingCopy: WorkingCopy, revision: string): Promise<LocalSnapshot> {
+    const head = await this.head(workingCopy);
+    const revisions = head ? await this.log(workingCopy, ["--max-count=10", head.commit_id]) : [];
+    const bookmark = await this.branch(workingCopy);
+    if (revision === "@" || revision === workingProgressScope(workingCopy)) {
+      const working = await this.workingReview(workingCopy, head?.commit_id);
       if (working.workingTree.head !== head?.commit_id || working.workingTree.branch !== bookmark)
         throw new Error(staleWorkingTree);
       return { ...working, revisions, bookmark };
     }
     const selected = await this.revision(
-      workspace,
-      await this.resolve(workspace, revision === "@-" ? "HEAD" : revision),
+      workingCopy,
+      await this.resolve(workingCopy, revision === "@-" ? "HEAD" : revision),
     );
     return {
-      workspace: gitWorkspace(workspace),
+      workingCopy: gitWorkingCopy(workingCopy),
       selected,
       revisions,
       patch: await this.patch(
-        workspace,
+        workingCopy,
         selected.commit_id,
-        await this.parent(workspace, selected.commit_id),
+        await this.parent(workingCopy, selected.commit_id),
       ),
       bookmark,
       progressScope: createHash("sha256").update(selected.change_id).digest("hex"),
@@ -67,47 +67,50 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
    * edits too, while explicit branch names use only their committed tip.
    */
   async bookmarkSnapshot(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     bookmark?: string,
     changes = "all",
     baseOverride?: string,
     followWorkingCopy = bookmark === undefined,
   ): Promise<LocalSnapshot> {
-    const options = { cwd: workspace.path, env: gitReadEnvironment };
+    const options = { cwd: workingCopy.path, env: gitReadEnvironment };
     const bookmarks = (
       await this.run(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"], options)
     )
       .trim()
       .split("\n")
       .filter(Boolean);
-    const current = await this.branch(workspace);
+    const current = await this.branch(workingCopy);
     bookmark ??= current;
-    const head = await this.head(workspace);
+    const head = await this.head(workingCopy);
     if (bookmark && !bookmarks.includes(bookmark) && (head || bookmark !== current))
       throw new Error("Branch not found");
     const bookmarkTip =
       bookmark && head
-        ? await this.revision(workspace, await this.resolve(workspace, `refs/heads/${bookmark}`))
+        ? await this.revision(
+            workingCopy,
+            await this.resolve(workingCopy, `refs/heads/${bookmark}`),
+          )
         : head;
     const target = baseOverride
       ? {
-          id: await this.resolve(workspace, baseOverride === "@-" ? "HEAD" : baseOverride),
+          id: await this.resolve(workingCopy, baseOverride === "@-" ? "HEAD" : baseOverride),
           label: baseOverride,
         }
-      : await this.defaultBase(workspace, bookmarkTip);
+      : await this.defaultBase(workingCopy, bookmarkTip);
     const baseId =
       target.id && bookmarkTip
         ? (await this.run(["git", "merge-base", bookmarkTip.commit_id, target.id], options)).trim()
         : target.id;
-    const base = baseId ? await this.revision(workspace, baseId) : undefined;
+    const base = baseId ? await this.revision(workingCopy, baseId) : undefined;
     const commits = bookmarkTip
-      ? await this.log(workspace, [
+      ? await this.log(workingCopy, [
           baseId ? `${baseId}..${bookmarkTip.commit_id}` : bookmarkTip.commit_id,
         ])
       : [];
     const live = !bookmarkTip || !bookmark || (followWorkingCopy && bookmark === current);
     const working = live
-      ? await this.workingReview(workspace, changes === "all" ? baseId : head?.commit_id)
+      ? await this.workingReview(workingCopy, changes === "all" ? baseId : head?.commit_id)
       : undefined;
     if (
       working &&
@@ -126,9 +129,9 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
       working && selected === working.selected
         ? working.patch
         : await this.patch(
-            workspace,
+            workingCopy,
             selected.commit_id,
-            changes === "all" ? baseId : await this.parent(workspace, selected.commit_id),
+            changes === "all" ? baseId : await this.parent(workingCopy, selected.commit_id),
           );
     const progressScope = createHash("sha256")
       .update(
@@ -141,7 +144,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
       )
       .digest("hex");
     return {
-      workspace: gitWorkspace(workspace),
+      workingCopy: gitWorkingCopy(workingCopy),
       revisions,
       selected,
       patch,
@@ -165,7 +168,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
    * A live version is only a stale-read token, not a Git commit or retained file contents.
    */
   async contents(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     commit: string,
     path: string,
     base?: string,
@@ -178,12 +181,12 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
         (base && base !== workingTree.base)
       )
         throw new Error(staleWorkingTree);
-      return this.workingContents(workspace, workingTree, path);
+      return this.workingContents(workingCopy, workingTree, path);
     }
     if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("Invalid commit");
     if (base && !/^[a-f0-9]{40,64}$/.test(base)) throw new Error("Invalid base commit");
-    const from = base ?? (await this.parent(workspace, commit));
-    const options = { cwd: workspace.path, env: gitReadEnvironment };
+    const from = base ?? (await this.parent(workingCopy, commit));
+    const options = { cwd: workingCopy.path, env: gitReadEnvironment };
     const names = (
       await this.run(
         [
@@ -223,29 +226,29 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Resolve refs as data, never as command-line switches or arbitrary Git expressions. */
-  private async resolve(workspace: WorkingCopy, revision: string): Promise<string> {
+  private async resolve(workingCopy: WorkingCopy, revision: string): Promise<string> {
     if (!revision || revision.startsWith("-") || /[\s\0]/.test(revision))
       throw new Error("Choose @, @-, a Git ref, or a commit ID.");
     return (
       await this.run(["git", "rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], {
-        cwd: workspace.path,
+        cwd: workingCopy.path,
         env: gitReadEnvironment,
       })
     ).trim();
   }
 
   /** An unborn branch has no HEAD to include in its working-tree review. */
-  private async head(workspace: WorkingCopy): Promise<Revision | undefined> {
-    const id = await this.headId(workspace);
-    return id ? this.revision(workspace, id) : undefined;
+  private async head(workingCopy: WorkingCopy): Promise<Revision | undefined> {
+    const id = await this.headId(workingCopy);
+    return id ? this.revision(workingCopy, id) : undefined;
   }
 
   /** HEAD changes can invalidate a live diff without changing a file's timestamps. */
-  private async headId(workspace: WorkingCopy): Promise<string | undefined> {
+  private async headId(workingCopy: WorkingCopy): Promise<string | undefined> {
     return (
       (
         await this.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], {
-          cwd: workspace.path,
+          cwd: workingCopy.path,
           env: gitReadEnvironment,
         }).catch(() => "")
       ).trim() || undefined
@@ -253,17 +256,17 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Detached HEAD has no branch name. */
-  private async branch(workspace: WorkingCopy): Promise<string> {
+  private async branch(workingCopy: WorkingCopy): Promise<string> {
     return (
       await this.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], {
-        cwd: workspace.path,
+        cwd: workingCopy.path,
         env: gitReadEnvironment,
       }).catch(() => "")
     ).trim();
   }
 
   /** Read descriptions as NUL-delimited records so multiline messages remain intact. */
-  private async log(workspace: WorkingCopy, revisions: string[]): Promise<Revision[]> {
+  private async log(workingCopy: WorkingCopy, revisions: string[]): Promise<Revision[]> {
     const output = await this.run(
       [
         "git",
@@ -273,7 +276,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
         ...revisions,
         "--",
       ],
-      { cwd: workspace.path, env: gitReadEnvironment },
+      { cwd: workingCopy.path, env: gitReadEnvironment },
     );
     const fields = output.split("\0");
     const result: Revision[] = [];
@@ -290,15 +293,15 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
   }
 
   /** Read exactly one immutable commit. */
-  private async revision(workspace: WorkingCopy, commit: string): Promise<Revision> {
-    return (await this.log(workspace, ["--max-count=1", commit]))[0];
+  private async revision(workingCopy: WorkingCopy, commit: string): Promise<Revision> {
+    return (await this.log(workingCopy, ["--max-count=1", commit]))[0];
   }
 
   /** Git commit diffs compare with the first parent; root commits have no base. */
-  private async parent(workspace: WorkingCopy, commit: string): Promise<string | undefined> {
+  private async parent(workingCopy: WorkingCopy, commit: string): Promise<string | undefined> {
     return (
       await this.run(["git", "rev-list", "--parents", "--max-count=1", commit], {
-        cwd: workspace.path,
+        cwd: workingCopy.path,
         env: gitReadEnvironment,
       })
     )
@@ -308,19 +311,19 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
 
   /** Prefer the local default branch, without fetching or requiring a configured remote. */
   private async defaultBase(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     head?: Revision,
   ): Promise<{ id?: string; label: string }> {
     for (const name of ["refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"]) {
-      const id = await this.resolve(workspace, name).catch(() => undefined);
+      const id = await this.resolve(workingCopy, name).catch(() => undefined);
       if (id) return { id, label: name.replace(/^refs\/(heads|remotes)\//, "") };
     }
-    const parent = head ? await this.parent(workspace, head.commit_id) : undefined;
+    const parent = head ? await this.parent(workingCopy, head.commit_id) : undefined;
     return { id: parent, label: parent ? "HEAD^" : "empty tree" };
   }
 
   /** Native Git whitespace filtering keeps formatting-only files out of the review. */
-  private async patch(workspace: WorkingCopy, commit: string, base?: string): Promise<string> {
+  private async patch(workingCopy: WorkingCopy, commit: string, base?: string): Promise<string> {
     return this.run(
       [
         "git",
@@ -330,15 +333,15 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
         ...diffOptions,
         "--",
       ],
-      { cwd: workspace.path, env: gitReadEnvironment },
+      { cwd: workingCopy.path, env: gitReadEnvironment },
     );
   }
 
   /** Read the actual per-worktree index's stamp, without updating or copying it. */
-  private async indexStamp(workspace: WorkingCopy): Promise<GitFileStamp | null> {
+  private async indexStamp(workingCopy: WorkingCopy): Promise<GitFileStamp | null> {
     const index = (
       await this.run(["git", "rev-parse", "--path-format=absolute", "--git-path", "index"], {
-        cwd: workspace.path,
+        cwd: workingCopy.path,
         env: gitReadEnvironment,
       })
     ).trim();
@@ -352,13 +355,13 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
    * fresh context. Untracked files use Git's no-index diff, which returns 1 for differences.
    */
   private async workingReview(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     base?: string,
   ): Promise<LocalSnapshot & { workingTree: GitWorkingTree }> {
-    const options = { cwd: workspace.path, env: gitReadEnvironment };
-    const head = await this.headId(workspace);
-    const branch = await this.branch(workspace);
-    const index = await this.indexStamp(workspace);
+    const options = { cwd: workingCopy.path, env: gitReadEnvironment };
+    const head = await this.headId(workingCopy);
+    const branch = await this.branch(workingCopy);
+    const index = await this.indexStamp(workingCopy);
     const untracked = splitPaths(
       await this.run(["git", "ls-files", "--others", "--exclude-standard", "-z"], options),
     );
@@ -374,7 +377,7 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
     const paths = [...new Set([...tracked, ...untracked])].sort();
     const stamps = new Map(
       await Promise.all(
-        paths.map(async (path) => [path, await fileStamp(join(workspace.path, path))] as const),
+        paths.map(async (path) => [path, await fileStamp(join(workingCopy.path, path))] as const),
       ),
     );
     let patch = base ? await this.run(["git", "diff", base, ...diffOptions, "--"], options) : "";
@@ -399,15 +402,15 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
         ]),
     );
     const workingTree: GitWorkingTree = { head, branch, index, base, files };
-    await this.checkWorkingTree(workspace, workingTree, Object.keys(files));
+    await this.checkWorkingTree(workingCopy, workingTree, Object.keys(files));
     const selected: Revision = {
       commit_id: workingVersion(workingTree),
-      change_id: workingProgressScope(workspace),
+      change_id: workingProgressScope(workingCopy),
       description: "Working tree changes",
       author: { name: "", email: "", timestamp: "" },
     };
     return {
-      workspace: gitWorkspace(workspace),
+      workingCopy: gitWorkingCopy(workingCopy),
       selected,
       revisions: [],
       patch,
@@ -418,26 +421,30 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
 
   /** Reject stale live context without invalidating unrelated file reads. */
   private async checkWorkingTree(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     workingTree: GitWorkingTree,
     paths: string[],
   ): Promise<void> {
     if (
-      (await this.headId(workspace)) !== workingTree.head ||
-      (await this.branch(workspace)) !== workingTree.branch ||
-      !sameStamp(await this.indexStamp(workspace), workingTree.index)
+      (await this.headId(workingCopy)) !== workingTree.head ||
+      (await this.branch(workingCopy)) !== workingTree.branch ||
+      !sameStamp(await this.indexStamp(workingCopy), workingTree.index)
     )
       throw new Error(staleWorkingTree);
     for (const path of paths) {
-      if (!sameStamp(await fileStamp(join(workspace.path, path)), workingTree.files[path].stamp))
+      if (!sameStamp(await fileStamp(join(workingCopy.path, path)), workingTree.files[path].stamp))
         throw new Error(staleWorkingTree);
     }
   }
 
   /** Live source reads are guarded on both sides so an edit during readFile also fails safely. */
-  private async workingContents(workspace: WorkingCopy, workingTree: GitWorkingTree, path: string) {
+  private async workingContents(
+    workingCopy: WorkingCopy,
+    workingTree: GitWorkingTree,
+    path: string,
+  ) {
     if (!Object.hasOwn(workingTree.files, path)) throw new Error("File not found in this review");
-    await this.checkWorkingTree(workspace, workingTree, [path]);
+    await this.checkWorkingTree(workingCopy, workingTree, [path]);
     const file = workingTree.files[path];
     try {
       const oldContents =
@@ -445,27 +452,29 @@ export class GitWorkspaceProvider implements WorkspaceProvider {
           ? ""
           : await this.run(
               ["git", "show", "--no-textconv", `${workingTree.base}:${file.oldPath}`],
-              { cwd: workspace.path, env: gitReadEnvironment },
+              { cwd: workingCopy.path, env: gitReadEnvironment },
             );
-      const newContents = file.deleted ? "" : await workingFileContents(join(workspace.path, path));
+      const newContents = file.deleted
+        ? ""
+        : await workingFileContents(join(workingCopy.path, path));
       return {
         oldFile: { name: file.oldPath, contents: oldContents },
         newFile: { name: path, contents: newContents },
       };
     } finally {
-      await this.checkWorkingTree(workspace, workingTree, [path]);
+      await this.checkWorkingTree(workingCopy, workingTree, [path]);
     }
   }
 }
 
 /** Old registry rows need no migration; reviews carry the backend used for their labels. */
-function gitWorkspace(workspace: WorkingCopy): WorkingCopy {
-  return { ...workspace, vcs: "git" };
+function gitWorkingCopy(workingCopy: WorkingCopy): WorkingCopy {
+  return { ...workingCopy, vcs: "git" };
 }
 
-/** Git working-tree progress follows the workspace until the user starts a new review. */
-function workingProgressScope(workspace: WorkingCopy): string {
-  return createHash("sha256").update(`git-working-copy:${workspace.id}`).digest("hex");
+/** Git working-tree progress follows the working copy until the user starts a new review. */
+function workingProgressScope(workingCopy: WorkingCopy): string {
+  return createHash("sha256").update(`git-working-copy:${workingCopy.id}`).digest("hex");
 }
 
 /** This token detects stale reads; it does not name a Git object or preserve old contents. */

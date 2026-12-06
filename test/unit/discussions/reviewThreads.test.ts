@@ -487,7 +487,7 @@ describe("reviewThreads", () => {
   test("a PR refresh observes flagged hunks even without any comment threads", async () => {
     // Given a local-only flag sharing the PR's review identity
     const identity = await findOrCreateReview(storage, scope);
-    const local = `jj/workspace/${identity.id}`;
+    const local = `jj/workingCopy/${identity.id}`;
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(local, identity.id);
     const [hunk] = (await commentHunks(patch(10))).hunks;
     await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, first, true);
@@ -644,7 +644,7 @@ describe("reviewThreads", () => {
       },
     };
     const local = await findOrCreateLocalReview(storage, {
-      workspace: { id: "workspace", name: "project", path: "/project" },
+      workingCopy: { id: "workingCopy", name: "project", path: "/project" },
       revisions: [revision],
       selected: revision,
       patch: patch(10),

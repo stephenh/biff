@@ -61,7 +61,7 @@ Biff client ---- outbound authenticated link ----+
 | Client         | Local machine identity, explicitly registered working-copy roots, local workspace identities, JJ execution, connection/retry state, and the bridge to local agent adapters   |
 | Browser        | Presentation, unsent drafts, and display preferences; no direct connection to a working-copy client                                                                          |
 
-Introduce a workspace-provider boundary around the current local filesystem/JJ operations in `src/server/workspaces/workspaces.ts`. The central server routes a workspace request to either its local provider or a connected client provider. Keep domain logic for reviews and discussion state on the server rather than implementing a second review store in the client.
+Introduce a workspace-provider boundary around the current local filesystem/JJ operations in `src/server/workingCopies/workingCopies.ts`. The central server routes a workspace request to either its local provider or a connected client provider. Keep domain logic for reviews and discussion state on the server rather than implementing a second review store in the client.
 
 Keep the desktop's local provider available so its working copies do not depend on a network round trip. Clients do not need GitHub credentials; GitHub operations continue to use the central server's `gh` account.
 

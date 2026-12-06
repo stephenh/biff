@@ -21,7 +21,7 @@ describe("followUpPersistence", () => {
     storage = new Storage(`${directory}/biff.sqlite`);
     seedReview(storage.db, { id: review, pr, closed: false, commits: [], changes: [] });
     storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(pr, review);
-    storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run("jj/workspace/local", review);
+    storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run("jj/workingCopy/local", review);
     await updateDiscussion(storage, pr, (discussion) => {
       discussion.threads.push({
         id: "thread",
@@ -50,7 +50,7 @@ describe("followUpPersistence", () => {
     });
     await followUpHunk(
       storage,
-      reviewIdFor(storage, "jj/workspace/local"),
+      reviewIdFor(storage, "jj/workingCopy/local"),
       "local",
       hunk,
       "local-head",

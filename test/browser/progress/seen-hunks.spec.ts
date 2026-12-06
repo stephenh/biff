@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
@@ -217,9 +217,9 @@ async function open(page: Page, source: "local" | "pr"): Promise<void> {
 async function seenHunks(biff: Biff, source: "local" | "pr"): Promise<string[]> {
   let request: Parameters<Biff["api"]["review"]["seenHunks"]["query"]>[0];
   if (source === "local") {
-    const review = await biff.api.workspaces.openDiff.query({ id: "fixture" });
+    const review = await biff.api.workingCopies.openDiff.query({ id: "fixture" });
     request = {
-      review: { workspace: "fixture", id: review.identity!.id },
+      review: { workingCopy: "fixture", id: review.identity!.id },
       head: review.selected.commit_id,
       base: review.base!.commit_id,
     };
