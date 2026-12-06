@@ -1,5 +1,5 @@
 import { perStorage, type Storage } from "../database/storage";
-import type { ReviewId } from "./reviewStore";
+import type { ReviewId } from "../../shared/types";
 
 export interface HunkReconciliation {
   review: ReviewId;

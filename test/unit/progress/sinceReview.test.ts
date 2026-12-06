@@ -4,7 +4,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { PrActivity } from "../../../src/server/pullRequests/prActivity";
 import { beginHunkReconciliation } from "../../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
-import { recordPullRequest } from "../../../src/server/reviews/reviewStore";
+import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import {
   captureSinceReview,

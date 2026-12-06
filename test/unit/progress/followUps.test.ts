@@ -16,7 +16,7 @@ import {
   findOrCreateReview,
   findOrCreateLocalReview,
   recordPullRequest,
-} from "../../../src/server/reviews/reviewStore";
+} from "../../../src/server/reviews/reviews";
 import { updateDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";

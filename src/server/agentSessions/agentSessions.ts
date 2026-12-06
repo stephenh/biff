@@ -1,5 +1,7 @@
 import { readDiscussion, subscribeDiscussion } from "../discussions/discussionThreads";
-import { commitReview, type ReviewId } from "../reviews/reviewStore";
+import type { Database } from "bun:sqlite";
+import { commitReview } from "../reviews/reviews";
+import type { ReviewId } from "../../shared/types";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
 import type { Storage } from "../database/storage";
 import type { LocalReview } from "../../shared/types";
@@ -239,6 +241,11 @@ export class AgentSessions {
   private wake(): void {
     for (const wake of this.listeners) wake();
   }
+}
+
+/** Move `from`'s agent sessions to `to` when two reviews merge. */
+export function moveAgentSessions(db: Database, from: ReviewId, to: ReviewId): void {
+  db.query("UPDATE agent_sessions SET review_id=? WHERE review_id=?").run(to, from);
 }
 
 /** The alias of a session's review, which every local review answers to, such as `jj/<workspace>/<review>`. */

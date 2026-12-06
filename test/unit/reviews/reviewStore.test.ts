@@ -2,13 +2,13 @@ import { reviewIdFor } from "../../support/reviewIds";
 import {
   markCommentsRead,
   commentReadsByAlias,
-  closeReview,
-  type ReviewId,
-} from "../../../src/server/reviews/reviewStore";
+} from "../../../src/server/discussions/commentReads";
+import { closeReview } from "../../../src/server/reviews/reviews";
+import type { ReviewId } from "../../../src/shared/types";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { ReviewStore } from "../../../src/server/reviews/reviewStore";
+import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
 import { seedReview } from "../../support/seedReview";
 
 describe("reviewStore", () => {
@@ -45,7 +45,7 @@ describe("reviewStore", () => {
     await reopen();
 
     // Then every history retains its original membership and ordering
-    expect(new ReviewStore(storage.db).get(id)).toEqual(metadata);
+    expect(queryReviewMetadata(storage.db, id)).toEqual(metadata);
   });
 
   test("read acknowledgements use relational receipts after restart", async () => {

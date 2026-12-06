@@ -1,4 +1,6 @@
-import { findOrCreateReview, commentReadsByAlias, findReview } from "../reviews/reviewStore";
+import { findOrCreateReview } from "../reviews/reviews";
+import { commentReadsByAlias } from "../discussions/commentReads";
+import { queryReviewByAlias } from "../reviews/reviewStore";
 import {
   needsFollowUpDiff,
   beginHunkReconciliation,
@@ -24,7 +26,7 @@ import {
   conversationActivity,
   relevantComments,
 } from "../../shared/discussions/commentActivity";
-import { autoReadComments } from "../reviews/reviewStore";
+import { autoReadComments } from "../discussions/commentReads";
 import { PrActivity, viewerRequestedAt } from "../pullRequests/prActivity";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
@@ -477,7 +479,7 @@ export class Inbox {
     );
 
     // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
-    const review = findReview(this.db, id);
+    const review = queryReviewByAlias(this.db, id);
     if (review && needsFollowUpDiff(this.storage, review.id, read.status.head)) {
       // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
       const token = beginHunkReconciliation(this.storage, review.id, "pr");
@@ -522,7 +524,7 @@ export class Inbox {
     // Importing the conversation may have published local messages that open discussions show.
     notifyDiscussion(this.storage);
     // Look the review up after the GitHub request above, in case a merge moved the PR to another review.
-    const review = findReview(this.db, id);
+    const review = queryReviewByAlias(this.db, id);
     if (review)
       await reconcileFollowUpThreads(
         this.storage,
@@ -591,7 +593,7 @@ export class Inbox {
 
   /** Follow-up flags visible on a PR, or none when nobody has opened it in Biff. */
   private followUpCount(id: string): number {
-    const review = findReview(this.db, id);
+    const review = queryReviewByAlias(this.db, id);
     return review ? followUps(this.storage, review.id, "pr").length : 0;
   }
 

@@ -8,7 +8,7 @@ import {
 } from "./logicalHunks";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import type { ReviewId } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
 import {
   currentReconciliation,
   invalidateReconciliations,

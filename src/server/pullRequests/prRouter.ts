@@ -8,7 +8,8 @@ import {
 } from "../reviews/reviewReconciliation";
 import { beginHunkReconciliation } from "../progress/logicalHunks";
 import { recordPrHunks } from "../progress/recordPrHunks";
-import { findReview, recordPullRequest } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { recordPullRequest } from "../reviews/reviews";
 import type { Services } from "../daemon/services";
 import { readSinceReview } from "../progress/sinceReview";
 import { prCommentRouter } from "../discussions/prCommentRouter";
@@ -182,7 +183,7 @@ async function recordComparison(
   const storage = services.storage;
   for (let attempt = 0; attempt < 3; attempt++) {
     // Look the review up on each pass: linking a local review since the last one moves the PR to another review.
-    const reviewId = findReview(storage.db, alias)?.id;
+    const reviewId = queryReviewByAlias(storage.db, alias)?.id;
     if (!reviewId) throw new Error("Open the PR in Biff before preparing its files");
     const token = beginHunkReconciliation(storage, reviewId, "pr");
     if (await recordPrHunks(storage, services.github, alias, review, token, reporter)) return;

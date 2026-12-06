@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SinceReview } from "../../shared/progress/sinceReview";
-import { reviewPr, type ReviewId } from "../reviews/reviewStore";
+import { queryReconciledCursors, queryReviewPr } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
 import { toHunkIdentity, findOrCreateLogicalHunk, type LogicalHunkRow } from "./logicalHunks";
 
 interface SubmittedReview {
@@ -19,14 +20,10 @@ export function captureSinceReview(
   head: string,
   base: string,
 ): { base: string; units: HunkIdentity[] } | undefined {
-  const comparison = db
-    .query<{ pr_reconciled_base: string | null }, [string, string]>(
-      "SELECT pr_reconciled_base FROM reviews WHERE id=? AND pr_reconciled_head=?",
-    )
-    .get(reviewId, head);
-  if (!comparison?.pr_reconciled_base || base !== comparison.pr_reconciled_base) return;
+  const cursors = queryReconciledCursors(db, reviewId);
+  if (cursors?.prHead !== head || !cursors.prBase || base !== cursors.prBase) return;
   return {
-    base: comparison.pr_reconciled_base,
+    base: cursors.prBase,
     units: db
       .query<LogicalHunkRow, [string, string]>(
         "SELECT * FROM logical_hunks WHERE review_id=? AND pr_head=?",
@@ -56,7 +53,7 @@ export function latestSubmittedReview(
 
 /** A newer external submission must not relabel membership from an older review. */
 export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: string): void {
-  const latest = latestSubmittedReview(db, reviewPr(db, reviewId) ?? "", viewer);
+  const latest = latestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
   if (!latest?.comparison_base_sha || !latest.commit_sha) {
     db.query("UPDATE logical_hunks SET since_review=NULL WHERE review_id=?").run(reviewId);
   }
@@ -65,12 +62,8 @@ export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: 
 /** Read membership only for the authenticated reader and the current complete comparison. */
 export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string): SinceReview {
   invalidateSinceReview(db, reviewId, viewer);
-  const latest = latestSubmittedReview(db, reviewPr(db, reviewId) ?? "", viewer);
-  const current = db
-    .query<{ pr_reconciled_head: string | null; pr_reconciled_base: string | null }, [string]>(
-      "SELECT pr_reconciled_head,pr_reconciled_base FROM reviews WHERE id=?",
-    )
-    .get(reviewId);
+  const latest = latestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
+  const current = queryReconciledCursors(db, reviewId);
   const review =
     latest?.comparison_base_sha && latest.commit_sha
       ? {
@@ -82,8 +75,8 @@ export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string
       : undefined;
   return {
     review,
-    head: current?.pr_reconciled_head ?? null,
-    base: current?.pr_reconciled_base ?? null,
+    head: current?.prHead ?? null,
+    base: current?.prBase ?? null,
     hunks: review
       ? db
           .query<LogicalHunkRow, [string]>(
@@ -93,7 +86,7 @@ export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string
           .map((row) => ({
             ...toHunkIdentity(row),
             sinceReview: row.since_review!,
-            present: row.pr_head !== null && row.pr_head === current?.pr_reconciled_head,
+            present: row.pr_head !== null && row.pr_head === current?.prHead,
           }))
       : [],
   };
@@ -114,7 +107,7 @@ export function recordSinceReview(
   base: string,
   units: HunkIdentity[],
 ): void {
-  const pr = reviewPr(db, reviewId) ?? "";
+  const pr = queryReviewPr(db, reviewId) ?? "";
   const row = db
     .query<SubmittedReview, [string, number]>(
       "SELECT * FROM pr_reviews WHERE pr_id=? AND github_id=?",

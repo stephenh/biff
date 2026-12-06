@@ -18,10 +18,11 @@ import {
   waitForReviewComparison,
   waitForReviewState,
 } from "./reviewReconciliation";
-import { markCommentsRead, findOrCreateReview } from "./reviewStore";
+import { markCommentsRead } from "../discussions/commentReads";
+import { findOrCreateReview } from "./reviews";
 import { readSinceReview } from "../progress/sinceReview";
 import type { Storage } from "../database/storage";
-import type { ReviewId } from "./reviewStore";
+import type { ReviewId } from "../../shared/types";
 import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";

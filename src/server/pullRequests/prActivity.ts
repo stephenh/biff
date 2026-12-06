@@ -1,5 +1,6 @@
+import { newReviewId } from "../reviews/reviews";
 import type { Database } from "bun:sqlite";
-import { findOrCreateReviewInTransaction } from "../reviews/reviewStore";
+import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
 import type { PullEvent } from "../../shared/inbox/inbox";
 import type {
   CommentAttachment,
@@ -9,8 +10,7 @@ import type {
   PullRequestStatus,
   PullRequestSummary,
 } from "../../shared/types";
-import { commentReadsByAlias } from "../reviews/reviewStore";
-import { findReview } from "../reviews/reviewStore";
+import { commentReadsByAlias } from "../discussions/commentReads";
 import type { Storage } from "../database/storage";
 import { prAlias } from "../../shared/reviewAlias";
 import { publicationMarkerIds, withoutPublicationMarker } from "../github/github";
@@ -87,7 +87,7 @@ export class PrActivity {
   readConversation(storage: Storage, pr: string, viewer: string, permissions = true): Conversation {
     const comments: DiscussionComment[] = [];
     const inline: DiscussionComment[] = [];
-    const identity = findReview(this.db, pr);
+    const identity = queryReviewByAlias(this.db, pr);
     const attachments = new Map(
       this.db
         .query<
@@ -392,8 +392,8 @@ export class PrActivity {
       return existing.id;
     }
     const review = this.db.transaction(() => {
-      const identity = findOrCreateReviewInTransaction(this.db, pr);
-      this.db.query("UPDATE reviews SET pr=COALESCE(pr,?) WHERE id=?").run(pr, identity.id);
+      const identity = insertReviewIfMissing(this.db, pr, newReviewId());
+      updateReviewPr(this.db, identity.id, pr);
       return identity;
     })();
     const same = key
@@ -549,7 +549,7 @@ export class PrActivity {
    * another marker, so its text is not compared.
    */
   private claimPublication(pr: string, comment: DiscussionComment, publishedFrom?: string): void {
-    const review = findReview(this.db, pr);
+    const review = queryReviewByAlias(this.db, pr);
     if (!review) return;
     const known = this.db
       .query(

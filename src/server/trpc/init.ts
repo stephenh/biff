@@ -1,6 +1,7 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { Services } from "../daemon/services";
-import type { ReviewId } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
+import { queryReviewById } from "../reviews/reviewStore";
 
 /** Each call sees the same services as the hand-written routes. */
 export interface ApiContext {
@@ -65,7 +66,7 @@ const reviewMerges = t.middleware(async (options) => {
   const resolvedReviews = new Set<ReviewId>();
   const result = await options.next({ ctx: { resolvedReviews } });
   const db = options.ctx.services.storage.db;
-  if ([...resolvedReviews].some((id) => !db.query("SELECT 1 FROM reviews WHERE id=?").get(id))) {
+  if ([...resolvedReviews].some((id) => !queryReviewById(db, id))) {
     throw new TRPCError({
       code: "CONFLICT",
       message: "This review was merged into another one. Reload to continue.",

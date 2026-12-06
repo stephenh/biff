@@ -4,10 +4,7 @@ import {
   updateDiscussion,
   readDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
-import {
-  findOrCreateLocalReview,
-  findOrCreateReview,
-} from "../../../src/server/reviews/reviewStore";
+import { findOrCreateLocalReview, findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { followUpHunk, followUps, followUpThread } from "../../../src/server/progress/followUps";
 import { needsFollowUpDiff } from "../../../src/server/progress/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

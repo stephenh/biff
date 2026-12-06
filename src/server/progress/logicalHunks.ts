@@ -1,7 +1,14 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
 import type { Storage } from "../database/storage";
-import { reviewPr, type ReviewId } from "../reviews/reviewStore";
+import {
+  updateReconciledHeadsCleared,
+  queryReconciledCursors,
+  queryReviewById,
+  queryReviewPr,
+  updateReconciledHead,
+} from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
 import {
   beginReconciliation,
   currentReconciliation,
@@ -122,15 +129,15 @@ export function prHunkProgress(
   head: string,
   base: string,
 ): { reviewed: number; total: number } | undefined {
+  // Progress counts only when the last PR reconciliation ran at this head and base.
+  const cursors = queryReconciledCursors(db, reviewId);
+  if (cursors?.prHead !== head || cursors.prBase !== base) return undefined;
   // Old approvals and local-only units remain durable, but must not inflate this PR's progress.
-  return (
-    db
-      .query<{ reviewed: number; total: number }, [string, string, string]>(`SELECT
-    count(h.id) AS total, count(h.reviewed_at) AS reviewed
-    FROM reviews r LEFT JOIN logical_hunks h ON h.review_id=r.id AND h.pr_head=r.pr_reconciled_head AND h.pr_reviewable=1
-    WHERE r.id=? AND r.pr_reconciled_head=? AND r.pr_reconciled_base=? GROUP BY r.id`)
-      .get(reviewId, head, base) ?? undefined
-  );
+  return db
+    .query<{ reviewed: number; total: number }, [string, string]>(`SELECT
+    count(id) AS total, count(reviewed_at) AS reviewed
+    FROM logical_hunks WHERE review_id=? AND pr_head=? AND pr_reviewable=1`)
+    .get(reviewId, head)!;
 }
 
 /**
@@ -220,9 +227,7 @@ export function mergeLogicalHunks(db: Database, from: ReviewId, to: ReviewId): v
     );
     db.query("DELETE FROM logical_hunks WHERE id=?").run(row.id);
   }
-  db.query("UPDATE reviews SET local_reconciled_head=NULL,pr_reconciled_head=NULL WHERE id=?").run(
-    to,
-  );
+  updateReconciledHeadsCleared(db, to);
 }
 
 /** Read approvals through local/PR aliases after previously admitted writes. */
@@ -306,17 +311,13 @@ export function recordLatestHunks(
     storage.db.transaction(() => {
       const db = storage.db;
       // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as `owner/name/12`.
-      const pr = reviewPr(db, reviewId) ?? "";
+      const pr = queryReviewPr(db, reviewId) ?? "";
       if (!currentReconciliation(storage, reviewId, source, token)) return false;
       // Which presence column this source owns.
       const column = source === "local" ? "local_head" : "pr_head";
       // The PR reconciliation before this one, read before it is overwritten below.
-      const previous = db
-        .query<
-          { pr_reconciled_head: string | null; pr_reconciled_base: string | null; closed: number },
-          [string]
-        >("SELECT pr_reconciled_head,pr_reconciled_base,closed FROM reviews WHERE id=?")
-        .get(reviewId);
+      const previous = queryReconciledCursors(db, reviewId);
+      const wasClosed = queryReviewById(db, reviewId)?.closed;
       // The reviewable units at the previous PR head. A reviewable unit outside this
       // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = new Set(
@@ -324,7 +325,7 @@ export function recordLatestHunks(
           .query<{ id: string }, [string, string | null]>(
             "SELECT id FROM logical_hunks WHERE review_id=? AND pr_head=? AND pr_reviewable=1",
           )
-          .all(reviewId, previous?.pr_reconciled_head ?? null)
+          .all(reviewId, previous?.prHead ?? null)
           .map((row) => row.id),
       );
       const viewer = db
@@ -379,11 +380,8 @@ export function recordLatestHunks(
       db.query(
         "UPDATE logical_hunks SET follow_up=0 WHERE review_id=? AND local_head IS NULL AND pr_head IS NULL",
       ).run(reviewId);
-      const cursor = source === "local" ? "local_reconciled_head" : "pr_reconciled_head";
-      db.query(`UPDATE reviews SET ${cursor}=? WHERE id=?`).run(head, reviewId);
       // Only `recordPrHunks` passes a base for PR runs; a PR run without one clears it.
-      if (source === "pr")
-        db.query("UPDATE reviews SET pr_reconciled_base=? WHERE id=?").run(base ?? null, reviewId);
+      updateReconciledHead(db, reviewId, source, head, base);
       // Only complete, classified PR comparisons can create attention. A first inventory is not a change.
       // All five must hold:
       // - the diff is the PR's, not a local one;
@@ -391,13 +389,7 @@ export function recordLatestHunks(
       // - the previous PR run also had a base, so this is not the first inventory;
       // - the PR was open before this run;
       // - a reviewable unit appeared that the previous PR head did not have.
-      if (
-        source === "pr" &&
-        base &&
-        previous?.pr_reconciled_base &&
-        !previous.closed &&
-        newReviewableChanges
-      ) {
+      if (source === "pr" && base && previous?.prBase && !wasClosed && newReviewableChanges) {
         recordReviewableChanges(db, pr);
       }
       return true;
@@ -431,17 +423,16 @@ export function needsPrComparison(
   head: string,
   base: string,
 ): boolean {
-  return !storage.db
-    .query("SELECT id FROM reviews WHERE id=? AND pr_reconciled_head=? AND pr_reconciled_base=?")
-    .get(reviewId, head, base);
+  const cursors = queryReconciledCursors(storage.db, reviewId);
+  return cursors?.prHead !== head || cursors.prBase !== base;
 }
 
 /** Background follow-up refreshes need a diff only when the flagged PR head changed. */
 export function needsFollowUpDiff(storage: Storage, reviewId: ReviewId, head: string): boolean {
+  const cursors = queryReconciledCursors(storage.db, reviewId);
   return Boolean(
-    storage.db
-      .query(`SELECT id FROM reviews WHERE id=? AND pr_reconciled_head IS NOT ?
-    AND EXISTS (SELECT 1 FROM logical_hunks WHERE review_id=reviews.id AND follow_up=1)`)
-      .get(reviewId, head),
+    cursors &&
+    cursors.prHead !== head &&
+    storage.db.query("SELECT 1 FROM logical_hunks WHERE review_id=? AND follow_up=1").get(reviewId),
   );
 }

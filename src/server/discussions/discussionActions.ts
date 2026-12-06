@@ -11,7 +11,7 @@ import {
   subscribeDiscussion,
   type StoredDiscussion,
 } from "./discussionThreads";
-import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviewStore";
+import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
 import {

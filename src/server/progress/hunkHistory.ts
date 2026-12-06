@@ -14,7 +14,7 @@ import type {
   SeenHunks,
 } from "../../shared/progress/hunkHistory";
 import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
-import type { ReviewId } from "../reviews/reviewStore";
+import type { ReviewId } from "../../shared/types";
 import { toHunkIdentity, type LogicalHunkRow } from "./logicalHunks";
 import type { Storage } from "../database/storage";
 

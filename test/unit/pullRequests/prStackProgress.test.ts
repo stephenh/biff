@@ -6,7 +6,7 @@ import {
   recordLatestHunks,
 } from "../../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
-import { findOrCreateReview } from "../../../src/server/reviews/reviewStore";
+import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
 import type { HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 
