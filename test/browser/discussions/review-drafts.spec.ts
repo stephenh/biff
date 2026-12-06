@@ -1,0 +1,464 @@
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { holdRequests, holdResponses } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
+
+test.describe("Review drafts", () => {
+  test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
+
+  test("an empty old draft follows the current PR head after reload", async ({ page, biff }) => {
+    // Given an empty draft persisted against an older PR head
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await saveLegacyDraft(page, "");
+
+    // When the reader reloads and composes a review comment
+    await page.reload();
+    await composeComment(page);
+    await page
+      .getByLabel("Inline comment", { exact: true })
+      .fill("Review this on the current head.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+
+    // Then the saved comment is anchored to the current head
+    await expect
+      .poll(() => draftComments(biff))
+      .toMatchObject([
+        {
+          path: "src/reviews.ts",
+          line: 3,
+          side: "RIGHT",
+          body: "Review this on the current head.",
+          commitId: head,
+        },
+      ]);
+  });
+
+  test("a nonempty old draft does not block new comments on the current head", async ({
+    page,
+    biff,
+  }) => {
+    // Given an unsent review belonging to an older head
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await saveLegacyDraft(page, "Preserve this review");
+
+    // When the reader reloads and adds another review comment
+    await page.reload();
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Another note.");
+
+    // Then current-head comments can be saved independently of the older draft
+    await expect(
+      page.getByRole("button", { name: "Save as Review Comment", exact: true }),
+    ).toBeEnabled();
+  });
+
+  test("replying to a published comment does not show an unrelated stale draft warning", async ({
+    page,
+    biff,
+  }) => {
+    // Given a published thread and a separate unsent review on an older head
+    await createPullRequest(biff);
+    await biff.fakes.comments.create.mutate({
+      alias,
+      author: "reviewer",
+      body: "Please explain this constant.",
+      path: "src/reviews.ts",
+      line: 3,
+    });
+    await page.goto("/pr/example/project/12");
+    await saveLegacyDraft(page, "Preserve this review");
+
+    // When the reader reloads and opens the published thread
+    await page.reload();
+    await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 3$/ }).click();
+    await page.getByRole("dialog").waitFor();
+
+    // Then the independent reply has no stale-draft warning
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  });
+
+  test("the PR review summary survives switching between heads without restoring stale text", async ({
+    page,
+    biff,
+  }) => {
+    // Given a summary saved on the first head
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.getByLabel("Review summary", { exact: true }).fill("First head's draft.");
+    await expect.poll(() => savedSummary(biff)).toBe("First head's draft.");
+    // And an independent summary on a newer head
+    await push(biff, "c".repeat(40), demoPatch);
+    await page.reload();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.getByLabel("Review summary", { exact: true }).fill("Second head's draft.");
+    await expect.poll(() => savedSummary(biff)).toBe("Second head's draft.");
+
+    // When a force-push returns the PR to the first head
+    await push(biff, head, demoPatch);
+    await page.reload();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the PR-wide draft retains its latest edit rather than reverting to an older head's text
+    await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
+      "Second head's draft.",
+    );
+  });
+
+  test("submitted per-head drafts do not resurrect an older legacy copy", async ({
+    page,
+    biff,
+  }) => {
+    // Given a legacy draft and a newer empty record after that head's review was submitted
+    await createPullRequest(biff);
+    await page.goto("/prs");
+    await page.evaluate((commitId) => {
+      localStorage.setItem(
+        "biff:review:/api/github/pr/example/project/12",
+        JSON.stringify({ commitId, body: "Already submitted.", comments: [] }),
+      );
+      localStorage.setItem(
+        `biff:review:/api/github/pr/example/project/12:${commitId}`,
+        JSON.stringify({ commitId, body: "", comments: [] }),
+      );
+    }, previous);
+
+    // When opening the current review
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the submitted legacy text is not offered as an unsent earlier draft
+    await expect(page.locator(".older-review-drafts")).toHaveCount(0);
+  });
+
+  test("background publication removes its original head's draft after navigating to a newer head", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved review comment on the first head
+    await createPullRequest(biff);
+    await syncInbox(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page
+      .getByLabel("Inline comment", { exact: true })
+      .fill("Publish this first-head comment.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    // And GitHub accepts the publication, but its answer reaches the browser late
+    const held = await holdResponses(page, "pr.postInlineComment");
+
+    // When publishing, closing the composer, navigating away, and returning on a new head
+    await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 3$/ }).click();
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await held.answered;
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Main navigation", exact: true })
+      .getByRole("link", { name: "My PRs", exact: true })
+      .click();
+    await push(biff, "c".repeat(40), demoPatch);
+    await page.getByRole("link", { name: "Improve the viewer", exact: true }).click();
+    await page.locator("[data-biff-focused]").waitFor();
+    await held.release();
+
+    // Then the acknowledged comment is removed from the original head's persisted draft
+    await expect.poll(() => draftComments(biff)).toEqual([]);
+  });
+
+  test("a failed publication keeps the saved per-head review comment for retry", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved current-head review comment that GitHub will reject
+    await createPullRequest(biff);
+    await biff.fakes.githubFailures.create.mutate({
+      method: "postInlineComment",
+      message: "GitHub rejected this line comment",
+    });
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Keep this saved comment.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+
+    // When immediate publication fails
+    await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 3$/ }).click();
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page
+      .locator(".activity-panel .activity-failure")
+      .filter({ hasText: "GitHub rejected this line comment" })
+      .first()
+      .waitFor({ state: "attached" });
+
+    // Then the persisted review draft still contains the unpublished comment
+    expect(await draftComments(biff)).toMatchObject([
+      { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Keep this saved comment." },
+    ]);
+  });
+
+  test("review-comment saves do not block navigation while their durable write is held", async ({
+    page,
+    biff,
+  }) => {
+    // Given a loaded PR and a held draft save
+    await createPullRequest(biff);
+    await syncInbox(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    const held = await holdRequests(page, "pr.saveReviewDraft");
+    const started = page.waitForRequest((request) => request.url().includes("pr.saveReviewDraft"));
+
+    // When saving and navigating away before the request completes
+    await page.getByLabel("Inline comment", { exact: true }).fill("A durable background comment.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await started;
+    await page.getByRole("button", { name: "Biff menu", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Main navigation", exact: true })
+      .getByRole("link", { name: "My PRs", exact: true })
+      .click();
+    await held.release();
+    await page.getByRole("link", { name: "Improve the viewer", exact: true }).click();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the saved comment is retained across the unmount
+    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
+      "A durable background comment.",
+    );
+  });
+
+  test("review comments follow unchanged hunks into a new head and line coordinate", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved comment on the original hunk
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Follow this edit.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    // And a push puts 10 unrelated lines above the edit, on both sides of the diff
+    const files = filesFromPatch(demoPatch);
+    const reviews = files["src/reviews.ts"]!;
+    const above = Array.from({ length: 10 }, (_, index) => `// Line ${index + 1}\n`).join("");
+    await push(
+      biff,
+      "d".repeat(40),
+      demoPatch.replace("@@ -1,15 +1,21 @@", "@@ -11,15 +11,21 @@"),
+      {
+        ...files,
+        "src/reviews.ts": { before: above + reviews.before, after: above + reviews.after },
+      },
+    );
+
+    // When reopening the updated PR
+    await page.reload();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the comment is included at its new line rather than stranded on the previous commit
+    await expect(page.locator(".draft-comment .card-actions > span")).toHaveText([
+      "src/reviews.ts:13 · RIGHT",
+    ]);
+  });
+
+  test("a changed-hunk comment stays visible until explicitly re-anchored", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved comment whose edit was replaced on a newer head
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page
+      .getByLabel("Inline comment", { exact: true })
+      .fill("Keep this when the code changes.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    await push(biff, "d".repeat(40), replacedPatch);
+    await page.reload();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page
+      .getByText("src/reviews.ts:3 · RIGHT · Needs a new location", { exact: true })
+      .waitFor();
+
+    // When explicitly selecting the replacement hunk as its location
+    await page.getByRole("button", { name: "Choose new line", exact: true }).click();
+    await composeComment(page);
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the original text is included once at its explicitly chosen location
+    await expect(page.getByLabel("Draft comment 1", { exact: true })).toHaveValue(
+      "Keep this when the code changes.",
+    );
+  });
+
+  test("matched draft comments have no manual placement control", async ({ page, biff }) => {
+    // Given a saved comment attached to the current hunk
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Already on the right line.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+
+    // When opening the review overview
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.getByLabel("Draft comment 1", { exact: true }).waitFor();
+
+    // Then matched comments do not ask the reader to place them again
+    await expect(page.getByRole("button", { name: "Choose new line", exact: true })).toHaveCount(0);
+  });
+
+  test("pending comments can be recovered from the Comments panel after a push", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved comment whose selected code changed
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Recover me from Comments.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await expect.poll(async () => (await draftComments(biff)).length).toBe(1);
+    // And a push replaced the selected line
+    await push(biff, "d".repeat(40), replacedPatch);
+    await page.reload();
+
+    // When choosing a new location through Comments
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page
+      .locator(".file-comment-thread")
+      .filter({ hasText: "Recover me from Comments." })
+      .waitFor();
+    await page.getByRole("button", { name: "Choose new line", exact: true }).click();
+    await composeComment(page);
+
+    // Then the composer retains the original text for the new location
+    await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(
+      "Recover me from Comments.",
+    );
+  });
+
+  test("a saved browser copy from the previous release does not replace the server's draft", async ({
+    page,
+    biff,
+  }) => {
+    // Given the server holds a summary
+    await createPullRequest(biff);
+    await biff.api.pr.saveReviewDraft.mutate({
+      pr,
+      commitId: head,
+      body: "The server's summary.",
+      comments: [],
+      version: Date.now(),
+    });
+    // And the previous release left an already saved browser copy with older text
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "biff:review-current:example/project/12",
+        JSON.stringify({
+          commitId: "a".repeat(40),
+          body: "Old copy.",
+          comments: [],
+          browserPending: false,
+        }),
+      ),
+    );
+
+    // When the reader opens the PR overview
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+
+    // Then the summary is the server's
+    await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
+      "The server's summary.",
+    );
+  });
+});
+
+const alias = "example/project/12";
+const pr = { repo: "example/project", number: 12 };
+
+/** PR 12's first head. */
+const head = "a".repeat(40);
+
+/** A head older than any of PR 12's heads. Only the old browser copies of the draft name it. */
+const previous = "b".repeat(40);
+
+/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
+
+/**
+ * `demo.diff` with line 3's new `PAGE_SIZE` at 60 instead of 50, so a comment on line 3 no longer
+ * matches.
+ */
+const replacedPatch = demoPatch.replace("+const PAGE_SIZE = 50;", "+const PAGE_SIZE = 60;");
+
+/** Open my PR 12, "Improve the viewer", whose one commit is `demo.diff`. */
+async function createPullRequest(biff: Biff): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias,
+    title: "Improve the viewer",
+    author: "reviewer",
+    head,
+    files: filesFromPatch(demoPatch),
+    patch: demoPatch,
+  });
+}
+
+/**
+ * Push `sha` to PR 12, whose diff is then `patch`. Pushing an earlier SHA again is a force-push.
+ *
+ * Each file's text comes from `patch` unless `files` gives it, as it must when a hunk skips lines.
+ */
+async function push(
+  biff: Biff,
+  sha: string,
+  patch: string,
+  files: Record<string, FileChange> = filesFromPatch(patch),
+): Promise<void> {
+  await biff.fakes.pushes.create.mutate({ alias, head: sha, files, patch });
+}
+
+/** Have Biff read both inbox tabs from GitHub, so My PRs lists PR 12. */
+async function syncInbox(biff: Biff): Promise<void> {
+  for (const tab of ["authored", "requested"] as const) {
+    await biff.api.inbox.refresh.mutate({ tab });
+    await expect
+      .poll(async () => (await biff.api.inbox.list.query({ tab })).refreshing)
+      .toBe(false);
+  }
+}
+
+/** Store a draft the way older releases kept it in the browser: on `previous`, with summary `body`. */
+async function saveLegacyDraft(page: Page, body: string): Promise<void> {
+  await page.evaluate(
+    (draft) =>
+      localStorage.setItem("biff:review:/api/github/pr/example/project/12", JSON.stringify(draft)),
+    { commitId: previous, body, comments: [] },
+  );
+}
+
+/** The review comments the server saved in PR 12's draft. */
+async function draftComments(biff: Biff) {
+  return (await biff.api.pr.reviewDraft.query({ pr })).comments;
+}
+
+/** The review summary the server saved for PR 12. The browser saves the draft after a short pause. */
+async function savedSummary(biff: Biff): Promise<string> {
+  return (await biff.api.pr.reviewDraft.query({ pr })).body;
+}
+
+/** Select the demo's added line before invoking the comment shortcut. */
+async function composeComment(page: Page): Promise<void> {
+  await page.locator('[data-content] > [data-line-index="3,2"]').click();
+  await page.keyboard.press("c");
+}
