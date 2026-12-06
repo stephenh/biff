@@ -89,7 +89,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
       status: item.status && { ...item.status, viewerNewChanges: false },
     }));
     backgroundWrite({
-      activityKey: activityKeys.reviewChanges(),
+      activityKey: activityKeys.newChanges(),
       label: `Mark changes reviewed · ${pr.repository.nameWithOwner} #${pr.number}`,
       send: async () => {
         await trpc.inbox.acknowledgeChanges.mutate({ pr: pullRequestRef(pr), head, version });

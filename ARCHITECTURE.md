@@ -101,7 +101,7 @@ Domain operations read and write targeted rows inside short SQLite transactions.
 - Opening either side links a PR to a local bookmark when the PR's head is exactly a bookmark tip Biff has recorded. Linking merges the PR's review into the bookmark's and deletes the PR's row, so the link is permanent. If that happens after a procedure's lookup, the `reviewMerges` middleware answers a conflict to reload, and a retry finds the surviving review.
 - Some work spans GitHub calls, or must not allocate a review until it commits. It stays keyed by alias and looks the ID up inside each transaction:
   - discussion edits and publication (`updateDiscussion`)
-  - PR attention (`reviewChanges`, keyed by `pr`)
+  - PR attention (`newChanges`, keyed by `pr`)
   - reconciliation jobs
 
 Other coordination is separate: starting a session serializes per workspace. Publishing a Biff thread is one `updateDiscussion` change, like a GitHub edit or resolution: it posts and saves the receipts together, and a failure saves nothing. These locks do not form one canonical per-thread command boundary. Everything using one `Storage` shares its discussion listeners (`perStorage`), so inbox synchronization wakes attached browsers and agents.

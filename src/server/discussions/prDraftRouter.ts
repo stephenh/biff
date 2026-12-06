@@ -2,7 +2,7 @@ import { type } from "arktype";
 import type { DiscussionComment, ReviewDraft, ReviewSubmission } from "../../shared/types";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
-import { registerReviewChanges } from "../inbox/reviewChanges";
+import { recordNewChangesViewer } from "../inbox/newChanges";
 import { acknowledgeReview, readReviewDraft } from "./reviewDrafts";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
@@ -105,7 +105,7 @@ export const prDraftRouter = {
       };
 
       // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
-      const changesReceipt = services.inbox.reviewChangesReceipt(alias, submission.commitId);
+      const seenChanges = services.inbox.newChangesVersion(alias, submission.commitId);
       let sent: ReviewDraft = submission;
       const receipt = input.submissionId
         ? await services.publication.submittedReview(repo, number, input.submissionId, submission)
@@ -150,7 +150,7 @@ export const prDraftRouter = {
         sent,
         review.id,
       );
-      services.inbox.recordReview(alias, review, changesReceipt);
+      services.inbox.recordReview(alias, review, seenChanges);
       // GitHub's review decision may have changed; read it rather than guess.
       void services.prReads.refresh(repo, number);
       if (captured)
@@ -160,7 +160,7 @@ export const prDraftRouter = {
             const current = queryReviewByAlias(db, alias);
             if (!current || !queryHasPullRequest(db, alias)) return;
             saveReviewReceipt(db, alias, review);
-            registerReviewChanges(db, alias, review.user.login);
+            recordNewChangesViewer(db, alias, review.user.login);
             recordSinceReview(
               db,
               current.id,

@@ -12,7 +12,7 @@ import {
   readSinceReview,
   recordSinceReview,
 } from "../../../src/server/progress/sinceReview";
-import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
+import { recordNewChangesViewer } from "../../../src/server/inbox/newChanges";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
@@ -38,7 +38,7 @@ describe("sinceReview", () => {
       isDraft: false,
       updatedAt: "2026-11-04",
     });
-    registerReviewChanges(storage.db, scope, "me");
+    recordNewChangesViewer(storage.db, scope, "me");
     await reconcile(firstHead, "first");
   });
   afterEach(async () => {

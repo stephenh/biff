@@ -114,7 +114,7 @@ export function PullRequestOverview(props: {
         startKey,
         props.draftState.activityKey,
         submissionKey,
-        activityKeys.reviewChanges(),
+        activityKeys.newChanges(),
         activityKeys.mentions(alias),
       ]}
       busy={starting}

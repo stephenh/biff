@@ -78,8 +78,8 @@ export const activityKeys = {
     return "inbox-personal";
   },
   /** Acknowledging a PR's new changes, from the inbox or the PR's overview. */
-  reviewChanges() {
-    return "review-changes";
+  newChanges() {
+    return "new-changes";
   },
   /** Starting a new local review on a reused bookmark. */
   newReview(alias: string) {
