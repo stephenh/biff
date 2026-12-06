@@ -1,68 +1,31 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import {
-  localReviewFixture,
-  fakeApi,
-  prReviewFixture,
-  type ApiHandlers,
-} from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import { expect, test } from "../support/server";
 
 test.describe("Automatically reviewed files", () => {
-  let browser: Browser;
-  let page: Page;
-  let api: ApiHandlers;
-  let patch: string;
-
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+  test("generated files count toward file completion", async ({ page, biff }) => {
+    // Given root schema and lock files, root and nested history files, and one nested schema file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: changes(generatedPaths),
     });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    const workspace = { id: "fixture", name: "fixture", path: "/fixture" };
-    const revision = {
-      commit_id: "a".repeat(40),
-      change_id: "qwerty",
-      description: "Generated files",
-    };
-    patch = [
-      ".history.json",
-      "src/.history.json",
-      "schema.graphql",
-      "yarn.lock",
-      "src/schema.graphql",
-    ]
-      .map(
-        (path) =>
-          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old value\n+new value\n`,
-      )
-      .join("");
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    api = await fakeApi(page, {
-      "workspaces.review": () => localReviewFixture({ workspace, selected: revision, patch }),
-    });
-    await page.goto("/workspaces/fixture");
-    await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
-      "aria-valuetext",
-      "0 of 1 hunks reviewed",
-    );
-  });
 
-  test("generated files count toward file completion", async () => {
-    // Given root schema/lock files, root and nested history files, and one ordinary file
     // When progress loads without saved review marks
+    await openReview(page);
+
     // Then all four generated files are already complete
     await expect(page.getByRole("img", { name: "4 of 5 files reviewed" })).toBeVisible();
   });
 
-  test("all hunks in the lockfile are reviewed automatically", async () => {
-    // Given the viewer has skipped to the ordinary file
+  test("all hunks in the lockfile are reviewed automatically", async ({ page, biff }) => {
+    // Given generated files followed by a nested schema file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: changes(generatedPaths),
+    });
+    // And the viewer has skipped to the nested schema file
+    await openReview(page);
+
     // When the reader goes back to the lockfile
     await page.keyboard.press("h");
 
@@ -73,15 +36,29 @@ test.describe("Automatically reviewed files", () => {
     );
   });
 
-  test("nested schema files still require review", async () => {
+  test("nested schema files still require review", async ({ page, biff }) => {
     // Given generated root files precede a nested schema file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: changes(generatedPaths),
+    });
+
     // When the viewer chooses the first unreviewed hunk
+    await openReview(page);
+
     // Then it skips the root files but keeps the nested file in the review
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "src/schema.graphql");
   });
 
-  test("nested history hunks are reviewed automatically", async () => {
-    // Given the viewer has skipped to the ordinary file
+  test("nested history hunks are reviewed automatically", async ({ page, biff }) => {
+    // Given generated files followed by a nested schema file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: changes(generatedPaths),
+    });
+    // And the viewer has skipped to the nested schema file
+    await openReview(page);
+
     // When the reader navigates back to the nested history file
     await page.keyboard.press("h");
     await page.keyboard.press("h");
@@ -94,8 +71,16 @@ test.describe("Automatically reviewed files", () => {
     );
   });
 
-  test("overall working-copy progress advances when the remaining file is reviewed", async () => {
-    // Given four excluded generated hunks and one reviewable hunk
+  test("overall working-copy progress advances when the remaining file is reviewed", async ({
+    page,
+    biff,
+  }) => {
+    // Given four generated files and one reviewable file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: changes(generatedPaths),
+    });
+    await openReview(page);
     await expect(
       page.getByRole("progressbar", { name: "Overall review progress" }),
     ).toHaveAttribute("aria-valuetext", "0 of 1 hunks reviewed");
@@ -109,18 +94,13 @@ test.describe("Automatically reviewed files", () => {
     ).toHaveAttribute("aria-valuetext", "1 of 1 hunks reviewed");
   });
 
-  test("the PR toolbar shows the same overall hunk counts", async () => {
-    // Given the same diff in a PR with no saved review marks
-    api["pr.review"] = () =>
-      prReviewFixture({
-        pr: {
-          title: "Generated files",
-          user: { login: "reader" },
-          head: { sha: "a".repeat(40) },
-          base: { sha: "b".repeat(40) },
-        },
-        patch,
-      });
+  test("the PR toolbar shows the same overall hunk counts", async ({ page, biff }) => {
+    // Given the same changes in a PR with no saved review marks
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      title: "Generated files",
+      files: changes(generatedPaths),
+    });
 
     // When the PR opens
     await page.goto("/pr/example/repo/1");
@@ -131,3 +111,28 @@ test.describe("Automatically reviewed files", () => {
     ).toHaveAttribute("aria-valuetext", "0 of 1 hunks reviewed");
   });
 });
+
+/** Root history, schema and lock files are generated; a nested schema file is not. */
+const generatedPaths = [
+  ".history.json",
+  "src/.history.json",
+  "schema.graphql",
+  "yarn.lock",
+  "src/schema.graphql",
+];
+
+/** A one-line change from `old value` to `new value` in each path. */
+function changes(paths: string[]): Record<string, FileChange> {
+  return Object.fromEntries(
+    paths.map((path) => [path, { before: "old value\n", after: "new value\n" }]),
+  );
+}
+
+/** Open the `fixture` working copy's review, and wait for its progress to load. */
+async function openReview(page: Page): Promise<void> {
+  await page.goto("/workspaces/fixture");
+  await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
+    "aria-valuetext",
+    "0 of 1 hunks reviewed",
+  );
+}

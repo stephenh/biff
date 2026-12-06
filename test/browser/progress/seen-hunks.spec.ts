@@ -1,144 +1,39 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
-import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import type { HunkObservation, SeenHunk } from "../../../src/shared/progress/hunkHistory";
-import { localReviewFixture, fakeApi, prReviewFixture } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
+import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
 import { activity } from "../fixtures/activity";
+import { holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Seen hunks", () => {
-  let browser: Browser;
-  let page: Page;
-  let head: string;
-  let patch: string;
-  let seen: SeenHunk[];
-  let observations: HunkObservation[];
-  let held: Promise<void> | undefined;
-  let reject: boolean;
-  const base = "b".repeat(40);
-  const scope = "d".repeat(64);
+  test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1600, height: 1000 },
-      reducedMotion: "reduce",
-    });
-    head = "a".repeat(40);
-    patch = filePatch("first.ts", "first", "second") + filePatch("second.ts", "other file");
-    seen = [];
-    observations = [];
-    held = undefined;
-    reject = false;
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "pr.review": () =>
-        prReviewFixture({
-          pr: {
-            number: 1,
-            title: "Encounter history",
-            html_url: "https://github.com/example/repo/pull/1",
-            user: { login: "author" },
-            head: { sha: head },
-            base: { sha: base },
-          },
-          patch,
-        }),
-      "workspaces.review": () => {
-        const selected = {
-          commit_id: head,
-          change_id: "k".repeat(32),
-          description: "Local changes",
-        };
-        return localReviewFixture({
-          workspace: { id: "fixture", name: "Local fixture", path: "/fixture", vcs: "git" },
-          selected,
-          tip: selected,
-          base: { commit_id: base, change_id: "base", description: "Base" },
-          bookmark: "",
-          changes: "all",
-          identity: { id: scope, closed: false },
-          progressScope: scope,
-          patch,
-        });
-      },
-      "review.seeHunk": async (input) => {
-        const files = parsePatchFiles(patch).flatMap((entry) => entry.files);
-        const hunks = await identifyHunks(files);
-        const texts = captureHunkTexts(files, hunks);
-        const hunk = hunks.find((hunk) => matchesHunk(hunk, input.identity))!;
-        const text = texts.get(hunk)!;
-        if (input.identity.path === "first.ts") await held;
-        if (reject) throw new Error("History save unavailable");
-        const seenAt = "2026-11-07T12:00:00Z";
-        if (!seen.some((unit) => matchesHunk(unit, input.identity))) {
-          seen.push({ ...input.identity, seenAt, present: true });
-          observations.push({
-            ...text,
-            path: hunk.path,
-            kind: "",
-            id: observations.length + 1,
-            hunkId: hunk.hash,
-            head: input.head,
-            base: input.base,
-            observedAt: seenAt,
-          });
-        }
-        return { seenAt };
-      },
-      "review.seenHunks": async () => ({ head, base, hunks: await presentSeenHunks() }),
-      "review.historicalHunks": async (input) => {
-        const hunks = await presentSeenHunks();
-        return {
-          observations: observations.filter(
-            (old) =>
-              old.path === input.path &&
-              hunks.some((unit) => unit.hash === old.hunkId && !unit.present),
-          ),
-          missing: 0,
-        };
-      },
-      "pr.sinceReview": () => ({ head, base, hunks: [] }),
-    });
-
-    /** Mark each seen hunk present only while the current patch still contains it. */
-    async function presentSeenHunks() {
-      const units = await identifyHunks(parsePatchFiles(patch).flatMap((entry) => entry.files));
-      return seen.map((unit) => ({
-        ...unit,
-        present: units.some((current) => matchesHunk(unit, current)),
-      }));
-    }
-  });
-
-  test("opening a PR retains only the focused hunk", async () => {
+  test("opening a PR retains only the focused hunk", async ({ page, biff }) => {
     // Given a PR with several unseen hunks
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+
     // When its initial hunk is focused
-    await open("pr");
+    await open(page, "pr");
+
     // Then loading the comparison does not mark every hunk seen
-    await expect
-      .poll(() => seen.map((unit) => [unit.path, unit.newLine]))
-      .toEqual([["first.ts", 1]]);
+    await expect.poll(() => seenHunks(biff, "pr")).toEqual(["first.ts:1"]);
   });
 
-  test("j/k retain an entered hunk without marking it reviewed", async () => {
+  test("j/k retain an entered hunk without marking it reviewed", async ({ page, biff }) => {
     // Given a local review focused on the first hunk
-    await open("local");
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+
     // When keyboard reading reaches the second hunk
     await page.keyboard.press("j");
     await page.keyboard.press("j");
-    await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1, 3]);
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1", "first.ts:3"]);
+
     // Then explicit review completion remains unchanged
     await expect(page.getByLabel("File reviewed", { exact: true })).toHaveAttribute(
       "aria-pressed",
@@ -146,128 +41,213 @@ test.describe("Seen hunks", () => {
     );
   });
 
-  test("held encounter saves do not block reading or saves in another file", async () => {
-    // Given a local review and a held encounter save
-    await open("local");
-    await expect.poll(() => seen.length).toBe(1);
-    const latch = Promise.withResolvers<void>();
-    held = latch.promise;
+  test("held encounter saves do not block reading or saves in another file", async ({
+    page,
+    biff,
+  }) => {
+    // Given a local review whose first hunk is retained
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
+    // And encounter saves in the first file are held
+    const held = await holdRequests(
+      page,
+      "review.seeHunk",
+      (input) => input.identity.path === "first.ts",
+    );
     await page.keyboard.press("j");
     await page.keyboard.press("j");
+
     // When the reader changes files before that save finishes
     await page.keyboard.press("l");
-    // Then the other file can independently retain its focused hunk
-    await expect.poll(() => seen.map((unit) => unit.path)).toEqual(["first.ts", "second.ts"]);
-    latch.resolve();
+
+    // Then the other file independently retains its focused hunk
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1", "second.ts:1"]);
+    await held.release();
   });
 
-  test("PR history works before submitting any review", async () => {
-    // Given an encountered hunk and no submitted review
-    await open("pr");
-    await expect.poll(() => seen.length).toBe(1);
-    // When another iteration replaces the edits
-    await iterate();
+  test("PR history works before submitting any review", async ({ page, biff }) => {
+    // Given a PR whose first hunk the reader encountered, and no submitted review
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "pr");
+    await expect.poll(() => seenHunks(biff, "pr")).toEqual(["first.ts:1"]);
+
+    // When a push replaces the edits
+    await biff.fakes.pushes.create.mutate({
+      alias: "example/repo/1",
+      files: {
+        "first.ts": twoHunks("replacement", "unseen replacement"),
+        "second.ts": oneHunk("other file"),
+      },
+    });
+    await page.reload();
+    await expect(page.locator("[data-biff-focused]")).toHaveText("replacement");
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
+
     // Then only the previously encountered content is shown
-    await expect(historicalAdditions()).toHaveText("first");
+    await expect(historicalAdditions(page)).toHaveText("first");
   });
 
-  test("local history works across iterations without a submitted review", async () => {
-    // Given a locally encountered hunk
-    await open("local");
-    await expect.poll(() => seen.length).toBe(1);
+  test("local history works across iterations without a submitted review", async ({
+    page,
+    biff,
+  }) => {
+    // Given a local review whose first hunk the reader encountered
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
+
     // When local work changes and its review is reopened
-    await iterate();
+    await biff.fakes.workingCopies.update.mutate({
+      id: "fixture",
+      files: {
+        "first.ts": twoHunks("replacement", "unseen replacement"),
+        "second.ts": oneHunk("other file"),
+      },
+    });
+    await page.reload();
+    await expect(page.locator("[data-biff-focused]")).toHaveText("replacement");
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
+
     // Then the local reference pane displays the retained old text
-    await expect(historicalAdditions()).toHaveText("first");
-    await page.screenshot({ path: "/tmp/opencode/biff-seen-history.png" });
+    await expect(historicalAdditions(page)).toHaveText("first");
   });
 
-  test("encountered hunks still present do not appear as historical", async () => {
-    // Given an encountered current hunk
-    await open("local");
-    await expect.poll(() => seen.length).toBe(1);
+  test("encountered hunks still present do not appear as historical", async ({ page, biff }) => {
+    // Given a local review whose first hunk the reader encountered
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
+
     // When the same comparison is reopened
     await page.reload();
     await page.locator("[data-biff-focused]").waitFor();
+
     // Then Historical does not duplicate the current code
     await expect(page.getByRole("button", { name: /^Historical/ })).toHaveCount(0);
   });
 
-  test("failed encounter saves remain retryable after leaving the review", async () => {
-    // Given an encounter save held until after SPA navigation
-    const latch = Promise.withResolvers<void>();
-    held = latch.promise;
-    await open("local");
+  test("failed encounter saves remain retryable after leaving the review", async ({
+    page,
+    biff,
+  }) => {
+    // Given a local review
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    // And its first encounter save is held until after SPA navigation
+    const held = await holdRequests(page, "review.seeHunk");
+    await open(page, "local");
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // And the save fails after its viewer unmounts
-    reject = true;
-    latch.resolve();
+    await held.fail("History save unavailable");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("History save unavailable", { exact: true }).waitFor();
-    reject = false;
+
     // When the retained save intent is retried from global feedback
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    // Then the original encountered hunk is retained without reopening its viewer
-    await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1]);
+
+    // Then the server retains the original encountered hunk without reopening its viewer
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
   });
 
-  test("unchanged context does not mark the following hunk seen", async () => {
-    // Given the first hunk is retained and the following hunk is unseen
-    await open("local");
-    await expect.poll(() => seen.length).toBe(1);
+  test("unchanged context does not mark the following hunk seen", async ({ page, biff }) => {
+    // Given a local review whose first hunk is retained and whose following hunk is unseen
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
+
     // When the reader focuses only the intervening context line
     await page.keyboard.press("j");
     await page.locator("[data-biff-focused]").filter({ hasText: "middle" }).waitFor();
+
     // Then context navigation has not retained the next hunk
-    expect(seen.map((unit) => unit.newLine)).toEqual([1]);
+    expect(await seenHunks(biff, "local")).toEqual(["first.ts:1"]);
   });
 
-  test("clicking a changed row retains its logical hunk", async () => {
-    // Given a local review with an unseen second hunk
-    await open("local");
-    await expect.poll(() => seen.length).toBe(1);
+  test("clicking a changed row retains its logical hunk", async ({ page, biff }) => {
+    // Given a local review whose second hunk is unseen
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": twoHunks("first", "second"), "second.ts": oneHunk("other file") },
+    });
+    await open(page, "local");
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1"]);
+
     // When the reader clicks its changed source row
     await page
       .getByRole("main", { name: "Diff reading surface", exact: true })
       .locator('[data-line-type="change-addition"][data-line]')
       .filter({ hasText: "second" })
       .click();
+
     // Then that hunk is kept just as it would be through keyboard navigation
-    await expect.poll(() => seen.map((unit) => unit.newLine)).toEqual([1, 3]);
+    await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1", "first.ts:3"]);
   });
-
-  /** Both providers share the same Viewer and encounter mutation contract. */
-  async function open(source: "local" | "pr") {
-    await page.goto(source === "local" ? "/workspaces/fixture" : "/pr/example/repo/1");
-    await expect(page.locator("[data-biff-focused]")).toHaveText("first");
-  }
-
-  /** Reload only the snapshot; the fixture retains server-side seen evidence across iterations. */
-  async function iterate() {
-    head = "c".repeat(40);
-    patch =
-      filePatch("first.ts", "replacement", "unseen replacement") +
-      filePatch("second.ts", "other file");
-    await page.reload();
-    await expect(page.locator("[data-biff-focused]")).toHaveText("replacement");
-  }
-
-  /** Ignore deletion rows and navigation controls in the historical pane. */
-  function historicalAdditions() {
-    return page
-      .getByRole("complementary", { name: "Historical hunks", exact: true })
-      .locator('[data-line-type="change-addition"][data-line]');
-  }
 });
 
-/** Context separates logical edits while keeping j/k navigation small and deterministic. */
-function filePatch(path: string, first: string, second?: string): string {
-  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${
-    second
-      ? `@@ -1,3 +1,3 @@\n-before\n+${first}\n middle\n-before next\n+${second}\n`
-      : `@@ -1 +1 @@\n-before\n+${first}\n`
-  }`;
+/** Both kinds of review share the same Viewer and encounter save. */
+async function open(page: Page, source: "local" | "pr"): Promise<void> {
+  await page.goto(source === "local" ? "/workspaces/fixture" : "/pr/example/repo/1");
+  await expect(page.locator("[data-biff-focused]")).toHaveText("first");
+}
+
+/**
+ * The hunks the server says the reader has seen in the current comparison, as `path:new line`.
+ *
+ * The local review is the `fixture` working copy's; the PR is `example/repo/1`.
+ */
+async function seenHunks(biff: Biff, source: "local" | "pr"): Promise<string[]> {
+  let request: Parameters<Biff["api"]["review"]["seenHunks"]["query"]>[0];
+  if (source === "local") {
+    const review = await biff.api.workspaces.review.query({ id: "fixture" });
+    request = {
+      review: { workspace: "fixture", id: review.identity!.id },
+      head: review.selected.commit_id,
+      base: review.base!.commit_id,
+    };
+  } else {
+    const pr = await biff.fakes.pullRequests.read.query({ alias: "example/repo/1" });
+    request = {
+      review: { repo: "example/repo", number: 1 },
+      head: pr.activity.head,
+      base: pr.base,
+    };
+  }
+  const seen = await biff.api.review.seenHunks.query(request);
+  return seen.hunks.map((hunk) => `${hunk.path}:${hunk.newLine}`).sort();
+}
+
+/** Two edits separated by one context line, so j/k navigation stays small and deterministic. */
+function twoHunks(first: string, second: string): FileChange {
+  return { before: "before\nmiddle\nbefore next\n", after: `${first}\nmiddle\n${second}\n` };
+}
+
+/** A one-line file whose line changes from `before` to `line`. */
+function oneHunk(line: string): FileChange {
+  return { before: "before\n", after: `${line}\n` };
+}
+
+/** The historical pane's added rows, leaving out deletions and navigation controls. */
+function historicalAdditions(page: Page) {
+  return page
+    .getByRole("complementary", { name: "Historical hunks", exact: true })
+    .locator('[data-line-type="change-addition"][data-line]');
 }

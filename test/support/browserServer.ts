@@ -50,6 +50,8 @@ process.stdin.on("end", () => process.exit(0));
  * per-database queues and listeners; a fresh `Storage` starts new ones. This takes about 35 ms.
  */
 async function reset(): Promise<void> {
+  // A held GitHub call would keep the old services from draining, so end every hold first.
+  for (const end of server.faults.values()) end();
   await stopServices(server.services);
   Object.assign(server, fresh());
   api = createApi(server.services);
@@ -60,5 +62,5 @@ function fresh(): Omit<TestServer, "reset"> {
   const github = new FakeGitHub();
   const workingCopies = new FakeWorkspaceProvider();
   const services = createServices(new Storage(":memory:"), github, github.login, workingCopies);
-  return { services, github, workingCopies };
+  return { services, github, workingCopies, faults: new Map() };
 }
