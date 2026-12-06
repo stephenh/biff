@@ -360,6 +360,36 @@ test.describe("Import folding", () => {
     // Then the failed speculative request did not poison the source cache
     expect(attempts).toBe(2);
   });
+  test("expanding folded imports reveals their commented stanza", async ({ page, biff }) => {
+    // Given a PR that replaces an import
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      title: "Replace an import",
+      files: {
+        "file.ts": {
+          before: 'import Old from "old";\n\nconst body = true;\n',
+          after: 'import New from "new";\n\nconst body = true;\n',
+        },
+      },
+    });
+    // And a published thread on the replacement
+    await biff.fakes.comments.create.mutate({
+      alias: "example/repo/1",
+      body: "Please check this import.",
+      path: "file.ts",
+      line: 1,
+    });
+    await page.goto("/pr/example/repo/1");
+    await page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }).waitFor();
+
+    // When the reader expands the import group containing the thread
+    await page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }).click();
+
+    // Then the import stanza is expanded so its exact comment location is readable
+    await expect(
+      page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
 });
 
 /** A test's diff and the file text behind it; each part left out uses the import stanza. */

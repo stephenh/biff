@@ -913,6 +913,46 @@ test.describe("viewer", () => {
     expect(await mutations.evaluate((tracker) => tracker.stop())).toBe(0);
     await mutations.dispose();
   });
+  test("the file rail tags added, deleted, and updated files", async ({ page, biff }) => {
+    // Given a new file, a deleted file, and an existing file with only added lines
+    // When the review opens
+    await openFixtureReview(page, biff, fileStatusPatch);
+
+    // Then each filename has its file-level status, not its hunk's addition/deletion status
+    await expect(page.locator(".file-rail .file-change-tag")).toHaveText(["A", "D", "U"]);
+  });
+
+  test("the file picker includes file status tags before its filenames", async ({ page, biff }) => {
+    // Given added, deleted, and updated files in the review
+    await openFixtureReview(page, biff, fileStatusPatch);
+
+    // When opening the file list
+    await page.keyboard.press("Control+p");
+
+    // Then its rows expose the same compact file statuses as the rail
+    await expect(
+      page
+        .getByRole("listbox", { name: "Files in this review", exact: true })
+        .locator(".file-change-tag"),
+    ).toHaveText(["A", "D", "U"]);
+  });
+
+  test("file status tags use green, red, and orange for additions, deletions, and updates", async ({
+    page,
+    biff,
+  }) => {
+    // Given added, deleted, and updated files in the review
+    await openFixtureReview(page, biff, fileStatusPatch);
+    await page.locator(".file-rail .file-change-tag").first().waitFor();
+
+    // When reading the tags' rendered colors
+    const colors = await page
+      .locator(".file-rail .file-change-tag")
+      .evaluateAll((tags) => tags.map((tag) => getComputedStyle(tag).color));
+
+    // Then the statuses use mint green, coral red, and amber-orange respectively
+    expect(colors).toEqual(["rgb(134, 217, 172)", "rgb(241, 153, 168)", "rgb(245, 185, 113)"]);
+  });
 });
 
 /** Start at the lower follow boundary so animation tests do not depend on the file-load position. */
@@ -1003,3 +1043,9 @@ async function rowHeights(rows: Locator): Promise<number[]> {
     elements.map((element) => element.getBoundingClientRect().height),
   );
 }
+
+/** A new file, a deleted file, and an existing file whose patch contains only additions. */
+const fileStatusPatch =
+  "diff --git a/added.ts b/added.ts\nnew file mode 100644\n--- /dev/null\n+++ b/added.ts\n@@ -0,0 +1 @@\n+export const added = 1;\n" +
+  "diff --git a/deleted.ts b/deleted.ts\ndeleted file mode 100644\n--- a/deleted.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const deleted = 1;\n" +
+  "diff --git a/updated.ts b/updated.ts\n--- a/updated.ts\n+++ b/updated.ts\n@@ -1 +1,2 @@\n export const existing = 1;\n+export const added = 2;\n";

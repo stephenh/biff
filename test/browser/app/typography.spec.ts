@@ -127,6 +127,31 @@ test.describe("Typography", () => {
       '"Monaspace Argon", monospace',
     );
   });
+  test("the current filename is fifty percent larger than neighboring filenames", async ({
+    page,
+    biff,
+  }) => {
+    // Given a review with a current file and neighboring files
+    const change = { before: "old value\n", after: "new value\n" };
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "first.ts": change, "second.ts": change, "third.ts": change },
+    });
+    await page.goto("/workspaces/fixture");
+    await page.locator(".current-file-name").waitFor();
+
+    // When comparing the rendered filename sizes
+    const currentSize = await page
+      .locator(".current-file-name")
+      .evaluate((name) => parseFloat(getComputedStyle(name).fontSize));
+    const neighborSize = await page
+      .locator(".file-neighbor")
+      .first()
+      .evaluate((name) => parseFloat(getComputedStyle(name).fontSize));
+
+    // Then the reading file stands out without enlarging its neighbors
+    expect(currentSize / neighborSize).toBe(1.5);
+  });
 });
 
 /** Open PR 1, whose description has inline code and a code block, and which changes `example.ts`. */

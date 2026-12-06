@@ -172,6 +172,16 @@ test.describe("Shell navigation", () => {
       )
       .toEqual(["PR overview", "Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
   });
+  test("Biff declares its SVG favicon on every application page", async ({ page }) => {
+    // Given the PR dashboard
+    await page.goto("/prs");
+
+    // When the browser looks for a tab icon
+    const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
+
+    // Then it uses the self-contained outlined brand mark
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+  });
 });
 
 /** The demo diff's three files: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
