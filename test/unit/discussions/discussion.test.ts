@@ -1,4 +1,5 @@
 import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
+import { readConversation } from "../../../src/server/pullRequests/conversation";
 import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import {
   readDiscussion,
@@ -1164,6 +1165,66 @@ describe("discussion", () => {
       `Please explain these values.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
       `Edited after the lost publish.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
     ]);
+  });
+
+  test("the PR conversation leaves a published local thread to the local discussion", async () => {
+    // Given a published local thread
+    const discussion = await comment();
+    await client().pr.review.query({ pr });
+    await client().review.publishThread.mutate({
+      review: local,
+      threadId: discussion.threads[0].id,
+    });
+    // And the PR's conversation imports the published GitHub comment
+    await refreshConversation(
+      services.storage,
+      services.github,
+      services.threadSync,
+      "example/project",
+      "12",
+    );
+
+    // When reading the PR's conversation
+    const conversation = readConversation(services.storage, alias, "reviewer");
+
+    // Then it has no copy of the thread, which the local discussion already shows
+    expect(conversation.inline).toEqual([]);
+  });
+
+  test("a GitHub reply to a published local thread keeps its author's login", async () => {
+    // Given a published local thread
+    const discussion = await comment();
+    await client().pr.review.query({ pr });
+    await client().review.publishThread.mutate({
+      review: local,
+      threadId: discussion.threads[0].id,
+    });
+    // And alice replies to it on GitHub
+    github.pr(alias).published.inline.push({
+      id: 2,
+      body: "Zero is fine here.",
+      user: { login: "alice" },
+      html_url: "https://github.com/example/project/pull/12#discussion_r2",
+      created_at: "2026-12-06T00:00:00Z",
+      in_reply_to_id: 1,
+    });
+
+    // When the PR's conversation refreshes and the reader reads the discussion
+    await refreshConversation(
+      services.storage,
+      services.github,
+      services.threadSync,
+      "example/project",
+      "12",
+    );
+    const saved = await client().review.discussion.query({ review: local });
+
+    // Then the local thread holds alice's reply under her login, with its GitHub ID
+    expect(saved.threads[0].messages[1]).toMatchObject({
+      body: "Zero is fine here.",
+      login: "alice",
+      published: { id: 2 },
+    });
   });
   /** Set up a real shared discussion and publication before exercising either route. */
   async function publishedSession(): Promise<ReviewSession> {
