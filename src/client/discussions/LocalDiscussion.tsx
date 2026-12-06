@@ -10,8 +10,12 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { DiscussionDrawer } from "./DiscussionDrawer";
-import { LocalThreadDialog, ThreadPublication } from "./LocalThreadDialog";
-import { localLineThread } from "./LocalThreadDialog";
+import {
+  LocalThreadDialog,
+  ThreadPublication,
+  localLineThread,
+  messageAuthor,
+} from "./LocalThreadDialog";
 import { Markdown } from "../ui/Markdown";
 
 interface Snapshot {
@@ -26,11 +30,14 @@ export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
  *
  * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
  * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `LocalThreadComposer` render what this
- * hook loads.
+ * hook loads. `viewer` is the reader's GitHub login, from the PR's conversation. It tells the
+ * reader's published messages apart from other people's GitHub replies; a working copy's review
+ * has none.
  */
 export function useLocalDiscussion(
   review: ReviewRef | undefined,
   snapshot: Snapshot,
+  viewer: string | undefined,
   onChanged?: () => void,
   onOpenFromList?: (selection: CommentSelection) => void,
 ) {
@@ -237,10 +244,11 @@ export function useLocalDiscussion(
           location: entry.attachment?.matched ? entry.attachment : entry.anchor,
           outdated: isOutdated(entry, snapshot),
           canResolve: true,
-          author: (message) => localAuthor(message, entry),
+          author: (message) => localAuthor(message, entry, viewer),
+          viewer,
         }),
       ),
-    [data?.threads, snapshot.commitId, snapshot.baseCommitId],
+    [data?.threads, snapshot.commitId, snapshot.baseCommitId, viewer],
   );
   const reads = useCommentReads(review, threads, data?.commentReads);
   const visibleThreads = useMemo(() => {
@@ -265,6 +273,7 @@ export function useLocalDiscussion(
     /** The open thread when file comments embeds its composer. */
     activeThreadId: active?.embedded ? active.threadId : undefined,
     review,
+    viewer,
     data,
     reads,
     active,
@@ -353,6 +362,7 @@ export function LocalThreadComposer(props: { local: LocalDiscussion }) {
       messageScope={alias}
       selection={active}
       thread={thread}
+      viewer={local.viewer}
       outdated={Boolean(thread && local.outdated(thread))}
       followUpReview={review}
       publication={{ pr: local.data?.identity?.pr, onPublish: local.publish }}
@@ -377,11 +387,15 @@ function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
 }
 
 /** A published root must not hide the presence of local replies in the inline preview. */
-function localAuthor(message: ReviewMessage, thread: ReviewThread): string {
+function localAuthor(
+  message: ReviewMessage,
+  thread: ReviewThread,
+  viewer: string | undefined,
+): string {
   const status = message.published
     ? `GitHub${thread.messages.some((entry) => !entry.published) ? " · Local" : ""}`
     : "Local";
-  return `${message.author === "agent" ? "Agent" : "You"} · ${status}`;
+  return `${messageAuthor(message, viewer)} · ${status}`;
 }
 
 /** Linking a review changes its canonical owner; revisions are ordered only within that owner. */

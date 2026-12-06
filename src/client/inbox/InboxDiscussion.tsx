@@ -115,6 +115,7 @@ function InboxComments(props: {
   const local = useLocalDiscussion(
     props.pr,
     { commitId: props.pullRequest.head.sha, baseCommitId: props.pullRequest.base.sha },
+    conversation.data?.viewer,
     conversation.refresh,
   );
   return (

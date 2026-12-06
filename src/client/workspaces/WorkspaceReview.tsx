@@ -59,10 +59,12 @@ export function WorkspaceReviewView(props: {
   };
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;
-  const local = useLocalDiscussion(props.discussion ?? logical, {
-    commitId: data?.selected.commit_id,
-    baseCommitId: data?.base?.commit_id,
-  });
+  // A working copy's review has no PR conversation to name the reader's GitHub login.
+  const local = useLocalDiscussion(
+    props.discussion ?? logical,
+    { commitId: data?.selected.commit_id, baseCommitId: data?.base?.commit_id },
+    undefined,
+  );
 
   useDocumentTitle(
     data ? data.bookmark || `${revision} · ${data.selected.change_id.slice(0, 8)}` : "Working copy",

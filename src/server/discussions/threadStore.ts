@@ -283,12 +283,19 @@ export interface GitHubMessageRow {
   thread_id: string;
 }
 
-/** The PR's live published messages, ordered by GitHub ID. */
+/**
+ * The PR's live published messages outside local threads, ordered by GitHub ID.
+ *
+ * A local thread has no `kind`. When the reader publishes it, its messages get GitHub IDs, and
+ * the import adds GitHub replies to the same thread. The local discussion already shows those
+ * messages, so the conversation leaves them out rather than show the thread twice.
+ */
 export function queryGitHubMessages(db: Database, pr: string): GitHubMessageRow[] {
   return db
     .query<GitHubMessageRow, [string]>(`SELECT m.*,t.github_thread,t.resolved
       FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
-      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL ORDER BY m.github_id`)
+      WHERE m.github_pr=? AND m.github_id IS NOT NULL AND m.remote_deleted_at IS NULL AND t.kind IS NOT NULL
+      ORDER BY m.github_id`)
     .all(pr);
 }
 

@@ -28,6 +28,8 @@ export function LocalThreadDialog(props: {
   messageScope: string;
   selection: CommentSelection;
   thread?: ReviewThread;
+  /** The reader's GitHub login, which tells their messages from other people's GitHub replies. */
+  viewer?: string;
   outdated: boolean;
   followUpReview?: ReviewRef;
   /** Reviews that can publish pass the PR to publish to, which is missing until the PR is open in Biff. */
@@ -129,10 +131,10 @@ export function LocalThreadDialog(props: {
             <article className="discussion-comment" key={message.id}>
               <EditableComment
                 scope={`${props.messageScope}:${message.id}`}
-                own={message.author === "user"}
+                own={isReaderMessage(message, props.viewer)}
                 header={
                   <>
-                    <strong>{message.author === "agent" ? "Agent" : "You"}</strong>
+                    <strong>{messageAuthor(message, props.viewer)}</strong>
                     <MessagePublication message={message} />
                   </>
                 }
@@ -281,6 +283,11 @@ function MessagePublication(props: { message: ReviewMessage }) {
  *
  * Local reviews and agent sessions name, place, and label the same threads differently, so the
  * caller chooses those. Only messages from somebody other than the reader need reading.
+ *
+ * A GitHub reply from somebody else uses the read key a GitHub thread's message would, such as
+ * `github:8`. The inbox counts unread messages by that key, so marking the reply read here also
+ * clears it there. Biff's own messages, including the agent's, keep `local:` keys, which stay the
+ * same after publication.
  */
 export function localLineThread(
   entry: ReviewThread,
@@ -291,6 +298,8 @@ export function localLineThread(
     /** Whether the reader may resolve and reopen the thread. */
     canResolve: boolean;
     author(message: ReviewMessage): string;
+    /** The reader's GitHub login; see `messageAuthor`. */
+    viewer?: string;
   },
 ): LineThread {
   return {
@@ -301,15 +310,51 @@ export function localLineThread(
     canResolve: options.canResolve,
     canReopen: options.canResolve,
     readKeys: entry.messages
-      .filter((message) => message.author !== "user")
-      .map((message) => `local:${message.id}`),
+      .filter((message) => !isReaderMessage(message, options.viewer))
+      .map((message) => readKey(message, options.viewer)),
     comments: entry.messages.map((message) => ({
       id: message.sequence,
-      readKey: `local:${message.id}`,
-      own: message.author === "user",
+      readKey: readKey(message, options.viewer),
+      own: isReaderMessage(message, options.viewer),
       body: message.body,
       user: { login: options.author(message) },
       html_url: message.published?.url ?? "",
     })),
   };
+}
+
+/**
+ * Who wrote a message: "Agent", "You", or the GitHub login of somebody else.
+ *
+ * The import saves each GitHub reply with its author's login. It also gives the reader's own
+ * published messages the reader's login, so only `viewer` tells the two apart. Without a viewer,
+ * such as in a working copy's review, every message that isn't the agent's counts as the reader's.
+ */
+export function messageAuthor(message: ReviewMessage, viewer: string | undefined): string {
+  if (message.author === "agent") return "Agent";
+  return otherLogin(message, viewer) ?? "You";
+}
+
+/** Whether the reader wrote a message, so it needs no reading and they may edit it. */
+export function isReaderMessage(message: ReviewMessage, viewer: string | undefined): boolean {
+  return message.author === "user" && !otherLogin(message, viewer);
+}
+
+/**
+ * The GitHub login of a message somebody other than the reader wrote, or undefined.
+ *
+ * GitHub logins ignore case, so "Reviewer" and "reviewer" are the same person. A message Biff
+ * hasn't imported has no login, so it is always the reader's or the agent's.
+ */
+function otherLogin(message: ReviewMessage, viewer: string | undefined): string | undefined {
+  return message.login && viewer && message.login.toLowerCase() !== viewer.toLowerCase()
+    ? message.login
+    : undefined;
+}
+
+/** The read key: `github:<id>` for somebody else's GitHub reply, otherwise `local:<message id>`. */
+function readKey(message: ReviewMessage, viewer: string | undefined): string {
+  return otherLogin(message, viewer) && message.published
+    ? `github:${message.published.id}`
+    : `local:${message.id}`;
 }

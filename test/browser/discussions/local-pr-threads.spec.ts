@@ -52,11 +52,7 @@ test.describe("Local threads on a PR", () => {
       .fill("This reply is still local.");
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
     await expect(page.locator(".comment-detail")).toHaveCount(0);
-    // The list also shows the published GitHub comment as a thread of its own, so pick the local one.
-    await page
-      .locator(".file-comment-thread")
-      .filter({ hasText: "This reply is still local." })
-      .click();
+    await page.locator(".file-comment-thread").click();
 
     // Then that reply has its own unpublished badge despite the published root
     await expect(
@@ -113,6 +109,64 @@ test.describe("Local threads on a PR", () => {
     ).toBeDisabled();
     await biff.fakes.githubHolds.delete.mutate(hold);
   });
+
+  test("a published local thread is listed once after a reload", async ({ page, biff }) => {
+    // Given a PR with an unpublished local note
+    await createPullRequest(biff);
+    await startThread(biff);
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").click();
+    // And the reader publishes it
+    await page.getByRole("button", { name: "Publish to PR", exact: true }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("link", { name: "GitHub", exact: true }).first(),
+    ).toBeVisible();
+
+    // When the reader reloads and opens Review comments again
+    await page.reload();
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+
+    // Then the list shows the one local thread, not a second GitHub copy
+    await expect(page.getByText("1 thread · 1 unresolved", { exact: true })).toBeVisible();
+  });
+
+  test("another person's GitHub reply shows under their login", async ({ page, biff }) => {
+    // Given a published local thread that alice answered on GitHub
+    await createPullRequest(biff);
+    await aliceReplies(biff, await startThread(biff));
+
+    // When the reader opens the thread from Review comments
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").click();
+
+    // Then alice's reply names her rather than the reader
+    await expect(
+      page
+        .getByRole("dialog")
+        .locator("article")
+        .filter({ hasText: "Zero is fine here." })
+        .getByText("alice", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("the reader can mark another person's GitHub reply read", async ({ page, biff }) => {
+    // Given a published local thread that alice answered on GitHub
+    await createPullRequest(biff);
+    const reply = await aliceReplies(biff, await startThread(biff));
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").click();
+
+    // When the reader marks alice's reply read
+    await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
+
+    // Then the inbox's receipts hold her reply's GitHub key
+    await expect
+      .poll(async () => (await biff.api.review.discussion.query({ review: pr })).commentReads)
+      .toEqual([`github:${reply}`]);
+  });
 });
 
 const alias = "example/project/12";
@@ -143,12 +197,12 @@ async function createPullRequest(biff: Biff): Promise<void> {
  *
  * The server classifies the PR's diff first, as it does when the reader opens it.
  */
-async function startThread(biff: Biff): Promise<void> {
+async function startThread(biff: Biff): Promise<string> {
   await biff.api.pr.review.query({ pr });
   await expect
     .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
     .toBe("ready");
-  await biff.api.review.createThread.mutate({
+  const discussion = await biff.api.review.createThread.mutate({
     review: pr,
     path: "src/reviews.ts",
     line: 3,
@@ -158,6 +212,32 @@ async function startThread(biff: Biff): Promise<void> {
     body: "A private review note.",
     submissionId: crypto.randomUUID(),
   });
+  return discussion.threads[0]!.id;
+}
+
+/**
+ * Publish the local thread, then have alice reply to it on GitHub, and wait until Biff imports it.
+ *
+ * Publishing gives the root its GitHub ID, which alice's reply names as `inReplyTo`. Returns the
+ * reply's GitHub ID.
+ */
+async function aliceReplies(biff: Biff, threadId: string): Promise<number> {
+  const published = await biff.api.review.publishThread.mutate({ review: pr, threadId });
+  const root = published.threads[0]!.messages[0]!.published!.id;
+  const reply = await biff.fakes.comments.create.mutate({
+    alias,
+    author: "alice",
+    body: "Zero is fine here.",
+    inReplyTo: root,
+  });
+  await biff.api.pr.conversation.query({ pr, refresh: true });
+  await expect
+    .poll(
+      async () =>
+        (await biff.api.review.discussion.query({ review: pr })).threads[0]!.messages.length,
+    )
+    .toBe(2);
+  return reply.id;
 }
 
 /** Background failures report in Activity, which keeps its entries in the DOM while the panel is closed. */

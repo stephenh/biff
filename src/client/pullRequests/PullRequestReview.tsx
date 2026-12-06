@@ -237,6 +237,7 @@ function PullRequestContent(props: {
   const local = useLocalDiscussion(
     props.review.commit === "all" ? props.pr : undefined,
     { commitId: pullRequest.head.sha, baseCommitId: pullRequest.base.sha },
+    conversation.data?.viewer,
     conversation.refresh,
     openLocalThread,
   );
