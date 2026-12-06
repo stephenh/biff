@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "../app/shortcuts";
@@ -71,7 +70,6 @@ import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
 import { semanticDividerCSS } from "./DiffSurface";
-import { createSmoothScroll, type SmoothScroll } from "../ui/smoothScroll";
 import { useStableCallback } from "../ui/reactHooks";
 import { firstNonImportHunk, importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
@@ -96,7 +94,8 @@ import { DiffSurface } from "./DiffSurface";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
-import { revealDiffLine } from "./diffViewport";
+import { diffContainer } from "./diffViewport";
+import { useCursorScroll } from "./useCursorScroll";
 import { readReviewPosition, saveReviewPosition } from "../navigation/reviewPosition";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
@@ -261,25 +260,21 @@ export function Viewer(props: ViewerProps) {
   const { viewport, virtualizer, diffInstance, attachViewport, virtualMetrics } =
     useDiffVirtualizer(() => {
       // Resizing may replace the mounted window, so scroll to the cursor again.
-      const scroll = latestNav.current.scroll;
-      if (!scrollPending() && scroll.mode !== "fileStart" && renderedFile.current === file)
-        rescroll.current = scroll.id;
+      const opening = latestNav.current.scroll.mode === "fileStart";
+      if (!cursorScroll.pending() && !opening && renderedFile.current === file)
+        cursorScroll.rescroll();
     });
   const stage = useRef<HTMLDivElement>(null);
   const fileSlide = useRef<{ file: (typeof files)[number]; slide: FileSlide } | undefined>(
     undefined,
   );
-  // The last `nav.scroll.id` the viewport scrolled for, or showed without scrolling.
-  const handledScroll = useRef<number | undefined>(undefined);
-  // A `nav.scroll.id` to scroll for again, after a resize or a fold change moved the rows.
-  const rescroll = useRef<number | undefined>(undefined);
   const file = files[index];
   // Readiness includes waits for source/progress, but not the review API request or patch parsing.
   const fileTiming = useRef({ file, started: performance.now(), finished: false });
   const filePaintFrame = useRef<number | undefined>(undefined);
   if (fileTiming.current.file !== file)
     fileTiming.current = { file, started: performance.now(), finished: false };
-  const fileSearch = useFileSearch(file, diffContainer);
+  const fileSearch = useFileSearch(file, () => diffContainer(viewport.current));
   const fileSearchOpen = fileSearch.open;
   const comments = props.comments;
   const commentThreads = comments?.threads ?? [];
@@ -303,14 +298,14 @@ export function Viewer(props: ViewerProps) {
   ).length;
   const reviewThreadCount = unresolvedThreads.length;
 
-  const lastScrolledFile = useRef<typeof file | null>(null);
-  const scrolling = useRef<SmoothScroll | undefined>(undefined);
-  const rememberScrollHeight = useResizeAnchor(viewport, {
-    // A pending navigation positions the code itself; before the first scroll there is nothing to keep.
-    canAnchor: () => Boolean(lastScrolledFile.current) && !scrollPending(),
-    cancelScroll: () => scrolling.current?.cancel(),
-  });
   const activeDiff = useRef(file);
+  const cursorScroll = useCursorScroll({
+    viewport,
+    virtualizer,
+    diffInstance,
+    activeDiff,
+    navigation: latestNav,
+  });
   const renderedFile = useRef<FileDiffMetadata | null>(null);
   const preparedFile = useRef<FileDiffMetadata | null>(null);
   const sources = useDiffSources({
@@ -481,8 +476,7 @@ export function Viewer(props: ViewerProps) {
     // Preserve that row, not whichever row Pierre happens to find near the center.
     // The spring targets the old layout. Retry navigation after Pierre restores
     // its anchor, even if the new cursor is already painted outside the viewport.
-    if (scrolling.current?.cancel() === "navigation")
-      rescroll.current = latestNav.current.scroll.id;
+    if (cursorScroll.cancel() === "navigation") cursorScroll.rescroll();
     const location = latestNav.current.request ?? latestNav.current.cursor;
     return readLineAnchor(diffRoot(), diff, location);
   });
@@ -545,7 +539,7 @@ export function Viewer(props: ViewerProps) {
   );
 
   useLayoutEffect(() => {
-    const container = diffContainer();
+    const container = diffContainer(viewport.current);
     if (container) syncReviewedStyle(container);
   }, [reviewedCSS, followUps.items, file]);
 
@@ -599,7 +593,6 @@ export function Viewer(props: ViewerProps) {
   }, [file, routeNames, searchOpen]);
 
   useEffect(() => () => fileSlide.current?.slide.cancel(), []);
-  useEffect(() => () => scrolling.current?.destroy(), []);
 
   useEffect(() => {
     if (!copied) return;
@@ -609,7 +602,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Reveal only a rendered, classified pane; slow or failed source lookups cannot flash raw imports. */
   function finishImportPreparation() {
-    if (!sourceReady || renderedFile.current !== file || scrollPending()) return;
+    if (!sourceReady || renderedFile.current !== file || cursorScroll.pending()) return;
     if (!fileTiming.current.finished && fileTiming.current.file === file) {
       fileTiming.current.finished = true;
       recordFileTiming(file, {
@@ -736,7 +729,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Context expansion can unmount the selected row; reveal its source coordinate after rendering. */
   function anchorUnmodified() {
-    scrolling.current?.cancel();
+    cursorScroll.cancel();
     update((current) => anchorContext(current, structure));
     pendingLayoutRender.current = true;
   }
@@ -745,7 +738,7 @@ export function Viewer(props: ViewerProps) {
   function selectFile(fileIndex: number, animate = true) {
     if (fileIndex !== index)
       fileTiming.current = { file: files[fileIndex], started: performance.now(), finished: false };
-    scrolling.current?.cancel();
+    cursorScroll.cancel();
     if (animate) slideToFile(fileIndex);
     releaseRevealKeys();
     update((current) => openFile(current, structure, fileIndex));
@@ -834,7 +827,7 @@ export function Viewer(props: ViewerProps) {
     const location = lineLocation(activeDiff.current, lineIndex);
     if (!location) return;
     const original = lineLocation(file, lineIndex);
-    scrolling.current?.cancel();
+    cursorScroll.cancel();
     setHistorical(undefined);
     setFrozen({
       file,
@@ -902,7 +895,7 @@ export function Viewer(props: ViewerProps) {
         started: performance.now(),
         finished: false,
       };
-    if (fileChanged) scrolling.current?.cancel();
+    if (fileChanged) cursorScroll.cancel();
     slideToFile(next.fileIndex);
     if (fileChanged) releaseRevealKeys();
     update(() => next);
@@ -1003,7 +996,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Share the navigation cursor between mouse selection and keyboard movement. */
   function selectLine(row: number, mode: ScrollMode) {
-    if (mode === "none") scrolling.current?.cancel();
+    if (mode === "none") cursorScroll.cancel();
     update((current) => selectRow(current, structure, row, mode));
   }
 
@@ -1022,8 +1015,7 @@ export function Viewer(props: ViewerProps) {
    * folded import), then mark the cursor's row and scroll to it if a scroll is pending.
    */
   function scrollToHunkNow() {
-    const element = viewport.current;
-    if (!element) return;
+    if (!viewport.current) return;
     // A newer navigation is waiting to render, and its effect will land back here.
     if (latestNav.current !== nav) return;
     // File switches can run effects before Pierre replaces the previous file's rows.
@@ -1035,16 +1027,14 @@ export function Viewer(props: ViewerProps) {
     if (needsImportSource && !sources.contentsOf(file) && !sources.failed(file)) return;
     // The file has no hunks, such as a mode-only change: show its top.
     if (!nav.cursor) {
-      scrolling.current?.cancel();
-      element.scrollTop = 0;
-      finishScroll();
+      cursorScroll.showTop();
       return;
     }
     // Pierre has not rendered this file's rows yet.
     const root = diffRoot();
     if (!root) return;
     // Settle the cursor. A changed navigation renders again and lands back here.
-    const resolution = resolve(nav, structure, lastScrolledFile.current !== file);
+    const resolution = resolve(nav, structure, cursorScroll.firstShow(file));
     if (resolution.error) setError(resolution.error);
     if (resolution.expandImport) {
       folds.setImportExpanded(resolution.expandImport, true);
@@ -1055,98 +1045,17 @@ export function Viewer(props: ViewerProps) {
       update(() => resolution.nav);
       return;
     }
-    // The cursor sits inside a folded import group with no code after it: clear
-    // the highlight and show the top of the diff.
+    // The cursor sits inside a folded import group with no code after it.
     if (resolution.hidden) {
-      for (const previous of root.querySelectorAll("[data-biff-focused]"))
-        previous.removeAttribute("data-biff-focused");
-      // Scroll the diff's top to 8px below the viewport's top, past the centering
-      // spacer. The 8px is a small visual gap, as in the file-start scroll below.
-      element.scrollTop +=
-        diffContainer()!.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
-      lastScrolledFile.current = file;
-      finishScroll();
+      cursorScroll.showWithoutCursor(file);
       return;
     }
     const location = nav.cursor;
-    const lineIndex = cursorRow(nav, structure);
-    const sourceLine =
-      lineIndex === undefined
-        ? null
-        : root.querySelector<HTMLElement>(
-            `[data-line][data-line-index^="${lineIndex},"], [data-line][data-line-index="${lineIndex}"]`,
-          );
-    // The cursor's row is outside the mounted window. Only a pending scroll asks
-    // Pierre to mount it; otherwise leave the viewport where the user put it.
-    if (!sourceLine) {
-      if (scrollPending()) revealVirtualLine(location);
-      return;
-    }
-    const line = sourceLine;
-    for (const previous of root.querySelectorAll("[data-biff-focused]"))
-      previous.removeAttribute("data-biff-focused");
-    line.setAttribute("data-biff-focused", "");
+    if (!cursorScroll.show(file, cursorRow(nav, structure), location)) return;
     saveReviewPosition(positionScope, location);
     if (!searchOpen) navigation.remember({ path: file.name, line: location });
     const hunk = focusedHunk(file, progress.hunks, location);
     if (hunk) history.see(hunk);
-    // The row is marked and remembered. Only scroll when a caller asked to.
-    if (!scrollPending()) return;
-    const bounds = measureFileTiming(file, "selected-row layout read", () =>
-      line.getBoundingClientRect(),
-    );
-    // Animate navigation within a file, but avoid sweeping through unrelated code
-    // when opening a new file. Repeated keypresses share one moving scroll target.
-    const smooth =
-      lastScrolledFile.current === file && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const openingAtStart = lastScrolledFile.current !== file && nav.scroll.mode === "fileStart";
-    const content = diffContainer()!;
-    // Skip the centering spacer on file load so code starts beside the picker.
-    // Both branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
-    // is the scrollTop that puts that rect's top at the viewport's top.
-    // - File start: that position for the diff, minus an 8px gap above the code.
-    // - Centering: add half the row's height and subtract half the viewport's.
-    //   I.e. scrollTop 1000, viewport top 50 and height 800, row top 650 and
-    //   height 20: 1000 + 650 + 10 - 50 - 400 = 1210, which centers the row.
-    const top = openingAtStart
-      ? measureFileTiming(
-          file,
-          "file-start layout reads",
-          () =>
-            element.scrollTop +
-            content.getBoundingClientRect().top -
-            element.getBoundingClientRect().top -
-            8,
-        )
-      : measureFileTiming(
-          file,
-          "centering layout reads",
-          () =>
-            element.scrollTop +
-            bounds.top +
-            bounds.height / 2 -
-            element.getBoundingClientRect().top -
-            element.clientHeight / 2,
-        );
-    scrolling.current ??= createSmoothScroll(element);
-    if (nav.scroll.mode === "follow") scrolling.current.follow(top, smooth);
-    else scrolling.current.to(top, smooth, "navigation");
-    rememberScrollHeight(element);
-    lastScrolledFile.current = file;
-    finishScroll();
-  }
-
-  /** Reveal an offscreen source coordinate through Pierre's native layout estimate. */
-  function revealVirtualLine(location: ReviewLine): boolean {
-    const instance = diffInstance.current;
-    if (!instance || instance.fileDiff !== activeDiff.current) return false;
-    scrolling.current?.cancel();
-    return revealDiffLine(
-      instance,
-      virtualizer,
-      location,
-      (viewport.current?.clientHeight ?? 0) / 2,
-    );
   }
 
   useEffect(() => {
@@ -1155,7 +1064,7 @@ export function Viewer(props: ViewerProps) {
   }, [file, nav, progress.ready, reconciliation.complete]);
 
   useEffect(() => {
-    const container = diffContainer();
+    const container = diffContainer(viewport.current);
     if (container && renderedFile.current === file)
       syncLineComments(
         container,
@@ -1352,7 +1261,7 @@ export function Viewer(props: ViewerProps) {
 
     /** A lost keyup must not leave temporary deletions stuck open. */
     function endDeletionPeek() {
-      scrolling.current?.cancel();
+      cursorScroll.cancel();
       if (unmodifiedPress.current) {
         unmodifiedPress.current = false;
         if (!reveal.unmodified) anchorUnmodified();
@@ -1760,29 +1669,9 @@ export function Viewer(props: ViewerProps) {
     </SymbolNavigationContext.Provider>
   );
 
-  /** Whether the latest navigation still needs a scroll, or a resize asked for one again. */
-  function scrollPending(): boolean {
-    const scroll = latestNav.current.scroll;
-    return (
-      (scroll.id !== handledScroll.current && scroll.mode !== "none") ||
-      rescroll.current === scroll.id
-    );
-  }
-
-  /** Record that the viewport has shown the latest navigation, so it doesn't scroll for it again. */
-  function finishScroll() {
-    handledScroll.current = latestNav.current.scroll.id;
-    rescroll.current = undefined;
-  }
-
-  /** Pierre's custom element for the mounted file, whose shadow root holds the diff rows. */
-  function diffContainer() {
-    return viewport.current?.querySelector<HTMLElement>("diffs-container") ?? undefined;
-  }
-
   /** The shadow root that holds the mounted file's diff rows. */
   function diffRoot() {
-    return diffContainer()?.shadowRoot ?? undefined;
+    return diffContainer(viewport.current)?.shadowRoot ?? undefined;
   }
 
   /**
@@ -1903,60 +1792,5 @@ function once(run: () => void) {
   return (event: KeyboardEvent) => {
     event.preventDefault();
     if (!event.repeat) run();
-  };
-}
-
-/**
- * Keep the code in place when the viewport's height changes.
- *
- * Opening review controls or loading fonts changes the 50cqh spacer that centers the cursor, which
- * would move the code by half the change. The observer scrolls by that half back. Call the returned
- * function after each programmatic scroll, so the next change is measured from that height.
- */
-function useResizeAnchor(
-  viewport: RefObject<HTMLElement | null>,
-  options: { canAnchor(): boolean; cancelScroll(): void },
-) {
-  // Despite its name, this holds the viewport's `clientHeight` (its visible height)
-  // from the last measurement, not `element.scrollHeight`. Undefined until measured.
-  const scrollHeight = useRef<number | undefined>(undefined);
-  // The fraction of a pixel the browser dropped from the last anchored scroll.
-  const resizeRemainder = useRef(0);
-
-  useEffect(() => {
-    const element = viewport.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      const next = element.clientHeight;
-      const height = scrollHeight.current;
-      // Anchor only when there is an earlier height, the viewer allows it, and the
-      // height really changed. The first observation only records the height.
-      if (height !== undefined && options.canAnchor() && next !== height) {
-        options.cancelScroll();
-        // scrollTop rounds to pixels; retain half-pixels across successive layout changes.
-        // The spacer is half the viewport, so the code moves by half the change.
-        // Scroll by that half plus any dropped fraction, clamped to 0 through the
-        // maximum scrollTop. I.e. growing from 800px to 851px at scrollTop 1000
-        // targets 1025.5. If the browser keeps 1025, the 0.5 is added next time.
-        const target = Math.max(
-          0,
-          Math.min(
-            element.scrollHeight - next,
-            element.scrollTop + (next - height) / 2 + resizeRemainder.current,
-          ),
-        );
-        element.scrollTop = target;
-        resizeRemainder.current = target - element.scrollTop;
-      }
-      scrollHeight.current = next;
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  /** Record the height a programmatic scroll was measured at. */
-  return function rememberScrollHeight(element: HTMLElement) {
-    scrollHeight.current = element.clientHeight;
-    resizeRemainder.current = 0;
   };
 }
