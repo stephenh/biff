@@ -2,7 +2,7 @@ import type {
   Commit,
   Conversation,
   DiscussionComment,
-  DraftComment,
+  PendingComment,
   FailedCheck,
   PullRequestDiff,
   MentionUser,
@@ -125,7 +125,7 @@ export interface GitHubClient {
     repo: string,
     number: string,
     commitId: string,
-    comment: InlineDraft,
+    comment: InlinePendingComment,
     requestId?: string,
   ): Promise<DiscussionComment>;
   findPublishedComment(
@@ -807,7 +807,7 @@ export class GhClient implements GitHubClient {
     repo: string,
     number: string,
     commitId: string,
-    comment: InlineDraft,
+    comment: InlinePendingComment,
     requestId?: string,
   ): Promise<DiscussionComment> {
     const endpoint = pullEndpoint(repo, number);
@@ -967,7 +967,10 @@ export interface DiffContents {
 export type CommentKind = "inline" | "general";
 
 /** A line comment to publish, optionally spanning lines from `start_line`. */
-export type InlineDraft = DraftComment & { start_line?: number; start_side?: "LEFT" | "RIGHT" };
+export type InlinePendingComment = PendingComment & {
+  start_line?: number;
+  start_side?: "LEFT" | "RIGHT";
+};
 
 /** A GitHub thread's resolution and what the viewer may change, as Biff stores it. */
 export type ThreadResolution = NonNullable<DiscussionComment["reviewThread"]>;

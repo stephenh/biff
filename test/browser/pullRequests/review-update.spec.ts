@@ -98,9 +98,9 @@ test.describe("Review update notice", () => {
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the saved comment text remains available
-    await expect(page.getByRole("combobox", { name: "Draft comment 1", exact: true })).toHaveValue(
-      "Saved review comment",
-    );
+    await expect(
+      page.getByRole("combobox", { name: "Pending comment 1", exact: true }),
+    ).toHaveValue("Saved review comment");
   });
 
   test("pending saves disable reload rather than discard the write", async ({ page, biff }) => {

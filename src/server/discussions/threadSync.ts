@@ -15,7 +15,7 @@ import {
 import type {
   CommentAttachment,
   DiscussionComment,
-  DraftComment,
+  PendingComment,
   PullRequestDiff,
   PendingReview,
   ReviewLine,
@@ -200,7 +200,7 @@ export class ThreadSync {
     number: string,
     pendingReview: PendingReview,
     current: PullRequestDiff,
-  ): Promise<DraftComment[]> {
+  ): Promise<PendingComment[]> {
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
     const hunks = await this.hunks(repo, current.pr.base.sha, current.pr.head.sha, current.patch);
     return pendingReview.comments.map((comment) => {

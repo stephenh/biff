@@ -7,7 +7,7 @@ import {
 } from "../diffs/hunkIdentity";
 import { hideWhitespace } from "../diffs/hideWhitespace";
 import { splitSemanticChanges } from "../diffs/semanticChanges";
-import type { DraftComment } from "../types";
+import type { PendingComment } from "../types";
 
 export interface CommentHunks {
   files: FileDiffMetadata[];
@@ -31,9 +31,9 @@ export async function commentHunks(patch: string): Promise<CommentHunks> {
  */
 export function anchorComment(
   diff: CommentHunks,
-  comment: DraftComment,
+  comment: PendingComment,
   endLine = comment.line,
-): DraftComment {
+): PendingComment {
   const file = diff.files.find((entry) => entry.name === comment.path);
   if (!file) return comment;
   // Find the @@ section whose lines on the comment's side include the comment's line.
@@ -86,7 +86,10 @@ export function anchorComment(
 }
 
 /** Prefer logical edits, then recover unchanged selected text within the same file. */
-export function followComment(diff: CommentHunks, comment: DraftComment): DraftComment | undefined {
+export function followComment(
+  diff: CommentHunks,
+  comment: PendingComment,
+): PendingComment | undefined {
   const anchor = comment.anchor;
   if (!anchor) return;
   const matches = diff.hunks.filter((hunk) => matchesHunk(anchor.hunk, hunk));
@@ -107,14 +110,14 @@ export function followComment(diff: CommentHunks, comment: DraftComment): DraftC
 }
 
 /** Neighboring edits may change a fingerprint without changing the commented code. */
-function recoverComment(diff: CommentHunks, comment: DraftComment): DraftComment | undefined {
+function recoverComment(diff: CommentHunks, comment: PendingComment): PendingComment | undefined {
   const anchor = comment.anchor!;
   // Blank lines and punctuation alone cannot identify code after an edit moves.
   if (!/[\p{L}\p{N}]/u.test(anchor.text)) return;
   const files = diff.files.filter(
     (file) => file.name === comment.path || file.prevName === comment.path,
   );
-  const candidates = new Map<string, DraftComment>();
+  const candidates = new Map<string, PendingComment>();
   const side = comment.side === "LEFT" ? "deletion" : "addition";
   for (const file of files)
     for (const section of file.hunks) {
@@ -139,14 +142,14 @@ function recoverComment(diff: CommentHunks, comment: DraftComment): DraftComment
 }
 
 /** Offsets use the chosen side even for a mixed deletion/addition hunk. */
-function startLine(hunk: RenderedHunk, side: DraftComment["side"]): number {
+function startLine(hunk: RenderedHunk, side: PendingComment["side"]): number {
   return side === "LEFT" ? hunk.oldLine : hunk.newLine;
 }
 
 /** Require an actual line in the pinned patch, including for context-line attachments. */
 function lineText(
   file: FileDiffMetadata,
-  side: DraftComment["side"],
+  side: PendingComment["side"],
   line: number,
 ): string | undefined {
   const key = side === "LEFT" ? "deletion" : "addition";
@@ -165,7 +168,7 @@ function lineText(
 /** Ranges must retain every selected line, not merely their first or last endpoint. */
 function rangeText(
   file: FileDiffMetadata,
-  side: DraftComment["side"],
+  side: PendingComment["side"],
   start: number,
   count: number,
 ): string | undefined {

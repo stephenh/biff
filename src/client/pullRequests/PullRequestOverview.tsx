@@ -145,7 +145,7 @@ export function PullRequestOverview(props: {
           />
         </label>
         {content.comments.map((entry, index) => (
-          <div className="draft-comment" key={index}>
+          <div className="pending-comment" key={index}>
             <div className="card-actions">
               <span>
                 {entry.path}:{entry.line} · {entry.side}
@@ -170,7 +170,7 @@ export function PullRequestOverview(props: {
             </div>
             <MentionTextarea
               pr={props.pr}
-              label={`Draft comment ${index + 1}`}
+              label={`Pending comment ${index + 1}`}
               value={entry.body}
               disabled={locked}
               onValueChange={(body) =>

@@ -1,4 +1,4 @@
-import type { Conversation, DraftComment } from "../../shared/types";
+import type { Conversation, PendingComment } from "../../shared/types";
 import {
   commentReadKey,
   conversationActivity,
@@ -13,7 +13,7 @@ import { trpc } from "../resources/trpc";
 /** Group replies under their roots and give local review comments their own previews. */
 export function buildThreads(
   conversation: Conversation | undefined,
-  drafts: DraftComment[],
+  pendingComments: PendingComment[],
 ): LineThread[] {
   const inline = conversation?.inline ?? [];
   const threads: LineThread[] = inline
@@ -36,14 +36,14 @@ export function buildThreads(
     }));
   return [
     ...threads,
-    ...drafts.map((draft, index) => ({
-      id: `draft-${index}`,
-      location: draft,
-      draftIndex: index,
-      outdated: draft.needsReanchoring,
-      needsReanchoring: draft.needsReanchoring,
+    ...pendingComments.map((comment, index) => ({
+      id: `pending-${index}`,
+      location: comment,
+      pendingCommentIndex: index,
+      outdated: comment.needsReanchoring,
+      needsReanchoring: comment.needsReanchoring,
       comments: [
-        { id: -index - 1, body: draft.body, user: { login: "You (draft)" }, html_url: "" },
+        { id: -index - 1, body: comment.body, user: { login: "You (pending)" }, html_url: "" },
       ],
     })),
   ];

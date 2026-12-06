@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DraftComment, PullRequest } from "../../shared/types";
+import type { PendingComment, PullRequest } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import type { CodeLocation } from "../navigation/navigation";
@@ -27,9 +27,9 @@ export function PullRequestComments(props: {
   onClose(): void;
   onGoToCode?(line: CodeLocation): void;
   onChooseLine?(githubId: number): void;
-  drafts?: DraftComment[];
-  onOpenDraft?(selection: CommentSelection): void;
-  onReanchorDraft?(id: string): void;
+  pendingComments?: PendingComment[];
+  onOpenPendingComment?(selection: CommentSelection): void;
+  onReanchorPendingComment?(id: string): void;
 }) {
   const [active, setActive] = useState<CommentSelection>();
   const alias = reviewAlias(props.pr);
@@ -37,10 +37,10 @@ export function PullRequestComments(props: {
     () =>
       buildDiscussionThreads(
         props.conversation.data,
-        buildThreads(props.conversation.data, props.drafts ?? []),
+        buildThreads(props.conversation.data, props.pendingComments ?? []),
         props.pullRequest.user.login,
       ),
-    [props.conversation.data, props.pullRequest.user.login, props.drafts],
+    [props.conversation.data, props.pullRequest.user.login, props.pendingComments],
   );
   const reads = useCommentReads(props.pr, threads, props.conversation.data?.commentReads);
   const allThreads = useMemo(
@@ -68,8 +68,8 @@ export function PullRequestComments(props: {
 
   /** Opening a conversation does not acknowledge its unread messages. */
   function open(selection: CommentSelection) {
-    if (selection.threadId?.startsWith("draft-") && props.onOpenDraft) {
-      props.onOpenDraft(selection);
+    if (selection.threadId?.startsWith("pending-") && props.onOpenPendingComment) {
+      props.onOpenPendingComment(selection);
       return;
     }
     if (selection.threadId?.startsWith("local:") && props.local) props.local.open(selection);
@@ -115,14 +115,16 @@ export function PullRequestComments(props: {
       context={
         <>
           <strong>{props.pullRequest.title}</strong>
-          {props.drafts
-            ?.filter((draft) => draft.needsReanchoring && draft.id)
-            .map((draft) => (
-              <div key={draft.id}>
+          {props.pendingComments
+            ?.filter((comment) => comment.needsReanchoring && comment.id)
+            .map((comment) => (
+              <div key={comment.id}>
                 <span>
-                  {draft.path}:{draft.line} · Pending comment needs a new location
+                  {comment.path}:{comment.line} · Pending comment needs a new location
                 </span>{" "}
-                <button onClick={() => props.onReanchorDraft?.(draft.id!)}>Choose new line</button>
+                <button onClick={() => props.onReanchorPendingComment?.(comment.id!)}>
+                  Choose new line
+                </button>
               </div>
             ))}
           {props.local && <LocalDiscussionPanel local={props.local} />}

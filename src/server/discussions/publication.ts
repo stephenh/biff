@@ -3,7 +3,7 @@ import type { Storage } from "../database/storage";
 import type {
   CommentKind,
   GitHubClient,
-  InlineDraft,
+  InlinePendingComment,
   ThreadResolution,
 } from "../github/githubClient";
 import { isConnectionError } from "../github/ghCommand";
@@ -68,7 +68,7 @@ export class Publication {
     repo: string,
     number: string,
     commitId: string,
-    comment: InlineDraft,
+    comment: InlinePendingComment,
     requestId?: string,
   ): Promise<DiscussionComment> {
     return this.publishComment(repo, number, "inline", requestId, () =>

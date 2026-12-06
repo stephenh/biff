@@ -4,7 +4,7 @@ import type {
   CommentAttachment,
   Conversation,
   DiscussionComment,
-  DraftComment,
+  PendingComment,
   ReviewSubmission,
 } from "../../shared/types";
 import { editOrDeleteInDiscussion } from "./discussionActions";
@@ -14,7 +14,13 @@ import { updateGitHubCommentResolved } from "./threadStore";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "../trpc/schemas";
+import {
+  CommentText,
+  CommitSha,
+  PendingCommentInput,
+  ReadKeys,
+  SubmissionId,
+} from "../trpc/schemas";
 
 /** Procedures that write PR comments and threads to GitHub. */
 export const prCommentRouter = {
@@ -130,15 +136,16 @@ export const prCommentRouter = {
   /**
    * Publish one line comment immediately, outside a review.
    *
-   * A comment with a Biff draft ID is saved before publication and follows its hunk to the PR's current
-   * head, so a failed publication never loses it. A retried submission ID recovers an earlier success.
+   * A comment with a pending-comment ID is saved in the pending review before publication, and
+   * follows its hunk to the PR's current head, so a failed publication never loses it. A retried
+   * submission ID recovers an earlier success.
    */
   postInlineComment: procedure
     .input(
       type({
         pr: PullRequestRef,
         commitId: CommitSha,
-        comment: DraftCommentInput,
+        comment: PendingCommentInput,
         ...SubmissionId,
       }),
     )
@@ -154,14 +161,15 @@ export const prCommentRouter = {
         body: "",
         comments: [input.comment],
       };
-      let comment: DraftComment = input.comment;
+      let comment: PendingComment = input.comment;
       let head = input.commitId;
 
       const receipt = input.submissionId
         ? await services.publication.submittedComment(repo, number, input.submissionId)
         : undefined;
       if (!receipt && comment.id) {
-        // Admission is independent of GitHub publication, including callers without a prior draft save.
+        // Admission is independent of GitHub publication, including for callers that never saved
+        // the pending review.
         await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");
         comment = (await services.threadSync.submission(repo, number, submission, current))[0];
@@ -172,7 +180,8 @@ export const prCommentRouter = {
         receipt ??
         (await services.publication.inlineComment(repo, number, head, comment, input.submissionId));
 
-      // Save GitHub's receipt on the draft comment's message, which carries the submission's marker rather than its own.
+      // Save GitHub's receipt on the pending comment's message, which carries the submission's marker
+      // rather than its own.
       const storage = options.ctx.services.storage;
       await storage.serialize("review", async () =>
         storage.db.transaction(() =>

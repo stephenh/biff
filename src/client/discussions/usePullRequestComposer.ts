@@ -35,7 +35,7 @@ export function usePullRequestComposer(options: {
   threads: LineThread[];
   local: LocalDiscussion;
   /** The saved review comment the reader is moving to a new line. */
-  reanchorDraftId?: string;
+  reanchorPendingCommentId?: string;
   /** Called whenever a review comment saves, which finishes moving a re-anchored one. */
   onReviewCommentSaved(): void;
 }) {
@@ -44,7 +44,7 @@ export function usePullRequestComposer(options: {
   const alias = reviewAlias(pr);
   const head = options.pullRequest.head.sha;
   const base = options.pullRequest.base.sha;
-  const reanchorId = options.reanchorDraftId;
+  const reanchorId = options.reanchorPendingCommentId;
   const [active, setActive] = useState<CommentSelection>();
   const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
   const [saving, setSaving] = useState(false);
@@ -56,7 +56,8 @@ export function usePullRequestComposer(options: {
     ? `${active.line.path}:${active.line.side}:${active.line.line}:${active.threadId ?? "new"}`
     : "";
   const bodyEntry = bodies[bodyKey];
-  const body = bodyEntry?.body ?? (thread?.draftIndex !== undefined ? thread.comments[0].body : "");
+  const body =
+    bodyEntry?.body ?? (thread?.pendingCommentIndex !== undefined ? thread.comments[0].body : "");
 
   /** Open a line's composer; at the new line of a re-anchored review comment, start from its text. */
   function open(selection: CommentSelection) {
@@ -83,9 +84,9 @@ export function usePullRequestComposer(options: {
     if (!active || stale || !body.trim()) return;
     const existing = reanchorId
       ? pendingReview.content.comments.find((entry) => entry.id === reanchorId)
-      : thread?.draftIndex === undefined
+      : thread?.pendingCommentIndex === undefined
         ? undefined
-        : pendingReview.content.comments[thread.draftIndex];
+        : pendingReview.content.comments[thread.pendingCommentIndex];
     const comment = {
       ...existing,
       ...active.line,
@@ -106,10 +107,10 @@ export function usePullRequestComposer(options: {
     setActive(undefined);
   }
 
-  /** Remove only this saved draft; publication and other staged comments are unchanged. */
+  /** Remove only this pending comment; publication and the other pending comments are unchanged. */
   function deleteReviewComment() {
-    if (thread?.draftIndex === undefined) return;
-    const comment = pendingReview.content.comments[thread.draftIndex];
+    if (thread?.pendingCommentIndex === undefined) return;
+    const comment = pendingReview.content.comments[thread.pendingCommentIndex];
     if (!comment?.id) return;
     pendingReview.setContent((current) => ({
       ...current,
@@ -132,9 +133,9 @@ export function usePullRequestComposer(options: {
     const text = body;
     const line = { ...active.line };
     const savedComment =
-      thread?.draftIndex === undefined
+      thread?.pendingCommentIndex === undefined
         ? undefined
-        : pendingReview.content.comments[thread.draftIndex];
+        : pendingReview.content.comments[thread.pendingCommentIndex];
     const requestId = submissionFor(key, entry, text);
     const reviewComment = {
       ...savedComment,
