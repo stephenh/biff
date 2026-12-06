@@ -1,23 +1,23 @@
 import { createHash } from "node:crypto";
-import type { ReviewSession } from "../shared/reviewSession";
+import type { AgentSession } from "../shared/agentSession";
 import { runCommand } from "../server/daemon/commands";
 import { biffClient } from "./client";
 
-/** Expose structured feedback without coupling the review store to an agent host. */
+/** Run one `biff review` command, such as `start` or `reply`, and print the agent session it returns as JSON. */
 export async function reviewCommand(args: string[], origin: string) {
-  const biff = biffClient(origin).agentReview;
+  const biff = biffClient(origin).agentSessions;
   const action = args[0];
   const id = args[1];
-  let review: ReviewSession;
+  let session: AgentSession;
   if (action === "start") {
-    review = await biff.start.mutate({
+    session = await biff.start.mutate({
       path: process.cwd(),
       revision: option(args, "--rev"),
       bookmark: option(args, "--bookmark"),
       agentSession: option(args, "--session"),
     });
-    const url = `${origin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`;
-    console.log(JSON.stringify({ ...review, url }));
+    const url = `${origin}/workspaces/${session.snapshot.workspace.id}?review=${session.id}`;
+    console.log(JSON.stringify({ ...session, url }));
     if (!args.includes("--no-open"))
       await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
     return;
@@ -25,15 +25,15 @@ export async function reviewCommand(args: string[], origin: string) {
 
   if (!id || !/^[a-f0-9-]{36}$/.test(id))
     throw new Error("Expected a review ID; run biff review start first");
-  if (action === "get") review = await biff.get.query({ id });
+  if (action === "get") session = await biff.get.query({ id });
   else if (action === "wait") {
     // Long polls answer within about 25 seconds and can safely be repeated after disconnects.
     const after = option(args, "--after");
-    review = await biff.wait.query({ id, after: after === undefined ? undefined : Number(after) });
+    session = await biff.wait.query({ id, after: after === undefined ? undefined : Number(after) });
   } else if (action === "reply") {
     const body = option(args, "--body");
     if (!body || !args[2]) throw new Error("Usage: biff review reply ID THREAD --body TEXT");
-    review = await biff.reply.mutate({
+    session = await biff.reply.mutate({
       id,
       threadId: args[2],
       body,
@@ -41,7 +41,7 @@ export async function reviewCommand(args: string[], origin: string) {
     });
   } else if (action === "resolve" || action === "reopen") {
     if (!args[2]) throw new Error(`Usage: biff review ${action} ID THREAD`);
-    review = await biff.resolve.mutate({
+    session = await biff.resolve.mutate({
       id,
       threadId: args[2],
       resolved: action === "resolve",
@@ -50,14 +50,14 @@ export async function reviewCommand(args: string[], origin: string) {
     const value = Number(args[2]);
     if (!Number.isSafeInteger(value) || value < 0)
       throw new Error("Usage: biff review ack ID SEQUENCE");
-    review = await biff.acknowledge.mutate({ id, sequence: value });
-  } else if (action === "refresh") review = await biff.refresh.mutate({ id });
-  else if (action === "finish") review = await biff.finish.mutate({ id });
+    session = await biff.acknowledge.mutate({ id, sequence: value });
+  } else if (action === "refresh") session = await biff.refresh.mutate({ id });
+  else if (action === "finish") session = await biff.finish.mutate({ id });
   else
     throw new Error(
       "Unknown review command. Use start, get, wait, reply, resolve, reopen, ack, refresh, or finish.",
     );
-  console.log(JSON.stringify(review));
+  console.log(JSON.stringify(session));
 }
 
 /**

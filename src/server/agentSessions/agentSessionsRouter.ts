@@ -3,9 +3,9 @@ import { replyToThread, resolveBiffThread } from "../discussions/discussionActio
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, router } from "../trpc/init";
-import type { ReviewSession } from "../../shared/reviewSession";
+import type { AgentSession } from "../../shared/agentSession";
 
-/** One agent review session, by the UUID `biff review start` printed. */
+/** One agent session, by the UUID `biff review start` printed. */
 const SessionRef = type({ id: /^[a-f0-9-]{36}$/ });
 
 /** A filesystem path, revision, bookmark, or host session name sent by the CLI. */
@@ -18,17 +18,17 @@ const Sequence = "number.integer >= 0";
 const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
 
 /**
- * Agent review sessions: a coding agent's live review of its own working copy.
+ * Agent sessions: a coding agent's live review of its own working copy.
  *
  * `biff review` (the CLI that agents run) and the OpenCode plugin call these, and the browser's
  * collaboration view follows `updates`. The reader comments through the review's ordinary discussion
  * procedures; each change they make stamps the review's `humanSequence`, which agents wait on and acknowledge.
  */
-export const agentReviewRouter = router({
+export const agentSessionsRouter = router({
   /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
   list: procedure
     .input(type({ workspace: Text }))
-    .query(async (options): Promise<ReviewSession[]> => {
+    .query(async (options): Promise<AgentSession[]> => {
       // The OpenCode plugin knows only its root path; resolve it at this boundary.
       const workspace = (await options.ctx.services.workspaces.list()).find(
         (entry) => entry.id === options.input.workspace || entry.path === options.input.workspace,
@@ -43,7 +43,7 @@ export const agentReviewRouter = router({
    */
   start: procedure
     .input(type({ path: Text, "revision?": Text, "bookmark?": Text, "agentSession?": Text }))
-    .mutation(async (options): Promise<ReviewSession> => {
+    .mutation(async (options): Promise<AgentSession> => {
       const input = options.input;
       const services = options.ctx.services;
       if (input.revision !== undefined && input.bookmark !== undefined)
@@ -63,7 +63,7 @@ export const agentReviewRouter = router({
   /** The session as saved. */
   get: procedure
     .input(SessionRef)
-    .query((options): Promise<ReviewSession> =>
+    .query((options): Promise<AgentSession> =>
       options.ctx.services.agentSessions.get(options.input.id),
     ),
 
@@ -74,11 +74,11 @@ export const agentReviewRouter = router({
    */
   wait: procedure
     .input(SessionRef.and({ "after?": Sequence }))
-    .query((options): Promise<ReviewSession> => {
+    .query((options): Promise<AgentSession> => {
       const after = options.input.after;
       return options.ctx.services.agentSessions.wait(
         options.input.id,
-        (review) => review.humanSequence > (after ?? review.acknowledged),
+        (session) => session.humanSequence > (after ?? session.acknowledged),
         options.signal ?? new AbortController().signal,
       );
     }),
@@ -91,25 +91,25 @@ export const agentReviewRouter = router({
    */
   updates: procedure
     .input(SessionRef)
-    .subscription(async function* (options): AsyncGenerator<ReviewSession> {
+    .subscription(async function* (options): AsyncGenerator<AgentSession> {
       const sessions = options.ctx.services.agentSessions;
       const signal = options.signal ?? new AbortController().signal;
       let sent: string | undefined;
       while (!signal.aborted) {
-        const review = await sessions.wait(
+        const session = await sessions.wait(
           options.input.id,
           (current) => current.updatedAt !== sent,
           signal,
         );
         // A wait that times out returns the session the browser already has.
-        if (review.updatedAt !== sent) yield review;
-        sent = review.updatedAt;
-        if (review.finished) return;
+        if (session.updatedAt !== sent) yield session;
+        sent = session.updatedAt;
+        if (session.finished) return;
       }
     }),
 
   /** Capture the working copy again so the session shows the agent's latest edits. */
-  refresh: procedure.input(SessionRef).mutation((options): Promise<ReviewSession> => {
+  refresh: procedure.input(SessionRef).mutation((options): Promise<AgentSession> => {
     const services = options.ctx.services;
     return options.ctx.services.agentSessions.refresh(options.input.id, async (previous) => {
       // Older agent sessions did not record inference, but their bookmark ranges were
@@ -130,14 +130,14 @@ export const agentReviewRouter = router({
   /** Record that the agent has handled the reader's changes up to `sequence`, a `humanSequence` it received. */
   acknowledge: procedure
     .input(SessionRef.and({ sequence: Sequence }))
-    .mutation((options): Promise<ReviewSession> =>
+    .mutation((options): Promise<AgentSession> =>
       options.ctx.services.agentSessions.acknowledge(options.input.id, options.input.sequence),
     ),
 
   /** Close the session; it stays readable but accepts no more agent replies. */
   finish: procedure
     .input(SessionRef)
-    .mutation((options): Promise<ReviewSession> =>
+    .mutation((options): Promise<AgentSession> =>
       options.ctx.services.agentSessions.finish(options.input.id),
     ),
 
@@ -148,7 +148,7 @@ export const agentReviewRouter = router({
    */
   reply: procedure
     .input(ThreadRef.and({ body: CommentText, ...RequiredSubmissionId }))
-    .mutation(async (options): Promise<ReviewSession> => {
+    .mutation(async (options): Promise<AgentSession> => {
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
       await replyToThread(
@@ -165,7 +165,7 @@ export const agentReviewRouter = router({
   /** The agent resolves or reopens a thread; that reads none of the reader's messages. */
   resolve: procedure
     .input(ThreadRef.and({ resolved: "boolean" }))
-    .mutation(async (options): Promise<ReviewSession> => {
+    .mutation(async (options): Promise<AgentSession> => {
       const input = options.input;
       const sessions = options.ctx.services.agentSessions;
       await resolveBiffThread(

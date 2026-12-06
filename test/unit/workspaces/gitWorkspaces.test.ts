@@ -354,7 +354,7 @@ describe("gitWorkspaces", () => {
     await writeFile(join(repo, "example.ts"), "agent edit\n");
     const caller = createCaller(services);
     // When an agent starts its default review
-    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    const review = await caller.agentSessions.start({ path: repo, agentSession: "test" });
     // Then the agent's working-tree edit is present
     expect(parseInput(review.snapshot.patch)[0].additionLines).toEqual(["agent edit\n"]);
   });
@@ -432,7 +432,7 @@ describe("gitWorkspaces", () => {
     // Given an agent review with a comment on uncommitted work
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const caller = createCaller(services);
-    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    const review = await caller.agentSessions.start({ path: repo, agentSession: "test" });
     await caller.review.createThread({
       submissionId: crypto.randomUUID(),
       review: { workspace: review.snapshot.workspace.id, id: review.reviewId },
@@ -446,7 +446,7 @@ describe("gitWorkspaces", () => {
     // And the working tree changes after that capture
     await writeFile(join(repo, "extra.ts"), "later edit\n");
     // When the agent refreshes its review
-    const current = await caller.agentReview.refresh({ id: review.id });
+    const current = await caller.agentSessions.refresh({ id: review.id });
     // Then the comment survives with its immutable source excerpt
     expect(current.threads[0]).toMatchObject({
       anchor: { excerpt: "reviewed edit" },
@@ -546,7 +546,7 @@ describe("gitWorkspaces", () => {
     // Given an agent's live review
     await writeFile(join(repo, "example.ts"), "reviewed\n");
     const caller = createCaller(services);
-    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    const review = await caller.agentSessions.start({ path: repo, agentSession: "test" });
     // And that file changes before a comment is submitted
     await writeFile(join(repo, "example.ts"), "different content\n");
     // When a comment is submitted against the old diff
@@ -661,7 +661,7 @@ describe("gitWorkspaces", () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
     const caller = createCaller(services);
-    const first = await caller.agentReview.start({ path: repo, agentSession: "history" });
+    const first = await caller.agentSessions.start({ path: repo, agentSession: "history" });
     const [identity] = await identifyHunks(parseInput(first.snapshot.patch));
     const review = { workspace: first.snapshot.workspace.id, id: first.snapshot.progressScope! };
     await caller.review.seeHunk({
@@ -673,7 +673,7 @@ describe("gitWorkspaces", () => {
     // And the agent changes the working file again
     await writeFile(join(repo, "example.ts"), "second agent edit\n");
     // When the same agent review is refreshed
-    const second = await caller.agentReview.refresh({ id: first.id });
+    const second = await caller.agentSessions.refresh({ id: first.id });
     const history = await caller.review.historicalHunks({
       review,
       path: "example.ts",
@@ -705,7 +705,7 @@ describe("gitWorkspaces", () => {
     // Given an agent review of a one-line file that ends with a newline
     await writeFile(join(repo, "example.ts"), "reviewed edit\n");
     const caller = createCaller(services);
-    const review = await caller.agentReview.start({ path: repo, agentSession: "test" });
+    const review = await caller.agentSessions.start({ path: repo, agentSession: "test" });
     // When the reader comments on line 2, after the final newline
     const created = caller.review.createThread({
       submissionId: crypto.randomUUID(),

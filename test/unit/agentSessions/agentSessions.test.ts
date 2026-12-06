@@ -17,7 +17,7 @@ import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviewAlias";
 import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import type { ReviewSession } from "../../../src/shared/reviewSession";
+import type { AgentSession } from "../../../src/shared/agentSession";
 
 describe("agentSessions", () => {
   let storage: Storage;
@@ -213,7 +213,7 @@ describe("agentSessions", () => {
   }
 
   /** Save the reader's comment in the session's review, as the browser would. */
-  async function comment(session: ReviewSession, body: string): Promise<void> {
+  async function comment(session: AgentSession, body: string): Promise<void> {
     await updateDiscussion(
       storage,
       reviewAlias({ workspace: session.snapshot.workspace.id, id: session.reviewId }),

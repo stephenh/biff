@@ -1,6 +1,6 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { Services } from "../daemon/services";
-import { agentReviewRouter } from "../agentSessions/agentReviewRouter";
+import { agentSessionsRouter } from "../agentSessions/agentSessionsRouter";
 import { createCallerFactory, router } from "./init";
 import { inboxRouter } from "../inbox/inboxRouter";
 import { prRouter } from "../pullRequests/prRouter";
@@ -13,7 +13,7 @@ import { workspacesRouter } from "../workspaces/workspacesRouter";
  * The browser imports only `AppRouter` as a type, so server code never reaches the bundle.
  */
 const appRouter = router({
-  agentReview: agentReviewRouter,
+  agentSessions: agentSessionsRouter,
   inbox: inboxRouter,
   pr: prRouter,
   review: reviewRouter,

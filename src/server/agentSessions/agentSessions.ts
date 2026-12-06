@@ -5,7 +5,7 @@ import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { ReviewSession } from "../../shared/reviewSession";
+import type { AgentSession } from "../../shared/agentSession";
 import { reviewAlias } from "../../shared/reviewAlias";
 import {
   deleteSessionsBefore,
@@ -40,7 +40,7 @@ export class AgentSessions {
   }
 
   /** Recover host subscriptions from saved sessions after a plugin restart. */
-  async list(workspace: string): Promise<ReviewSession[]> {
+  async list(workspace: string): Promise<AgentSession[]> {
     const ids = queryResumableSessionIds(
       this.storage.db,
       workspace,
@@ -48,7 +48,7 @@ export class AgentSessions {
     );
     const sessions = await Promise.all(ids.map((id) => this.get(id)));
     return sessions.filter(
-      (review) => !review.finished || review.humanSequence > review.acknowledged,
+      (session) => !session.finished || session.humanSequence > session.acknowledged,
     );
   }
 
@@ -57,13 +57,13 @@ export class AgentSessions {
    *
    * A new session has acknowledged nothing, so the agent receives comments the reader left before it started.
    */
-  async start(snapshot: LocalSnapshot, agentSession: string): Promise<ReviewSession> {
+  async start(snapshot: LocalSnapshot, agentSession: string): Promise<AgentSession> {
     return this.storage.serialize(`agent_workspace:${snapshot.workspace.id}`, async () => {
       const db = this.storage.db;
       deleteSessionsBefore(db, new Date(Date.now() - sessionExpiryMs).toISOString());
       for (const openId of queryOpenSessionIds(db, snapshot.workspace.id, agentSession)) {
-        const review = await this.get(openId);
-        if (agentSession && sameReview(review.snapshot, snapshot)) return review;
+        const session = await this.get(openId);
+        if (agentSession && sameReview(session.snapshot, snapshot)) return session;
       }
 
       const id = crypto.randomUUID();
@@ -86,7 +86,7 @@ export class AgentSessions {
    *
    * Agents receive Biff threads only, not review drafts or imported GitHub threads.
    */
-  async get(id: string): Promise<ReviewSession> {
+  async get(id: string): Promise<AgentSession> {
     const row = this.row(id);
     const session = {
       version: 1 as const,
@@ -126,9 +126,9 @@ export class AgentSessions {
    */
   async wait(
     id: string,
-    ready: (review: ReviewSession) => boolean,
+    ready: (session: AgentSession) => boolean,
     signal: AbortSignal,
-  ): Promise<ReviewSession> {
+  ): Promise<AgentSession> {
     const deadline = Date.now() + 25_000;
     while (true) {
       // Subscribe before reading to close the read/subscribe lost-wakeup window.
@@ -141,8 +141,8 @@ export class AgentSessions {
       signal.addEventListener("abort", wake, { once: true });
       try {
         signal.throwIfAborted();
-        const review = await this.get(id);
-        if (review.finished || ready(review) || Date.now() >= deadline) return review;
+        const session = await this.get(id);
+        if (session.finished || ready(session) || Date.now() >= deadline) return session;
         await changed;
       } finally {
         clearTimeout(timer);
@@ -153,23 +153,23 @@ export class AgentSessions {
   }
 
   /** Record that the agent has handled the reader's changes up to `sequence`. */
-  async acknowledge(id: string, sequence: number): Promise<ReviewSession> {
-    const review = await this.get(id);
-    if (sequence > review.humanSequence) throw new Error("Cannot acknowledge unseen feedback");
+  async acknowledge(id: string, sequence: number): Promise<AgentSession> {
+    const session = await this.get(id);
+    if (sequence > session.humanSequence) throw new Error("Cannot acknowledge unseen feedback");
     updateSessionAcknowledged(this.storage.db, id, sequence, new Date().toISOString());
     this.wake();
     return this.get(id);
   }
 
   /** Close the session; it keeps the threads it finished with and accepts no more agent replies. */
-  async finish(id: string): Promise<ReviewSession> {
-    const review = await this.get(id);
-    if (review.finished) return review;
+  async finish(id: string): Promise<AgentSession> {
+    const session = await this.get(id);
+    if (session.finished) return session;
     updateSessionFinished(
       this.storage.db,
       id,
-      review.threads,
-      review.humanSequence,
+      session.threads,
+      session.humanSequence,
       new Date().toISOString(),
     );
     this.wake();
@@ -185,7 +185,7 @@ export class AgentSessions {
   async refresh(
     id: string,
     load: (previous: LocalSnapshot) => Promise<LocalSnapshot>,
-  ): Promise<ReviewSession> {
+  ): Promise<AgentSession> {
     const previous = await this.get(id);
     if (previous.finished) throw new Error("Review is finished. Start a new review.");
     const snapshot = await load(previous.snapshot);

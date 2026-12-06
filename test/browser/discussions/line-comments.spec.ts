@@ -1002,7 +1002,7 @@ async function agentReplies(biff: Biff, threadId: string, bodies: string[]): Pro
   const ids: string[] = [];
   for (const body of bodies) {
     const id = crypto.randomUUID();
-    await biff.api.agentReview.reply.mutate({ id: session.id, threadId, body, submissionId: id });
+    await biff.api.agentSessions.reply.mutate({ id: session.id, threadId, body, submissionId: id });
     ids.push(id);
   }
   return ids;

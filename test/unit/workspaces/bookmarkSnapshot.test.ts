@@ -209,7 +209,7 @@ describe("bookmarkSnapshot", () => {
     const caller = createCaller(services);
 
     // When /biff starts its review without an explicit revision
-    const review = await caller.agentReview.start({
+    const review = await caller.agentSessions.start({
       path: directory,
       agentSession: "bookmark-inference-test",
     });
@@ -258,7 +258,7 @@ describe("bookmarkSnapshot", () => {
 
     // When the agent edits @ and refreshes its review
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
     const contents = await workspaces.contents(
       id,
       refreshed.snapshot.selected.commit_id,
@@ -281,7 +281,7 @@ describe("bookmarkSnapshot", () => {
 
     // When agent edits extend its snapshot
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
 
     // Then progress and comments still belong to the same review
     expect(refreshed.snapshot.identity).toEqual(session.snapshot.identity);
@@ -297,7 +297,7 @@ describe("bookmarkSnapshot", () => {
     await writeFile(`${directory}/file.ts`, "const first = 1;\nconst second = 3;\n");
     await jj("new");
     await writeFile(`${directory}/file.ts`, "const first = 4;\nconst second = 3;\n");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
     const working = await workspaces.revisionSnapshot(id, "@");
 
     // Then refresh follows the latest working snapshot
@@ -313,7 +313,7 @@ describe("bookmarkSnapshot", () => {
     // When the working copy switches to new work off main
     await jj("new", "main");
     await writeFile(`${directory}/file.ts`, "unrelated();\n");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
 
     // Then the session remains on its original bookmark
     expect(refreshed.snapshot.selected.commit_id).toBe(session.snapshot.selected.commit_id);
@@ -329,7 +329,7 @@ describe("bookmarkSnapshot", () => {
     await writeFile(`${directory}/file.ts`, "anotherReview();\n");
     await jj("bookmark", "create", "follow-up");
     await jj("new");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
 
     // Then the original review does not absorb the new named review
     expect(refreshed.snapshot.selected.commit_id).toBe(session.snapshot.selected.commit_id);
@@ -348,7 +348,7 @@ describe("bookmarkSnapshot", () => {
 
     // When the agent edits @ and refreshes that existing session
     await writeFile(`${directory}/file.ts`, "updatedLegacyReview();\n");
-    const refreshed = await caller.agentReview.refresh({ id: session.id });
+    const refreshed = await caller.agentSessions.refresh({ id: session.id });
     const working = await workspaces.revisionSnapshot(id, "@");
 
     // Then the old session receives the current working snapshot
@@ -360,7 +360,7 @@ describe("bookmarkSnapshot", () => {
     await jj("new");
     await writeFile(`${directory}/file.ts`, "updatedWorkingCommit();\n");
     const caller = collaborationCaller();
-    const session = await caller.agentReview.start({ path: directory });
+    const session = await caller.agentSessions.start({ path: directory });
 
     // When the toolbar opens the working commit from that range
     const review = await caller.workspaces.openDiff({

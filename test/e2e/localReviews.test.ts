@@ -7,8 +7,8 @@ import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
 import { Workspaces } from "../../src/server/workspaces/workspaces";
 import { Storage } from "../../src/server/database/storage";
 import { runCommand } from "../../src/server/daemon/commands";
-import type { ReviewSession } from "../../src/shared/reviewSession";
-import { forwardReview, type FeedbackPrompt } from "../../src/integrations/feedback";
+import type { AgentSession } from "../../src/shared/agentSession";
+import { forwardFeedback, type FeedbackPrompt } from "../../src/integrations/feedback";
 import { biffClient } from "../../src/cli/client";
 import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "../support/testServices";
@@ -24,7 +24,7 @@ describe("localReviews", () => {
   let uiServer: ReturnType<typeof Bun.spawn>;
   const uiOrigin = "http://127.0.0.1:5176";
   let browser: Browser;
-  let review: ReviewSession;
+  let review: AgentSession;
   // The CLI's own client, so these tests cover what `biff review` sends.
   let biff: ReturnType<typeof biffClient>;
 
@@ -79,7 +79,10 @@ describe("localReviews", () => {
     // Agent sessions share durable threads within a review; each test starts independent work.
     const workspace = await workspaces.add(repo);
     await startReview(workspace.id);
-    review = await biff.agentReview.start.mutate({ path: repo, agentSession: crypto.randomUUID() });
+    review = await biff.agentSessions.start.mutate({
+      path: repo,
+      agentSession: crypto.randomUUID(),
+    });
   });
   afterAll(async () => {
     await browser?.close();
@@ -112,7 +115,7 @@ describe("localReviews", () => {
       baseCommitId: review.snapshot.base?.commit_id,
       body,
     });
-    return biff.agentReview.get.query({ id: review.id });
+    return biff.agentSessions.get.query({ id: review.id });
   }
 
   /** Reply as the agent does, by running `biff review reply`. */
@@ -161,7 +164,7 @@ describe("localReviews", () => {
     // When two clients reply concurrently
     await Promise.all(
       ["One", "Two"].map((body) =>
-        biff.agentReview.reply.mutate({
+        biff.agentSessions.reply.mutate({
           id: review.id,
           threadId: posted.threads[0].id,
           body,
@@ -171,7 +174,7 @@ describe("localReviews", () => {
     );
     // Then both messages are persisted
     expect(
-      (await biff.agentReview.get.query({ id: review.id })).threads[0].messages
+      (await biff.agentSessions.get.query({ id: review.id })).threads[0].messages
         .map((message) => message.body)
         .sort(),
     ).toEqual(["One", "Please explain this value", "Two"]);
@@ -179,7 +182,7 @@ describe("localReviews", () => {
 
   test("waiting delivers a newly posted comment without consuming it", async () => {
     // Given a waiting agent
-    const waiting = biff.agentReview.wait.query({ id: review.id });
+    const waiting = biff.agentSessions.wait.query({ id: review.id });
     // When the user posts feedback
     await comment("Change this");
     const delivered = await waiting;
@@ -197,9 +200,9 @@ describe("localReviews", () => {
     // And a user reply arriving before the agent acknowledges that batch
     await userReply(first.threads[0].id, "Also check zero");
     // When the original batch is acknowledged
-    await biff.agentReview.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
+    await biff.agentSessions.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
     // Then the newer feedback is still delivered
-    expect(await biff.agentReview.wait.query({ id: review.id })).toMatchObject({
+    expect(await biff.agentSessions.wait.query({ id: review.id })).toMatchObject({
       acknowledged: 1,
       humanSequence: 2,
     });
@@ -208,9 +211,9 @@ describe("localReviews", () => {
   test("agent replies do not wake the agent as new user feedback", async () => {
     // Given an acknowledged user comment
     const first = await comment();
-    await biff.agentReview.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
+    await biff.agentSessions.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
     // When the agent replies
-    const replied = await biff.agentReview.reply.mutate({
+    const replied = await biff.agentSessions.reply.mutate({
       submissionId: crypto.randomUUID(),
       id: review.id,
       threadId: first.threads[0].id,
@@ -226,7 +229,7 @@ describe("localReviews", () => {
     // And edits in the working copy
     await writeFile(join(repo, "example.ts"), "// added context\nexport const value = 3;\n");
     // When the diff refreshes
-    const refreshed = await biff.agentReview.refresh.mutate({ id: review.id });
+    const refreshed = await biff.agentSessions.refresh.mutate({ id: review.id });
     // Then the original thread is unchanged
     expect(refreshed.threads).toEqual(first.threads);
   });
@@ -234,7 +237,7 @@ describe("localReviews", () => {
   test("a comment from a stale composer stays on the code it was written about", async () => {
     // Given edits after the browser captured a snapshot
     await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
-    await biff.agentReview.refresh.mutate({ id: review.id });
+    await biff.agentSessions.refresh.mutate({ id: review.id });
     // When the old composer posts
     const posted = await comment();
     // Then the thread keeps the old snapshot's line, like any comment on an outdated diff
@@ -248,7 +251,7 @@ describe("localReviews", () => {
     // Given an existing review with feedback
     await comment();
     // When the same conversation starts again
-    const resumed = await biff.agentReview.start.mutate({
+    const resumed = await biff.agentSessions.start.mutate({
       path: repo,
       agentSession: review.agentSession,
     });
@@ -258,9 +261,9 @@ describe("localReviews", () => {
 
   test("finishing wakes a waiting agent and remains readable after restart", async () => {
     // Given a waiting agent
-    const waiting = biff.agentReview.wait.query({ id: review.id });
+    const waiting = biff.agentSessions.wait.query({ id: review.id });
     // When the user finishes
-    await biff.agentReview.finish.mutate({ id: review.id });
+    await biff.agentSessions.finish.mutate({ id: review.id });
     await waiting;
     // Then completion is persisted
     expect((await new AgentSessions(storage).get(review.id)).finished).toBe(true);
@@ -277,7 +280,7 @@ describe("localReviews", () => {
       await page.getByLabel("Inline comment", { exact: true }).fill("Explain the new value");
       await page.getByRole("button", { name: "Save locally", exact: true }).click();
       await browserExpect(page.getByRole("dialog")).toHaveCount(0);
-      const posted = await biff.agentReview.get.query({ id: review.id });
+      const posted = await biff.agentSessions.get.query({ id: review.id });
       await page.getByRole("button", { name: /^\d+ (unread )?comments? on line 1$/ }).click();
       await cliReply(posted.threads[0].id, "It is the new default");
       // Then the reply appears through the live event stream without a page reload
@@ -293,7 +296,7 @@ describe("localReviews", () => {
       .query("UPDATE agent_sessions SET updated_at=? WHERE id=?")
       .run(new Date(Date.now() - 8 * 86400_000).toISOString(), review.id);
     // When a fresh review starts
-    await biff.agentReview.start.mutate({ path: repo });
+    await biff.agentSessions.start.mutate({ path: repo });
     // Then the expired session is gone
     await expect(sessions.get(review.id)).rejects.toThrow("Review session not found");
   });
@@ -302,31 +305,32 @@ describe("localReviews", () => {
     // Given posted feedback for an OpenCode conversation
     await comment();
     // When host admission fails
-    await forwardReview({
-      review,
+    await forwardFeedback({
+      session: review,
       signal: new AbortController().signal,
-      read: () => biff.agentReview.get.query({ id: review.id }),
-      acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+      read: () => biff.agentSessions.get.query({ id: review.id }),
+      acknowledge: (sequence) => biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
       deliver: async () => {
         throw new Error("Host disconnected");
       },
     }).catch(() => {});
     // Then the batch remains unacknowledged
-    expect((await biff.agentReview.get.query({ id: review.id })).acknowledged).toBe(0);
+    expect((await biff.agentSessions.get.query({ id: review.id })).acknowledged).toBe(0);
   });
 
   test("retrying delivery uses the same host prompt identity", async () => {
     // Given feedback in a finished session, so a successful delivery terminates the bridge
     await comment();
-    await biff.agentReview.finish.mutate({ id: review.id });
+    await biff.agentSessions.finish.mutate({ id: review.id });
     const prompts: FeedbackPrompt[] = [];
     // When admission succeeds but its response is lost, followed by retry
     for (let attempt = 0; attempt < 2; attempt++) {
-      await forwardReview({
-        review,
+      await forwardFeedback({
+        session: review,
         signal: new AbortController().signal,
-        read: () => biff.agentReview.get.query({ id: review.id }),
-        acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+        read: () => biff.agentSessions.get.query({ id: review.id }),
+        acknowledge: (sequence) =>
+          biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
         deliver: async (prompt) => {
           prompts.push(prompt);
           if (attempt === 0) throw new Error("Response lost after admission");
@@ -345,18 +349,18 @@ describe("localReviews", () => {
     const posted = await comment();
     const controller = new AbortController();
     // When another user reply arrives during admission
-    await forwardReview({
-      review,
+    await forwardFeedback({
+      session: review,
       signal: controller.signal,
-      read: () => biff.agentReview.get.query({ id: review.id }),
-      acknowledge: (sequence) => biff.agentReview.acknowledge.mutate({ id: review.id, sequence }),
+      read: () => biff.agentSessions.get.query({ id: review.id }),
+      acknowledge: (sequence) => biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
       deliver: async () => {
         await userReply(posted.threads[0].id, "One more thing");
         controller.abort();
       },
     });
     // Then the next batch is still unacknowledged
-    expect(await biff.agentReview.get.query({ id: review.id })).toMatchObject({
+    expect(await biff.agentSessions.get.query({ id: review.id })).toMatchObject({
       acknowledged: 1,
       humanSequence: 2,
     });
@@ -423,10 +427,10 @@ describe("localReviews", () => {
       await browserExpect
         .poll(
           async () =>
-            (await biff.agentReview.get.query({ id: review.id })).snapshot.selected.commit_id,
+            (await biff.agentSessions.get.query({ id: review.id })).snapshot.selected.commit_id,
         )
         .not.toBe(review.snapshot.selected.commit_id);
-      const refreshed = await biff.agentReview.get.query({ id: review.id });
+      const refreshed = await biff.agentSessions.get.query({ id: review.id });
       await page.getByTitle(refreshed.snapshot.selected.commit_id, { exact: true }).waitFor();
       // Reload keeps the original edit selected even when another file now needs review.
       await page.getByLabel("Current file").filter({ hasText: "example.ts" }).waitFor();
@@ -561,7 +565,7 @@ describe("localReviews", () => {
       await page.getByRole("dialog").waitFor({ state: "detached" });
 
       // Then the agent's saved discussion no longer contains the thread
-      expect((await biff.agentReview.get.query({ id: review.id })).threads).toEqual([]);
+      expect((await biff.agentSessions.get.query({ id: review.id })).threads).toEqual([]);
     } finally {
       await page.close();
     }
@@ -575,7 +579,7 @@ describe("localReviews", () => {
         join(repo, "example.ts"),
         Array.from({ length: 30 }, (_, i) => `export const value${i} = ${i};`).join("\n") + "\n",
       );
-      await biff.agentReview.refresh.mutate({ id: review.id });
+      await biff.agentSessions.refresh.mutate({ id: review.id });
       // This checks dialog placement, not spring timing; cached renders can reach it mid-animation.
       const page = await browser.newPage({
         viewport: { width: 1440, height: 1400 },
@@ -611,7 +615,7 @@ describe("localReviews", () => {
     await startReview(review.snapshot.workspace.id);
 
     // When the same conversation invokes Biff again
-    const started = await biff.agentReview.start.mutate({
+    const started = await biff.agentSessions.start.mutate({
       path: repo,
       agentSession: review.agentSession,
     });
@@ -624,7 +628,7 @@ describe("localReviews", () => {
     // Given an unfinished review on the first bookmark
     await runCommand(["jj", "bookmark", "create", "first-review", "-r", "@"], { cwd: repo });
     try {
-      review = await biff.agentReview.start.mutate({
+      review = await biff.agentSessions.start.mutate({
         path: repo,
         bookmark: "first-review",
         agentSession: review.agentSession,
@@ -637,7 +641,7 @@ describe("localReviews", () => {
       await runCommand(["jj", "bookmark", "create", "second-review", "-r", "@"], { cwd: repo });
 
       // When the same conversation invokes Biff again
-      const started = await biff.agentReview.start.mutate({
+      const started = await biff.agentSessions.start.mutate({
         path: repo,
         bookmark: "second-review",
         agentSession: review.agentSession,
@@ -657,7 +661,7 @@ describe("localReviews", () => {
     const page = await browser.newPage();
     try {
       const connected = page.waitForResponse((response) =>
-        response.url().startsWith(`${uiOrigin}/api/trpc/agentReview.updates`),
+        response.url().startsWith(`${uiOrigin}/api/trpc/agentSessions.updates`),
       );
       await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workspace.id}?review=${review.id}`);
       const stream = (await connected).request();
@@ -692,10 +696,10 @@ describe("localReviews", () => {
     const release = Promise.withResolvers<void>();
     const refreshing = Promise.withResolvers<void>();
     try {
-      await page.route("**/api/trpc/agentReview.updates**", async () => {
+      await page.route("**/api/trpc/agentSessions.updates**", async () => {
         await release.promise;
       });
-      await page.route("**/api/trpc/agentReview.refresh**", async () => {
+      await page.route("**/api/trpc/agentSessions.refresh**", async () => {
         refreshing.resolve();
         await release.promise;
       });
@@ -726,7 +730,7 @@ describe("localReviews", () => {
 
     // Then the thread holds the comment and one reply
     expect(
-      (await biff.agentReview.get.query({ id: review.id })).threads[0].messages.map(
+      (await biff.agentSessions.get.query({ id: review.id })).threads[0].messages.map(
         (message) => message.body,
       ),
     ).toEqual(["Please explain this value", "Fixed the boundary"]);
