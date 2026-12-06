@@ -38,7 +38,7 @@ const owners: Record<string, string> = {
   inbox_tracked_prs: "src/server/inbox/inboxStore.ts",
   inbox_preferences: "src/server/inbox/inboxStore.ts",
   pr_user_state: "src/server/inbox/inboxStore.ts",
-  agent_sessions: "src/server/agentSessions/agentSessions.ts",
+  agent_sessions: "src/server/agentSessions/agentSessionStore.ts",
   symbol_indexes: "src/server/symbols/symbolIndexes.ts",
   schema_migrations: "src/server/database/migrations.ts",
 };

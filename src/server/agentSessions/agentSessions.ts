@@ -1,5 +1,4 @@
 import { readDiscussion, subscribeDiscussion } from "../discussions/discussionThreads";
-import type { Database } from "bun:sqlite";
 import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/types";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
@@ -8,24 +7,20 @@ import type { LocalReview } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import type { ReviewSession } from "../../shared/reviewSession";
 import { reviewAlias } from "../../shared/reviewAlias";
+import {
+  deleteSessionsBefore,
+  insertSession,
+  queryOpenSessionIds,
+  queryResumableSessionIds,
+  querySession,
+  updateSessionAcknowledged,
+  updateSessionFinished,
+  updateSessionSnapshot,
+  type SessionRow,
+} from "./agentSessionStore";
 
 /** Sessions without activity for this long are pruned when another session starts. */
 const sessionExpiryMs = 7 * 86400_000;
-
-interface SessionRow {
-  id: string;
-  workspace_id: string;
-  agent_session: string;
-  snapshot_id: string;
-  review_id: ReviewId;
-  acknowledged: number;
-  updated_at: string;
-  finished: number;
-  /** The threads as the session finished, so later comments on the review don't change an ended conversation. */
-  finished_threads: string | null;
-  /** The review's `human_sequence` as the session finished; unused while it is open. */
-  finished_human_sequence: number;
-}
 
 /**
  * Agent sessions: a coding agent attached to one review's discussion.
@@ -46,13 +41,12 @@ export class AgentSessions {
 
   /** Recover host subscriptions from saved sessions after a plugin restart. */
   async list(workspace: string): Promise<ReviewSession[]> {
-    const rows = this.storage.db
-      .query<{ id: string }, [string, string]>(
-        `SELECT id FROM agent_sessions WHERE workspace_id=? AND updated_at>=?
-        AND (finished=0 OR finished_human_sequence>acknowledged)`,
-      )
-      .all(workspace, new Date(Date.now() - sessionExpiryMs).toISOString());
-    const sessions = await Promise.all(rows.map((row) => this.get(row.id)));
+    const ids = queryResumableSessionIds(
+      this.storage.db,
+      workspace,
+      new Date(Date.now() - sessionExpiryMs).toISOString(),
+    );
+    const sessions = await Promise.all(ids.map((id) => this.get(id)));
     return sessions.filter(
       (review) => !review.finished || review.humanSequence > review.acknowledged,
     );
@@ -66,23 +60,16 @@ export class AgentSessions {
   async start(snapshot: LocalReview, agentSession: string): Promise<ReviewSession> {
     return this.storage.serialize(`agent_workspace:${snapshot.workspace.id}`, async () => {
       const db = this.storage.db;
-      db.query("DELETE FROM agent_sessions WHERE updated_at<?").run(
-        new Date(Date.now() - sessionExpiryMs).toISOString(),
-      );
-      const rows = db
-        .query<{ id: string }, [string, string]>(
-          "SELECT id FROM agent_sessions WHERE workspace_id=? AND agent_session=? AND finished=0",
-        )
-        .all(snapshot.workspace.id, agentSession);
-      for (const row of rows) {
-        const review = await this.get(row.id);
+      deleteSessionsBefore(db, new Date(Date.now() - sessionExpiryMs).toISOString());
+      for (const openId of queryOpenSessionIds(db, snapshot.workspace.id, agentSession)) {
+        const review = await this.get(openId);
         if (agentSession && sameReview(review.snapshot, snapshot)) return review;
       }
 
       const id = crypto.randomUUID();
       const accepted = acceptSnapshot(db, snapshot);
-      db.query(`INSERT INTO agent_sessions (id,workspace_id,agent_session,snapshot_id,review_id,
-        acknowledged,updated_at,finished,finished_human_sequence) VALUES (?,?,?,?,?,0,?,0,0)`).run(
+      insertSession(
+        db,
         id,
         snapshot.workspace.id,
         agentSession,
@@ -169,9 +156,7 @@ export class AgentSessions {
   async acknowledge(id: string, sequence: number): Promise<ReviewSession> {
     const review = await this.get(id);
     if (sequence > review.humanSequence) throw new Error("Cannot acknowledge unseen feedback");
-    this.storage.db
-      .query("UPDATE agent_sessions SET acknowledged=max(acknowledged,?),updated_at=? WHERE id=?")
-      .run(sequence, new Date().toISOString(), id);
+    updateSessionAcknowledged(this.storage.db, id, sequence, new Date().toISOString());
     this.wake();
     return this.get(id);
   }
@@ -180,10 +165,13 @@ export class AgentSessions {
   async finish(id: string): Promise<ReviewSession> {
     const review = await this.get(id);
     if (review.finished) return review;
-    this.storage.db
-      .query(`UPDATE agent_sessions SET finished=1,finished_threads=?,finished_human_sequence=?,updated_at=?
-        WHERE id=? AND finished=0`)
-      .run(JSON.stringify(review.threads), review.humanSequence, new Date().toISOString(), id);
+    updateSessionFinished(
+      this.storage.db,
+      id,
+      review.threads,
+      review.humanSequence,
+      new Date().toISOString(),
+    );
     this.wake();
     return this.get(id);
   }
@@ -206,11 +194,14 @@ export class AgentSessions {
 
     const accepted = acceptSnapshot(this.storage.db, snapshot);
     const reviewId = await this.sessionReview(accepted, previous.reviewId);
-    const saved = this.storage.db
-      .query(`UPDATE agent_sessions SET snapshot_id=?,review_id=?,
-        acknowledged=CASE WHEN review_id=? THEN acknowledged ELSE 0 END,updated_at=? WHERE id=? AND finished=0`)
-      .run(accepted.snapshotId!, reviewId, reviewId, new Date().toISOString(), id);
-    if (!saved.changes) throw new Error("Review is finished. Start a new review.");
+    const saved = updateSessionSnapshot(
+      this.storage.db,
+      id,
+      accepted.snapshotId!,
+      reviewId,
+      new Date().toISOString(),
+    );
+    if (!saved) throw new Error("Review is finished. Start a new review.");
     this.wake();
     return this.get(id);
   }
@@ -230,9 +221,7 @@ export class AgentSessions {
   /** Session IDs are opaque keys and must already exist. */
   private row(id: string): SessionRow {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid review ID");
-    const row = this.storage.db
-      .query<SessionRow, [string]>("SELECT * FROM agent_sessions WHERE id=?")
-      .get(id);
+    const row = querySession(this.storage.db, id);
     if (!row) throw new Error("Review session not found");
     return row;
   }
@@ -241,11 +230,6 @@ export class AgentSessions {
   private wake(): void {
     for (const wake of this.listeners) wake();
   }
-}
-
-/** Move `from`'s agent sessions to `to` when two reviews merge. */
-export function moveAgentSessions(db: Database, from: ReviewId, to: ReviewId): void {
-  db.query("UPDATE agent_sessions SET review_id=? WHERE review_id=?").run(to, from);
 }
 
 /** The alias of a session's review, which every local review answers to, such as `jj/<workspace>/<review>`. */

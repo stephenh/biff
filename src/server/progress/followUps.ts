@@ -8,7 +8,7 @@ import {
   updateFollowUp,
 } from "./hunkStore";
 import type { Storage } from "../database/storage";
-import { toHunkIdentity, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/types";
 import {
   currentReconciliation,
@@ -36,12 +36,11 @@ export function followUps(
   source: "local" | "pr",
 ): FollowUp[] {
   const db = storage.db;
-  const head = source === "local" ? "local_head" : "pr_head";
-  const hunks: FollowUp[] = queryFlaggedHunks(db, reviewId, source).map((row) => ({
-    ...toHunkIdentity(row),
+  const hunks: FollowUp[] = queryFlaggedHunks(db, reviewId, source).map((hunk) => ({
+    ...hunk.identity,
     type: "hunk",
     source,
-    head: row[head]!,
+    head: hunk.head,
   }));
   const threads = queryFlaggedThreads(db, reviewId);
   return [
@@ -129,9 +128,9 @@ export function clearAbsentPrFollowUps(
     storage.db.transaction(() => {
       const db = storage.db;
       if (!currentReconciliation(storage, reviewId, "pr", token)) return false;
-      for (const row of queryFlaggedHunks(db, reviewId, "pr")) {
-        if (hunks.some((hunk) => matchesHunk(toHunkIdentity(row), hunk))) continue;
-        updatePrFollowUpGone(db, row.id);
+      for (const flagged of queryFlaggedHunks(db, reviewId, "pr")) {
+        if (hunks.some((hunk) => matchesHunk(flagged.identity, hunk))) continue;
+        updatePrFollowUpGone(db, flagged.id);
       }
       return true;
     })(),

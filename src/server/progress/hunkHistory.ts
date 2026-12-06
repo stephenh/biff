@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { parsePatchFiles } from "@pierre/diffs";
 import {
-  toHunkIdentity,
   identifyHunks,
   identifyMetadata,
   matchesHunk,
@@ -16,7 +15,7 @@ import {
   queryObservedHunks,
   storeHunkObservation,
   updateSeenAt,
-  type ObservedHunkRow,
+  type ObservedHunk,
 } from "./hunkStore";
 import type { Storage } from "../database/storage";
 
@@ -36,7 +35,7 @@ export function seeHunk(
         throw new Error(
           "This hunk is not in the captured comparison. Refresh the review and try again.",
         );
-      const seenAt = row.seen_at ?? new Date().toISOString();
+      const seenAt = row.seenAt ?? new Date().toISOString();
       updateSeenAt(db, row.id, seenAt);
       return { seenAt };
     })(),
@@ -66,16 +65,16 @@ export async function backfillHunkHistory(
   db.transaction(() => {
     for (const [unit, text] of texts) {
       const candidates = queryHunksWithContent(db, reviewId, unit.path, unit.hash);
-      const row = candidates.find((candidate) => matchesHunk(toHunkIdentity(candidate), unit));
+      const row = candidates.find((candidate) => matchesHunk(candidate.identity, unit));
       if (row) storeHunkObservation(db, row.id, head, base, text, submittedAt);
     }
   })();
 }
 
 /** Match duplicate hunks by added or deleted line coordinates, not the side with no changed lines. */
-function matchesHunkObservation(row: ObservedHunkRow, identity: HunkIdentity): boolean {
-  const observed = { ...toHunkIdentity(row), oldLine: row.observed_old, newLine: row.observed_new };
-  const counts = hunkLineCounts(row.diff_text ?? "");
+function matchesHunkObservation(hunk: ObservedHunk, identity: HunkIdentity): boolean {
+  const observed = { ...hunk.observed };
+  const counts = hunkLineCounts(hunk.diffText ?? "");
 
   // Addition-only and deletion-only hunks use insertion-point coordinates on
   // the side with no changed lines. Hunk identities instead use the next source
