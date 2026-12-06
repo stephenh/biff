@@ -1,4 +1,3 @@
-import { newReviewId } from "../../../src/server/reviews/reviews";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -10,9 +9,10 @@ import {
   beginHunkReconciliation,
   hunkApprovals,
   recordLatestHunks,
-  mergeLogicalHunks,
 } from "../../../src/server/progress/logicalHunks";
-import { readHunkHistory, readSeenHunks, seeHunk } from "../../../src/server/progress/hunkHistory";
+import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
+import { queryHunkHistory, querySeenHunks } from "../../../src/server/progress/hunkStore";
+import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import {
   settleReviewReconciliations,
   startReviewReconciliation,
@@ -20,6 +20,7 @@ import {
 import type { Comparison } from "../../../src/shared/progress/hunkHistory";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
+import { newReviewId } from "../../../src/server/reviews/reviews";
 
 describe("seenHunks", () => {
   let storage: Storage;
@@ -41,7 +42,7 @@ describe("seenHunks", () => {
     // When a replacement comparison arrives
     await reconcile("second", next);
     // Then Historical excludes the unseen edit
-    expect(readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next)).toEqual({
+    expect(queryHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next)).toEqual({
       observations: [],
       missing: 0,
     });
@@ -55,7 +56,7 @@ describe("seenHunks", () => {
     await reconcile("second", next);
     // Then the old code is available without claiming an ancestor for the replacement
     expect(
-      readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next).observations,
+      queryHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts", next).observations,
     ).toMatchObject([
       { head: comparison.head, base: comparison.base, diffText: "-before\n+first\n" },
     ]);
@@ -106,7 +107,7 @@ describe("seenHunks", () => {
     const rebased = { ...comparison, base: "d".repeat(40) };
     await reconcile("second", rebased);
     // When the old comparison is still displayed
-    const history = readHunkHistory(
+    const history = queryHunkHistory(
       storage.db,
       reviewIdFor(storage, scope),
       "example.ts",
@@ -122,7 +123,7 @@ describe("seenHunks", () => {
     await seeHunk(storage, reviewIdFor(storage, scope), unit, comparison);
     await reconcile("remote", next);
     // When the PR's seen-hunk summary is read
-    const history = readSeenHunks(storage.db, reviewIdFor(storage, scope), next);
+    const history = querySeenHunks(storage.db, reviewIdFor(storage, scope), next);
     // Then the retained local content is historical relative to that PR
     expect(history.hunks).toMatchObject([{ hash: unit.hash, present: false }]);
   });
@@ -159,15 +160,15 @@ describe("seenHunks", () => {
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review
-    mergeLogicalHunks(
+    storeMergedHunks(
       storage.db,
       local.id,
       insertReviewIfMissing(storage.db, scope, newReviewId()).id,
     );
     // Then the canonical hunk keeps its encounter evidence
-    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
-      { hash: unit.hash, present: true },
-    ]);
+    expect(querySeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject(
+      [{ hash: unit.hash, present: true }],
+    );
   });
 
   test("an early focus request waits for complete comparison evidence without blocking reads", async () => {
@@ -192,9 +193,9 @@ describe("seenHunks", () => {
     held.resolve();
     await pending;
     // Then the original encounter is retained rather than failing the early request
-    expect(readSeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject([
-      { hash: unit.hash, present: true },
-    ]);
+    expect(querySeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject(
+      [{ hash: unit.hash, present: true }],
+    );
   });
 
   test("duplicate addition-only hunks retain the focused occurrence by its added-line coordinate", async () => {

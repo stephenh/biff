@@ -5,14 +5,11 @@ import type { FollowUp } from "../../shared/progress/followUps";
 import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
 import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
-import { hunkApprovals, prFileReviewed, updateHunkApprovals } from "../progress/logicalHunks";
+import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
+import { queryPrFileReviewed } from "../progress/hunkStore";
 import type { GitHub } from "../github/github";
-import {
-  backfillHunkHistory,
-  readHunkHistory,
-  readSeenHunks,
-  seeHunk,
-} from "../progress/hunkHistory";
+import { backfillHunkHistory, seeHunk } from "../progress/hunkHistory";
+import { queryHunkHistory, querySeenHunks } from "../progress/hunkStore";
 import {
   reviewReconciliation,
   waitForReviewComparison,
@@ -215,7 +212,7 @@ export const reviewRouter = router({
       await waitForReviewState(storage, alias);
       const reviewId = await findAliasReviewId(options.ctx, alias);
       return reviewId
-        ? readSeenHunks(storage.db, reviewId, comparison)
+        ? querySeenHunks(storage.db, reviewId, comparison)
         : { ...comparison, hunks: [] };
     }),
 
@@ -274,7 +271,7 @@ async function readHistoricalHunks(
   comparison: typeof Comparison.infer | undefined,
   pr: { repo: string; number: string; github: GitHub } | undefined,
 ): Promise<HunkHistory> {
-  let retained = readHunkHistory(storage.db, reviewId, path, comparison);
+  let retained = queryHunkHistory(storage.db, reviewId, path, comparison);
   if (!retained.missing || !pr) return retained;
   try {
     const viewer = await pr.github.viewerLogin();
@@ -289,7 +286,7 @@ async function readHistoricalHunks(
         history.review.base,
         history.review.submittedAt,
       );
-      retained = readHunkHistory(storage.db, reviewId, path, comparison);
+      retained = queryHunkHistory(storage.db, reviewId, path, comparison);
     }
   } catch (cause) {
     // Unavailable legacy evidence must not hide versions already retained locally.
@@ -369,7 +366,7 @@ async function pushFileViewed(
   await waitForReviewComparison(storage, alias).catch(() => {});
   const job = reviewReconciliation(storage, alias);
   if (job?.state !== "ready" || job.head !== head) return;
-  const reviewed = prFileReviewed(storage.db, reviewId, path, head);
+  const reviewed = queryPrFileReviewed(storage.db, reviewId, path, head);
   if (!changes.some((change) => change.reviewed === reviewed)) return;
   await ctx.services.github.setFileViewed(ref.repo, String(ref.number), path, reviewed, head);
 }

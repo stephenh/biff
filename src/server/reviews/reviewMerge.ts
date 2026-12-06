@@ -1,11 +1,16 @@
 import type { Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/types";
-import { deleteReview, queryLinkCandidates, storeMergedReview } from "./reviewStore";
+import {
+  updateReconciledHeadsCleared,
+  deleteReview,
+  queryLinkCandidates,
+  storeMergedReview,
+} from "./reviewStore";
 import { storeMergedCommentReads } from "../discussions/commentReadStore";
 import { storeMergedDraft } from "../discussions/draftStore";
 import { moveThreads } from "../discussions/discussionThreads";
 import { moveActiveTime } from "../progress/activeTime";
-import { mergeLogicalHunks } from "../progress/logicalHunks";
+import { storeMergedHunks } from "../progress/hunkStore";
 import { moveAgentSessions } from "../agentSessions/agentSessions";
 import { invalidateReconciliations } from "./reconciliation";
 
@@ -43,7 +48,9 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   // General conversations and threads imported without an anchor move too.
   moveThreads(db, from, to);
   moveActiveTime(db, from, to);
-  mergeLogicalHunks(db, from, to);
+  storeMergedHunks(db, from, to);
+  // Merged hunks change what each source last saw, so both reconcile again.
+  updateReconciledHeadsCleared(db, to);
   moveAgentSessions(db, from, to);
   deleteReview(db, from);
   invalidateReconciliations(storage, from);

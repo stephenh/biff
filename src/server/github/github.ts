@@ -22,7 +22,7 @@ import type { Storage } from "../database/storage";
 import { PrActivity } from "../pullRequests/prActivity";
 import { parsePatchFiles } from "@pierre/diffs";
 import { ThreadSync } from "../discussions/threadSync";
-import { prHunkProgress } from "../progress/logicalHunks";
+import { queryPrHunkProgress } from "../progress/hunkStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { prAlias } from "../../shared/reviewAlias";
 import { notifyDiscussion } from "../discussions/discussionThreads";
@@ -409,7 +409,7 @@ export class GitHub {
       // A stacked PR nobody has opened in Biff has no review, and so no progress.
       const review = queryReviewByAlias(this.storage.db, prAlias(repo, pr.number));
       const progress =
-        review && prHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
+        review && queryPrHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
       if (progress) pr.progress = progress;
     }
     return stack;

@@ -2,18 +2,13 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { PrActivity } from "../../../src/server/pullRequests/prActivity";
-import {
-  beginHunkReconciliation,
-  mergeLogicalHunks,
-} from "../../../src/server/progress/logicalHunks";
+import { beginHunkReconciliation } from "../../../src/server/progress/logicalHunks";
+import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
-import {
-  backfillHunkHistory,
-  readHunkHistory,
-  seeHunk,
-} from "../../../src/server/progress/hunkHistory";
+import { backfillHunkHistory, seeHunk } from "../../../src/server/progress/hunkHistory";
+import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
 import { GitHub } from "../../../src/server/github/github";
@@ -123,7 +118,7 @@ describe("hunkHistory", () => {
     await reconcile("d".repeat(40), "replacement", 50);
     // Then the earlier coordinates survive current-state reconciliation
     expect(
-      readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations,
+      queryHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations,
     ).toMatchObject([
       { head, oldLine: 1, newLine: 1, diffText: "-before\n+first\n" },
       { head: "b".repeat(40), oldLine: 50, newLine: 50, diffText: "-before\n+first\n" },
@@ -193,7 +188,7 @@ describe("hunkHistory", () => {
     );
     // Then historical time is grounded in the review receipt
     expect(
-      readHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations,
+      queryHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations,
     ).toMatchObject([
       { diffText: "-before\n+first\n", observedAt: "2026-11-01T12:00:00Z", head, base },
     ]);
@@ -224,7 +219,7 @@ describe("hunkHistory", () => {
     const other = "example/repo/2";
     await reconcile("b".repeat(40), "first", 1, base, other);
     // When the reviews merge
-    mergeLogicalHunks(
+    storeMergedHunks(
       storage.db,
       queryReviewByAlias(storage.db, other)!.id,
       queryReviewByAlias(storage.db, scope)!.id,

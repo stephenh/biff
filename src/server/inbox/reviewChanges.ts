@@ -4,6 +4,7 @@ import type { PullRequestStatus } from "../../shared/types";
 import type { InboxPR } from "../../shared/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
+import { updateSinceReviewCleared } from "../progress/hunkStore";
 
 interface Attention {
   new_changes: number;
@@ -23,9 +24,8 @@ export function registerReviewChanges(db: Database, pr: string, viewer: string):
     )
     .get(pr);
   if (previous?.changes_viewer && previous.changes_viewer.toLowerCase() !== viewer.toLowerCase()) {
-    db.query("UPDATE logical_hunks SET since_review=NULL WHERE review_id=?").run(
-      queryReviewByAlias(db, pr)?.id ?? "",
-    );
+    const review = queryReviewByAlias(db, pr);
+    if (review) updateSinceReviewCleared(db, review.id);
     // Membership is personal, so switching accounts also invalidates old capture evidence.
     db.query("UPDATE pr_reviews SET comparison_base_sha=NULL WHERE pr_id=?").run(pr);
   }

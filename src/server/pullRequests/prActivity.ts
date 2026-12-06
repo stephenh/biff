@@ -1,4 +1,3 @@
-import { newReviewId } from "../reviews/reviews";
 import type { Database } from "bun:sqlite";
 import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
 import type { PullEvent } from "../../shared/inbox/inbox";
@@ -15,6 +14,7 @@ import type { Storage } from "../database/storage";
 import { prAlias } from "../../shared/reviewAlias";
 import { publicationMarkerIds, withoutPublicationMarker } from "../github/github";
 import { createGitHubThread } from "../discussions/discussionThreads";
+import { newReviewId } from "../reviews/reviews";
 
 interface StatusRow {
   head_sha: string | null;

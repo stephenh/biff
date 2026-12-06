@@ -1,4 +1,3 @@
-import { newReviewId } from "../../../src/server/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
@@ -9,8 +8,10 @@ import { createHash } from "node:crypto";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import { hunkApprovals, findOrCreateLogicalHunk } from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
+import { upsertLogicalHunk } from "../../../src/server/progress/hunkStore";
 import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
+import { newReviewId } from "../../../src/server/reviews/reviews";
 
 describe("migrations", () => {
   let directory: string;
@@ -258,7 +259,7 @@ describe("migrations", () => {
     // When the upgrade runs and the same edit is subsequently re-indented
     rerunIndentationMigration(storage.db);
     const [current] = await identifyHunks(parseInput(migrationPatch("\t")));
-    const id = findOrCreateLogicalHunk(storage.db, review.id, current);
+    const id = upsertLogicalHunk(storage.db, review.id, current);
     // Then the existing entity and all its review evidence survive
     expect(
       storage.db
@@ -315,7 +316,7 @@ describe("migrations", () => {
     rerunIndentationMigration(storage.db);
     const patch = migrationPatch("") + "@@ -20 +20 @@\n-    before();\n+    after();\n";
     const hunks = await identifyHunks(parseInput(patch));
-    const ids = hunks.map((hunk) => findOrCreateLogicalHunk(storage.db, review.id, hunk));
+    const ids = hunks.map((hunk) => upsertLogicalHunk(storage.db, review.id, hunk));
     // Then each occurrence still has its own entity and approval
     expect(
       storage.db

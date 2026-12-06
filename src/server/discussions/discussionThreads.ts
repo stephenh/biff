@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewMessage, ReviewThread, Discussion } from "../../shared/discussions/discussion";
 import type { CommentHunkAnchor } from "../../shared/types";
-import { findOrCreateLogicalHunk } from "../progress/logicalHunks";
+import { upsertLogicalHunk, queryHunkById } from "../progress/hunkStore";
 import { perStorage, type Storage } from "../database/storage";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -49,14 +49,6 @@ interface AnchorRow {
   hunk_old_line: number | null;
   hunk_new_line: number | null;
   hunk_duplicate: number | null;
-}
-interface HunkRow {
-  id: string;
-  path: string;
-  hash: string;
-  old_line: number;
-  new_line: number;
-  duplicate: number;
 }
 interface MessageRow {
   id: string;
@@ -240,7 +232,7 @@ export class DiscussionThreads {
   /** Unique edits share a logical hunk across moves; duplicate edits retain position-dependent identity. */
   private hunk(review: ReviewId, anchor: CommentHunkAnchor | undefined): string | null {
     if (!anchor) return null;
-    return findOrCreateLogicalHunk(this.db, review, anchor.hunk);
+    return upsertLogicalHunk(this.db, review, anchor.hunk);
   }
 }
 
@@ -344,6 +336,11 @@ export function saveThreadChanges(
   const store = new DiscussionThreads(db);
   for (const thread of after)
     if (!isDeepStrictEqual(previous.get(thread.id), thread)) store.save(review, thread);
+}
+
+/** Point anchors at the hunk that replaces another when two reviews merge. */
+export function moveAnchorsToHunk(db: Database, from: string, to: string): void {
+  db.query("UPDATE thread_anchors SET hunk_id=? WHERE hunk_id=?").run(to, from);
 }
 
 /** Move `from`'s threads to `to` when two reviews merge, including general conversations and unanchored imports. */
@@ -473,9 +470,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
       "SELECT * FROM thread_anchors WHERE thread_id=? ORDER BY id DESC LIMIT 1",
     )
     .get(row.id)!;
-  const hunk = anchor.hunk_id
-    ? db.query<HunkRow, [string]>("SELECT * FROM logical_hunks WHERE id=?").get(anchor.hunk_id)
-    : undefined;
+  const hunk = anchor.hunk_id ? queryHunkById(db, anchor.hunk_id) : undefined;
   const attachment = db
     .query<AttachmentRow, [string]>("SELECT * FROM thread_attachments WHERE thread_id=?")
     .get(row.id);

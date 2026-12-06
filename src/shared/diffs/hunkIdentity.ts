@@ -227,3 +227,25 @@ export function matchesHunk(saved: HunkIdentity, current: HunkIdentity): boolean
       (saved.oldLine === current.oldLine && saved.newLine === current.newLine))
   );
 }
+
+/** The columns of a saved hunk row that make up its identity. */
+export interface HunkIdentityRow {
+  path: string;
+  hash: string;
+  old_line: number;
+  new_line: number;
+  duplicate: number;
+  kind: string;
+}
+
+/** A saved row's hunk identity: path, hash, coordinates and duplicate flag, without the row's ID. */
+export function toHunkIdentity(row: HunkIdentityRow): HunkIdentity {
+  return {
+    path: row.path,
+    hash: row.hash,
+    oldLine: row.old_line,
+    newLine: row.new_line,
+    duplicate: Boolean(row.duplicate),
+    ...(row.kind === "metadata" ? { kind: "metadata" as const } : {}),
+  };
+}
