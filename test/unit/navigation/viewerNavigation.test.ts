@@ -447,7 +447,7 @@ async function structureOf(
     progressReady: false,
     reviewed: () => false,
     importGroups: (fileIndex) => importGroups(files[fileIndex]),
-    openImportGroups: importGroups(files[0]),
+    openImportGroups: () => importGroups(files[0]),
     expandedImports: () => new Set(),
     followUps: [],
     ...change,

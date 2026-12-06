@@ -37,11 +37,24 @@ import {
   type CodeLocation,
 } from "../navigation/navigation";
 import {
+  countNavigation,
+  cursorRow,
   focusedHunk,
+  followUpStep,
+  initialNavigation,
   initialReviewStop,
-  nextHunk,
-  unreviewedCandidates,
-  type HunkPosition,
+  leaveFoldedImport,
+  moveHunk,
+  nextReadableRow,
+  nextUnreviewed,
+  openFile,
+  openFollowUp,
+  resumeAtFileStart,
+  revealLine,
+  selectRow,
+  updateReveal,
+  type ReviewStructure,
+  type ViewerNavigation,
 } from "../navigation/viewerNavigation";
 import type { FileViewedState, ReviewLine } from "../../shared/types";
 import {
@@ -65,7 +78,7 @@ import {
 } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useReconciliation } from "../progress/useReconciliation";
-import { isImportOnly, type RenderedHunk, matchesHunk } from "../../shared/diffs/hunkIdentity";
+import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import { SearchOverlay } from "../search/SearchOverlay";
 import { FilePicker } from "../navigation/FilePicker";
 import { FileSearch, useFileSearch } from "../search/FileSearch";
@@ -173,13 +186,14 @@ export function Viewer(props: ViewerProps) {
   const searchOrigin = useRef<ReviewNavigationTarget | undefined>(undefined);
   const followUps = useFollowUps(props.review);
   const [followUpsOpen, setFollowUpsOpen] = useState(false);
-  const [selectedFollowUp, setSelectedFollowUp] = useState("");
   const initialFollowUp = useRef(false);
   const initialReviewSelection = useRef(false);
-  const [position, setPosition] = useState<HunkPosition>(() => ({
-    fileIndex: Math.max(0, routeNames.indexOf(initialRoute.current?.file ?? "")),
-    hunkIndex: 0,
-  }));
+  const [nav, setNav] = useState(() =>
+    initialNavigation(Math.max(0, routeNames.indexOf(initialRoute.current?.file ?? ""))),
+  );
+  // Transitions read the latest navigation, so several updates in one handler build on each other.
+  // Callbacks that run between renders, such as a slow source request, also see the latest move.
+  const latestNav = useRef(nav);
   const positionScope = initialRoute.current
     ? `${initialRoute.current.base}${initialSearch.current}`
     : undefined;
@@ -188,10 +202,11 @@ export function Viewer(props: ViewerProps) {
       navigation.initialTarget?.line ??
       readReviewPosition(
         positionScope,
-        initialRoute.current?.file === undefined ? undefined : files[position.fileIndex]?.name,
+        initialRoute.current?.file === undefined ? undefined : files[nav.fileIndex]?.name,
       ),
   );
-  const index = position.fileIndex;
+  const index = nav.fileIndex;
+  const reveal = nav.reveal;
   const reconciliation = useReconciliation(
     props.reconciliation ? props.review : undefined,
     props.progressHead,
@@ -219,10 +234,6 @@ export function Viewer(props: ViewerProps) {
     reconciliation.complete,
   );
   const historicalHunks = sinceReview.hunks;
-  const [nearbyOpen, setNearbyOpen] = useState(false);
-  const [deletionPeek, setDeletionPeek] = useState(false);
-  const [unmodifiedOpen, setUnmodifiedOpen] = useState(false);
-  const [unmodifiedPeek, setUnmodifiedPeek] = useState(false);
   const unmodifiedPress = useRef(false);
   const pendingLayoutRender = useRef(false);
   const deletionPress = useRef(false);
@@ -254,7 +265,7 @@ export function Viewer(props: ViewerProps) {
       if (!pendingScroll.current && !openAtFileStart.current && renderedFile.current === file) {
         // Resizing may replace the mounted window. Keep the latest navigation
         // intent, rather than reviving a row selected before the last keypress.
-        focusRequest.current ??= lineLocation(activeDiff.current, cursorLineIndex());
+        focusRequest.current ??= cursorLocation(activeDiff.current);
         pendingScroll.current = true;
       }
     });
@@ -265,7 +276,6 @@ export function Viewer(props: ViewerProps) {
   const focusRequest = useRef<ReviewLine | undefined>(undefined);
   const pendingScroll = useRef(true);
   const openAtFileStart = useRef(true);
-  const navigationVersion = useRef(0);
   const file = files[index];
   // Readiness includes waits for source/progress, but not the review API request or patch parsing.
   const fileTiming = useRef({ file, started: performance.now(), finished: false });
@@ -312,26 +322,25 @@ export function Viewer(props: ViewerProps) {
     files,
     file,
     index,
-    navigationVersion,
+    navigationSeq: () => latestNav.current.seq,
     onSourceUpgrade: preserveSourceLocation,
   });
   const needsImportSource = sources.needsImportSource;
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
-  const hunkStartRows = hunkStarts(file);
   const currentHunk = progress.hunks.find(
-    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === position.hunkIndex,
+    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === nav.hunkIndex,
   );
   const historicalHunkCount = (history.data?.hunks ?? []).filter(
     (unit) => unit.path === file.name && !unit.present,
   ).length;
   const fileImportGroups = importGroups(file, sources.contentsOf(file));
-  const selectedLocation = lineLocation(file, cursorLineIndex());
+  const selectedLocation = cursorLocation(file);
   const deletions = useDeletionFolds(
     file,
     collapseOld,
     fileImportGroups,
-    nearbyOpen || deletionPeek ? selectedLocation : undefined,
+    reveal.deletions || reveal.deletionPeek ? selectedLocation : undefined,
     selectedLocation,
   );
   const reviewableHunks = useMemo(() => {
@@ -356,8 +365,19 @@ export function Viewer(props: ViewerProps) {
     [followUps.items, progress.hunks, files],
   );
   const followUpIndex = followUpTargets.findIndex(
-    (target) => followUpKey(target.item) === selectedFollowUp,
+    (target) => followUpKey(target.item) === nav.followUp,
   );
+  const structure: ReviewStructure = {
+    files,
+    hunks: progress.hunks,
+    progressReady: Boolean(props.review) && progress.ready,
+    reviewed: progress.reviewed,
+    importGroups: (fileIndex) =>
+      importGroups(files[fileIndex], sources.contentsOf(files[fileIndex])),
+    openImportGroups: folds.currentImportGroups,
+    expandedImports: folds.expandedIn,
+    followUps: followUpTargets,
+  };
   // Cursor movement must not reclassify every file in a large review.
   const reviewedFiles = useMemo<Record<string, FileViewedState>>(
     () =>
@@ -463,7 +483,7 @@ export function Viewer(props: ViewerProps) {
     // The spring targets the old layout. Retry navigation after Pierre restores
     // its anchor, even if the new cursor is already painted outside the viewport.
     if (scrolling.current?.cancel() === "navigation") pendingScroll.current = true;
-    const location = focusRequest.current ?? lineLocation(diff, cursorLineIndex());
+    const location = focusRequest.current ?? cursorLocation(diff);
     return readLineAnchor(diffRoot(), diff, location);
   });
   const onRender = useStableCallback<
@@ -625,86 +645,21 @@ export function Viewer(props: ViewerProps) {
 
   /** Hunk navigation skips folded import stanzas instead of stopping inside them. */
   function moveToHunk(direction: 1 | -1) {
-    if (props.review && progress.ready) {
-      nextUnreviewed(direction);
-      return;
-    }
-    let next = nextHunk(files, position, direction);
-    if (
-      next.fileIndex === index &&
-      foldedImportAt(folds.currentImportGroups(), expanded, hunkStartRows[next.hunkIndex])
-    ) {
-      const target = firstNonImportHunk(
-        file,
-        folds.currentImportGroups(),
-        expanded,
-        next.hunkIndex,
-        direction,
-      );
-      if (target) {
-        navigateTo({ fileIndex: index, hunkIndex: target.hunkIndex, lineIndex: target.index });
-        return;
-      }
-      // Import-only stops at this file's edge must not trap cross-file navigation.
-      next = nextHunk(
-        files,
-        { fileIndex: index, hunkIndex: direction === 1 ? hunkStartRows.length - 1 : 0 },
-        direction,
-      );
-      if (next.fileIndex === index) return;
-    }
-    navigateTo(next);
-  }
-
-  /**
-   * Navigate pending hunks, finishing the completed file before moving to later files.
-   *
-   * Next/previous navigation wraps around the review, so unreviewed work anywhere is reachable.
-   *
-   * `progress.hunks` is in review order: by file, then by row. Completing a hunk passes it
-   * in `exclude`, which also turns on the reorder in `unreviewedCandidates`. I.e. with hunks
-   * A1 A2 A3 B1 in files A and B, completing A2 tries A3, then A1, then B1.
-   */
-  function nextUnreviewed(direction: 1 | -1, exclude: RenderedHunk[] = []) {
-    // Count from the cursor's place in the file order, even on a file without hunks.
-    const candidates = unreviewedCandidates(
-      progress.hunks,
-      { fileIndex: index, hunkIndex: position.hunkIndex },
-      direction,
-      exclude.length > 0,
-    );
-    for (const hunk of candidates) {
-      // Skip hunks just completed, already reviewed, or made only of imports.
-      if (exclude.includes(hunk) || progress.reviewed(hunk)) continue;
-      const targetFile = files[hunk.fileIndex];
-      const definitions = importGroups(targetFile, sources.contentsOf(targetFile));
-      if (isImportOnly(hunk, definitions)) continue;
-      // `visible` is this hunk's first row outside a folded import group. The check
-      // above leaves a row outside every group, so `visible` should land in this
-      // hunk; the hunkIndex comparison only guards against a later hunk.
-      const keys = folds.expandedIn(targetFile.name);
-      const visible = firstNonImportHunk(targetFile, definitions, keys, hunk.hunkIndex);
-      if (!visible || visible.hunkIndex !== hunk.hunkIndex) continue;
-      navigateTo({
-        fileIndex: hunk.fileIndex,
-        hunkIndex: hunk.hunkIndex,
-        lineIndex: visible.index,
-      });
-      return;
-    }
+    navigateTo(moveHunk(latestNav.current, structure, direction));
   }
 
   /** Space previews completion and advances without waiting for persistence. */
   function completeHunk(matching = false) {
     if (!currentHunk || !progress.ready || !sourceReady) return;
     if (isImportOnly(currentHunk, fileImportGroups)) {
-      nextUnreviewed(1);
+      navigateTo(nextUnreviewed(latestNav.current, structure, 1));
       return;
     }
     if (matching) {
       const completed = progress.saveMatching(currentHunk);
-      if (completed.length) nextUnreviewed(1, completed);
-    } else if (progress.save(currentHunk, true)) nextUnreviewed(1, [currentHunk]);
+      if (completed.length) navigateTo(nextUnreviewed(latestNav.current, structure, 1, completed));
+    } else if (progress.save(currentHunk, true))
+      navigateTo(nextUnreviewed(latestNav.current, structure, 1, [currentHunk]));
   }
 
   /** Flagging also completes the hunk on the server, so advance past it now; clearing a flag leaves completion alone. */
@@ -714,70 +669,30 @@ export function Viewer(props: ViewerProps) {
     if (isImportOnly(currentHunk, fileImportGroups)) return;
     const enabled = !followUps.hasHunk(currentHunk);
     followUps.hunk(currentHunk, props.progressHead, enabled);
-    if (enabled) nextUnreviewed(1, [currentHunk]);
+    if (enabled) navigateTo(nextUnreviewed(latestNav.current, structure, 1, [currentHunk]));
   }
 
   /** Open thread discussions even when their original diff coordinates are now outdated. */
-  function openFollowUp(item: FollowUp) {
-    setSelectedFollowUp(followUpKey(item));
+  function showFollowUp(item: FollowUp) {
     setFollowUpsOpen(false);
-    if (item.type === "thread") {
-      if (comments?.followUpThreadsReady === false) {
-        setError("Discussion is still loading. Try this follow-up again.");
-        return;
-      }
-      if (comments?.onOpenFollowUpThread) comments.onOpenFollowUpThread(item.id);
-      else setError("Open this thread from the discussion panel.");
+    const current = latestNav.current;
+    const next = openFollowUp(current, structure, item);
+    // `openFollowUp` counts a navigation only when it moves to the follow-up's hunk.
+    if (next.seq !== current.seq) navigateTo(next);
+    else update(() => next);
+    if (item.type !== "thread") return;
+    if (comments?.followUpThreadsReady === false) {
+      setError("Discussion is still loading. Try this follow-up again.");
       return;
     }
-    const hunk = progress.hunks.find((entry) => matchesHunk(item, entry));
-    if (hunk) {
-      navigateTo({
-        fileIndex: hunk.fileIndex,
-        hunkIndex: hunk.hunkIndex,
-        lineIndex: hunk.selected,
-      });
-      setSelectedFollowUp(followUpKey(item));
-    }
+    if (comments?.onOpenFollowUpThread) comments.onOpenFollowUpThread(item.id);
+    else setError("Open this thread from the discussion panel.");
   }
 
-  /**
-   * Follow-up traversal wraps across the entire review in file/line order.
-   *
-   * `followUpTargets` is sorted by file index, then line. I.e. with targets at
-   * a.ts:5, a.ts:40 and b.ts:2 and nothing selected, Next from a.ts:10 opens a.ts:40
-   * and Previous opens a.ts:5. With b.ts:2 selected, Next wraps to a.ts:5.
-   */
+  /** Follow-up traversal wraps across the entire review in file/line order. */
   function moveFollowUp(direction: 1 | -1) {
-    if (!followUpTargets.length) return;
-    // The selected follow-up's position, or -1 when none is selected.
-    let next = followUpIndex;
-    if (next < 0) {
-      // Nothing selected: start from the cursor. A row without a source line,
-      // such as a collapsed row in a partial patch, counts as line 0.
-      const line = lineLocation(file, cursorLineIndex())?.line ?? 0;
-      // Forward: the first target after the cursor, or -1 if none.
-      // Backward: `reduce` keeps the last target before the cursor, or -1 if none.
-      next =
-        direction === 1
-          ? followUpTargets.findIndex(
-              (target) =>
-                target.fileIndex > index || (target.fileIndex === index && target.line > line),
-            )
-          : followUpTargets.reduce(
-              (found, target, candidate) =>
-                target.fileIndex < index || (target.fileIndex === index && target.line < line)
-                  ? candidate
-                  : found,
-              -1,
-            );
-      // Nothing lies that way, so wrap to the first or last target.
-      if (next < 0) next = direction === 1 ? 0 : followUpTargets.length - 1;
-    }
-    // Step from the selection and wrap. Adding the length keeps -1 positive:
-    // with 3 targets, Previous from 0 gives (0 - 1 + 3) % 3 = 2.
-    else next = (next + direction + followUpTargets.length) % followUpTargets.length;
-    openFollowUp(followUpTargets[next]!.item);
+    const target = followUpStep(latestNav.current, structure, direction);
+    if (target) showFollowUp(target.item);
   }
 
   useEffect(() => {
@@ -800,7 +715,7 @@ export function Viewer(props: ViewerProps) {
     if (initialRoute.current?.file !== undefined && target?.fileIndex !== index) return;
     if (target) {
       initialFollowUp.current = true;
-      openFollowUp(target.item);
+      showFollowUp(target.item);
     }
   }, [followUps.ready, followUps.items, progress.ready, comments?.followUpThreadsReady]);
 
@@ -825,8 +740,11 @@ export function Viewer(props: ViewerProps) {
     const lineIndex = cursorLineIndex();
     // An import-only file has no visible cursor. Expanding context must not turn
     // its folded first hunk into an explicit request to reveal imports.
-    if (!foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
-      focusRequest.current ??= lineLocation(activeDiff.current, lineIndex);
+    if (
+      lineIndex === undefined ||
+      !foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)
+    ) {
+      focusRequest.current ??= cursorLocation(activeDiff.current);
     }
     openAtFileStart.current = false;
     followLine.current = false;
@@ -838,16 +756,14 @@ export function Viewer(props: ViewerProps) {
   function selectFile(fileIndex: number, animate = true) {
     if (fileIndex !== index)
       fileTiming.current = { file: files[fileIndex], started: performance.now(), finished: false };
-    setSelectedFollowUp("");
     focusRequest.current = undefined;
     openAtFileStart.current = true;
     followLine.current = false;
     scrolling.current?.cancel();
     if (animate) slideToFile(fileIndex);
-    navigationVersion.current++;
-    resetDeletionVisibility();
+    releaseRevealKeys();
     pendingScroll.current = true;
-    setPosition({ fileIndex, hunkIndex: 0 });
+    update((current) => openFile(current, fileIndex));
   }
 
   /** Explicit file choices are jumps; reading across hunks still uses selectFile directly. */
@@ -860,7 +776,7 @@ export function Viewer(props: ViewerProps) {
   function currentNavigationTarget(): ReviewNavigationTarget {
     return {
       path: file.name,
-      line: focusRequest.current ?? lineLocation(activeDiff.current, cursorLineIndex()),
+      line: focusRequest.current ?? cursorLocation(activeDiff.current),
     };
   }
 
@@ -916,8 +832,7 @@ export function Viewer(props: ViewerProps) {
   function requestLine(line: ReviewLine, unmodified: boolean) {
     focusRequest.current = line;
     openAtFileStart.current = false;
-    if (line.side === "LEFT") setNearbyOpen(true);
-    if (unmodified) setUnmodifiedOpen(true);
+    update((current) => revealLine(current, line, unmodified));
   }
 
   /** Slash-search replaces review search rather than stacking on it. */
@@ -932,8 +847,7 @@ export function Viewer(props: ViewerProps) {
     requestLine(match, Boolean(match.hidden));
     followLine.current = false;
     pendingScroll.current = true;
-    navigationVersion.current++;
-    setPosition((current) => ({ ...current }));
+    update(countNavigation);
   }
 
   /** Escape clears highlights and returns keyboard reading to the diff. */
@@ -957,10 +871,10 @@ export function Viewer(props: ViewerProps) {
       location,
       screenTop: row.getBoundingClientRect().top,
       expandedImports: new Set(expanded),
-      showDeletions: nearbyOpen || deletionPeek,
+      showDeletions: reveal.deletions || reveal.deletionPeek,
       showUnmodified:
-        unmodifiedOpen ||
-        unmodifiedPeek ||
+        reveal.unmodified ||
+        reveal.unmodifiedPeek ||
         original?.line !== location.line ||
         original?.side !== location.side,
       request: (frozen?.request ?? 0) + 1,
@@ -980,7 +894,7 @@ export function Viewer(props: ViewerProps) {
     setFrozen(undefined);
     setHistorical({
       path: file.name,
-      location: lineLocation(activeDiff.current, cursorLineIndex()),
+      location: cursorLocation(activeDiff.current),
       request: (historical?.request ?? 0) + 1,
     });
     viewport.current?.focus({ preventScroll: true });
@@ -997,42 +911,50 @@ export function Viewer(props: ViewerProps) {
     viewport.current?.focus({ preventScroll: true });
   }
 
-  /** Clear per-file reveal state in the same render as the file change. */
-  function resetDeletionVisibility() {
+  /** Forget held reveal keys and a pending context layout when the file changes. */
+  function releaseRevealKeys() {
     deletionPress.current = false;
-    setNearbyOpen(false);
-    setDeletionPeek(false);
     unmodifiedPress.current = false;
     pendingLayoutRender.current = false;
-    setUnmodifiedOpen(false);
-    setUnmodifiedPeek(false);
   }
 
-  /** Cross-file navigation starts with that file's normal collapsed view. */
-  function navigateTo(next: HunkPosition) {
+  /**
+   * Cross-file navigation starts with that file's normal collapsed view.
+   *
+   * `next` comes from a hunk transition. When it is the current navigation, nothing moved.
+   */
+  function navigateTo(next: ViewerNavigation) {
+    if (next === latestNav.current) return;
+    const fileChanged = next.fileIndex !== index;
     focusRequest.current = undefined;
-    if (next.fileIndex !== index)
+    if (fileChanged)
       fileTiming.current = {
         file: files[next.fileIndex],
         started: performance.now(),
         finished: false,
       };
-    setSelectedFollowUp("");
-    openAtFileStart.current = next.fileIndex !== index && next.hunkIndex === 0;
+    openAtFileStart.current = fileChanged && next.hunkIndex === 0;
     followLine.current = false;
-    if (next.fileIndex !== index) scrolling.current?.cancel();
+    if (fileChanged) scrolling.current?.cancel();
     slideToFile(next.fileIndex);
-    navigationVersion.current++;
-    if (next.fileIndex !== index) resetDeletionVisibility();
+    if (fileChanged) releaseRevealKeys();
     pendingScroll.current = true;
-    setPosition(next);
+    update(() => next);
+  }
+
+  /** Apply a navigation transition to the latest navigation, and render the result. */
+  function update(transition: (current: ViewerNavigation) => ViewerNavigation) {
+    const next = transition(latestNav.current);
+    if (next === latestNav.current) return;
+    latestNav.current = next;
+    setNav(next);
   }
 
   // Choose once after saved progress arrives; later saves and cross-tab updates must not steal focus.
   useEffect(() => {
     if (initialReviewSelection.current || !props.review || !progress.ready) return;
     initialReviewSelection.current = true;
-    if (navigationVersion.current > 0 || props.focus) return;
+    if (latestNav.current.seq > 0 || props.focus) return;
 
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
     const stop = initialReviewStop({
@@ -1054,7 +976,12 @@ export function Viewer(props: ViewerProps) {
     if (hunk) {
       openAtFileStart.current = false;
       pendingScroll.current = true;
-      setPosition({ fileIndex, hunkIndex: hunk.hunkIndex, lineIndex: hunk.selected });
+      update((current) => ({
+        ...current,
+        fileIndex,
+        hunkIndex: hunk.hunkIndex,
+        lineIndex: hunk.selected,
+      }));
     }
   }, [files, progress, alias, props.focus]);
 
@@ -1103,32 +1030,16 @@ export function Viewer(props: ViewerProps) {
     if (!target) {
       // A viewport edge is not a file edge. Locate the next source row before
       // asking Pierre to mount it and measure its actual bounds.
+      const from = cursorLineIndex();
+      if (from === undefined) return;
       const diff = activeDiff.current;
-      const hiddenDeletions = resolveFoldedRanges(diff).filter(
-        (range) => range.kind === "deletion" && !range.expanded,
-      );
-      // Walk unified rows from the cursor until one is a readable stop.
-      let candidate = cursorLineIndex() + direction;
-      for (; candidate >= 0 && candidate < diff.unifiedLineCount; candidate += direction) {
-        // Skip rows without source (omitted lines in a partial patch) and folded imports.
-        const location = lineLocation(diff, candidate);
-        if (!location || foldedImportAt(folds.currentImportGroups(), expanded, candidate)) continue;
-        // Jump to the far edge of a collapsed deletion strip. The loop's step then
-        // moves one past it. I.e. moving down into a fold at rows 20–24 sets
-        // `candidate` to 24, and the next row tried is 25.
-        const hidden = hiddenDeletions.find(
-          (range) => candidate >= range.start && candidate <= range.end,
-        );
-        if (hidden) {
-          candidate = direction === 1 ? hidden.end : hidden.start;
-          continue;
-        }
-        // Skip new-side lines Pierre cannot render in the current layout.
-        if (location.side === "RIGHT" && !diffInstance.current?.isLineRenderable(location.line))
-          continue;
-        selectLine(candidate, true, true);
-        return;
-      }
+      const row = nextReadableRow(diff, from, direction, {
+        foldedRanges: resolveFoldedRanges(diff),
+        importGroups: folds.currentImportGroups(),
+        expanded,
+        renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
+      });
+      if (row !== undefined) selectLine(row, true, true);
       return;
     }
 
@@ -1142,23 +1053,8 @@ export function Viewer(props: ViewerProps) {
     followLine.current = follow;
     if (!center) scrolling.current?.cancel();
 
-    // Deleted rows belong to their replacement's hunk even though its preferred
-    // navigation stop is the first addition, several rows further down.
-    // The line belongs to the last hunk that starts at or above it. `following` is
-    // the first hunk starting below the line, or -1 when none does, which means
-    // the last hunk. The max puts lines above the first hunk, and files with no
-    // hunks, in hunk 0. I.e. with starts [3, 10, 17], row 12 is hunk 1, row 1
-    // is hunk 0 and row 20 is hunk 2.
-    const starts = hunkStarts(file, false);
-    const following = starts.findIndex((start) => start > lineIndex);
-    const hunkIndex = Math.max(0, (following < 0 ? starts.length : following) - 1);
     pendingScroll.current = center;
-    // Return the same object when the cursor is already here, so React skips the render.
-    setPosition((current) =>
-      current.fileIndex === index && current.lineIndex === lineIndex
-        ? current
-        : { fileIndex: index, hunkIndex, lineIndex },
-    );
+    update((current) => selectRow(current, structure, lineIndex));
   }
 
   /** Include scroll/layout work from layout effects, which can run after onPostRender returns. */
@@ -1207,21 +1103,10 @@ export function Viewer(props: ViewerProps) {
     // On the first scroll of a newly opened file in a review, move the cursor to
     // the first unreviewed hunk that is not inside a folded import group. The
     // position change renders again and lands back here with the new cursor.
-    if (
-      !focusRequest.current &&
-      props.review &&
-      progress.ready &&
-      openAtFileStart.current &&
-      lastScrolledFile.current !== file
-    ) {
-      const candidates = progress.hunks.filter(
-        (hunk) => hunk.fileIndex === index && !progress.reviewed(hunk),
-      );
-      const target = candidates.find(
-        (hunk) => !foldedImportAt(folds.currentImportGroups(), expanded, hunk.selected),
-      );
-      if (target && position.lineIndex !== target.selected) {
-        setPosition({ fileIndex: index, hunkIndex: target.hunkIndex, lineIndex: target.selected });
+    if (!focusRequest.current && openAtFileStart.current && lastScrolledFile.current !== file) {
+      const resumed = resumeAtFileStart(nav, structure);
+      if (resumed !== nav) {
+        update(() => resumed);
         return;
       }
     }
@@ -1229,14 +1114,18 @@ export function Viewer(props: ViewerProps) {
     if (focusRequest.current && root) {
       const request = focusRequest.current;
       // Unmodified lines were requested but full source is still loading.
-      if ((unmodifiedOpen || unmodifiedPeek) && activeDiff.current.isPartial && props.loadDiffFiles)
+      if (
+        (reveal.unmodified || reveal.unmodifiedPeek) &&
+        activeDiff.current.isPartial &&
+        props.loadDiffFiles
+      )
         return;
       // The target is inside a folded import group; this expands it, then renders again.
       if (folds.revealImportLocation(request)) return;
       const match = findDiffLine(root, activeDiff.current, request);
       if (match) {
         const matchedIndex = rowLineIndex(match);
-        if (position.lineIndex !== matchedIndex) {
+        if (nav.lineIndex !== matchedIndex) {
           // Pierre can render again before React commits the remapped cursor.
           // Retain the file coordinate until the new renderer index is in state.
           selectLine(matchedIndex, pendingScroll.current, followLine.current);
@@ -1256,16 +1145,11 @@ export function Viewer(props: ViewerProps) {
     }
     // The cursor sits inside a folded import group. Move it to the next visible
     // hunk, or with none left, clear the highlight and show the top of the diff.
-    if (foldedImportAt(folds.currentImportGroups(), expanded, lineIndex)) {
-      const next = firstNonImportHunk(
-        file,
-        folds.currentImportGroups(),
-        expanded,
-        position.hunkIndex,
-      );
-      if (next) {
+    const unfolded = leaveFoldedImport(nav, structure);
+    if (unfolded !== nav) {
+      if (unfolded) {
         pendingScroll.current = true;
-        setPosition({ fileIndex: index, hunkIndex: next.hunkIndex, lineIndex: next.index });
+        update(() => unfolded);
       } else {
         for (const previous of root!.querySelectorAll("[data-biff-focused]"))
           previous.removeAttribute("data-biff-focused");
@@ -1365,11 +1249,11 @@ export function Viewer(props: ViewerProps) {
     finishImportPreparation();
   }, [
     file,
-    position,
-    nearbyOpen,
-    deletionPeek,
-    unmodifiedOpen,
-    unmodifiedPeek,
+    nav.fileIndex,
+    nav.hunkIndex,
+    nav.lineIndex,
+    nav.seq,
+    reveal,
     progress.ready,
     reconciliation.complete,
   ]);
@@ -1500,10 +1384,12 @@ export function Viewer(props: ViewerProps) {
     completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
     openLineComments: commentOnFocusedLine,
-    toggleDeletions: once(() => setNearbyOpen((open) => !open)),
+    toggleDeletions: once(() =>
+      update((current) => updateReveal(current, { deletions: !current.reveal.deletions })),
+    ),
     peekDeletions: once(() => {
       deletionPress.current = true;
-      setDeletionPeek(true);
+      update((current) => updateReveal(current, { deletionPeek: true }));
     }),
     unmodifiedUnavailable: always(() =>
       setError(
@@ -1511,13 +1397,13 @@ export function Viewer(props: ViewerProps) {
       ),
     ),
     toggleUnmodified: once(() => {
-      if (!unmodifiedPeek) anchorUnmodified();
-      setUnmodifiedOpen((open) => !open);
+      if (!reveal.unmodifiedPeek) anchorUnmodified();
+      update((current) => updateReveal(current, { unmodified: !current.reveal.unmodified }));
     }),
     peekUnmodified: once(() => {
-      if (!unmodifiedOpen && !unmodifiedPeek) anchorUnmodified();
+      if (!reveal.unmodified && !reveal.unmodifiedPeek) anchorUnmodified();
       unmodifiedPress.current = true;
-      setUnmodifiedPeek(true);
+      update((current) => updateReveal(current, { unmodifiedPeek: true }));
     }),
     nextHunk: always(() => moveToHunk(1)),
     previousHunk: always(() => moveToHunk(-1)),
@@ -1561,12 +1447,12 @@ export function Viewer(props: ViewerProps) {
     function onKeyUp(event: KeyboardEvent) {
       if (unmodifiedPress.current && (event.code === "KeyU" || event.key === "Shift")) {
         unmodifiedPress.current = false;
-        if (!unmodifiedOpen) anchorUnmodified();
-        setUnmodifiedPeek(false);
+        if (!reveal.unmodified) anchorUnmodified();
+        update((current) => updateReveal(current, { unmodifiedPeek: false }));
       }
       if (!deletionPress.current || (event.code !== "KeyD" && event.key !== "Shift")) return;
       deletionPress.current = false;
-      setDeletionPeek(false);
+      update((current) => updateReveal(current, { deletionPeek: false }));
     }
 
     /** A lost keyup must not leave temporary deletions stuck open. */
@@ -1574,12 +1460,12 @@ export function Viewer(props: ViewerProps) {
       scrolling.current?.cancel();
       if (unmodifiedPress.current) {
         unmodifiedPress.current = false;
-        if (!unmodifiedOpen) anchorUnmodified();
-        setUnmodifiedPeek(false);
+        if (!reveal.unmodified) anchorUnmodified();
+        update((current) => updateReveal(current, { unmodifiedPeek: false }));
       }
       if (!deletionPress.current) return;
       deletionPress.current = false;
-      setDeletionPeek(false);
+      update((current) => updateReveal(current, { deletionPeek: false }));
     }
 
     const unregister = registerShortcuts(shortcuts, onKeyDown);
@@ -1738,7 +1624,7 @@ export function Viewer(props: ViewerProps) {
               file={file}
               query={fileSearch.query}
               request={fileSearch.request}
-              location={lineLocation(activeDiff.current, cursorLineIndex())}
+              location={cursorLocation(activeDiff.current)}
               loadContents={props.loadDiffFiles ? loadSearchContents : undefined}
               onQueryChange={fileSearch.setQuery}
               onSelect={selectFileSearchResult}
@@ -1760,7 +1646,7 @@ export function Viewer(props: ViewerProps) {
           {followUpsOpen && (
             <FollowUpList
               targets={followUpTargets}
-              onOpen={openFollowUp}
+              onOpen={showFollowUp}
               onClear={(item) => {
                 if (item.type === "thread") followUps.thread(item.id, false);
                 else if (props.progressHead) followUps.hunk(item, props.progressHead, false);
@@ -1882,7 +1768,7 @@ export function Viewer(props: ViewerProps) {
                       options={{
                         resolveFoldedRanges,
                         getLayoutAnchor,
-                        expandUnchanged: unmodifiedOpen || unmodifiedPeek,
+                        expandUnchanged: reveal.unmodified || reveal.unmodifiedPeek,
                         loadDiffFiles: props.loadDiffFiles ? loadDiffContents : undefined,
                         // Comment previews occupy the row's bottom padding; outline only its source text.
                         unsafeCSS: `${dividerCSS}
@@ -1980,8 +1866,14 @@ export function Viewer(props: ViewerProps) {
   );
 
   /** The unified row the cursor is on: its explicit line, or the first changed row of its hunk. */
-  function cursorLineIndex(): number {
-    return position.lineIndex ?? hunkStartRows[position.hunkIndex];
+  function cursorLineIndex(): number | undefined {
+    return cursorRow(nav, file);
+  }
+
+  /** The cursor's source line in `diff`; undefined when the cursor has no row or the row no line. */
+  function cursorLocation(diff: FileDiffMetadata): ReviewLine | undefined {
+    const row = cursorLineIndex();
+    return row === undefined ? undefined : lineLocation(diff, row);
   }
 
   /** Pierre's custom element for the mounted file, whose shadow root holds the diff rows. */
@@ -2000,17 +1892,16 @@ export function Viewer(props: ViewerProps) {
    * Hydration changes unified indexes, so a saved renderer row index is insufficient.
    */
   async function loadContext(diff: Parameters<FileDiffContentsLoader>[0]) {
-    const version = navigationVersion.current;
+    const version = latestNav.current.seq;
     try {
       const contents = await sources.fetchSource(diff);
-      if (version !== navigationVersion.current) return contents;
+      if (version !== latestNav.current.seq) return contents;
       preserveSourceLocation();
       return contents;
     } catch (cause) {
-      if (version === navigationVersion.current) {
+      if (version === latestNav.current.seq) {
         setError(cause instanceof Error ? cause.message : "Could not load unmodified lines.");
-        setUnmodifiedOpen(false);
-        setUnmodifiedPeek(false);
+        update((current) => updateReveal(current, { unmodified: false, unmodifiedPeek: false }));
       }
       throw cause;
     }
