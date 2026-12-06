@@ -36,7 +36,7 @@
 
 - `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against a real Biff server with fake GitHub and working copies; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
 - Put a test in the feature folder for the behavior it asserts, such as `test/unit/inbox/` or `test/browser/discussions/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
-- In a browser spec, each test arranges exactly the data it needs in its own `// Given`, through the real API and the test router's create/read/update/delete procedures. No scenario or seed procedures, and no shared fixtures that encode several use cases. Specs not yet converted still use `test/browser/fixtures/fakeApi.ts`; don't add to it.
+- In a browser spec, each test arranges exactly the data it needs in its own `// Given`, through the real API and the test router's create/read/update/delete procedures. No scenario or seed procedures, and no shared fixtures that encode several use cases.
 
 # Formatting and lint
 

@@ -1,27 +1,13 @@
 import { defineConfig } from "@playwright/test";
 
 /**
- * Specs that run against the real Biff server (`test/browser/support/server.ts`).
+ * Specs that mount one piece of the UI without the app or its API. Vite serves the module each one
+ * mounts.
  *
- * The rest still answer the API with the fake in test/browser/fixtures/fakeApi.ts; each feature
- * folder moves here as it is converted. See test/README.md.
+ * Every other spec runs against a real Biff server (`test/browser/support/server.ts`). See
+ * test/README.md.
  */
-const serverSpecs = [
-  "**/progress/*.spec.ts",
-  "**/pullRequests/*.spec.ts",
-  "**/inbox/*.spec.ts",
-  "**/resources/activity.spec.ts",
-  "**/discussions/*.spec.ts",
-  "**/navigation/*.spec.ts",
-  "**/search/*.spec.ts",
-  "**/viewer/*.spec.ts",
-  "**/folds/deletion-folds.spec.ts",
-  "**/folds/imports.spec.ts",
-  "**/symbols/*.spec.ts",
-  "**/app/settings.spec.ts",
-  "**/app/shell-navigation.spec.ts",
-  "**/app/typography.spec.ts",
-];
+const componentSpecs = ["**/resources/resources.spec.ts", "**/folds/fold-renderer.spec.ts"];
 
 export default defineConfig({
   testDir: "./test/browser",
@@ -35,10 +21,10 @@ export default defineConfig({
   },
   projects: [
     // Each worker starts its own server on a free port, so these need no fixed port.
-    { name: "server", testMatch: serverSpecs },
-    // Vite serves the UI and proxies /api to a closed port: an unmocked request fails visibly
-    // instead of reaching a live Biff daemon or GitHub.
-    { name: "fake", testIgnore: serverSpecs, use: { baseURL: "http://127.0.0.1:5173" } },
+    { name: "server", testIgnore: componentSpecs },
+    // Vite serves the components. It proxies /api to a closed port, so a stray API request fails
+    // visibly instead of reaching a live Biff daemon or GitHub.
+    { name: "components", testMatch: componentSpecs, use: { baseURL: "http://127.0.0.1:5173" } },
   ],
   webServer: {
     // --force: dependency patches change without a lockfile edit, so never test a stale prebundle.
