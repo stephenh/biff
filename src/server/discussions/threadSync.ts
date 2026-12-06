@@ -1,4 +1,4 @@
-import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
+import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
 import { queryHasHunks } from "../progress/hunkStore";
@@ -17,7 +17,7 @@ import type {
   DiscussionComment,
   DraftComment,
   PullRequestDiff,
-  ReviewDraft,
+  PendingReview,
   ReviewLine,
 } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
@@ -44,17 +44,17 @@ export class ThreadSync {
    *
    * The durable write succeeds independently of attachment refresh; a failed read must not undo acknowledged text.
    */
-  async saveDraft(
+  async savePendingReview(
     repo: string,
     number: string,
-    draft: ReviewDraft,
+    pendingReview: PendingReview,
     addOnly = false,
-  ): Promise<ReviewDraft> {
+  ): Promise<PendingReview> {
     const alias = prAlias(repo, number);
     const threads: ReviewThread[] = [];
-    for (const comment of draft.comments) {
+    for (const comment of pendingReview.comments) {
       if (!comment.id) throw new Error("Missing review comment ID");
-      const commitId = comment.commitId ?? draft.commitId;
+      const commitId = comment.commitId ?? pendingReview.commitId;
       const baseCommitId = comment.baseCommitId;
       // Persist before any GitHub reads. Sync can reconstruct missing hunk evidence
       // from these immutable coordinates even after a timeout or daemon restart.
@@ -85,10 +85,10 @@ export class ThreadSync {
         ],
       });
     }
-    await saveReviewDraft(
+    await savePendingReview(
       this.storage,
       (await findOrCreateReview(this.storage, alias)).id,
-      draft,
+      pendingReview,
       threads,
       addOnly,
     );
@@ -96,12 +96,12 @@ export class ThreadSync {
       await this.refresh(repo, number);
     } catch (cause) {
       console.warn(
-        "Review draft saved; attachment refresh will retry:",
+        "Pending review saved; attachment refresh will retry:",
         cause instanceof Error ? cause.message : String(cause),
       );
     }
     // The refresh made GitHub calls, so look the review up again in case it was merged meanwhile.
-    return readReviewDraft(this.storage, (await findOrCreateReview(this.storage, alias)).id);
+    return readPendingReview(this.storage, (await findOrCreateReview(this.storage, alias)).id);
   }
 
   /** Queue polling and open-PR work per PR; a later head always gets a fresh pass after earlier work. */
@@ -198,12 +198,12 @@ export class ThreadSync {
   async submission(
     repo: string,
     number: string,
-    draft: ReviewDraft,
+    pendingReview: PendingReview,
     current: PullRequestDiff,
   ): Promise<DraftComment[]> {
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
     const hunks = await this.hunks(repo, current.pr.base.sha, current.pr.head.sha, current.patch);
-    return draft.comments.map((comment) => {
+    return pendingReview.comments.map((comment) => {
       const thread = discussion.threads.find((entry) => entry.id === comment.id);
       const hunk = thread?.hunk ?? comment.anchor;
       const followed = hunk ? followComment(hunks, { ...comment, anchor: hunk }) : undefined;

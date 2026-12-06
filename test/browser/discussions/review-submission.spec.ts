@@ -62,7 +62,7 @@ test.describe("Review submission", () => {
   });
 
   test("Approve directly submits a review without requiring a summary", async ({ page, biff }) => {
-    // Given an empty review draft
+    // Given an empty pending review
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -181,7 +181,7 @@ test.describe("Review submission", () => {
     );
   });
 
-  test("the review draft is locked while its review publishes", async ({ page, biff }) => {
+  test("the pending review is locked while its review publishes", async ({ page, biff }) => {
     // Given a saved summary
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
@@ -337,7 +337,7 @@ async function submittedReviews(biff: Biff) {
 
 /** The review summary the server saved for PR 12. The browser saves the draft after a short pause. */
 async function savedSummary(biff: Biff): Promise<string> {
-  return (await biff.api.pr.reviewDraft.query({ pr })).body;
+  return (await biff.api.pr.pendingReview.query({ pr })).body;
 }
 
 /** Select the demo's added line before invoking the comment shortcut. */

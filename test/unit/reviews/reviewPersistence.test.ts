@@ -76,26 +76,26 @@ describe("reviewPersistence", () => {
     ]);
   });
 
-  test("linking retains unanchored conversations and pending draft state", async () => {
-    // Given a remote general conversation and a draft outside the anchored-thread projection
+  test("linking retains unanchored conversations and the pending review", async () => {
+    // Given a remote general conversation and a pending review summary with a publication receipt
     seedLink();
     storage.db
       .exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,discussion_kind) VALUES ('general','remote','github',0,0,'general');
       INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence) VALUES ('message','general','user','Keep this','today',0);
-      INSERT INTO review_draft_state VALUES ('remote',3,'Pending summary','shared');
-      INSERT INTO review_draft_receipts VALUES ('remote','publication','123');`);
+      INSERT INTO pending_reviews VALUES ('remote',3,'Pending summary','shared');
+      INSERT INTO pending_review_receipts VALUES ('remote','publication','123');`);
 
     // When the PR's review merges into the local review
     await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared");
 
-    // Then discussion and draft ownership survive the retired parent's deletion
+    // Then the discussion and the pending review survive the retired parent's deletion
     expect(storage.db.query("SELECT id,review_id FROM review_threads").all()).toEqual([
       { id: "general", review_id: "local" },
     ]);
-    expect(storage.db.query("SELECT * FROM review_draft_state").all()).toEqual([
+    expect(storage.db.query("SELECT * FROM pending_reviews").all()).toEqual([
       { review_id: "local", version: 3, body: "Pending summary", commit_id: "shared" },
     ]);
-    expect(storage.db.query("SELECT * FROM review_draft_receipts").all()).toEqual([
+    expect(storage.db.query("SELECT * FROM pending_review_receipts").all()).toEqual([
       { review_id: "local", kind: "publication", token: "123" },
     ]);
     expect(storage.db.query("PRAGMA foreign_key_check").all()).toEqual([]);

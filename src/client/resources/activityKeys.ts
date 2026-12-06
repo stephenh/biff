@@ -12,13 +12,13 @@ export const activityKeys = {
   load(resourceKey: string) {
     return `load:${resourceKey}`;
   },
-  /** Loading a PR's review draft, which isn't a `useResource`. */
-  reviewDraftLoad(alias: string) {
-    return `load:${alias}/review-draft`;
+  /** Loading a PR's pending review, which isn't a `useResource`. */
+  pendingReviewLoad(alias: string) {
+    return `load:${alias}/pending-review`;
   },
-  /** Saving a PR's review draft. */
-  reviewDraft(alias: string) {
-    return `review-draft:${alias}`;
+  /** Saving a PR's pending review. */
+  pendingReview(alias: string) {
+    return `pending-review:${alias}`;
   },
   /** Submitting a PR's review. */
   githubReview(alias: string) {

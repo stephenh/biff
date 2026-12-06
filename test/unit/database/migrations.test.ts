@@ -67,6 +67,7 @@ describe("migrations", () => {
       { version: 48 },
       { version: 49 },
       { version: 50 },
+      { version: 51 },
     ]);
   });
 
@@ -157,6 +158,7 @@ describe("migrations", () => {
       { version: 48 },
       { version: 49 },
       { version: 50 },
+      { version: 51 },
       { version: 999 },
     ]);
   });
@@ -746,6 +748,35 @@ describe("migrations", () => {
       };
       expect(JSON.parse(row.finished_threads)).toEqual([
         { id: "thread", resolved: false, kind: "biff" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the pending-review upgrade keeps the saved summary and receipts", () => {
+    // Given a version-50 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 51),
+      );
+      // And a saved summary with one publication receipt
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      db.exec(`INSERT INTO review_draft_state VALUES ('${"a".repeat(64)}',3,'Pending summary','head');
+        INSERT INTO review_draft_receipts VALUES ('${"a".repeat(64)}','publication','123');`);
+
+      // When the pending-review migration runs
+      migrate(db);
+
+      // Then the summary and its receipt are in the renamed tables
+      expect(db.query("SELECT version,body,commit_id FROM pending_reviews").all()).toEqual([
+        { version: 3, body: "Pending summary", commit_id: "head" },
+      ]);
+      expect(db.query("SELECT kind,token FROM pending_review_receipts").all()).toEqual([
+        { kind: "publication", token: "123" },
       ]);
     } finally {
       db.close();

@@ -4,7 +4,7 @@ import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkspaceProvid
 import { holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
-test.describe("Review drafts", () => {
+test.describe("Pending reviews", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
   test("an empty old draft follows the current PR head after reload", async ({ page, biff }) => {
@@ -197,7 +197,7 @@ test.describe("Review drafts", () => {
       .first()
       .waitFor({ state: "attached" });
 
-    // Then the persisted review draft still contains the unpublished comment
+    // Then the persisted pending review still contains the unpublished comment
     expect(await draftComments(biff)).toMatchObject([
       { path: "src/reviews.ts", line: 3, side: "RIGHT", body: "Keep this saved comment." },
     ]);
@@ -212,8 +212,10 @@ test.describe("Review drafts", () => {
     await syncInbox(biff);
     await page.goto("/pr/example/project/12");
     await composeComment(page);
-    const held = await holdRequests(page, "pr.saveReviewDraft");
-    const started = page.waitForRequest((request) => request.url().includes("pr.saveReviewDraft"));
+    const held = await holdRequests(page, "pr.savePendingReview");
+    const started = page.waitForRequest((request) =>
+      request.url().includes("pr.savePendingReview"),
+    );
 
     // When saving and navigating away before the request completes
     await page.getByLabel("Inline comment", { exact: true }).fill("A durable background comment.");
@@ -353,7 +355,7 @@ test.describe("Review drafts", () => {
   }) => {
     // Given the server holds a summary
     await createPullRequest(biff);
-    await biff.api.pr.saveReviewDraft.mutate({
+    await biff.api.pr.savePendingReview.mutate({
       pr,
       commitId: head,
       body: "The server's summary.",
@@ -449,12 +451,12 @@ async function saveLegacyDraft(page: Page, body: string): Promise<void> {
 
 /** The review comments the server saved in PR 12's draft. */
 async function draftComments(biff: Biff) {
-  return (await biff.api.pr.reviewDraft.query({ pr })).comments;
+  return (await biff.api.pr.pendingReview.query({ pr })).comments;
 }
 
 /** The review summary the server saved for PR 12. The browser saves the draft after a short pause. */
 async function savedSummary(biff: Biff): Promise<string> {
-  return (await biff.api.pr.reviewDraft.query({ pr })).body;
+  return (await biff.api.pr.pendingReview.query({ pr })).body;
 }
 
 /** Select the demo's added line before invoking the comment shortcut. */

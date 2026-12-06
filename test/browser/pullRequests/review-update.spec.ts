@@ -79,7 +79,7 @@ test.describe("Review update notice", () => {
   test("saved review comments survive the reload action", async ({ page, biff }) => {
     // Given a saved review comment
     await createPullRequest(biff);
-    await saveDraft(biff, {
+    await savePendingReview(biff, {
       body: "Saved summary",
       comments: [{ path: "file.ts", side: "RIGHT", line: 1, body: "Saved review comment" }],
     });
@@ -107,8 +107,8 @@ test.describe("Review update notice", () => {
     // Given a PR the reader opened just before a push arrived
     await createPullRequest(biff);
     await openBehind(page, biff, () => push(biff));
-    // And a review draft save held in flight
-    const held = await holdRequests(page, "pr.saveReviewDraft");
+    // And a pending review save held in flight
+    const held = await holdRequests(page, "pr.savePendingReview");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
@@ -132,8 +132,8 @@ test.describe("Review update notice", () => {
     // Given a PR the reader opened just before a push arrived
     await createPullRequest(biff);
     await openBehind(page, biff, () => push(biff));
-    // And a held review draft save
-    const held = await holdRequests(page, "pr.saveReviewDraft");
+    // And a held pending review save
+    const held = await holdRequests(page, "pr.savePendingReview");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
@@ -151,7 +151,7 @@ test.describe("Review update notice", () => {
     // Given a PR the reader opened just before a push arrived
     await createPullRequest(biff);
     await openBehind(page, biff, () => push(biff));
-    // And a line comment that has not been admitted to the saved review draft
+    // And a line comment that has not been admitted to the saved pending review
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("c");
     await page
@@ -191,7 +191,7 @@ test.describe("Review update notice", () => {
     await createPullRequest(biff);
     await openBehind(page, biff, () => push(biff));
     // And a server that rejects draft saves
-    await failRequests(page, "pr.saveReviewDraft", "Draft save unavailable");
+    await failRequests(page, "pr.savePendingReview", "Draft save unavailable");
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // When a draft save fails
@@ -262,8 +262,8 @@ async function push(biff: Biff): Promise<void> {
   });
 }
 
-/** Save the reader's review draft at the PR's current head. */
-async function saveDraft(
+/** Save the reader's pending review at the PR's current head. */
+async function savePendingReview(
   biff: Biff,
   draft: {
     body: string;
@@ -271,7 +271,7 @@ async function saveDraft(
   },
 ): Promise<void> {
   const github = await biff.fakes.pullRequests.read.query({ alias: "example/repo/1" });
-  await biff.api.pr.saveReviewDraft.mutate({
+  await biff.api.pr.savePendingReview.mutate({
     pr,
     commitId: github.activity.head,
     baseCommitId: github.base,
@@ -298,10 +298,12 @@ async function saveDraft(
  */
 async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>): Promise<void> {
   const before = await biff.fakes.pullRequests.read.query({ alias: "example/repo/1" });
-  const held = await holdRequests(page, "pr.reviewDraft");
+  const held = await holdRequests(page, "pr.pendingReview");
   // The page shows the comparison from its `pr.openDiff` answer, then reads the draft.
   const loaded = page.waitForResponse((response) => procedureOf(response.url()) === "pr.openDiff");
-  const drafted = page.waitForRequest((request) => procedureOf(request.url()) === "pr.reviewDraft");
+  const drafted = page.waitForRequest(
+    (request) => procedureOf(request.url()) === "pr.pendingReview",
+  );
   const seen = page.waitForResponse((response) => procedureOf(response.url()) === "review.seeHunk");
   await page.goto("/pr/example/repo/1");
   await Promise.all([loaded, drafted]);
@@ -309,7 +311,7 @@ async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>
   // The server's own draft read syncs thread attachments to GitHub's current comparison.
   await expect
     .poll(async () => {
-      const draft = await biff.api.pr.reviewDraft.query({ pr });
+      const draft = await biff.api.pr.pendingReview.query({ pr });
       return draft.currentHead !== before.activity.head || draft.currentBase !== before.base;
     })
     .toBe(true);

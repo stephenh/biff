@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { PullRequest, PullRequestStatus, ReviewSubmission } from "../../shared/types";
-import type { ReviewDraft, ReviewDraftState } from "../discussions/reviewDraft";
+import type { PendingReview, PendingReviewState } from "../discussions/pendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
@@ -17,16 +17,16 @@ export function PullRequestOverview(props: {
   pr: PullRequestRef;
   pullRequest: PullRequest;
   status?: PullRequestStatus;
-  draftState: ReviewDraftState;
+  pendingReview: PendingReviewState;
   /** Acknowledge new changes in Biff only; whoever owns `status` hides the pill immediately. */
   onMarkReviewed(head: string): void;
   onClose(): void;
   onSubmitted?(): void;
   onReanchor?(id: string): void;
 }) {
-  const draft = props.draftState.draft;
-  const setDraft = props.draftState.setDraft;
-  const locked = props.draftState.publishing;
+  const content = props.pendingReview.content;
+  const setContent = props.pendingReview.setContent;
+  const locked = props.pendingReview.publishing;
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const submitting = useRef(false);
@@ -40,10 +40,10 @@ export function PullRequestOverview(props: {
     starting ||
     locked ||
     writes.some((entry) => entry.activityKey === submissionKey && entry.status === "saving");
-  const stale = !props.draftState.loaded;
-  const included = draft.comments.filter((comment) => !comment.needsReanchoring);
+  const stale = !props.pendingReview.loaded;
+  const included = content.comments.filter((comment) => !comment.needsReanchoring);
 
-  /** Each review action submits the same draft with its explicit GitHub outcome. */
+  /** Each review action submits the same pending review with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
     if (submitting.current) return;
     submitting.current = true;
@@ -51,7 +51,7 @@ export function PullRequestOverview(props: {
     setError("");
     try {
       const sent = structuredClone({
-        ...draft,
+        ...content,
         commitId: props.pullRequest.head.sha,
         baseCommitId: props.pullRequest.base.sha,
         comments: included,
@@ -64,15 +64,15 @@ export function PullRequestOverview(props: {
         activityKey: submissionKey,
         label: `Submit review ${props.pullRequest.number}`,
         send: () =>
-          props.draftState.publish(async () => {
-            await props.draftState.flush();
+          props.pendingReview.publish(async () => {
+            await props.pendingReview.flush();
             await trpc.pr.submitReview.mutate({
               pr: props.pr,
               ...sent,
               event,
               submissionId: submission.id,
             });
-            props.draftState.acknowledge(sent);
+            props.pendingReview.acknowledge(sent);
             try {
               if (localStorage.getItem(submission.key) === submission.id)
                 localStorage.removeItem(submission.key);
@@ -93,11 +93,11 @@ export function PullRequestOverview(props: {
   }
 
   useActivity({
-    activityKey: activityKeys.reviewDraftLoad(alias),
-    label: "Load review draft",
-    loading: !props.draftState.loaded,
-    error: props.draftState.storageError,
-    retry: () => void props.draftState.retryLoad(),
+    activityKey: activityKeys.pendingReviewLoad(alias),
+    label: "Load pending review",
+    loading: !props.pendingReview.loaded,
+    error: props.pendingReview.storageError,
+    retry: () => void props.pendingReview.retryLoad(),
   });
   const startKey = useActivity({
     label: `Submit review #${props.pullRequest.number}`,
@@ -110,9 +110,9 @@ export function PullRequestOverview(props: {
     <OverviewDialog
       title={props.pullRequest.title}
       activityKeys={[
-        activityKeys.reviewDraftLoad(alias),
+        activityKeys.pendingReviewLoad(alias),
         startKey,
-        props.draftState.activityKey,
+        props.pendingReview.activityKey,
         submissionKey,
         activityKeys.newChanges(),
         activityKeys.mentions(alias),
@@ -128,7 +128,7 @@ export function PullRequestOverview(props: {
       <Markdown className="pr-description" body={props.pullRequest.body || "No description."} />
       <section className="review-compose">
         <h3>Your review</h3>
-        {draft.comments.some((comment) => comment.needsReanchoring) && (
+        {content.comments.some((comment) => comment.needsReanchoring) && (
           <p className="error">
             Some comment locations no longer match the current diff. Their text is saved; choose a
             new line to include them in this review. They remain unsent until you do.
@@ -139,12 +139,12 @@ export function PullRequestOverview(props: {
           <MentionTextarea
             pr={props.pr}
             label="Review summary"
-            value={draft.body}
+            value={content.body}
             disabled={locked}
-            onValueChange={(body) => setDraft((current) => ({ ...current, body }))}
+            onValueChange={(body) => setContent((current) => ({ ...current, body }))}
           />
         </label>
-        {draft.comments.map((entry, index) => (
+        {content.comments.map((entry, index) => (
           <div className="draft-comment" key={index}>
             <div className="card-actions">
               <span>
@@ -159,7 +159,7 @@ export function PullRequestOverview(props: {
               <button
                 disabled={locked}
                 onClick={() =>
-                  setDraft((current) => ({
+                  setContent((current) => ({
                     ...current,
                     comments: current.comments.filter((_, item) => item !== index),
                   }))
@@ -174,7 +174,7 @@ export function PullRequestOverview(props: {
               value={entry.body}
               disabled={locked}
               onValueChange={(body) =>
-                setDraft((current) => ({
+                setContent((current) => ({
                   ...current,
                   comments: current.comments.map((item, itemIndex) =>
                     itemIndex === index ? { ...item, body } : item,
@@ -192,7 +192,7 @@ export function PullRequestOverview(props: {
           )}
           <div className="review-submit-actions" role="group" aria-label="Submit review">
             <button
-              disabled={busy || stale || (!draft.body.trim() && !included.length)}
+              disabled={busy || stale || (!content.body.trim() && !included.length)}
               onClick={() => void submitReview("COMMENT")}
             >
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -202,7 +202,7 @@ export function PullRequestOverview(props: {
             </button>
             <button
               className="review-approve"
-              disabled={busy || stale || included.length !== draft.comments.length}
+              disabled={busy || stale || included.length !== content.comments.length}
               onClick={() => void submitReview("APPROVE")}
             >
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -212,7 +212,7 @@ export function PullRequestOverview(props: {
             </button>
             <button
               className="review-request-changes"
-              disabled={busy || stale || (!draft.body.trim() && !included.length)}
+              disabled={busy || stale || (!content.body.trim() && !included.length)}
               onClick={() => void submitReview("REQUEST_CHANGES")}
             >
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -246,15 +246,15 @@ export function PullRequestOverview(props: {
 async function submissionId(
   alias: string,
   event: ReviewSubmission["event"],
-  draft: ReviewDraft,
+  content: PendingReview,
 ): Promise<{ id: string; key: string }> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(
       JSON.stringify([
         event,
-        draft.body,
-        draft.comments.map((comment) => [comment.id, comment.body]),
+        content.body,
+        content.comments.map((comment) => [comment.id, comment.body]),
       ]),
     ),
   );

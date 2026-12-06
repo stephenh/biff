@@ -84,7 +84,7 @@ export class AgentSessions {
   /**
    * The session with its review's current threads, or the threads it finished with.
    *
-   * Agents receive Biff threads only, not review drafts or imported GitHub threads.
+   * Agents receive Biff threads only, not pending reviews or imported GitHub threads.
    */
   async get(id: string): Promise<AgentSession> {
     const row = this.row(id);

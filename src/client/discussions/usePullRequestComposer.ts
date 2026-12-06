@@ -6,7 +6,7 @@ import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { LocalDiscussion } from "./LocalDiscussion";
-import type { ReviewDraftState } from "./reviewDraft";
+import type { PendingReviewState } from "./pendingReview";
 import type { useConversation } from "./useConversation";
 import { trpc } from "../resources/trpc";
 
@@ -30,7 +30,7 @@ interface CommentSubmission {
 export function usePullRequestComposer(options: {
   pr: PullRequestRef;
   pullRequest: PullRequest;
-  draftState: ReviewDraftState;
+  pendingReview: PendingReviewState;
   conversation: ReturnType<typeof useConversation>;
   threads: LineThread[];
   local: LocalDiscussion;
@@ -40,7 +40,7 @@ export function usePullRequestComposer(options: {
   onReviewCommentSaved(): void;
 }) {
   const pr = options.pr;
-  const draftState = options.draftState;
+  const pendingReview = options.pendingReview;
   const alias = reviewAlias(pr);
   const head = options.pullRequest.head.sha;
   const base = options.pullRequest.base.sha;
@@ -49,7 +49,7 @@ export function usePullRequestComposer(options: {
   const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
   const [saving, setSaving] = useState(false);
   const submissions = useRef(new Map<string, CommentSubmission>());
-  const stale = draftState.draft.commitId !== head;
+  const stale = pendingReview.content.commitId !== head;
   const unsent = Object.values(bodies).some((entry) => entry.body.trim());
   const thread = options.threads.find((entry) => entry.id === active?.threadId);
   const bodyKey = active
@@ -61,7 +61,7 @@ export function usePullRequestComposer(options: {
   /** Open a line's composer; at the new line of a re-anchored review comment, start from its text. */
   function open(selection: CommentSelection) {
     if (reanchorId && !selection.threadId) {
-      const comment = draftState.draft.comments.find((entry) => entry.id === reanchorId);
+      const comment = pendingReview.content.comments.find((entry) => entry.id === reanchorId);
       if (comment)
         setBodies((current) => ({
           ...current,
@@ -78,14 +78,14 @@ export function usePullRequestComposer(options: {
     setBodies((current) => ({ ...current, [bodyKey]: { body: value } }));
   }
 
-  /** A review comment remains private in the shared browser draft until submission. */
+  /** A review comment stays private in the pending review until submission. */
   function saveReviewComment() {
     if (!active || stale || !body.trim()) return;
     const existing = reanchorId
-      ? draftState.draft.comments.find((entry) => entry.id === reanchorId)
+      ? pendingReview.content.comments.find((entry) => entry.id === reanchorId)
       : thread?.draftIndex === undefined
         ? undefined
-        : draftState.draft.comments[thread.draftIndex];
+        : pendingReview.content.comments[thread.draftIndex];
     const comment = {
       ...existing,
       ...active.line,
@@ -95,7 +95,7 @@ export function usePullRequestComposer(options: {
       needsReanchoring: false,
       ...(reanchorId ? { reanchor: true, anchor: undefined } : {}),
     };
-    draftState.setDraft((current) => ({
+    pendingReview.setContent((current) => ({
       ...current,
       comments: existing
         ? current.comments.map((entry) => (entry.id === existing.id ? comment : entry))
@@ -109,9 +109,9 @@ export function usePullRequestComposer(options: {
   /** Remove only this saved draft; publication and other staged comments are unchanged. */
   function deleteReviewComment() {
     if (thread?.draftIndex === undefined) return;
-    const comment = draftState.draft.comments[thread.draftIndex];
+    const comment = pendingReview.content.comments[thread.draftIndex];
     if (!comment?.id) return;
-    draftState.setDraft((current) => ({
+    pendingReview.setContent((current) => ({
       ...current,
       comments: current.comments.filter((entry) => entry.id !== comment.id),
     }));
@@ -122,7 +122,7 @@ export function usePullRequestComposer(options: {
   /**
    * Publish the comment, keeping the composer open with its text until GitHub accepts it.
    *
-   * The comment also joins the review draft first, so closing the tab cannot lose it. Identity
+   * The comment also joins the pending review first, so closing the tab cannot lose it. Identity
    * checks keep a finished submission from clearing text typed for it meanwhile.
    */
   function saveComment() {
@@ -132,7 +132,9 @@ export function usePullRequestComposer(options: {
     const text = body;
     const line = { ...active.line };
     const savedComment =
-      thread?.draftIndex === undefined ? undefined : draftState.draft.comments[thread.draftIndex];
+      thread?.draftIndex === undefined
+        ? undefined
+        : pendingReview.content.comments[thread.draftIndex];
     const requestId = submissionFor(key, entry, text);
     const reviewComment = {
       ...savedComment,
@@ -142,7 +144,7 @@ export function usePullRequestComposer(options: {
       commitId: head,
       baseCommitId: base,
     };
-    draftState.setDraft((current) => ({
+    pendingReview.setContent((current) => ({
       ...current,
       comments: current.comments.some((entry) => entry.id === reviewComment.id)
         ? current.comments.map((entry) => (entry.id === reviewComment.id ? reviewComment : entry))
@@ -156,7 +158,7 @@ export function usePullRequestComposer(options: {
       send: async () => {
         setSaving(true);
         try {
-          await draftState.flush();
+          await pendingReview.flush();
           const result = await trpc.pr.postInlineComment.mutate({
             pr,
             commitId: head,
@@ -164,7 +166,7 @@ export function usePullRequestComposer(options: {
             submissionId: requestId,
           });
           options.conversation.addComment("inline", result);
-          draftState.acknowledge({ body: "", comments: [reviewComment] });
+          pendingReview.acknowledge({ body: "", comments: [reviewComment] });
           setBodies((current) => {
             if (current[key] !== entry) return current;
             const next = { ...current };
@@ -200,7 +202,7 @@ export function usePullRequestComposer(options: {
     return submission.id;
   }
 
-  /** Remove saved text so reopening a review draft reads its latest saved body. */
+  /** Remove saved text so reopening a pending review reads its latest saved body. */
   function clearComposer() {
     setBodies((current) => {
       const next = { ...current };

@@ -189,7 +189,8 @@ export interface DraftComment extends ReviewLine {
   needsReanchoring?: boolean;
   reanchor?: boolean;
 }
-export interface ReviewDraft {
+/** The reader's unsent GitHub review on a PR: its summary and line comments, saved in Biff until submitted. */
+export interface PendingReview {
   commitId: string;
   body: string;
   comments: DraftComment[];

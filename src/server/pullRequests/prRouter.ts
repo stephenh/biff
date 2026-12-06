@@ -14,7 +14,7 @@ import { recordPullRequest } from "../reviews/reviews";
 import type { Services } from "../daemon/services";
 import { readSinceReview } from "../progress/sinceReview";
 import { prCommentRouter } from "../discussions/prCommentRouter";
-import { prDraftRouter } from "../discussions/prDraftRouter";
+import { pendingReviewRouter } from "../discussions/pendingReviewRouter";
 import { prFileRouter } from "./prFileRouter";
 import { procedure, router } from "../trpc/init";
 import { findAliasReviewId, PullRequestRef } from "../trpc/refs";
@@ -42,7 +42,7 @@ const CachedPullRequestRead = type({ pr: PullRequestRef, "refresh?": "boolean" }
 /** Procedures scoped to one GitHub PR. */
 export const prRouter = router({
   ...prCommentRouter,
-  ...prDraftRouter,
+  ...pendingReviewRouter,
   ...prFileRouter,
 
   /**

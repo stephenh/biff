@@ -162,7 +162,7 @@ export const prCommentRouter = {
         : undefined;
       if (!receipt && comment.id) {
         // Admission is independent of GitHub publication, including callers without a prior draft save.
-        await services.threadSync.saveDraft(repo, number, submission, true);
+        await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");
         comment = (await services.threadSync.submission(repo, number, submission, current))[0];
         head = current.pr.head.sha;

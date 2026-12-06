@@ -23,7 +23,7 @@ interface Props {
   stale: boolean;
   /** The caller is publishing this composer's comment; the reader may still close it. */
   saving?: boolean;
-  /** The review draft is publishing, so nothing may be added to or removed from it. */
+  /** The pending review is publishing, so nothing may be added to or removed from it. */
   locked?: boolean;
   onBodyChange(body: string): void;
   onClose(): void;
@@ -51,14 +51,14 @@ export function CommentOverlay(props: Props) {
   const [busy, setBusy] = useState(false);
   const published = props.thread && props.thread.draftIndex === undefined;
   const kind = props.thread?.kind;
-  // The dialog's header shows Activity for the review draft, the composer, and mention suggestions.
+  // The dialog's header shows Activity for the pending review, the composer, and mention suggestions.
   // A published thread adds marking its messages read and editing them. A review summary can't be
   // edited, and only an inline thread has a Follow up button.
   const overlayActivityKeys = [
-    activityKeys.reviewDraftLoad(alias),
+    activityKeys.pendingReviewLoad(alias),
     localCommentKey,
     activityKeys.githubComments(alias),
-    activityKeys.reviewDraft(alias),
+    activityKeys.pendingReview(alias),
     activityKeys.mentions(alias),
     ...(published
       ? [
@@ -185,8 +185,8 @@ export function CommentOverlay(props: Props) {
         )}
         {props.stale && !published && (
           <p className="error" role="alert">
-            This review draft belongs to an older PR head. Start a fresh draft in PR overview before
-            saving a review comment.
+            This pending review belongs to an older PR head. Start a fresh pending review in PR
+            overview before saving a review comment.
           </p>
         )}
         <label className="comment-composer">

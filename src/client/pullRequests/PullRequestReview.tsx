@@ -11,7 +11,7 @@ import { Viewer } from "../viewer/Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
 import { GitHubCommentThread } from "../discussions/GitHubCommentThread";
-import { useReviewDraft } from "../discussions/reviewDraft";
+import { usePendingReview } from "../discussions/pendingReview";
 import { CommentOverlay } from "../discussions/CommentOverlay";
 import type { CommentSelection, LineThread } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workspaces/LocalReviewOptions";
@@ -192,7 +192,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
 }
 
 /**
- * Share discussion and review drafts between the diff, overlay, and summary panel.
+ * Share the discussion and the pending review between the diff, overlay, and summary panel.
  *
  * Keep PR-level thread coordinates out of single-commit views, where line numbers
  * can describe a different version of the file.
@@ -210,13 +210,13 @@ function PullRequestContent(props: {
 }) {
   const alias = reviewAlias(props.pr);
   const pullRequest = props.review.pr;
-  const draftState = useReviewDraft(props.pr, pullRequest.head.sha, pullRequest.base.sha);
+  const pendingReview = usePendingReview(props.pr, pullRequest.head.sha, pullRequest.base.sha);
   useActivity({
-    activityKey: activityKeys.reviewDraftLoad(alias),
-    label: "Load review draft",
-    loading: !draftState.loaded,
-    error: draftState.storageError,
-    retry: () => void draftState.retryLoad(),
+    activityKey: activityKeys.pendingReviewLoad(alias),
+    label: "Load pending review",
+    loading: !pendingReview.loaded,
+    error: pendingReview.storageError,
+    retry: () => void pendingReview.retryLoad(),
   });
   const conversation = useConversation(props.pr);
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
@@ -227,13 +227,15 @@ function PullRequestContent(props: {
     props.pr,
     pullRequest,
     conversation,
-    draftState.draft.comments,
+    pendingReview.content.comments,
   );
   const threads = pullRequestThreads.threads;
   const discussionThreads = pullRequestThreads.discussionThreads;
   const comparisonChanged = Boolean(
-    (draftState.draft.currentHead && draftState.draft.currentHead !== pullRequest.head.sha) ||
-    (draftState.draft.currentBase && draftState.draft.currentBase !== pullRequest.base.sha),
+    (pendingReview.content.currentHead &&
+      pendingReview.content.currentHead !== pullRequest.head.sha) ||
+    (pendingReview.content.currentBase &&
+      pendingReview.content.currentBase !== pullRequest.base.sha),
   );
   const loadDiffFiles: FileDiffContentsLoader = loadContents;
   const symbolSource = {
@@ -252,7 +254,7 @@ function PullRequestContent(props: {
   const composer = usePullRequestComposer({
     pr: props.pr,
     pullRequest,
-    draftState,
+    pendingReview,
     conversation,
     threads: discussionThreads,
     local,
@@ -378,7 +380,7 @@ function PullRequestContent(props: {
         onBodyChange={composer.setBody}
         stale={composer.stale}
         saving={composer.saving}
-        locked={draftState.publishing}
+        locked={pendingReview.publishing}
         onClose={() => setActive(undefined)}
         onSaveComment={composer.saveComment}
         onSaveReviewComment={composer.saveReviewComment}
@@ -418,7 +420,7 @@ function PullRequestContent(props: {
             comparisonBase={pullRequest.base.sha}
             reviewStateReady={
               !props.review.reconciliation ||
-              (Boolean(conversation.data) && local.ready && draftState.loaded)
+              (Boolean(conversation.data) && local.ready && pendingReview.loaded)
             }
             progressHead={pullRequest.head.sha}
             patch={props.review.patch}
@@ -466,7 +468,7 @@ function PullRequestContent(props: {
           status={props.status}
           onClose={props.onClosePanel}
           onMarkReviewed={props.onMarkReviewed}
-          draftState={draftState}
+          pendingReview={pendingReview}
           onSubmitted={() => {
             conversation.refresh();
             props.onReviewSubmitted();
@@ -480,7 +482,7 @@ function PullRequestContent(props: {
           pullRequest={pullRequest}
           conversation={conversation}
           local={local}
-          drafts={draftState.draft.comments}
+          drafts={pendingReview.content.comments}
           onOpenDraft={(selection) => {
             setActive({ ...selection, embedded: false });
             props.onClosePanel();
