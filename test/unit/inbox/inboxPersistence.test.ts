@@ -5,7 +5,7 @@ import { Inbox } from "../../../src/server/inbox/inbox";
 import { updateStatus, storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { reviewChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/reviewChanges";
 import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
-import { FakeInboxSource, idleThreadSync } from "../../fakes/FakeInboxSource";
+import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 
 describe("inboxPersistence", () => {
   let directory: string;
@@ -24,7 +24,7 @@ describe("inboxPersistence", () => {
   };
   const activity = { head: "abc", reviewDecision: "", checks: "Passing", events: [] };
   // GitHub still has the PR, but its queue searches no longer find it.
-  const source = new FakeInboxSource();
+  const source = new FakeGitHub();
   source.add(summary, activity, { discoverable: false });
 
   beforeEach(async () => {

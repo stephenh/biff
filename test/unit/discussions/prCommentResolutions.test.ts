@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
@@ -38,7 +38,7 @@ describe("prCommentResolutions", () => {
       { comments, inline: [], reviews: [] },
       Date.now(),
     );
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "graphql")
         return JSON.stringify([

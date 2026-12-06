@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { createApi } from "../../../src/server/daemon/api";
 import { Storage } from "../../../src/server/database/storage";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
@@ -19,8 +19,8 @@ const head = "a".repeat(40);
 const base = "b".repeat(40);
 const commit = "c".repeat(40);
 
-describe("github", () => {
-  let github: GitHub;
+describe("githubClient", () => {
+  let github: GhClient;
   let services: Services;
   let written: unknown[];
   let resolved: boolean;
@@ -28,7 +28,7 @@ describe("github", () => {
   beforeEach(() => {
     written = [];
     resolved = false;
-    github = new GitHub(runFixture);
+    github = new GhClient(runFixture);
     services = testServices(new Storage(":memory:"), github);
     // Record read-retry delays instead of waiting seconds for them.
     retryDelays = [];
@@ -140,7 +140,7 @@ describe("github", () => {
   test("full PR diffs use pinned base and head SHAs", async () => {
     // Given a PR whose head could change after metadata is fetched
     // When its full diff is loaded
-    const review = await github.review("example/project", "12", "all");
+    const review = await github.pullRequestDiff("example/project", "12", "all");
 
     // Then it uses the diff for the exact metadata SHAs
     expect(review.patch).toBe("full PR diff");
@@ -149,7 +149,7 @@ describe("github", () => {
   test("individual commits can be selected from paginated PR commits", async () => {
     // Given a PR with more than one page of commits
     // When one commit is selected
-    const review = await github.review("example/project", "12", commit);
+    const review = await github.pullRequestDiff("example/project", "12", commit);
 
     // Then the single-commit diff is returned with the complete commit list
     expect(review.patch).toBe("single commit diff");
@@ -204,7 +204,7 @@ describe("github", () => {
 
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a request from an unrelated website
-    const api = createApi(testServices(new Storage(":memory:"), runFixture));
+    const api = createApi(testServices(new Storage(":memory:"), new GhClient(runFixture)));
     const request = new Request("http://127.0.0.1:4567/api/trpc/pr.postComment", {
       method: "POST",
       headers: { Origin: "https://example.com", "Content-Type": "application/json" },
@@ -249,7 +249,7 @@ describe("github", () => {
       side: "LEFT" as const,
       body: "Keep this line.\n日本語",
     };
-    const api = createApi(testServices(new Storage(":memory:"), runFixture));
+    const api = createApi(testServices(new Storage(":memory:"), new GhClient(runFixture)));
 
     // When the inline-comment procedure receives it
     await apiClient(api).pr.postInlineComment.mutate({
@@ -280,7 +280,7 @@ describe("github", () => {
 
   test("the mentions endpoint searches users within the PR repository", async () => {
     // Given a PR with repository-specific mentionable users
-    const caller = createCaller(testServices(new Storage(":memory:"), runFixture));
+    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(runFixture)));
 
     // When a username prefix is searched through the local API
     const users = await caller.pr.mentions({
@@ -305,7 +305,7 @@ describe("github", () => {
 
   test("full PR context uses the merge base and both renamed paths", async () => {
     // Given a PR whose target branch has advanced beyond its merge base
-    const service = new GitHub(contextFixture);
+    const service = new GhClient(contextFixture);
 
     // When a renamed file's omitted context is requested
     const result = await service.contents(
@@ -385,7 +385,7 @@ describe("github", () => {
 
   test("full source for an added file has an empty old side", async () => {
     // Given a file that exists only at the PR head
-    const service = new GitHub(
+    const service = new GhClient(
       fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), "export const added = true;\n"),
     );
 
@@ -408,7 +408,7 @@ describe("github", () => {
 
   test("full source for a deleted file has an empty new side", async () => {
     // Given a file that exists only at the merge base
-    const service = new GitHub(
+    const service = new GhClient(
       fileSourceFixture("export const removed = true;\n", new Error("gh: Not Found (HTTP 404)")),
     );
 
@@ -431,7 +431,7 @@ describe("github", () => {
 
   test("source loading preserves GitHub errors other than missing paths", async () => {
     // Given a successful old-file read and a rate-limited new-file request
-    const service = new GitHub(
+    const service = new GhClient(
       fileSourceFixture("before\n", new Error("gh: API rate limit exceeded (HTTP 403)")),
     );
 
@@ -444,7 +444,7 @@ describe("github", () => {
 
   test("missing source on both sides remains a failure", async () => {
     // Given a missing path or repository access denied with GitHub's 404 response
-    const service = new GitHub(
+    const service = new GhClient(
       fileSourceFixture(
         new Error("gh: Not Found (HTTP 404)"),
         new Error("gh: Not Found (HTTP 404)"),
@@ -460,7 +460,7 @@ describe("github", () => {
 
   test("single-commit source supports an added empty file", async () => {
     // Given a valid empty file added by the selected commit
-    const service = new GitHub(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""));
+    const service = new GhClient(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""));
 
     // When source is loaded against that commit's parent
     const contents = await service.contents(
@@ -480,10 +480,10 @@ describe("github", () => {
   });
   test("the inbox's conversation combines paginated replies with published reviews", async () => {
     // Given paginated discussion and a pending draft review
-    const service = new GitHub(dashboardFixture);
+    const service = new GhClient(dashboardFixture);
 
     // When the inbox fetches the conversation
-    const conversation = await service.fetchConversation("example/project", "12");
+    const conversation = await service.conversation("example/project", "12");
 
     // Then distinct comment types retain their identities and draft reviews stay private
     expect(conversationActivity(conversation).map((event) => event.key)).toEqual([
@@ -496,37 +496,24 @@ describe("github", () => {
 
   test("dashboard check failures use GitHub's combined check status", async () => {
     // Given GitHub reports a failed check rollup
-    const service = new GitHub(dashboardFixture);
+    const service = new GhClient(dashboardFixture);
 
     // When the dashboard loads status
-    const [read] = await service.dashboard("authored");
+    const [read] = await service.searchPullRequests("authored");
 
     // Then the PR is shown as failing
     expect(read.status.checks).toEqual("Failing");
   });
 
-  test("legacy Dependabot discovery links search the unified review queue", async () => {
-    // Given the GitHub command boundary
-    const searches: string[] = [];
-    const service = new GitHub(async (args) => {
-      searches.push(...args.filter((arg) => arg.startsWith("search=")));
-      return dashboardFixture(args);
-    });
-    // When an old dependency queue link loads
-    await service.dashboard("dependabot");
-    // Then discovery includes all review requests
-    expect(searches).toEqual(["search=is:pr is:open review-requested:me sort:updated-desc"]);
-  });
-
   test("review requests include Dependabot at the search boundary", async () => {
     // Given the GitHub command boundary
     const searches: string[] = [];
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       searches.push(...args.filter((arg) => arg.startsWith("search=")));
       return dashboardFixture(args);
     });
     // When the review queue loads
-    await service.dashboard("requested");
+    await service.searchPullRequests("requested");
     // Then discovery does not exclude dependency updates
     expect(searches).toEqual(["search=is:pr is:open review-requested:me sort:updated-desc"]);
   });
@@ -534,7 +521,7 @@ describe("github", () => {
   test("tracked reviews are fetched in batches of at most 25", async () => {
     // Given 51 known PRs whose requests have disappeared
     const batches: number[] = [];
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       const query = args.find((arg) => arg.startsWith("query="));
       if (query) batches.push([...query.matchAll(/p\d+: repository/g)].length);
       return trackedFixture(args);
@@ -551,7 +538,7 @@ describe("github", () => {
 
   test("missing tracked PR responses are not interpreted as closed", async () => {
     // Given an inaccessible repository in an otherwise successful GitHub response
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       return args[2] === "graphql"
         ? JSON.stringify({ data: { p0: null } })
         : dashboardFixture(args);
@@ -566,7 +553,7 @@ describe("github", () => {
 
   test("tracked PRs supply the same status as discovery", async () => {
     // Given a known PR loaded without a discovery search
-    const service = new GitHub(trackedFixture);
+    const service = new GhClient(trackedFixture);
 
     // When the inbox refreshes the PR by its identity
     const [tracked] = await service.trackedPullRequests(["example/project/12"]);
@@ -577,7 +564,7 @@ describe("github", () => {
 
   test("manual recovery routes GraphQL's Dependabot author to review requests", async () => {
     // Given GitHub's GraphQL bot login without REST's [bot] suffix
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       const response = await trackedFixture(args);
       if (args[2] !== "graphql") return response;
       const result = JSON.parse(response) as {
@@ -596,7 +583,7 @@ describe("github", () => {
 
   test("tracked merged PRs report their GitHub merge time for retention", async () => {
     // Given a PR merged before its most recent comment update
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       const response = await trackedFixture(args);
       if (args[2] !== "graphql") return response;
       const result = JSON.parse(response) as {
@@ -621,7 +608,7 @@ describe("github", () => {
   test("the inline API forwards a stable submission receipt to GitHub", async () => {
     // Given a comment submitted with an idempotency key
     const fixture = publicationFixture();
-    const services = testServices(new Storage(":memory:"), fixture.run);
+    const services = testServices(new Storage(":memory:"), new GhClient(fixture.run));
     const api = createApi(services);
     const id = "10000000-0000-4000-8000-000000000001";
     const body = {
@@ -652,7 +639,7 @@ describe("github", () => {
     // Given GitHub accepted the reply but its command response was lost
     const fixture = publicationFixture();
     fixture.state.loseResponse = true;
-    const publication = publicationFor(new GitHub(fixture.run));
+    const publication = publicationFor(new GhClient(fixture.run));
     const id = "10000000-0000-4000-8000-000000000002";
     await publication.comment("example/project", "12", "Keep this reply", 42, id).catch(() => {});
 
@@ -673,7 +660,7 @@ describe("github", () => {
       side: "RIGHT" as const,
       body: "Already published",
     };
-    await publicationFor(new GitHub(fixture.run)).inlineComment(
+    await publicationFor(new GhClient(fixture.run)).inlineComment(
       "example/project",
       "12",
       head,
@@ -684,7 +671,7 @@ describe("github", () => {
     fixture.state.head = base;
 
     // When a fresh service receives a retry of the old submission
-    const recovered = await publicationFor(new GitHub(fixture.run)).inlineComment(
+    const recovered = await publicationFor(new GhClient(fixture.run)).inlineComment(
       "example/project",
       "12",
       head,
@@ -699,7 +686,7 @@ describe("github", () => {
   test("concurrent retries publish a submission only once", async () => {
     // Given two simultaneous requests with the same receipt
     const fixture = publicationFixture();
-    const publication = publicationFor(new GitHub(fixture.run));
+    const publication = publicationFor(new GhClient(fixture.run));
     const id = "10000000-0000-4000-8000-000000000004";
 
     // When both requests reach the service
@@ -715,7 +702,7 @@ describe("github", () => {
   test("invalid submission IDs are rejected before publication", async () => {
     // Given an invalid receipt supplied by a client
     const fixture = publicationFixture();
-    const caller = createCaller(testServices(new Storage(":memory:"), fixture.run));
+    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(fixture.run)));
 
     // When it is used to publish a reply
     const result = caller.pr.postComment({
@@ -740,7 +727,7 @@ describe("github", () => {
 
   test("a tracked PR whose request moved to someone else is not requested of me", async () => {
     // Given a retained PR whose review request has been cleared on GitHub
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
       const response = JSON.parse(await trackedFixture(args)) as {
         data: {
@@ -764,7 +751,7 @@ describe("github", () => {
 
   test("a requested review is recognized independently of existing approval", async () => {
     // Given an approved PR requesting another review from me
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
       const response = JSON.parse(await trackedFixture(args)) as {
         data: {
@@ -787,7 +774,7 @@ describe("github", () => {
   });
   test("editing another author's comment is rejected before GitHub mutation", async () => {
     // Given another author's comment in this PR
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2].endsWith("/comments?per_page=100"))
         return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
@@ -809,7 +796,7 @@ describe("github", () => {
 
   test("deleting another author's general comment is rejected", async () => {
     // Given another author's PR discussion message
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2].endsWith("/comments?per_page=100"))
         return JSON.stringify([[{ id: 1, body: "Original", user: { login: "alice" } }]]);
@@ -830,7 +817,7 @@ describe("github", () => {
 
   test("a cancelled HTTP2 read recovers through a read-only HTTP1 retry", async () => {
     // Given a GitHub connection which cancels HTTP2 streams
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (args[2] !== "repos/example/project/pulls/12") throw new Error("Unexpected endpoint");
       if (!options?.env?.GODEBUG.split(",").includes("http2client=0"))
         throw new Error("stream error: stream ID 1; CANCEL; received from peer");
@@ -849,7 +836,7 @@ describe("github", () => {
     const reviews: DiscussionComment[] = [];
     let writes = 0;
     const requestId = "11111111-1111-4111-8111-111111111111";
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) {
         writes++;
         reviews.push({
@@ -881,7 +868,7 @@ describe("github", () => {
 
   test("persistent stream cancellation reports unconfirmed publication rather than raw transport output", async () => {
     // Given an unavailable GitHub connection
-    const service = new GitHub(async () => {
+    const service = new GhClient(async () => {
       throw new Error("stream error: stream ID 1; CANCEL; received from peer");
     });
 
@@ -909,7 +896,7 @@ describe("github", () => {
       user: { login: "me" },
       html_url: "https://github.com/review/42",
     };
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) throw new Error("An acknowledged comment must not be published again");
       if (args[2].endsWith("/reviews?per_page=100")) return JSON.stringify([[published]]);
       if (args[2].endsWith("/comments?per_page=100"))
@@ -947,7 +934,7 @@ describe("github", () => {
   test("published inline comments cannot acknowledge a different unsent summary", async () => {
     // Given published comments but a summary which has never reached GitHub
     const commentId = "22222222-2222-4222-8222-222222222222";
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2].endsWith("/reviews?per_page=100"))
         return JSON.stringify([[{ id: 42, body: "Another summary.", state: "COMMENTED" }]]);
       if (args[2].endsWith("/comments?per_page=100"))
@@ -985,7 +972,7 @@ describe("github", () => {
   test("receipt recovery cannot acknowledge edited comment words", async () => {
     // Given an existing publication of an earlier version of the same comment
     const commentId = "22222222-2222-4222-8222-222222222222";
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2].endsWith("/reviews?per_page=100"))
         return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
       if (args[2].endsWith("/comments?per_page=100"))
@@ -1029,7 +1016,7 @@ describe("github", () => {
   test("published comments do not acknowledge an unmet approval outcome", async () => {
     // Given a commented review that has not approved the PR
     const commentId = "22222222-2222-4222-8222-222222222222";
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2].endsWith("/reviews?per_page=100"))
         return JSON.stringify([[{ id: 42, body: "", state: "COMMENTED" }]]);
       if (args[2].endsWith("/comments?per_page=100"))
@@ -1065,7 +1052,7 @@ describe("github", () => {
   test("an interrupted write without a receipt is not automatically repeated", async () => {
     // Given a write whose response is lost and no visible GitHub receipt
     let writes = 0;
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) {
         writes++;
         throw new Error("stream error: stream ID 1; CANCEL; received from peer");
@@ -1092,22 +1079,22 @@ describe("github", () => {
   test("the authenticated identity stays fixed until a new server instance resolves it", async () => {
     // Given the identity resolved at startup
     let login = "first-account";
-    const service = new GitHub(async () => JSON.stringify({ login }));
-    await service.viewerLogin();
+    const service = new GhClient(async () => JSON.stringify({ login }));
+    await service.viewer();
 
     // When gh's selected account changes before the server restarts
     login = "second-account";
 
     // Then the running service continues using its startup identity
-    expect(await service.viewerLogin()).toEqual("first-account");
+    expect(await service.viewer()).toEqual("first-account");
   });
 
   test("a new server instance resolves the current gh account", async () => {
     // Given the account selected by gh before startup
-    const service = new GitHub(async () => JSON.stringify({ login: "current-account" }));
+    const service = new GhClient(async () => JSON.stringify({ login: "current-account" }));
 
     // When startup resolves the authenticated identity
-    const login = await service.viewerLogin();
+    const login = await service.viewer();
 
     // Then it uses gh's account instead of a cached PR's viewer
     expect(login).toEqual("current-account");
@@ -1115,7 +1102,7 @@ describe("github", () => {
 
   test("the PR status lookup returns normalized indicators without loading the diff", async () => {
     // Given a standalone status lookup and no inbox or diff fixture
-    const service = new GitHub(statusFixture("ERROR"));
+    const service = new GhClient(statusFixture("ERROR"));
 
     // When the header's status is read from GitHub
     const status = await service.status("example/project", "12");
@@ -1131,7 +1118,7 @@ describe("github", () => {
 
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {
     // Given GitHub could not read status
-    const service = new GitHub(async (args) =>
+    const service = new GhClient(async (args) =>
       args[2] === "user"
         ? JSON.stringify({ login: "me" })
         : JSON.stringify({ errors: [{ message: "Status unavailable" }] }),
@@ -1152,7 +1139,7 @@ describe("github", () => {
       requested_teams: [{ slug: "backend" }],
       reviews: [{ user: "me", state: "APPROVED" }],
     };
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "repos/example/project/pulls/12") return JSON.stringify(remote);
       if (args[2] !== "repos/example/project/pulls/12/requested_reviewers" || args[4] !== "DELETE")
@@ -1179,7 +1166,7 @@ describe("github", () => {
 
   test("removing an already absent review request requires no GitHub write", async () => {
     // Given the request was already cleared by a review or an earlier interrupted archive
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) throw new Error("An absent request must not be removed again");
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
@@ -1195,7 +1182,7 @@ describe("github", () => {
 
   test("closed PRs can be archived without changing GitHub reviewers", async () => {
     // Given a closed PR whose reviewer list is no longer actionable
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) throw new Error("Closed PRs must not receive reviewer writes");
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
@@ -1211,7 +1198,7 @@ describe("github", () => {
 
   test("reviewer removal reports GitHub permission failures", async () => {
     // Given GitHub allows reading the request but not removing it
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (options?.input) throw new Error("Resource not accessible (HTTP 403)");
       return args[2] === "user"
         ? JSON.stringify({ login: "me" })
@@ -1227,7 +1214,7 @@ describe("github", () => {
 
   test("discovery uses smaller pages without expanding its hundred-PR window", async () => {
     // Given GitHub reports more than a hundred matching PRs
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       const query = args.find((arg) => arg.startsWith("query="))!;
       if (!query.includes("first: 25")) throw new Error("Discovery must use bounded pages");
@@ -1248,7 +1235,7 @@ describe("github", () => {
       });
     });
     // When the queue is discovered
-    const prs = await service.dashboard("authored");
+    const prs = await service.searchPullRequests("authored");
     // Then all four pages are represented, but older matching PRs are not scanned
     expect(prs.map((read) => read.pr.number)).toEqual(
       Array.from({ length: 100 }, (_, index) => index + 1),
@@ -1257,7 +1244,7 @@ describe("github", () => {
 
   test("overlapping search pages do not duplicate a PR", async () => {
     // Given updated sorting moves a PR across a search page boundary
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       const laterPage = args.includes("cursor=next");
       const fixture = JSON.parse(await dashboardFixture(args)) as {
@@ -1273,7 +1260,7 @@ describe("github", () => {
       });
     });
     // When both pages load
-    const prs = await service.dashboard("authored");
+    const prs = await service.searchPullRequests("authored");
     // Then the same PR appears only once
     expect(prs.map((read) => read.pr.number)).toEqual([12]);
   });
@@ -1281,7 +1268,7 @@ describe("github", () => {
   test("a transient gateway failure retries a safe read before returning an error", async () => {
     // Given one failed read followed by successful GitHub metadata
     let attempts = 0;
-    const service = new GitHub(async () => {
+    const service = new GhClient(async () => {
       if (++attempts === 1) throw new Error("gh: HTTP 502");
       return JSON.stringify({ head: { sha: head } });
     });
@@ -1293,7 +1280,7 @@ describe("github", () => {
 
   test("server retries use increasing delays rather than immediate repeated calls", async () => {
     // Given a persistently unavailable read endpoint
-    const service = new GitHub(async () => {
+    const service = new GhClient(async () => {
       throw new Error("gh: HTTP 502");
     });
     // When the bounded retry budget is exhausted
@@ -1304,7 +1291,7 @@ describe("github", () => {
 
   test("persistent gateway failures name the operation after three attempts", async () => {
     // Given GitHub fails every attempt
-    const service = new GitHub(async () => {
+    const service = new GhClient(async () => {
       throw new Error("gh: HTTP 502");
     });
     // When the read cannot recover
@@ -1318,7 +1305,7 @@ describe("github", () => {
   test("permission failures are not retried as transient outages", async () => {
     // Given an authenticated request without repository permission
     let attempts = 0;
-    const service = new GitHub(async () => {
+    const service = new GhClient(async () => {
       attempts++;
       throw new Error("gh: Forbidden (HTTP 403)");
     });
@@ -1331,7 +1318,7 @@ describe("github", () => {
   test("a gateway error never automatically repeats a comment publication", async () => {
     // Given GitHub may have accepted a comment before its gateway failed
     let writes = 0;
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (!options?.input) throw new Error("Unexpected read");
       writes++;
       throw new Error("gh: HTTP 502");
@@ -1346,7 +1333,7 @@ describe("github", () => {
 
   test("a bare mention puts the PR author before repository users", async () => {
     // Given a PR author absent from GitHub's repository mention list
-    const caller = createCaller(testServices(new Storage(":memory:"), runFixture));
+    const caller = createCaller(testServices(new Storage(":memory:"), new GhClient(runFixture)));
     // When the composer requests suggestions for a bare @
     const users = await caller.pr.mentions({
       pr: { repo: "example/project", number: 12 },
@@ -1371,7 +1358,7 @@ describe("github", () => {
       isDraft: false,
       updatedAt: "2026-11-15",
     });
-    const service = new GitHub(async (args, options) => {
+    const service = new GhClient(async (args, options) => {
       if (args[2] !== "graphql") throw new Error("Mention typing must not fetch PR metadata");
       return runFixture(args, options);
     });
@@ -1395,7 +1382,7 @@ describe("github", () => {
 
   test("an outstanding review request is dated by GitHub's latest request for me", async () => {
     // Given a tracked PR that requests my review
-    const service = new GitHub(async (args) => {
+    const service = new GhClient(async (args) => {
       if (args[2] !== "graphql") return trackedFixture(args);
       const query = args.find((arg) => arg.startsWith("query="))!;
       // And whose timeline requested me at 10:00 and 12:00, and someone else at 13:00
@@ -1591,6 +1578,6 @@ function refreshedConversation(services: Services) {
 }
 
 /** A `Publication` over `github` and a fresh database, as a new server instance has. */
-function publicationFor(github: GitHub): Publication {
+function publicationFor(github: GhClient): Publication {
   return testServices(new Storage(":memory:"), github).publication;
 }

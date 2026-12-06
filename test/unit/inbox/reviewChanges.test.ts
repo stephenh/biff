@@ -17,19 +17,19 @@ import {
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
 import type {
   DiscussionComment,
-  GitHubReview,
+  PullRequestDiff,
   PullRequestSummary,
 } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 import {
-  FakeInboxSource,
+  FakeGitHub,
   type FakeActivity,
   type FakePullRequest,
   idleThreadSync,
-} from "../../fakes/FakeInboxSource";
+} from "../../fakes/FakeGitHub";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parseInput } from "../../../src/client/viewer/patches";
@@ -37,7 +37,7 @@ import { parseInput } from "../../../src/client/viewer/patches";
 describe("reviewChanges", () => {
   let storage: Storage;
   let inbox: Inbox;
-  let current: GitHubReview;
+  let current: PullRequestDiff;
   let reviews: DiscussionComment[];
   let reviewRequested: boolean;
   const id = "example/repo/1";
@@ -65,12 +65,12 @@ describe("reviewChanges", () => {
    * Tests replace `current` rather than editing it, so each read first copies the latest state into the fake PR.
    * The inbox's thread sync is `reconcile`, which classifies the comparison as the daemon's does.
    */
-  function comparisonSource(): FakeInboxSource {
-    const source = new FakeInboxSource();
+  function comparisonSource(): FakeGitHub {
+    const source = new FakeGitHub();
     const remote = source.add(summary(current, reviews), activityOf(), { discoverable: false });
-    const discover = source.dashboard.bind(source);
+    const discover = source.searchPullRequests.bind(source);
     const lookUp = source.trackedPullRequests.bind(source);
-    source.dashboard = (view) => {
+    source.searchPullRequests = (view) => {
       follow(remote);
       return discover(view);
     };
@@ -480,7 +480,7 @@ describe("reviewChanges", () => {
     await inbox.refresh("requested");
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       if (args[2] === "repos/example/repo/pulls/1") return JSON.stringify(current.pr);
       if (args[2] !== "repos/example/repo/pulls/1/reviews")
@@ -727,7 +727,7 @@ describe("reviewChanges", () => {
     // And a push that changes reviewable code
     current = comparison(nextHead, "changed");
     // And an inbox refresh that skips classification, as thread sync does while the review job owns it
-    const source = new FakeInboxSource();
+    const source = new FakeGitHub();
     source.add(summary(current, reviews), activityOf(), {
       discoverable: false,
       patch: current.patch,
@@ -775,7 +775,7 @@ describe("reviewChanges", () => {
 });
 
 /** Small complete comparisons exercise classification rather than faking its output. */
-function comparison(head: string, added: string): GitHubReview {
+function comparison(head: string, added: string): PullRequestDiff {
   return {
     pr: {
       number: 1,
@@ -802,7 +802,7 @@ function patch(path: string, added: string): string {
 
 /** Dashboard timestamps are invalidation hints, never acknowledgments. */
 /** The PR's summary; GitHub moves `updatedAt` whenever its head or a review changes. */
-function summary(current: GitHubReview, reviews: DiscussionComment[]): PullRequestSummary {
+function summary(current: PullRequestDiff, reviews: DiscussionComment[]): PullRequestSummary {
   return {
     number: 1,
     title: current.pr.title,

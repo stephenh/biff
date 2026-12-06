@@ -84,7 +84,7 @@ export interface Commit {
   sha: string;
   commit: { message: string; author: { name: string; date: string } };
 }
-export interface GitHubReview {
+export interface PullRequestDiff {
   reconciliation?: boolean;
   pr: PullRequest;
   commits: Commit[];

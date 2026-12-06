@@ -1,4 +1,5 @@
 import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
+import { GhClient } from "../../../src/server/github/githubClient";
 import {
   readDiscussion,
   updateDiscussion,
@@ -50,7 +51,7 @@ describe("discussion", () => {
     await writeFile(`${directory}/file.ts`, newText);
     await runCommand(["jj", "bookmark", "create", "feature"], { cwd: directory });
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, githubFixture);
+    services = testServices(storage, new GhClient(githubFixture));
     const workspace = await services.workspaces.add(directory);
     api = createApi(services);
     snapshot = await client().workspaces.review.query({ id: workspace.id, bookmark: "feature" });

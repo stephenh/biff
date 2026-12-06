@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { githubAttachment } from "../../../src/server/github/github";
+import { githubAttachment } from "../../../src/server/github/githubClient";
 
 const id = "e056a94d-514e-4fe6-af87-25c2d09a1ca0";
 

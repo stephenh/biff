@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { createApi } from "../../../src/server/daemon/api";
 import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
@@ -13,7 +14,7 @@ describe("trpc", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    api = createApi(testServices(storage, githubFixture));
+    api = createApi(testServices(storage, new GhClient(githubFixture)));
   });
   afterEach(async () => {
     await storage.close();
@@ -97,7 +98,7 @@ describe("trpc", () => {
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
     await findOrCreateReview(storage, "example/project/12");
-    const api = createApi(testServices(storage, githubFixture));
+    const api = createApi(testServices(storage, new GhClient(githubFixture)));
     const input = encodeURIComponent(
       JSON.stringify({ review: { repo: "example/project", number: 12 } }),
     );

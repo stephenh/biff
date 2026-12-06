@@ -1,5 +1,5 @@
 import type { Storage } from "../database/storage";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import type { Workspaces } from "../workspaces/workspaces";
 import type { LocalReview } from "../../shared/types";
 import { findOrCreateLocalReview, closeReview } from "./reviews";
@@ -15,7 +15,7 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 export async function prepareLocalReview(
   storage: Storage,
   snapshot: LocalReview,
-  github: GitHub,
+  github: GitHubClient,
   workspaces?: Workspaces,
 ): Promise<LocalReview> {
   if (snapshot.changes !== "all") return snapshot;

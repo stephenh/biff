@@ -12,8 +12,8 @@ import { backfillHunkHistory, seeHunk } from "../../../src/server/progress/hunkH
 import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { registerReviewChanges } from "../../../src/server/inbox/reviewChanges";
-import { GitHub } from "../../../src/server/github/github";
-import type { GitHubReview } from "../../../src/shared/types";
+import { GhClient } from "../../../src/server/github/githubClient";
+import type { PullRequestDiff } from "../../../src/shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -52,7 +52,7 @@ describe("hunkHistory", () => {
     reviewScope = scope,
     changedFiles = 1,
   ) {
-    const review: GitHubReview = {
+    const review: PullRequestDiff = {
       pr: {
         number: 1,
         title: "History",
@@ -240,7 +240,7 @@ describe("hunkHistory", () => {
     submit();
     await reconcile("b".repeat(40), "replacement");
     // And only the authenticated identity can be read from GitHub
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     });
@@ -305,7 +305,7 @@ describe("hunkHistory", () => {
       .query("UPDATE logical_hunks SET diff_text=NULL WHERE diff_text=?")
       .run("-before\n+first\n");
     // And GitHub can no longer supply the missing submitted comparison
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "me" });
       throw new Error("Historical commit unavailable");
     });

@@ -6,8 +6,8 @@ import { identifyHunks, identifyMetadata, isImportOnly } from "../../shared/diff
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
 import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
-import type { GitHubReview } from "../../shared/types";
-import type { GitHub } from "../github/github";
+import type { PullRequestDiff } from "../../shared/types";
+import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
 import { captureHunkTexts } from "../../shared/diffs/hunkText";
@@ -23,10 +23,10 @@ import { parsePrAlias } from "../../shared/reviewAlias";
  */
 export async function recordPrHunks(
   storage: Storage,
-  github: Pick<GitHub, "pullRequest">,
+  github: Pick<GitHubClient, "pullRequest">,
   sources: Pick<FileSources, "contents">,
   pr: string,
-  review: Pick<GitHubReview, "pr" | "patch" | "commit">,
+  review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
   token: HunkReconciliation,
   reporter?: ReconciliationReporter,
 ): Promise<boolean> {
@@ -60,7 +60,7 @@ export async function recordPrHunks(
 async function classifyPrHunks(
   sources: Pick<FileSources, "contents">,
   pr: string,
-  review: Pick<GitHubReview, "pr" | "patch" | "commit">,
+  review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
   reporter?: ReconciliationReporter,
 ): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;

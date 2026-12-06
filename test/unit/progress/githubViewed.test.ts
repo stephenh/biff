@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GitHub } from "../../../src/server/github/github";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { settleReviewReconciliations } from "../../../src/server/reviews/reviewReconciliation";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
-import type { GitHubReview } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/types";
 import { parseInput } from "../../../src/client/viewer/patches";
 import { reviewIdFor } from "../../support/reviewIds";
-import { offlineGitHub, testServices } from "../../support/testServices";
+import { testServices } from "../../support/testServices";
 
 describe("githubViewed", () => {
   const pr = { repo: "example/project", number: 12 };
@@ -27,8 +27,8 @@ describe("githubViewed", () => {
     storage = new Storage(":memory:");
     pushed = [];
     failing = false;
-    const github = new GitHub(offlineGitHub);
-    github.review = async () => fixture();
+    const github = new FakeGitHub();
+    github.pullRequestDiff = async () => fixture();
     github.pullRequest = async () => fixture().pr;
     github.setFileViewed = async (_repo, _number, path, viewed) => {
       if (failing) throw new Error("GitHub unavailable");
@@ -125,7 +125,7 @@ describe("githubViewed", () => {
   }
 
   /** A one-file PR with two plain hunks, so classification needs no file contents. */
-  function fixture(): GitHubReview {
+  function fixture(): PullRequestDiff {
     return {
       commit: "all",
       commits: [],

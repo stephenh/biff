@@ -124,7 +124,7 @@ export const prDraftRouter = {
       // Admit line comments first and follow them to the current head, so a rejected review keeps them.
       if (!receipt && submission.comments.length) {
         await services.threadSync.saveDraft(repo, number, submission, true);
-        const current = await github.review(repo, number, "all");
+        const current = await github.pullRequestDiff(repo, number, "all");
         if (
           current.pr.head.sha !== submission.commitId ||
           (submission.baseCommitId && current.pr.base.sha !== submission.baseCommitId)

@@ -8,7 +8,7 @@ import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
 import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
 import { queryPrFileReviewed } from "../progress/hunkStore";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import { backfillHunkHistory, seeHunk } from "../progress/hunkHistory";
 import { queryHunkHistory, querySeenHunks } from "../progress/hunkStore";
 import {
@@ -270,12 +270,12 @@ async function readHistoricalHunks(
   reviewId: ReviewId,
   path: string,
   comparison: typeof Comparison.infer | undefined,
-  pr: { repo: string; number: string; github: GitHub } | undefined,
+  pr: { repo: string; number: string; github: GitHubClient } | undefined,
 ): Promise<HunkHistory> {
   let retained = queryHunkHistory(storage.db, reviewId, path, comparison);
   if (!retained.missing || !pr) return retained;
   try {
-    const viewer = await pr.github.viewerLogin();
+    const viewer = await pr.github.viewer();
     const history = readSinceReview(storage.db, reviewId, viewer);
     if (history.review) {
       const patch = await pr.github.patch(pr.repo, history.review.base, history.review.head);

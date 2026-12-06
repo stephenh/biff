@@ -1,7 +1,7 @@
 import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
 import type { DiscussionComment } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
@@ -23,7 +23,7 @@ describe("threadActions", () => {
     owner = "reader";
     canResolve = true;
     deleted = [];
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "reader" });
       if (args[2] === "graphql") {
         const query = args.find((arg) => arg.startsWith("query="))!;

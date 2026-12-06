@@ -5,8 +5,8 @@ import {
   publicationMarkerIds,
   stripPublicationMarker,
   withoutPublicationMarker,
-  type GitHub,
-} from "../github/github";
+  type GitHubClient,
+} from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
 import { notifyDiscussion } from "../discussions/discussionThreads";
@@ -107,7 +107,7 @@ export function saveReviewReceipt(db: Database, pr: string, review: DiscussionCo
  */
 export async function refreshConversation(
   storage: Storage,
-  github: Pick<GitHub, "fetchConversation" | "trackedPullRequests">,
+  github: Pick<GitHubClient, "conversation" | "trackedPullRequests">,
   threadSync: Pick<ThreadSync, "refresh" | "attach">,
   repo: string,
   number: string,
@@ -115,7 +115,7 @@ export async function refreshConversation(
   const alias = prAlias(repo, number);
   // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
   const startedAt = Date.now();
-  const conversation = await github.fetchConversation(repo, number);
+  const conversation = await github.conversation(repo, number);
   if (!queryHasPullRequest(storage.db, alias)) {
     const [tracked] = await github.trackedPullRequests([alias]);
     storeSummary(storage.db, tracked.pr);

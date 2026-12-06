@@ -4,7 +4,7 @@ import type {
   DiscussionComment,
   DraftComment,
   FailedCheck,
-  GitHubReview,
+  PullRequestDiff,
   MentionUser,
   PullRequest,
   PullRequestStatus,
@@ -14,7 +14,7 @@ import type {
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import type { StackPullRequest } from "../pullRequests/prStack";
-import type { PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
+import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
 import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviewAlias";
 import { GhCommand } from "./ghCommand";
@@ -72,34 +72,131 @@ const statusFields = `headRefOid reviewDecision
 const requestTimelineFields = `timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT]) {
   nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
 }`;
-const dashboardFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
+const pullRequestFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
   baseRefOid body state headRefName baseRefName changedFiles ${statusFields}`;
 
-/** GitHub operations use gh's existing credentials, never browser tokens. */
-export class GitHub {
-  private viewer?: Promise<string>;
+/**
+ * Everything Biff reads from and writes to GitHub. It returns what GitHub said; callers save it.
+ *
+ * `GhClient` implements it with the `gh` command; tests use the stateful `FakeGitHub`. Writes
+ * never retry. A `requestId` adds a hidden marker so a retry finds what GitHub already accepted.
+ */
+export interface GitHubClient {
+  // Identity and lookups
+  viewer(): Promise<string>;
+  mentionableUsers(repo: string): Promise<MentionUser[]>;
+  attachment(id: string): Promise<Response>;
+  // PR discovery and status
+  searchPullRequests(tab: InboxTab): Promise<PullRequestRead[]>;
+  trackedPullRequests(aliases: string[]): Promise<TrackedPullRequest[]>;
+  pullRequest(repo: string, number: string): Promise<PullRequest>;
+  status(repo: string, number: string): Promise<PullRequestStatus>;
+  failedChecks(repo: string, number: string): Promise<FailedCheck[]>;
+  openPullRequests(repo: string): Promise<StackPullRequest[]>;
+  // Conversation
+  conversation(repo: string, number: string): Promise<Conversation>;
+  inlineComments(repo: string, number: string): Promise<DiscussionComment[]>;
+  reviewThreads(repo: string, number: string): Promise<GitHubThread[]>;
+  // Diffs and commits
+  pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff>;
+  patch(repo: string, base: string, head: string): Promise<string>;
+  verifiedPrDiff(
+    repo: string,
+    number: string,
+    head: string,
+  ): Promise<{ patch: string; commits: string[] }>;
+  mergeBase(repo: string, base: string, head: string): Promise<string>;
+  contents(
+    repo: string,
+    head: string,
+    base: string,
+    path: string,
+    oldPath: string,
+    single: boolean,
+  ): Promise<DiffContents>;
+  // Writes
+  postComment(
+    repo: string,
+    number: string,
+    body: string,
+    options?: { replyTo?: number; requestId?: string },
+  ): Promise<DiscussionComment>;
+  postInlineComment(
+    repo: string,
+    number: string,
+    commitId: string,
+    comment: InlineDraft,
+    requestId?: string,
+  ): Promise<DiscussionComment>;
+  findPublishedComment(
+    repo: string,
+    number: string,
+    kind: CommentKind,
+    requestId: string,
+  ): Promise<DiscussionComment | undefined>;
+  submitReview(
+    repo: string,
+    number: string,
+    submission: ReviewSubmission,
+    requestId?: string,
+  ): Promise<DiscussionComment>;
+  findSubmittedReview(
+    repo: string,
+    number: string,
+    requestId: string,
+    submission?: ReviewSubmission,
+  ): Promise<DiscussionComment | undefined>;
+  editOwnComment(
+    repo: string,
+    number: string,
+    id: number,
+    kind: CommentKind,
+    body: string,
+  ): Promise<"edited" | "missing">;
+  deleteOwnComment(
+    repo: string,
+    number: string,
+    id: number,
+    kind: CommentKind,
+  ): Promise<"deleted" | "missing">;
+  setThreadResolved(
+    repo: string,
+    number: string,
+    id: string,
+    resolved: boolean,
+  ): Promise<ThreadResolution>;
+  setFileViewed(
+    repo: string,
+    number: string,
+    path: string,
+    viewed: boolean,
+    head: string,
+  ): Promise<void>;
+  removeReviewRequest(repo: string, number: string): Promise<number | undefined>;
+}
+
+/** The GitHub client over `gh`, which uses gh's existing credentials, never browser tokens. */
+export class GhClient implements GitHubClient {
+  private login?: Promise<string>;
   private gh: GhCommand;
   constructor(private run: RunCommand) {
     this.gh = new GhCommand(run);
   }
 
   /**
-   * Discover authored PRs or all review requests, ordered by most recently updated.
+   * Discover the viewer's authored PRs or review requests, ordered by most recently updated.
    *
    * Fetch head and check status in the same query so large queues do not need one metadata request per PR.
    */
-  async dashboard(view: string): Promise<PullRequestRead[]> {
-    const viewer = await this.viewerLogin();
-    // Old queue links still discover review requests; author filtering belongs to the UI.
-    const filter =
-      view === "requested" || view === "dependabot"
-        ? `review-requested:${viewer}`
-        : `author:${viewer}`;
+  async searchPullRequests(tab: InboxTab): Promise<PullRequestRead[]> {
+    const viewer = await this.viewer();
+    // Author filtering within review requests belongs to the UI.
+    const filter = tab === "requested" ? `review-requested:${viewer}` : `author:${viewer}`;
     // One 100-result query with nested review/check connections can approach GitHub's
     // ten-second query timeout. Keep the same bounded discovery window in smaller pages.
     const query = `query($search: String!, $cursor: String) {
       search(query: $search, type: ISSUE, first: 25, after: $cursor) {
-        nodes { ... on PullRequest { ${dashboardFields} } }
+        nodes { ... on PullRequest { ${pullRequestFields} } }
         pageInfo { hasNextPage endCursor }
       }
     }`;
@@ -120,14 +217,14 @@ export class GitHub {
             ...(cursor ? { cursor } : {}),
           },
         },
-        `Discover ${view} PRs (page ${page + 1})`,
+        `Discover ${tab} PRs (page ${page + 1})`,
       ))!;
       for (const pr of data.search.nodes.filter((pr) => Boolean(pr?.url)))
         found.set(prAlias(pr.repository.nameWithOwner, pr.number), pr);
       const next = data.search.pageInfo;
       if (!next?.hasNextPage) break;
       if (!next.endCursor || next.endCursor === cursor)
-        throw new Error(`Could not advance ${view} PR discovery`);
+        throw new Error(`Could not advance ${tab} PR discovery`);
       cursor = next.endCursor;
     }
     const requestedAt = await this.reviewRequestTimes([...found.values()], viewer);
@@ -176,7 +273,7 @@ export class GitHub {
    */
   async removeReviewRequest(repo: string, number: string): Promise<number | undefined> {
     const endpoint = pullEndpoint(repo, number);
-    const viewer = await this.viewerLogin();
+    const viewer = await this.viewer();
     const pr = await this.gh.get<{ state: string; requested_reviewers: { login: string }[] }>(
       endpoint,
     );
@@ -205,7 +302,7 @@ export class GitHub {
    * I.e. p0 and p1 address two stored repository/number pairs in one GraphQL call.
    */
   async trackedPullRequests(ids: string[]): Promise<TrackedPullRequest[]> {
-    const viewer = await this.viewerLogin();
+    const viewer = await this.viewer();
     const results: TrackedPullRequest[] = [];
     for (let start = 0; start < ids.length; start += 25) {
       const batch = ids.slice(start, start + 25);
@@ -213,7 +310,7 @@ export class GitHub {
         const [owner, repo, number] = id.split("/");
         pullEndpoint(`${owner}/${repo}`, number);
         if (id.split("/").length !== 3) throw new Error("Invalid PR");
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${Number(number)}) { state closedAt mergedAt ${dashboardFields} } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${Number(number)}) { state closedAt mergedAt ${pullRequestFields} } }`;
       });
       const data = await this.gh.graphql<
         Record<
@@ -336,7 +433,7 @@ export class GitHub {
   }
 
   /** Pin diffs to SHAs so a concurrent push cannot mismatch line-comment coordinates. */
-  async review(repo: string, number: string, commit: string): Promise<GitHubReview> {
+  async pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff> {
     const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
       this.gh.get<PullRequest>(endpoint),
@@ -391,7 +488,7 @@ export class GitHub {
       } }
     }`;
     const [viewer, data] = await Promise.all([
-      this.viewerLogin(),
+      this.viewer(),
       this.gh.graphql<{ repository: { pullRequest: StatusPR | null } | null }>(query, {
         fields: { owner, name },
         typed: { number },
@@ -514,14 +611,14 @@ export class GitHub {
    * Inline comments keep their hidden publication markers, so the import can match them to the
    * local messages they were published from. `conversationImport` strips the markers when it saves them.
    */
-  async fetchConversation(repo: string, number: string): Promise<Conversation> {
+  async conversation(repo: string, number: string): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
     const [comments, inline, reviews, threads, viewer] = await Promise.all([
       this.gh.pages<DiscussionComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
       this.gh.pages<DiscussionComment>(`${endpoint}/comments`),
       this.gh.pages<DiscussionComment>(`${endpoint}/reviews`),
       this.reviewThreads(repo, number),
-      this.viewerLogin(),
+      this.viewer(),
     ]);
     return {
       comments: comments.map(stripPublicationMarker),
@@ -692,13 +789,12 @@ export class GitHub {
     repo: string,
     number: string,
     body: string,
-    replyTo?: number,
-    requestId?: string,
+    options: { replyTo?: number; requestId?: string } = {},
   ): Promise<DiscussionComment> {
     const endpoint = pullEndpoint(repo, number);
-    const text = withMarker(body, requestId);
-    return replyTo !== undefined
-      ? this.gh.write(`${endpoint}/comments/${replyTo}/replies`, { body: text })
+    const text = withMarker(body, options.requestId);
+    return options.replyTo !== undefined
+      ? this.gh.write(`${endpoint}/comments/${options.replyTo}/replies`, { body: text })
       : this.gh.write(`${repoEndpoint(repo)}/issues/${number}/comments`, { body: text });
   }
 
@@ -796,22 +892,22 @@ export class GitHub {
     );
     const comment = comments.find((entry) => entry.id === id);
     if (!comment) return;
-    if (comment.user.login.toLowerCase() !== (await this.viewerLogin()).toLowerCase())
+    if (comment.user.login.toLowerCase() !== (await this.viewer()).toLowerCase())
       throw new Error("You can only change your own comments.");
     const endpoint = `${repoEndpoint(repo)}/${kind === "inline" ? "pulls" : "issues"}/comments/${id}`;
     return { comment, endpoint };
   }
 
   /** Share the authenticated identity until the server restarts, retrying failed lookups. */
-  viewerLogin(): Promise<string> {
-    this.viewer ??= this.gh
+  viewer(): Promise<string> {
+    this.login ??= this.gh
       .get<{ login: string }>("user")
       .then((user) => user.login)
       .catch((error) => {
-        this.viewer = undefined;
+        this.login = undefined;
         throw error;
       });
-    return this.viewer;
+    return this.login;
   }
 
   /** Run a query scoped to one PR, with every page that gh follows through `$endCursor`. */
@@ -881,7 +977,8 @@ interface RequestTimeline {
   nodes: ({ createdAt: string; requestedReviewer?: { login?: string } | null } | null)[];
 }
 
-interface GitHubThread {
+/** A GitHub review thread: its node ID, resolution, the viewer's permissions and its root comment. */
+export interface GitHubThread {
   id: string;
   isResolved: boolean;
   viewerCanResolve: boolean;

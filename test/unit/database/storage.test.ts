@@ -19,7 +19,7 @@ import { Workspaces } from "../../../src/server/workspaces/workspaces";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import type { LocalReview } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { FakeInboxSource, idleThreadSync } from "../../fakes/FakeInboxSource";
+import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 
 describe("Storage", () => {
   let directory: string;
@@ -146,7 +146,7 @@ describe("Storage", () => {
 
   test("repository preference updates survive a restart", async () => {
     // Given an inbox on a fresh database
-    const source = new FakeInboxSource();
+    const source = new FakeGitHub();
     const inbox = new Inbox(storage, "me", source, idleThreadSync);
     inbox.preferences("authored", { repository: "example/old" });
 
@@ -162,7 +162,7 @@ describe("Storage", () => {
 
   test("unsaved repository preferences default to all repositories", () => {
     // Given an inbox without saved preferences
-    const inbox = new Inbox(storage, "me", new FakeInboxSource(), idleThreadSync);
+    const inbox = new Inbox(storage, "me", new FakeGitHub(), idleThreadSync);
 
     // When the filter is read for the first time
     const preferences = inbox.preferences("requested");

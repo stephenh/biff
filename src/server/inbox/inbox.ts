@@ -10,7 +10,7 @@ import { clearAbsentPrFollowUps, reconcileFollowUpThreads, followUps } from "../
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import type {
   InboxAction,
   InboxPR,
@@ -72,15 +72,6 @@ import {
   type Personal,
 } from "./inboxStore";
 
-/** What the inbox reads from and asks of GitHub. `GitHub` implements it; tests use one stateful fake. */
-export type InboxSource = Pick<
-  GitHub,
-  | "dashboard"
-  | "fetchConversation"
-  | "trackedPullRequests"
-  | "verifiedPrDiff"
-  | "removeReviewRequest"
->;
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
 const day = 86_400_000;
@@ -98,7 +89,14 @@ export class Inbox {
   constructor(
     private storage: Storage,
     private viewer: string,
-    private source: InboxSource,
+    private github: Pick<
+      GitHubClient,
+      | "searchPullRequests"
+      | "conversation"
+      | "trackedPullRequests"
+      | "verifiedPrDiff"
+      | "removeReviewRequest"
+    >,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {
@@ -180,7 +178,7 @@ export class Inbox {
 
   /** Remember a URL-opened PR without treating navigation as Restore or Mark read. */
   async track(repo: string, number: string): Promise<void> {
-    const [result] = await this.source.trackedPullRequests([prAlias(repo, number)]);
+    const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => {
       this.saveTracking(result);
@@ -302,7 +300,7 @@ export class Inbox {
       action.action === "archive" || (action.action === "set" && action.personal.archived);
     if (!archive || this.personal(id).archived) return this.act(id, action);
     const { repo, number } = parsePrAlias(id);
-    const removedAt = await this.source.removeReviewRequest(repo, number);
+    const removedAt = await this.github.removeReviewRequest(repo, number);
     return this.act(id, action, removedAt);
   }
 
@@ -313,7 +311,7 @@ export class Inbox {
    * Refresh discussions before deciding whether a closed review has unread activity.
    */
   private async fetch(tab: InboxTab, includeArchived: boolean, force: boolean) {
-    const discovered = await this.source.dashboard(tab);
+    const discovered = await this.github.searchPullRequests(tab);
     const discoveredIds = new Set(discovered.map((read) => prId(read.pr)));
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
     // `remembered` is this tab's tracked PRs that discovery did not return, least
@@ -341,7 +339,7 @@ export class Inbox {
         ? remembered
         : [...remembered.filter((row) => row.state === "OPEN"), ...completed]
     ).map((row) => row.id);
-    const retained = missing.length ? await this.source.trackedPullRequests(missing) : [];
+    const retained = missing.length ? await this.github.trackedPullRequests(missing) : [];
     const reads = [...discovered, ...retained];
     const ids = reads.map((read) => prId(read.pr));
     this.db.transaction(() => {
@@ -421,7 +419,7 @@ export class Inbox {
     if (review && needsFollowUpDiff(this.storage, review.id, read.status.head)) {
       // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
       const token = beginHunkReconciliation(this.storage, review.id, "pr");
-      const diff = await this.source.verifiedPrDiff(repo, number, read.status.head);
+      const diff = await this.github.verifiedPrDiff(repo, number, read.status.head);
       // Follow-ups only need presence, so this skips import-only classification. It must not
       // record an unclassified comparison, or the next classified one would miss new changes.
       const hunks = await parsePatchHunks(diff.patch, read.status.head);
@@ -442,7 +440,7 @@ export class Inbox {
   private async importConversation(read: PullRequestRead) {
     const id = prId(read.pr);
     const startedAt = Date.now();
-    const conversation = await this.source.fetchConversation(
+    const conversation = await this.github.conversation(
       read.pr.repository.nameWithOwner,
       String(read.pr.number),
     );

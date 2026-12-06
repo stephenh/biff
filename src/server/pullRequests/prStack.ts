@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { StackPosition } from "../../shared/types";
-import type { GitHub } from "../github/github";
+import type { GitHubClient } from "../github/githubClient";
 import { queryPrHunkProgress } from "../progress/hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
@@ -24,7 +24,7 @@ export interface StackPullRequest {
  */
 export async function prStack(
   db: Database,
-  github: Pick<GitHub, "openPullRequests">,
+  github: Pick<GitHubClient, "openPullRequests">,
   repo: string,
   number: string,
 ): Promise<StackPosition | null> {

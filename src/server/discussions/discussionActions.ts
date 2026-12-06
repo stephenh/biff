@@ -14,7 +14,7 @@ import {
 import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/github";
+import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/githubClient";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
 import { parsePrAlias } from "../../shared/reviewAlias";
@@ -66,7 +66,7 @@ export async function createThread(
   if ("workspace" in source)
     contents = await services.workspaces.contents(source.workspace, commitId, path, baseCommitId);
   else {
-    const review = await services.github.review(source.repo, source.number, "all");
+    const review = await services.github.pullRequestDiff(source.repo, source.number, "all");
     if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId)
       throw new Error("The PR changed. Refresh before saving this comment.");
     hunk = anchorComment(

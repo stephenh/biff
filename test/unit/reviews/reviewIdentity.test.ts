@@ -1,4 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
+import { GhClient } from "../../../src/server/github/githubClient";
 import {
   recordPullRequest,
   findOrCreateLocalReview,
@@ -44,7 +45,7 @@ describe("reviewIdentity", () => {
     await writeFile(`${directory}/file.ts`, "after();\n");
     await jj("bookmark", "create", "feature");
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, githubFixture);
+    services = testServices(storage, new GhClient(githubFixture));
     workspaces = services.workspaces;
     id = (await workspaces.add(directory)).id;
     remote = await workspaces.bookmarkReview(id, "feature");
@@ -153,7 +154,7 @@ describe("reviewIdentity", () => {
     });
     await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, githubFixture);
+    services = testServices(storage, new GhClient(githubFixture));
     await recordPullRequest(storage, "example/project/12", [snapshot.selected.commit_id]);
 
     // Then no legacy copy restores the mark
@@ -403,7 +404,7 @@ describe("reviewIdentity", () => {
     // When the durable store is reopened
     await stopServices(services);
     storage = new Storage(`${directory}/.jj/biff.sqlite`);
-    services = testServices(storage, githubFixture);
+    services = testServices(storage, new GhClient(githubFixture));
 
     // Then the message retains its read receipt
     expect(commentReadsByAlias(storage, `jj/${id}/${snapshot.progressScope}`)).toEqual([

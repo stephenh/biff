@@ -1,7 +1,7 @@
 import { prStack } from "../../../src/server/pullRequests/prStack";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import {
   beginHunkReconciliation,
   recordLatestHunks,
@@ -13,7 +13,7 @@ import type { HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 
 describe("prStackProgress", () => {
   let storage: Storage;
-  let github: GitHub;
+  let github: GhClient;
   const scope = "example/project/10";
   const head = "a".repeat(40);
   const base = "b".repeat(40);
@@ -27,7 +27,7 @@ describe("prStackProgress", () => {
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    github = new GitHub(async (args) => {
+    github = new GhClient(async (args) => {
       // Any additional GitHub request would make these cached counts needlessly expensive.
       if (args[2] !== "repos/Example/Project/pulls?state=open&per_page=100")
         throw new Error("Expected only the stack list request");

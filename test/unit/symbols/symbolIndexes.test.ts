@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import {
   outlineSymbols,
@@ -11,9 +12,7 @@ import { symbolWords } from "../../../src/shared/symbols";
 import { symbolLookup } from "../../../src/client/symbols/diffSymbols";
 import { findSymbols } from "../../../src/client/symbols/SymbolPicker";
 import { createApi } from "../../../src/server/daemon/api";
-import { GitHub } from "../../../src/server/github/github";
 import { apiClient } from "../../support/apiClient";
-import { offlineGitHub } from "../../support/testServices";
 import { testServices } from "../../support/testServices";
 
 describe("symbolIndexes", () => {
@@ -242,7 +241,7 @@ describe("symbolIndexes", () => {
   it("returns an admission response before its remote source completes", async () => {
     // Given an API whose GitHub source is held
     const held = Promise.withResolvers<ReturnType<typeof contents>>();
-    const github = new GitHub(offlineGitHub);
+    const github = new FakeGitHub();
     github.contents = async () => held.promise;
     const api = createApi(testServices(storage, github));
     try {

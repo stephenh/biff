@@ -13,7 +13,7 @@ import {
 import { autoReadComments } from "../../../src/server/discussions/commentReads";
 import { Storage } from "../../../src/server/database/storage";
 import type { Conversation } from "../../../src/shared/types";
-import { GitHub } from "../../../src/server/github/github";
+import { GhClient } from "../../../src/server/github/githubClient";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
@@ -64,7 +64,7 @@ describe("commentActivity", () => {
   it("loading a conversation makes bot receipts available through the read API", async () => {
     // Given the PR procedures over in-memory SQLite and a stubbed GitHub discussion
     const storage = new Storage(":memory:");
-    const github = new GitHub(async (args) => {
+    const github = new GhClient(async (args) => {
       if (args[2] === "user") return JSON.stringify({ login: "author" });
       if (args[2] === "graphql") {
         if (args.some((arg) => arg.includes("reviewThreads(")))
