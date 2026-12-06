@@ -1,98 +1,18 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import type { ReviewDraft } from "../../../src/shared/types";
-import { fakeApi, prReviewFixture } from "../fixtures/fakeApi";
+import type { Page } from "@playwright/test";
 import { activity } from "../fixtures/activity";
+import { failRequests, holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Staged review comment deletion", () => {
-  let browser: Browser;
-  let page: Page;
-  let draft: ReviewDraft;
-  let held: ReturnType<typeof Promise.withResolvers<void>>;
-  let fail: boolean;
-  const head = "a".repeat(40);
-  const base = "b".repeat(40);
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({
-      baseURL: "http://127.0.0.1:5173",
-      viewport: { width: 1440, height: 900 },
-      reducedMotion: "reduce",
-    });
-    held = Promise.withResolvers<void>();
-    fail = false;
-    draft = {
-      commitId: head,
-      body: "Keep the review summary",
-      version: 1,
-      comments: [
-        {
-          id: "first",
-          path: "file.ts",
-          line: 1,
-          side: "RIGHT",
-          body: "Delete this staged comment",
-          commitId: head,
-          baseCommitId: base,
-        },
-        {
-          id: "second",
-          path: "file.ts",
-          line: 2,
-          side: "RIGHT",
-          body: "Keep this staged comment",
-          commitId: head,
-          baseCommitId: base,
-        },
-      ],
-    };
-    await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
-    await fakeApi(page, {
-      "pr.review": () =>
-        prReviewFixture({
-          pr: {
-            number: 1,
-            title: "Staged comments",
-            user: { login: "author" },
-            head: { sha: head, ref: "feature" },
-            base: { sha: base, ref: "main" },
-          },
-          commit: "all",
-          commits: [],
-          patch:
-            "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n-old\n+new\n context\n untouched\n",
-        }),
-      "pr.reviewDraft": () => draft,
-      "pr.saveReviewDraft": async (input) => {
-        await held.promise;
-        if (fail) throw new Error("Draft save unavailable");
-        draft = {
-          commitId: input.commitId,
-          body: input.body,
-          version: (draft.version ?? 0) + 1,
-          comments: input.comments,
-        };
-        return draft;
-      },
-    });
-    await page.goto("/pr/example/repo/1");
-    await page.locator("[data-biff-focused]").waitFor();
-  });
-
-  test.afterEach(async () => {
-    held.resolve();
-    await page.close();
-  });
-
-  test("deletion closes the modal and updates the list before the save completes", async () => {
+  test("deletion closes the modal and updates the list before the save completes", async ({
+    page,
+    biff,
+  }) => {
     // Given a saved review comment opened from the review-wide list
+    await stageComments(page, biff);
+    await holdRequests(page, "pr.saveReviewDraft");
     await openDraft(page);
     await page.screenshot({ path: "/tmp/opencode/biff-review-comment-delete-desktop.png" });
     // When its staged text is deleted with the save held
@@ -104,23 +24,25 @@ test.describe("Staged review comment deletion", () => {
     );
   });
 
-  test("deletion persists without removing the summary or other staged comments", async () => {
+  test("deletion persists without removing the summary or other staged comments", async ({
+    page,
+    biff,
+  }) => {
     // Given an open saved review comment
+    await stageComments(page, biff);
     await openDraft(page);
     // When deletion is acknowledged and the page reloads
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    held.resolve();
     await activity(page, "Activity: Saved").waitFor();
     await page.reload();
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     // Then only the selected comment was removed from the saved draft
-    expect(draft).toEqual({
+    expect(await biff.api.pr.reviewDraft.query({ pr })).toMatchObject({
       commitId: head,
       body: "Keep the review summary",
-      version: 2,
       comments: [
         {
-          id: "second",
+          id: keptId,
           path: "file.ts",
           line: 2,
           side: "RIGHT",
@@ -132,12 +54,12 @@ test.describe("Staged review comment deletion", () => {
     });
   });
 
-  test("failed deletion stays in the browser draft until it is saved", async () => {
+  test("failed deletion stays in the browser draft until it is saved", async ({ page, biff }) => {
     // Given a staged deletion rejected by the server
+    await stageComments(page, biff);
+    await failRequests(page, "pr.saveReviewDraft", "Draft save unavailable");
     await openDraft(page);
-    fail = true;
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    held.resolve();
     await activity(page, /Activity: .*attention/).waitFor();
     // When the comments browser opens again
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
@@ -147,18 +69,18 @@ test.describe("Staged review comment deletion", () => {
     );
   });
 
-  test("Retry completes a failed deletion after leaving the review", async () => {
+  test("Retry completes a failed deletion after leaving the review", async ({ page, biff }) => {
     // Given a failed deletion whose modal has closed
+    await stageComments(page, biff);
+    const failing = await failRequests(page, "pr.saveReviewDraft", "Draft save unavailable");
     await openDraft(page);
-    fail = true;
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    held.resolve();
     await activity(page, /Activity: .*attention/).waitFor();
     // And the reader navigates away from the review
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // When persistence recovers and the retained operation is retried
-    fail = false;
+    await failing.stop();
     await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await activity(page, "Activity: Saved").waitFor();
@@ -170,8 +92,9 @@ test.describe("Staged review comment deletion", () => {
     );
   });
 
-  test("a new unsaved comment does not expose a staged deletion action", async () => {
+  test("a new unsaved comment does not expose a staged deletion action", async ({ page, biff }) => {
     // Given a fresh composer rather than a saved review comment
+    await stageComments(page, biff);
     await page.keyboard.press("j");
     await page.keyboard.press("j");
     await page.keyboard.press("c");
@@ -181,8 +104,9 @@ test.describe("Staged review comment deletion", () => {
     await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
   });
 
-  test("the saved-comment Delete CTA fits a narrow modal", async () => {
+  test("the saved-comment Delete CTA fits a narrow modal", async ({ page, biff }) => {
     // Given a saved review comment on a narrow screen
+    await stageComments(page, biff);
     await page.setViewportSize({ width: 540, height: 900 });
     await openDraft(page);
     // When the modal actions are laid out
@@ -195,8 +119,10 @@ test.describe("Staged review comment deletion", () => {
     ).toBe(true);
   });
 
-  test("two quick deletions both reach the saved draft", async () => {
+  test("two quick deletions both reach the saved draft", async ({ page, biff }) => {
     // Given the first staged comment is deleted while its save is held
+    await stageComments(page, biff);
+    const held = await holdRequests(page, "pr.saveReviewDraft");
     await openDraft(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     // When the remaining comment is deleted before the first save completes
@@ -206,23 +132,31 @@ test.describe("Staged review comment deletion", () => {
       .filter({ hasText: "Keep this staged comment" })
       .click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    held.resolve();
+    await held.release();
     // Then both deletion intents reach the saved draft, once the second save's short delay passes
-    await expect.poll(() => draft.comments).toEqual([]);
+    await expect
+      .poll(async () => (await biff.api.pr.reviewDraft.query({ pr })).comments)
+      .toEqual([]);
   });
 
-  test("a failed removal preserves text edited while the save was pending", async () => {
+  test("a failed removal preserves text edited while the save was pending", async ({
+    page,
+    biff,
+  }) => {
     // Given a staged deletion waiting on persistence
+    await stageComments(page, biff);
+    const held = await holdRequests(page, "pr.saveReviewDraft");
     await openDraft(page);
+    const sent = page.waitForRequest((request) => request.url().includes("/pr.saveReviewDraft"));
     await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await sent;
     // And a newer summary edit made while that request is pending
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
       .fill("Keep my newer summary");
     // When the queued saves fail
-    fail = true;
-    held.resolve();
+    await held.fail("Draft save unavailable");
     await activity(page, /Activity: .*attention/).waitFor();
     // Then rollback does not erase the newer summary draft
     await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveValue(
@@ -230,6 +164,48 @@ test.describe("Staged review comment deletion", () => {
     );
   });
 });
+
+const pr = { repo: "example/repo", number: 1 };
+const head = "a".repeat(40);
+const base = "b".repeat(40);
+/** The staged comments' IDs. The browser creates them as UUIDs, and the server rejects other IDs. */
+const deletedId = "00000000-0000-4000-8000-000000000001";
+const keptId = "00000000-0000-4000-8000-000000000002";
+
+/**
+ * Open PR 1 with a saved review draft: a summary and two staged comments on `file.ts`.
+ *
+ * The draft's version is 1. The browser saves with the current time as the version, which is newer.
+ */
+async function stageComments(page: Page, biff: Biff): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: "example/repo/1",
+    title: "Staged comments",
+    head,
+    base,
+    files: {
+      "file.ts": { before: "old\ncontext\nuntouched\n", after: "new\ncontext\nuntouched\n" },
+    },
+  });
+  await biff.api.pr.saveReviewDraft.mutate({
+    pr,
+    commitId: head,
+    body: "Keep the review summary",
+    version: 1,
+    comments: [
+      { id: deletedId, line: 1, body: "Delete this staged comment" },
+      { id: keptId, line: 2, body: "Keep this staged comment" },
+    ].map((comment) => ({
+      ...comment,
+      path: "file.ts",
+      side: "RIGHT" as const,
+      commitId: head,
+      baseCommitId: base,
+    })),
+  });
+  await page.goto("/pr/example/repo/1");
+  await page.locator("[data-biff-focused]").waitFor();
+}
 
 /** Open a staged comment through the same path as the PR-wide comments browser. */
 async function openDraft(page: Page) {

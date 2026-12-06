@@ -98,6 +98,11 @@ export interface CommentInput {
   side?: "LEFT" | "RIGHT";
   /** The root line comment this one replies to. */
   inReplyTo?: number;
+  /**
+   * For an outdated line comment, the line it was on at an earlier head. Like GitHub, the comment
+   * then has no current `line`.
+   */
+  originalLine?: number;
 }
 
 /** A push to a PR: its changed files after the push, and optionally the new head's SHA. */
@@ -282,7 +287,13 @@ export const testRouter = t.router({
           created_at: new Date(github.now()).toISOString(),
           ...(input.path === undefined
             ? {}
-            : { path: input.path, line: input.line ?? 1, side: input.side ?? "RIGHT" }),
+            : {
+                path: input.path,
+                side: input.side ?? "RIGHT",
+                ...(input.originalLine === undefined
+                  ? { line: input.line ?? 1 }
+                  : { line: null, original_line: input.originalLine }),
+              }),
           ...(input.inReplyTo === undefined ? {} : { in_reply_to_id: input.inReplyTo }),
         };
         (input.path === undefined && input.inReplyTo === undefined
@@ -339,6 +350,20 @@ export const testRouter = t.router({
         conversationOf(pr).reviews.push(review);
         pr.summary.updatedAt = new Date(github.now()).toISOString();
         return review;
+      }),
+  }),
+
+  /** Screenshots on GitHub. PR descriptions and comments show them as images. */
+  attachments: t.router({
+    /** Add a screenshot. Biff serves it at `/api/github/attachment/<id>`. */
+    create: t.procedure
+      .input((input: unknown) => input as { id: string; contentType: string; body: string })
+      .mutation((options): void => {
+        const input = options.input;
+        options.ctx.server.github.attachments[input.id] = {
+          contentType: input.contentType,
+          body: input.body,
+        };
       }),
   }),
 
