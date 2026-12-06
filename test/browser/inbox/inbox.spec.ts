@@ -953,6 +953,194 @@ test.describe("Personal PR inbox", () => {
       page.locator(".activity-panel .activity-entry").filter({ hasText: "Open PR from URL" }),
     ).toHaveText("Open PR from URLGitHub unavailableRetry");
   });
+
+  test("the PR list names approvers without annotating the reader's username", async ({
+    page,
+    biff,
+  }) => {
+    // Given someone else's approved PR, with approvals from another reviewer and the reader
+    await openTheirPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "alice", state: "APPROVED" });
+    await review(biff, 1, { author: "reviewer", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({ alias: alias(1), reviewDecision: "APPROVED" });
+    await track(biff, 1);
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/needs-review?filter=all");
+
+    // Then the badge lists both usernames without a redundant personal marker
+    await expect(
+      page.locator(".inbox-badges").getByText("Approved by @alice, @reviewer", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("another reviewer's approval is not presented as the reader's own", async ({
+    page,
+    biff,
+  }) => {
+    // Given a PR approved only by someone else
+    await openMyPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "alice", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({ alias: alias(1), reviewDecision: "APPROVED" });
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/prs");
+
+    // Then the approval names that reviewer without a personal approval marker
+    await expect(
+      page.locator(".inbox-badges").getByText("Approved by @alice", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("personal approval remains visible while the PR awaits other required reviews", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader has approved but GitHub still requires another review
+    await openTheirPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "reviewer", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: alias(1),
+      reviewDecision: "REVIEW_REQUIRED",
+    });
+    await track(biff, 1);
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/needs-review?filter=all");
+
+    // Then the pending overall decision does not hide the reader's approval
+    await expect(
+      page
+        .locator(".inbox-badges")
+        .getByText("Awaiting review · Approved by @reviewer", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("an approval Biff hasn't imported yet still renders without an approver name", async ({
+    page,
+    biff,
+  }) => {
+    // Given GitHub reports the PR approved, but its approving review isn't in the conversation
+    await openMyPullRequest(biff, 1, "First PR");
+    await biff.fakes.pullRequests.update.mutate({ alias: alias(1), reviewDecision: "APPROVED" });
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/prs");
+
+    // Then the approval status shows without inventing an approver
+    await expect(
+      page.locator(".inbox-badges").getByText("Approved", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("approved PRs have a green check beside their title", async ({ page, biff }) => {
+    // Given a PR whose overall review decision is approved
+    await openMyPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "alice", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({ alias: alias(1), reviewDecision: "APPROVED" });
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/prs");
+
+    // Then another reviewer's check uses blue rather than the reader's full-green approval
+    await expect(page.locator(".pr-summary .card-title + .pr-approved-check")).toHaveCSS(
+      "color",
+      "rgb(130, 180, 255)",
+    );
+  });
+
+  test("partial approval does not show an overall approval check", async ({ page, biff }) => {
+    // Given the reader's approval while GitHub still requires other reviews
+    await openTheirPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "reviewer", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: alias(1),
+      reviewDecision: "REVIEW_REQUIRED",
+    });
+    await track(biff, 1);
+    await syncInbox(biff);
+    await page.goto("/needs-review?filter=all");
+
+    // When the pending decision and individual approver are displayed
+    await page.getByText("Awaiting review · Approved by @reviewer", { exact: true }).waitFor();
+
+    // Then the PR does not claim to be fully approved
+    await expect(
+      page.locator(".pr-card").getByRole("img", { name: "Approved", exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("failing CI has a small coral-red cross after the PR title and approval check", async ({
+    page,
+    biff,
+  }) => {
+    // Given an approved PR whose CI checks are failing
+    await openMyPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "alice", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: alias(1),
+      reviewDecision: "APPROVED",
+      checks: "Failing",
+    });
+    await syncInbox(biff);
+
+    // When opening the PR list
+    await page.goto("/prs");
+
+    // Then both indicators follow the title, with CI using the same coral red as deleted files
+    await expect(page.locator(".card-title + .pr-approved-check + .pr-ci-failing")).toHaveCSS(
+      "color",
+      "rgb(241, 153, 168)",
+    );
+  });
+
+  test("the failing CI icon replaces the old error-styled status label", async ({ page, biff }) => {
+    // Given a PR with failing CI
+    await openMyPullRequest(biff, 1, "First PR");
+    await biff.fakes.pullRequests.update.mutate({
+      alias: alias(1),
+      reviewDecision: "REVIEW_REQUIRED",
+      checks: "Failing",
+    });
+    await syncInbox(biff);
+    await page.goto("/prs");
+
+    // When its compact failure icon is displayed beside the title
+    await page.getByRole("button", { name: "CI failing", exact: true }).waitFor();
+
+    // Then the old, prominent failure label is no longer rendered
+    await expect(page.getByText("CI: Failing", { exact: true })).toHaveCount(0);
+  });
+
+  test("PR status icons explain approvals and CI failures in hover tooltips", async ({
+    page,
+    biff,
+  }) => {
+    // Given an approved PR with failing CI
+    await openMyPullRequest(biff, 1, "First PR");
+    await review(biff, 1, { author: "alice", state: "APPROVED" });
+    await biff.fakes.pullRequests.update.mutate({
+      alias: alias(1),
+      reviewDecision: "APPROVED",
+      checks: "Failing",
+    });
+    await syncInbox(biff);
+    await page.goto("/prs");
+    await page.getByRole("button", { name: "CI failing", exact: true }).waitFor();
+
+    // When reading the title-row icons' hover descriptions
+    const tooltips = await page
+      .locator(".pr-summary > div > .pr-approved-check, .pr-summary > div > .pr-ci-failing")
+      .evaluateAll((icons) => icons.map((icon) => icon.getAttribute("title")));
+
+    // Then approval names its reviewers and the cross explains the CI failure
+    expect(tooltips).toEqual(["Approved by @alice", "Show failed CI checks"]);
+  });
 });
 
 /** A one-line change in `a.ts`, which gives a PR one hunk to flag. */

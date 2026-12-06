@@ -156,6 +156,30 @@ test.describe("Review range selector", () => {
     ).toBe(true);
     await page.screenshot({ path: "/tmp/opencode/biff-local-review-metadata-narrow.png" });
   });
+
+  test("the linked bookmark URL lets the server derive the PR base", async ({ page, biff }) => {
+    // Given a working copy whose `feature` bookmark has been reviewed in Biff
+    const files = { "a.ts": { before: "old\n", after: "new\n" } };
+    const copy = await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
+    await biff.api.workspaces.review.query({ id: "fixture" });
+    // And a PR whose head is that bookmark's tip. Reading the PR links its review to the bookmark's.
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      title: "Keep the review toolbar quiet",
+      head: copy.selected.commit_id,
+      files,
+    });
+    await biff.api.pr.review.query({ pr: { repo: "example/repo", number: 1 } });
+    await page.goto("/pr/example/repo/1");
+
+    // When opening the review options
+    await page.getByLabel("Review options", { exact: true }).click();
+
+    // Then navigation explicitly retains the PR's base rather than guessing from local bookmarks
+    await expect(
+      page.getByRole("link", { name: "Open linked bookmark ↗", exact: true }),
+    ).toHaveAttribute("href", "/workspaces/fixture?bookmark=feature&changes=all");
+  });
 });
 
 /** The PR's head; its one commit is the only individual commit the picker offers. */

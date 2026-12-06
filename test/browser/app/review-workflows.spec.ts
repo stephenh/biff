@@ -17,7 +17,6 @@ import type {
 } from "../../../src/shared/types";
 import type { Discussion } from "../../../src/shared/discussions/discussion";
 import type { InboxList } from "../../../src/shared/inbox/inbox";
-import type { PullRequestStatus } from "../../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewTimings } from "../../../src/client/viewer/diffMetrics";
@@ -47,7 +46,6 @@ interface FixtureState {
   lineWrites: { commitId: string; comment: DraftComment }[];
   replies: { body: string; replyTo?: number }[];
   rejectInline: boolean;
-  approvalStatus?: PullRequestStatus;
   prHead?: string;
   draft?: ReviewDraft;
   discarded?: Set<string>;
@@ -121,8 +119,8 @@ test.describe("integration", () => {
         errors: [],
       }),
       "workspaces.list": () => [{ id: "project", name: "project", path: "/repositories/project" }],
-      "inbox.list": () => inboxList(state),
-      "inbox.refresh": () => inboxList(state),
+      "inbox.list": () => inboxList(),
+      "inbox.refresh": () => inboxList(),
       "pr.reviewDraft": () => reviewDraft(state),
       "pr.saveReviewDraft": (input) => reviewDraft(state, input),
       "pr.submitReview": (input) => {
@@ -546,49 +544,6 @@ test.describe("integration", () => {
     // Then the comment body remains available for manual editing or publication
     await expect(composer).toHaveValue("Please check @alice");
   });
-  test("PR metadata shows its stack position next to the repository and number", async () => {
-    // Given a PR in the middle of a stack
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 3,
-      pulls: [
-        { number: 11, title: "Base change" },
-        { number: 12, title: "Improve the viewer" },
-        { number: 13, title: "Follow-up change" },
-      ],
-    });
-    // When its review opens
-    await page.goto(`${url}/pr/example/project/12`);
-    // Then the metadata beside the repository and number includes the stack counter
-    await expect(
-      page
-        .locator(".review-metadata")
-        .getByRole("button", { name: "Stack: PR 2 of 3", exact: true }),
-    ).toBeVisible();
-  });
-
-  test("switching stacked PRs opens the selected PR's complete diff", async () => {
-    // Given an individual commit selected within a stacked PR
-    api["pr.stack"] = () => ({
-      position: 2,
-      total: 2,
-      pulls: [
-        { number: 11, title: "Base change" },
-        { number: 12, title: "Improve the viewer" },
-      ],
-    });
-    await page.goto(`${url}/pr/example/project/12?commit=${previous}`);
-    // When another PR is chosen from the stack
-    await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).click();
-    await page
-      .locator(".pr-stack-popover")
-      .getByRole("link")
-      .filter({ hasText: "Base change" })
-      .click();
-    // Then navigation drops the previous PR's commit selection
-    await expect(page).toHaveURL(`${url}/pr/example/project/11/f/reviews.ts`);
-  });
-
   test("expanding folded imports reveals their commented stanza", async () => {
     // Given a published thread on an import replacement
     state.patch =
@@ -654,24 +609,6 @@ test.describe("integration", () => {
         .getByText("Local", { exact: true }),
     ).toBeVisible();
   });
-  test("the linked bookmark URL lets the server derive the PR base", async () => {
-    // Given a PR linked to a local WIP review
-    api["review.identity"] = () => ({
-      id: "linked",
-      closed: false,
-      local: { workspace: "workspace-id", bookmark: "" },
-    });
-    await page.goto(`${url}/pr/example/project/12`);
-
-    // When opening the review options
-    await page.getByLabel("Review options", { exact: true }).click();
-
-    // Then navigation explicitly retains the PR's base rather than guessing from local bookmarks
-    await expect(
-      page.getByRole("link", { name: "Open linked bookmark ↗", exact: true }),
-    ).toHaveAttribute("href", "/workspaces/workspace-id?bookmark=&changes=all");
-  });
-
   test("an empty old draft follows the current PR head after reload", async () => {
     // Given an empty draft persisted against an older PR head
     await page.goto(`${url}/pr/example/project/12`);
@@ -886,171 +823,6 @@ test.describe("integration", () => {
 
     // Then the statuses use mint green, coral red, and amber-orange respectively
     expect(colors).toEqual(["rgb(134, 217, 172)", "rgb(241, 153, 168)", "rgb(245, 185, 113)"]);
-  });
-
-  test("the PR list names approvers without annotating the reader's username", async () => {
-    // Given an approved PR with approvals from the reader and another reviewer
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Passing",
-      approvers: ["alice", "me"],
-    };
-
-    // When opening the PR list
-    await page.goto(`${url}/prs`);
-
-    // Then the badge lists both usernames without a redundant personal marker
-    await expect(
-      page.locator(".inbox-badges").getByText("Approved by @alice, @me", { exact: true }),
-    ).toBeVisible();
-  });
-
-  test("another reviewer's approval is not presented as the reader's own", async () => {
-    // Given a PR approved only by someone else
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Passing",
-      approvers: ["alice"],
-    };
-
-    // When opening the PR list
-    await page.goto(`${url}/prs`);
-
-    // Then the approval names that reviewer without a personal approval marker
-    await expect(
-      page.locator(".inbox-badges").getByText("Approved by @alice", { exact: true }),
-    ).toBeVisible();
-  });
-
-  test("personal approval remains visible while the PR awaits other required reviews", async () => {
-    // Given the reader has approved but GitHub still requires another review
-    state.approvalStatus = {
-      head,
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Passing",
-      approvers: ["me"],
-    };
-
-    // When opening the PR list
-    await page.goto(`${url}/prs`);
-
-    // Then the pending overall decision does not hide the reader's approval
-    await expect(
-      page.locator(".inbox-badges").getByText("Awaiting review · Approved by @me", { exact: true }),
-    ).toBeVisible();
-  });
-
-  test("cached approval badges still render before approver names have refreshed", async () => {
-    // Given an approved snapshot saved before Biff recorded approver names
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Passing",
-    };
-
-    // When opening the PR list from that cache
-    await page.goto(`${url}/prs`);
-
-    // Then the existing approval status is retained without inventing an approver
-    await expect(
-      page.locator(".inbox-badges").getByText("Approved", { exact: true }),
-    ).toBeVisible();
-  });
-
-  test("approved PRs have a green check beside their title", async () => {
-    // Given a PR whose overall review decision is approved
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Passing",
-      approvers: ["alice"],
-    };
-
-    // When opening the PR list
-    await page.goto(`${url}/prs`);
-
-    // Then another reviewer's check uses blue rather than the reader's full-green approval
-    await expect(page.locator(".pr-summary .card-title + .pr-approved-check")).toHaveCSS(
-      "color",
-      "rgb(130, 180, 255)",
-    );
-  });
-
-  test("partial approval does not show an overall approval check", async () => {
-    // Given an individual approval while GitHub still requires other reviews
-    state.approvalStatus = {
-      head,
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Passing",
-      approvers: ["me"],
-    };
-    await page.goto(`${url}/prs`);
-
-    // When the pending decision and individual approver are displayed
-    await page.getByText("Awaiting review · Approved by @me", { exact: true }).waitFor();
-
-    // Then the PR does not claim to be fully approved
-    await expect(
-      page.locator(".pr-card").getByRole("img", { name: "Approved", exact: true }),
-    ).toHaveCount(0);
-  });
-
-  test("failing CI has a small coral-red cross after the PR title and approval check", async () => {
-    // Given an approved PR whose CI checks are failing
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Failing",
-      approvers: ["alice"],
-    };
-
-    // When opening the PR list
-    await page.goto(`${url}/prs`);
-
-    // Then both indicators follow the title, with CI using the same coral red as deleted files
-    await expect(page.locator(".card-title + .pr-approved-check + .pr-ci-failing")).toHaveCSS(
-      "color",
-      "rgb(241, 153, 168)",
-    );
-  });
-
-  test("the failing CI icon replaces the old error-styled status label", async () => {
-    // Given a PR with failing CI
-    state.approvalStatus = {
-      head,
-      reviewDecision: "REVIEW_REQUIRED",
-      checks: "Failing",
-      approvers: [],
-    };
-    await page.goto(`${url}/prs`);
-
-    // When its compact failure icon is displayed beside the title
-    await page.getByRole("button", { name: "CI failing", exact: true }).waitFor();
-
-    // Then the old, prominent failure label is no longer rendered
-    await expect(page.getByText("CI: Failing", { exact: true })).toHaveCount(0);
-  });
-
-  test("PR status icons explain approvals and CI failures in hover tooltips", async () => {
-    // Given an approved PR with failing CI
-    state.approvalStatus = {
-      head,
-      reviewDecision: "APPROVED",
-      checks: "Failing",
-      approvers: ["alice"],
-    };
-    await page.goto(`${url}/prs`);
-    await page.getByRole("button", { name: "CI failing", exact: true }).waitFor();
-
-    // When reading the title-row icons' hover descriptions
-    const tooltips = await page
-      .locator(".pr-summary > div > .pr-approved-check, .pr-summary > div > .pr-ci-failing")
-      .evaluateAll((icons) => icons.map((icon) => icon.getAttribute("title")));
-
-    // Then approval names its reviewers and the cross explains the CI failure
-    expect(tooltips).toEqual(["Approved by @alice", "Show failed CI checks"]);
   });
 
   test("Biff declares its SVG favicon on every application page", async () => {
@@ -2088,8 +1860,8 @@ async function reviewDraft(state: FixtureState, update?: ReviewDraft): Promise<R
   return state.draft;
 }
 
-/** The reviewer's queue: one PR requesting their review, with the fixture's approval activity. */
-function inboxList(state: FixtureState): InboxList {
+/** The reviewer's queue: one PR requesting their review. */
+function inboxList(): InboxList {
   return {
     updatedAt: Date.now(),
     refreshing: false,
@@ -2108,7 +1880,6 @@ function inboxList(state: FixtureState): InboxList {
         unread: false,
         needsReview: true,
         followUpCount: 0,
-        status: state.approvalStatus,
       },
     ],
   };
