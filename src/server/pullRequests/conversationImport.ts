@@ -185,7 +185,7 @@ function writeReview(db: Database, pr: string, review: DiscussionComment, stamp:
 }
 
 /**
- * The local thread for a GitHub comment, creating one when there is none.
+ * The saved thread for a GitHub comment, creating one when there is none.
  *
  * A comment Biff already holds finds its thread first, even in a working copy's review. Otherwise
  * the PR's review holds it: general comments share one thread, which has no anchor, and a new
@@ -242,7 +242,7 @@ function importComment(
 }
 
 /**
- * Save a GitHub comment as a message in its local thread.
+ * Save a GitHub comment as a message in its saved thread.
  *
  * An inline comment that Biff published becomes its local message rather than a second copy; see
  * `claimPublication`. `publishedFrom` names that message when the caller just published it.
@@ -306,7 +306,7 @@ function writeComment(
  * Give a local message the GitHub ID of the comment it was published as, if it has none yet.
  *
  * That happens when GitHub accepted a publish but its response was lost, or the daemon stopped
- * before saving it. The comment's hidden marker names the local thread and message. Its text must
+ * before saving it. The comment's hidden marker names the Biff thread and message. Its text must
  * also match: a message edited after an unconfirmed publish stays unsent, and the published
  * comment is imported on its own. `publishedFrom` is a message the caller just published under
  * another marker, so its text is not compared.

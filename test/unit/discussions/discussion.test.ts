@@ -203,7 +203,7 @@ describe("discussion", () => {
     expect(published()).toEqual([]);
   });
 
-  test("the PR view reads the same durable local thread", async () => {
+  test("the PR view reads the same durable Biff thread", async () => {
     // Given a local comment before the PR is opened
     const localDiscussion = await comment();
 
@@ -216,7 +216,7 @@ describe("discussion", () => {
   });
 
   test("explicit publication records a GitHub receipt for the exact message", async () => {
-    // Given a local thread on a linked PR
+    // Given a Biff thread on a linked PR
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
 
@@ -312,7 +312,7 @@ describe("discussion", () => {
   });
 
   test("an unchanged hunk remains publishable after the head changes", async () => {
-    // Given a local thread and a PR that has moved to another commit
+    // Given a Biff thread and a PR that has moved to another commit
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     moveRemote({ head: "a".repeat(40) });
@@ -408,7 +408,7 @@ describe("discussion", () => {
   });
 
   test("an agent reply does not inherit the root comment's publication status", async () => {
-    // Given a published local thread with an attached agent
+    // Given a published Biff thread with an attached agent
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
@@ -460,7 +460,7 @@ describe("discussion", () => {
   });
 
   test("two tabs publishing the same thread create only one GitHub comment", async () => {
-    // Given one local thread visible in both linked views
+    // Given one Biff thread visible in both linked views
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     const threadId = discussion.threads[0].id;
@@ -662,15 +662,15 @@ describe("discussion", () => {
     expect(saved.threads[0].messages[0].body).toBe("Please explain these values.");
   });
 
-  test("resolving a published local thread also resolves it on GitHub", async () => {
-    // Given a published local thread
+  test("resolving a published Biff thread also resolves it on GitHub", async () => {
+    // Given a published Biff thread
     const discussion = await comment();
     const thread = discussion.threads[0];
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({ review: local, threadId: thread.id });
 
     // When resolving it from the local discussion
-    await client().review.resolveLocalThread.mutate({
+    await client().review.resolveBiffThread.mutate({
       review: local,
       threadId: thread.id,
       resolved: true,
@@ -682,7 +682,7 @@ describe("discussion", () => {
   });
 
   test("resolving a GitHub thread updates its durable Biff copy", async () => {
-    // Given a published local thread
+    // Given a published Biff thread
     const discussion = await comment();
     await client().pr.review.query({ pr: { repo: "example/project", number: 12 } });
     await client().review.publishThread.mutate({
@@ -758,8 +758,8 @@ describe("discussion", () => {
     // Then ownership is enforced for deletion too
     await expect(result).rejects.toThrow("You can only change your own comments.");
   });
-  test("resolving a local thread persists only its displayed message receipts", async () => {
-    // Given a displayed local thread followed by a newly arrived agent reply
+  test("resolving a Biff thread persists only its displayed message receipts", async () => {
+    // Given a displayed Biff thread followed by a newly arrived agent reply
     const initial = await comment();
     const thread = initial.threads[0];
     const keys = thread.messages.map((message) => `local:${message.id}`);
@@ -778,7 +778,7 @@ describe("discussion", () => {
     );
 
     // When the reader resolves the displayed snapshot without a separate read mutation
-    await client().review.resolveLocalThread.mutate({
+    await client().review.resolveBiffThread.mutate({
       review: local,
       threadId: thread.id,
       resolved: true,
@@ -809,7 +809,7 @@ describe("discussion", () => {
       // Given a published thread the reader resolved
       const session = await publishedSession();
       const threadId = session.threads[0].id;
-      await client().review.resolveLocalThread.mutate({
+      await client().review.resolveBiffThread.mutate({
         review: local,
         threadId,
         resolved: true,
@@ -818,7 +818,7 @@ describe("discussion", () => {
 
       // When either the reader or the agent reopens that thread
       if (entry === "reader")
-        await client().review.resolveLocalThread.mutate({
+        await client().review.resolveBiffThread.mutate({
           review: local,
           threadId,
           resolved: false,
@@ -867,14 +867,14 @@ describe("discussion", () => {
     );
   });
 
-  test("a failed resolution of a published local thread leaves messages unread", async () => {
+  test("a failed resolution of a published Biff thread leaves messages unread", async () => {
     // Given a published thread whose remote resolution will fail
     const session = await publishedSession();
     rejectResolution = true;
 
     // When the reader attempts to resolve and acknowledge its messages
     await client()
-      .review.resolveLocalThread.mutate({
+      .review.resolveBiffThread.mutate({
         review: local,
         threadId: session.threads[0].id,
         resolved: true,
@@ -1087,7 +1087,7 @@ describe("discussion", () => {
     });
 
     // When the reader resolves the thread as they loaded it
-    await client().review.resolveLocalThread.mutate({
+    await client().review.resolveBiffThread.mutate({
       review: local,
       threadId: thread.id,
       resolved: true,
@@ -1101,7 +1101,7 @@ describe("discussion", () => {
   });
 
   test("a failed publication leaves its message local", async () => {
-    // Given a local thread whose publish GitHub accepted without Biff hearing back
+    // Given a Biff thread whose publish GitHub accepted without Biff hearing back
     const discussion = await comment();
     await client().pr.review.query({ pr });
     loseResponse = true;
@@ -1117,7 +1117,7 @@ describe("discussion", () => {
   });
 
   test("a conversation refresh links a comment whose publish response was lost", async () => {
-    // Given a local thread whose publish GitHub accepted without Biff hearing back
+    // Given a Biff thread whose publish GitHub accepted without Biff hearing back
     const discussion = await comment();
     await client().pr.review.query({ pr });
     loseResponse = true;
@@ -1167,8 +1167,8 @@ describe("discussion", () => {
     ]);
   });
 
-  test("the PR conversation leaves a published local thread to the local discussion", async () => {
-    // Given a published local thread
+  test("the PR conversation leaves a published Biff thread to the local discussion", async () => {
+    // Given a published Biff thread
     const discussion = await comment();
     await client().pr.review.query({ pr });
     await client().review.publishThread.mutate({
@@ -1191,8 +1191,8 @@ describe("discussion", () => {
     expect(conversation.inline).toEqual([]);
   });
 
-  test("a GitHub reply to a published local thread keeps its author's login", async () => {
-    // Given a published local thread
+  test("a GitHub reply to a published Biff thread keeps its author's login", async () => {
+    // Given a published Biff thread
     const discussion = await comment();
     await client().pr.review.query({ pr });
     await client().review.publishThread.mutate({
@@ -1219,7 +1219,7 @@ describe("discussion", () => {
     );
     const saved = await client().review.discussion.query({ review: local });
 
-    // Then the local thread holds alice's reply under her login, with its GitHub ID
+    // Then the Biff thread holds alice's reply under her login, with its GitHub ID
     expect(saved.threads[0].messages[1]).toMatchObject({
       body: "Zero is fine here.",
       login: "alice",

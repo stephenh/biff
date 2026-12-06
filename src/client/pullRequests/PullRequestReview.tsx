@@ -18,7 +18,7 @@ import { LinkedLocalReview } from "../workspaces/LocalReviewOptions";
 import { useDocumentTitle } from "../ui/reactHooks";
 import {
   LocalDiscussionPanel,
-  LocalThreadComposer,
+  BiffThreadComposer,
   useLocalDiscussion,
 } from "../discussions/LocalDiscussion";
 import { useCommentReads } from "../discussions/useCommentReads";
@@ -239,7 +239,7 @@ function PullRequestContent(props: {
     { commitId: pullRequest.head.sha, baseCommitId: pullRequest.base.sha },
     conversation.data?.viewer,
     conversation.refresh,
-    openLocalThread,
+    openBiffThread,
   );
   const composer = usePullRequestComposer({
     pr: props.pr,
@@ -304,7 +304,7 @@ function PullRequestContent(props: {
     else composer.open(selection);
   }
 
-  /** Local threads and GitHub threads each save their resolution to their own owner. */
+  /** Biff threads and GitHub threads each save their resolution to their own owner. */
   function resolveComment(thread: LineThread, resolved: boolean, complete = false) {
     if (thread.id.startsWith("local:")) local.resolveThread(thread, resolved);
     else resolveConversationThread(props.pr, conversation, thread, resolved, complete);
@@ -316,8 +316,8 @@ function PullRequestContent(props: {
     props.onClosePanel();
   }
 
-  /** Local threads share the same navigation but retain their local reply composer. */
-  function openLocalThread(selection: CommentSelection) {
+  /** Biff threads share the same navigation but keep their own reply composer. */
+  function openBiffThread(selection: CommentSelection) {
     viewLine(selection.line);
     local.open(selection);
   }
@@ -421,7 +421,7 @@ function PullRequestContent(props: {
               threads: commentThreads,
               content: active?.embedded
                 ? composerContent
-                : local.activeThreadId && <LocalThreadComposer local={local} />,
+                : local.activeThreadId && <BiffThreadComposer local={local} />,
               activeId: active?.embedded ? active.threadId : local.activeThreadId,
               onRead: (thread) => {
                 if (thread.id.startsWith("local:")) local.markRead(thread);

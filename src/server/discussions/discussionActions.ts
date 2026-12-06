@@ -24,7 +24,7 @@ export type DiscussionSource =
   | { alias: string; repo: string; number: string }
   | { alias: string; workspace: string };
 
-/** A new local thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
+/** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
   path: string;
   line: number;
@@ -38,7 +38,7 @@ export interface NewThread {
 }
 
 /**
- * Start a local thread. It stays in Biff until it is published.
+ * Start a Biff thread. It stays in Biff until it is published.
  *
  * Anchors include both source versions, so a changed PR base cannot silently move a comment.
  */
@@ -104,6 +104,7 @@ export async function createThread(
     if (hasSubmittedMessage(discussion.threads, input.submissionId)) return;
     const thread: ReviewThread = {
       id: crypto.randomUUID(),
+      kind: "biff",
       resolved: false,
       humanSequence: 0,
       anchor,
@@ -116,12 +117,12 @@ export async function createThread(
 }
 
 /**
- * Publish a local thread's unsent messages to the PR this review is linked to.
+ * Publish a Biff thread's unsent messages to the PR this review is linked to.
  *
  * It publishes and saves the receipts in one thread change, like a GitHub edit or resolution. If
  * any write fails, nothing is saved; a retry finds what GitHub already accepted by its markers.
  */
-export async function publishLocalThread(
+export async function publishBiffThread(
   services: Services,
   alias: string,
   threadId: string,
@@ -140,7 +141,7 @@ export async function publishLocalThread(
 }
 
 /**
- * Add a reply to a local thread, which reopens it. A retried `submissionId` adds nothing.
+ * Add a reply to a Biff thread, which reopens it. A retried `submissionId` adds nothing.
  *
  * The reader's replies wake attached agents; an agent's replies don't.
  */
@@ -215,13 +216,13 @@ export function editOrDeleteInDiscussion(
 }
 
 /**
- * Resolve or reopen a local thread, whichever view or agent asks; a published thread changes on GitHub first.
+ * Resolve or reopen a Biff thread, whichever view or agent asks; a published thread changes on GitHub first.
  *
  * When the reader resolves, `keys` are the messages they saw, which become read, and attached
  * agents wake. A reply that arrived after the reader loaded the thread isn't in `keys`, so it stays
  * unread. An agent's resolution sends no keys, reads nothing and wakes nobody.
  */
-export function resolveLocalThread(
+export function resolveBiffThread(
   services: Services,
   alias: string,
   threadId: string,

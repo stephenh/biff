@@ -148,6 +148,7 @@ describe("reviewPersistence", () => {
 function thread(id: string): ReviewThread {
   return {
     id,
+    kind: "biff",
     resolved: false,
     humanSequence: 1,
     anchor: {

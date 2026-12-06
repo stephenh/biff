@@ -84,7 +84,7 @@ export class AgentSessions {
   /**
    * The session with its review's current threads, or the threads it finished with.
    *
-   * Agents receive local threads only, not review drafts or imported GitHub threads.
+   * Agents receive Biff threads only, not review drafts or imported GitHub threads.
    */
   async get(id: string): Promise<ReviewSession> {
     const row = this.row(id);
@@ -108,7 +108,7 @@ export class AgentSessions {
     return {
       ...session,
       humanSequence: discussion.humanSequence,
-      threads: discussion.threads.filter((thread) => !thread.kind && !thread.discarded),
+      threads: discussion.threads.filter((thread) => thread.kind === "biff" && !thread.discarded),
     };
   }
 

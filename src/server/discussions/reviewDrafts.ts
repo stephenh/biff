@@ -73,7 +73,7 @@ export async function saveReviewDraft(
       if (!addOnly)
         for (const thread of threads) {
           if (
-            thread.kind === "review" &&
+            thread.kind === "pendingReview" &&
             !thread.messages[0]?.published &&
             !incoming.some((entry) => entry.id === thread.id)
           )
@@ -137,7 +137,8 @@ function draftOf(threads: ReviewThread[], state?: DraftState): ReviewDraft {
     commitId: state?.commitId ?? "",
     comments: threads
       .filter(
-        (thread) => thread.kind === "review" && !thread.discarded && !thread.messages[0]?.published,
+        (thread) =>
+          thread.kind === "pendingReview" && !thread.discarded && !thread.messages[0]?.published,
       )
       .map((thread) => {
         const location = thread.attachment?.matched ? thread.attachment : thread.anchor;

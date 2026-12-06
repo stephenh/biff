@@ -996,13 +996,13 @@ const publicationMarkerSuffix = /\n\n<!-- biff:([a-f0-9-]+):([a-f0-9-]+) -->\s*$
 /**
  * The hidden receipt Biff appends to a published body, so a retry can find what GitHub already accepted.
  *
- * I.e. a local thread's reply is `<!-- biff:<thread ID>:<message ID> -->`; a review or immediate comment repeats its submission ID.
+ * I.e. a Biff thread's reply is `<!-- biff:<thread ID>:<message ID> -->`; a review or immediate comment repeats its submission ID.
  */
 export function publicationMarker(threadId: string, messageId: string): string {
   return `<!-- biff:${threadId}:${messageId} -->`;
 }
 
-/** The local thread and message named by a published body's marker, if it has one. */
+/** The Biff thread and message named by a published body's marker, if it has one. */
 export function publicationMarkerIds(
   body: string,
 ): { threadId: string; messageId: string } | undefined {

@@ -93,7 +93,7 @@ export const prCommentRouter = {
             ? await services.publication.resolveThread(repo, number, input.id, resolved)
             : root.reviewThread;
 
-        // Keep linked local threads and read receipts in step with GitHub.
+        // Keep Biff's saved copy of the thread, and its read receipts, in step with GitHub.
         const storage = options.ctx.services.storage;
         const discussion = await updateDiscussion(storage, alias, (discussion) => {
           for (const thread of discussion.threads)
@@ -190,7 +190,7 @@ export const prCommentRouter = {
       return posted;
     }),
 
-  /** Edit or delete one of the reader's published comments, keeping linked local threads in step. */
+  /** Edit or delete one of the reader's published comments, keeping Biff's saved copy in step. */
   editOrDeleteComment: procedure
     .input(
       type({

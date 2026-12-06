@@ -61,7 +61,7 @@ export class ThreadSync {
       const anchored = comment;
       threads.push({
         id: comment.id,
-        kind: "review",
+        kind: "pendingReview",
         resolved: false,
         humanSequence: 1,
         anchor: {

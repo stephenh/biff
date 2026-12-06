@@ -380,7 +380,7 @@ describe("reviewThreads", () => {
   });
 
   test("discussion message identities and publication receipts survive restart", async () => {
-    // Given a review with a published local thread
+    // Given a review with a published Biff thread
     await threadSync.saveDraft("example/project", "12", draft());
     await updateDiscussion(storage, scope, (discussion) => {
       discussion.threads[0].messages[0].published = {

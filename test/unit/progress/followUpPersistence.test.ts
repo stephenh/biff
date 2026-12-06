@@ -25,6 +25,7 @@ describe("followUpPersistence", () => {
     await updateDiscussion(storage, pr, (discussion) => {
       discussion.threads.push({
         id: "thread",
+        kind: "biff",
         resolved: false,
         humanSequence: 0,
         anchor: {

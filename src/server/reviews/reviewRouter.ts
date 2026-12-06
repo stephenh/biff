@@ -300,7 +300,7 @@ async function readHistoricalHunks(
 /**
  * Describe a thread for its follow-up from server-side state, never from the browser.
  *
- * Clients cannot invent thread identities: local threads must exist in the discussion,
+ * Clients cannot invent thread identities: Biff threads must exist in the discussion,
  * and GitHub threads must exist in the PR's conversation.
  */
 async function threadFollowUp(

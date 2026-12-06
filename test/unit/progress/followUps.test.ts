@@ -404,7 +404,7 @@ describe("relational followUps", () => {
     const localIdentity = await findOrCreateLocalReview(storage, snapshot());
     const localScope = `jj/workspace/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => {
-      discussion.threads.push(thread("local-thread", hunk));
+      discussion.threads.push(thread("biff-thread", hunk));
     });
     await followUpHunk(
       storage,
@@ -479,7 +479,7 @@ describe("relational followUps", () => {
   test("a published review comment's follow-up keeps its GitHub ID", async () => {
     // Given a review comment that GitHub published as comment 42
     await updateDiscussion(storage, pr, (discussion) => {
-      const comment: ReviewThread = { ...thread("comment", hunk), kind: "review" };
+      const comment: ReviewThread = { ...thread("comment", hunk), kind: "pendingReview" };
       comment.messages[0].published = {
         pr,
         id: 42,
@@ -514,6 +514,7 @@ describe("relational followUps", () => {
 function thread(id: string, hunk: HunkIdentity): ReviewThread {
   return {
     id,
+    kind: "biff",
     resolved: false,
     humanSequence: 0,
     anchor: {

@@ -294,7 +294,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
 
   return {
     id: row.id,
-    ...(row.kind ? { kind: row.kind } : {}),
+    kind: row.kind,
     ...(row.discarded ? { discarded: true } : {}),
     resolved: Boolean(row.resolved),
     humanSequence: row.human_sequence,

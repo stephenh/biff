@@ -43,6 +43,7 @@ export const schemaMigrations: Migration[] = [
   { version: 47, apply: derivedWaiting },
   { version: 48, apply: knownMessageText },
   { version: 49, apply: stateUndo },
+  { version: 50, apply: threadKinds },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -590,4 +591,42 @@ function knownMessageText(db: Database): void {
  */
 function stateUndo(db: Database): void {
   db.exec("DROP TABLE undo;");
+}
+
+/**
+ * Name every thread's kind after where the thread started.
+ *
+ * - NULL, a thread started in Biff, becomes `biff`.
+ * - `review`, a comment in the unsent GitHub review, becomes `pendingReview`.
+ * - `github`, a thread started on GitHub, stays `github`.
+ *
+ * SQLite can't change a column's CHECK in place. Rebuilding `review_threads` means dropping it,
+ * and with foreign keys on, that deletes every message through `ON DELETE CASCADE`. So this
+ * renames the old column, adds `kind` again with the new CHECK, copies the values over, and drops
+ * the old column. SQLite requires a default for a new NOT NULL column; every write still names
+ * its kind.
+ *
+ * Finished agent sessions keep their threads as JSON in `agent_sessions.finished_threads`. A
+ * session only ever kept Biff threads, so each of those threads gets `"kind":"biff"`.
+ */
+function threadKinds(db: Database): void {
+  db.exec(`ALTER TABLE review_threads RENAME COLUMN kind TO old_kind;
+    ALTER TABLE review_threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'biff'
+      CHECK(kind IN ('biff','pendingReview','github'));
+    UPDATE review_threads SET kind=CASE old_kind
+      WHEN 'review' THEN 'pendingReview' WHEN 'github' THEN 'github' ELSE 'biff' END;
+    ALTER TABLE review_threads DROP COLUMN old_kind;`);
+
+  const rows = db
+    .query<{ id: string; finished_threads: string }, []>(
+      "SELECT id,finished_threads FROM agent_sessions WHERE finished_threads IS NOT NULL",
+    )
+    .all();
+  for (const row of rows) {
+    const threads = JSON.parse(row.finished_threads) as Record<string, unknown>[];
+    db.query("UPDATE agent_sessions SET finished_threads=? WHERE id=?").run(
+      JSON.stringify(threads.map((thread) => ({ ...thread, kind: "biff" }))),
+      row.id,
+    );
+  }
 }

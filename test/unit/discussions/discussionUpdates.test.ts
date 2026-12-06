@@ -47,10 +47,11 @@ describe("discussionUpdates", () => {
   });
 });
 
-/** A minimal local thread with one message from the reader. */
+/** A minimal Biff thread with one message from the reader. */
 function thread(id: string): ReviewThread {
   return {
     id,
+    kind: "biff",
     resolved: false,
     humanSequence: 1,
     anchor: {

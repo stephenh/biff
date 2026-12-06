@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { localLineThread, messageAuthor } from "../../../src/client/discussions/LocalThreadDialog";
+import { biffLineThread, messageAuthor } from "../../../src/client/discussions/BiffThreadDialog";
 
-describe("localLineThread", () => {
+describe("biffLineThread", () => {
   it("asks the reader to read only messages somebody else wrote", () => {
     // Given a thread the reader started and the agent answered
-    const thread = localThread();
+    const thread = biffThread();
 
     // When it is shown in the line-comment UI
-    const line = localLineThread(thread, options());
+    const line = biffLineThread(thread, options());
 
     // Then only the agent's message needs reading
     expect(line.readKeys).toEqual(["local:m2"]);
@@ -16,10 +16,10 @@ describe("localLineThread", () => {
 
   it("labels each message with the caller's author name", () => {
     // Given a thread the reader started and the agent answered
-    const thread = localThread();
+    const thread = biffThread();
 
     // When it is shown with names that mark the reader's own messages
-    const line = localLineThread(thread, {
+    const line = biffLineThread(thread, {
       ...options(),
       author: (message) => (message.author === "agent" ? "Agent" : "You"),
     });
@@ -33,7 +33,7 @@ describe("localLineThread", () => {
 
   it("links a published message to GitHub", () => {
     // Given a thread whose first message was published to the PR
-    const thread = localThread();
+    const thread = biffThread();
     thread.messages[0].published = {
       pr: "acme/app/12",
       id: 7,
@@ -42,7 +42,7 @@ describe("localLineThread", () => {
     };
 
     // When it is shown in the line-comment UI
-    const line = localLineThread(thread, options());
+    const line = biffLineThread(thread, options());
 
     // Then only the published message links to GitHub
     expect(line.comments.map((comment) => comment.html_url)).toEqual([
@@ -56,7 +56,7 @@ describe("localLineThread", () => {
     const thread = repliedThread();
 
     // When the reader sees it in the line-comment UI
-    const line = localLineThread(thread, { ...options(), viewer: "reviewer" });
+    const line = biffLineThread(thread, { ...options(), viewer: "reviewer" });
 
     // Then alice's reply needs reading under its GitHub key, as the inbox counts it
     expect(line.readKeys).toEqual(["local:m2", "github:8"]);
@@ -67,7 +67,7 @@ describe("localLineThread", () => {
     const thread = repliedThread();
 
     // When the reader sees it in the line-comment UI
-    const line = localLineThread(thread, { ...options(), viewer: "reviewer" });
+    const line = biffLineThread(thread, { ...options(), viewer: "reviewer" });
 
     // Then the reader's published root is theirs, and the agent's and alice's messages aren't
     expect(line.comments.map((comment) => comment.own)).toEqual([true, false, false]);
@@ -85,7 +85,7 @@ describe("localLineThread", () => {
   });
 });
 
-function options(): Parameters<typeof localLineThread>[1] {
+function options(): Parameters<typeof biffLineThread>[1] {
   return {
     id: "local:t1",
     location: { path: "src/app.ts", line: 3, side: "RIGHT" },
@@ -94,9 +94,10 @@ function options(): Parameters<typeof localLineThread>[1] {
   };
 }
 
-function localThread(): ReviewThread {
+function biffThread(): ReviewThread {
   return {
     id: "t1",
+    kind: "biff",
     anchor: {
       path: "src/app.ts",
       line: 3,
@@ -116,7 +117,7 @@ function localThread(): ReviewThread {
 
 /** The reader's published root, the agent's answer, and alice's GitHub reply, as imported. */
 function repliedThread(): ReviewThread {
-  const thread = localThread();
+  const thread = biffThread();
   thread.messages[0].login = "Reviewer";
   thread.messages[0].published = {
     pr: "acme/app/12",

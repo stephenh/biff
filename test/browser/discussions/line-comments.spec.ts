@@ -104,8 +104,8 @@ test.describe("Line comments", () => {
     await expect(page.getByRole("dialog").getByText(question, { exact: true })).toBeVisible();
   });
 
-  test("file comments includes local threads from an old snapshot", async ({ page, biff }) => {
-    // Given a local thread on line three
+  test("file comments includes Biff threads from an old snapshot", async ({ page, biff }) => {
+    // Given a Biff thread on line three
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     // And an amend that changes line three, so the thread belongs to the older commit
@@ -121,8 +121,8 @@ test.describe("Line comments", () => {
     );
   });
 
-  test("file comments replies to the original local thread", async ({ page, biff }) => {
-    // Given a local thread anchored to an older snapshot
+  test("file comments replies to the original Biff thread", async ({ page, biff }) => {
+    // Given a Biff thread anchored to an older snapshot
     const review = await createWorkingCopy(biff);
     const thread = await startThread(biff, review, question);
     await amendLineThree(biff);
@@ -147,7 +147,7 @@ test.describe("Line comments", () => {
     });
   });
 
-  test("local threads open within the existing file-comments modal", async ({ page, biff }) => {
+  test("Biff threads open within the existing file-comments modal", async ({ page, biff }) => {
     // Given file comments is open on a local review
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
@@ -183,8 +183,8 @@ test.describe("Line comments", () => {
     );
   });
 
-  test("r resolves and collapses the selected local thread", async ({ page, biff }) => {
-    // Given a local thread selected in file comments
+  test("r resolves and collapses the selected Biff thread", async ({ page, biff }) => {
+    // Given a Biff thread selected in file comments
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
@@ -193,12 +193,12 @@ test.describe("Line comments", () => {
     // When resolve is pressed
     await page.keyboard.press("r");
 
-    // Then the local thread is shown as resolved
+    // Then the Biff thread is shown as resolved
     await expect(page.locator(".file-comment-thread")).toHaveAttribute("data-resolved", "");
   });
 
-  test("u leaves a collapsed local thread unchanged in the list", async ({ page, biff }) => {
-    // Given an already resolved local thread
+  test("u leaves a collapsed Biff thread unchanged in the list", async ({ page, biff }) => {
+    // Given an already resolved Biff thread
     const review = await createWorkingCopy(biff);
     await resolveThread(biff, review, await startThread(biff, review, question));
     await openReview(page);
@@ -211,8 +211,8 @@ test.describe("Line comments", () => {
     await expect(page.locator(".file-comment-thread")).toHaveAttribute("data-resolved", "");
   });
 
-  test("r resolves a drilled-in local thread without closing it", async ({ page, biff }) => {
-    // Given a local thread open inside file comments
+  test("r resolves a drilled-in Biff thread without closing it", async ({ page, biff }) => {
+    // Given a Biff thread open inside file comments
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
@@ -228,8 +228,8 @@ test.describe("Line comments", () => {
     await expect(page.getByRole("button", { name: "Unresolve thread", exact: true })).toBeVisible();
   });
 
-  test("u unresolves a drilled-in local thread", async ({ page, biff }) => {
-    // Given a resolved local thread opened for reading
+  test("u unresolves a drilled-in Biff thread", async ({ page, biff }) => {
+    // Given a resolved Biff thread opened for reading
     const review = await createWorkingCopy(biff);
     await resolveThread(biff, review, await startThread(biff, review, question));
     await openReview(page);
@@ -771,7 +771,7 @@ test.describe("Line comments", () => {
     page,
     biff,
   }) => {
-    // Given two unread agent answers in the local thread
+    // Given two unread agent answers in the Biff thread
     const review = await createWorkingCopy(biff);
     const thread = await startThread(biff, review, question);
     const replies = await agentReplies(biff, thread, [answer, "Second answer"]);
@@ -815,7 +815,7 @@ test.describe("Line comments", () => {
     page,
     biff,
   }) => {
-    // Given a collaborative review whose session shares the review's local thread
+    // Given a collaborative review whose session shares the review's Biff thread
     const review = await createWorkingCopy(biff);
     const [reply] = await agentReplies(biff, await startThread(biff, review, question), [answer]);
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
@@ -831,7 +831,7 @@ test.describe("Line comments", () => {
   });
 
   test("saving a local reply selects the next thread in file comments", async ({ page, biff }) => {
-    // Given two local threads open in file comments
+    // Given two Biff threads open in file comments
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await startThread(biff, review, secondQuestion);
@@ -850,7 +850,7 @@ test.describe("Line comments", () => {
   });
 
   test("resolved threads have no inline preview or extra row space", async ({ page, biff }) => {
-    // Given an already resolved local thread with an unread answer
+    // Given an already resolved Biff thread with an unread answer
     const review = await createWorkingCopy(biff);
     const thread = await startThread(biff, review, question);
     await agentReplies(biff, thread, [answer]);
@@ -865,7 +865,7 @@ test.describe("Line comments", () => {
   });
 
   test("resolved threads remain accessible from the gutter", async ({ page, biff }) => {
-    // Given an already resolved local thread with an unread answer
+    // Given an already resolved Biff thread with an unread answer
     const review = await createWorkingCopy(biff);
     const thread = await startThread(biff, review, question);
     await agentReplies(biff, thread, [answer]);
@@ -1010,7 +1010,7 @@ async function agentReplies(biff: Biff, threadId: string, bodies: string[]): Pro
 
 /** Resolve a thread as the reader, without reading any of its messages. */
 async function resolveThread(biff: Biff, review: LocalReview, threadId: string): Promise<void> {
-  await biff.api.review.resolveLocalThread.mutate({
+  await biff.api.review.resolveBiffThread.mutate({
     review: review.ref,
     threadId,
     resolved: true,

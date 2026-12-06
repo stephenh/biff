@@ -12,13 +12,13 @@ import { EditableComment } from "./EditableComment";
 import { FollowUpButton } from "../progress/FollowUpButton";
 
 /**
- * Show one local thread with a reply composer, for local reviews, PR views, and agent sessions.
+ * Show one Biff thread with a reply composer, for local reviews, PR views, and agent sessions.
  *
  * Saving locally and publishing to GitHub stay visibly separate. Every message carries its own
  * publication status, so a new local reply cannot look published. The reply text survives a
  * refresh in localStorage until the server saves it.
  */
-export function LocalThreadDialog(props: {
+export function BiffThreadDialog(props: {
   reads: ReturnType<typeof useCommentReads>;
   /** The thread as `reads` annotates it, which a successful reply marks read. */
   readThread?: LineThread;
@@ -58,7 +58,7 @@ export function LocalThreadDialog(props: {
     <FollowUpButton review={props.followUpReview} thread={`local:${props.thread.id}`} />
   );
 
-  /** Failed saves/publications keep the local thread and draft available; Activity offers Retry. */
+  /** Failed saves/publications keep the Biff thread and draft available; Activity offers Retry. */
   function act(action: "save" | "publish") {
     const thread = props.readThread;
     const text = body;
@@ -279,7 +279,7 @@ function MessagePublication(props: { message: ReviewMessage }) {
 }
 
 /**
- * Show a durable local thread in the shared line-comment UI.
+ * Show a durable Biff thread in the shared line-comment UI.
  *
  * Local reviews and agent sessions name, place, and label the same threads differently, so the
  * caller chooses those. Only messages from somebody other than the reader need reading.
@@ -289,7 +289,7 @@ function MessagePublication(props: { message: ReviewMessage }) {
  * clears it there. Biff's own messages, including the agent's, keep `local:` keys, which stay the
  * same after publication.
  */
-export function localLineThread(
+export function biffLineThread(
   entry: ReviewThread,
   options: {
     id: string;
