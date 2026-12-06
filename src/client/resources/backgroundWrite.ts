@@ -5,8 +5,8 @@ export interface BackgroundWrite {
    * resubmitting the same review, or saving a draft again after a failure, shows one entry.
    */
   id?: string;
-  /** The Activity scope that shows this write, so an open dialog can show its own failures. */
-  scope: string;
+  /** The Activity key a dialog claims to show this write, so it can show its own failures. */
+  activityKey: string;
   /** What the write does, for Activity, such as "Review src/app.ts". */
   label: string;
   /** Send the write. Retry calls this again, so it must be safe to repeat. */
@@ -22,19 +22,24 @@ export interface BackgroundWrite {
  * that sends the same write again, until a retry succeeds.
  */
 export function backgroundWrite(write: BackgroundWrite): void {
-  const id = write.id ?? `${write.scope}:${crypto.randomUUID()}`;
+  const id = write.id ?? `${write.activityKey}:${crypto.randomUUID()}`;
   void attempt();
 
   /** Each attempt replaces this write's one Activity entry. */
   async function attempt() {
-    const entry = { id, scope: write.scope, label: write.label, retry: () => void attempt() };
-    writeReceipts.update({ ...entry, status: "saving" });
+    const entry = {
+      id,
+      activityKey: write.activityKey,
+      label: write.label,
+      retry: () => void attempt(),
+    };
+    writeEntries.update({ ...entry, status: "saving" });
     try {
       await write.send();
-      writeReceipts.update({ ...entry, status: "saved", savedAt: Date.now() });
+      writeEntries.update({ ...entry, status: "saved", savedAt: Date.now() });
     } catch (cause) {
       write.failed?.();
-      writeReceipts.update({
+      writeEntries.update({
         ...entry,
         status: "error",
         error: cause instanceof Error ? cause.message : String(cause),
@@ -44,9 +49,9 @@ export function backgroundWrite(write: BackgroundWrite): void {
 }
 
 /** One write's entry in Activity. */
-export interface WriteReceipt {
+export interface WriteEntry {
   id: string;
-  scope: string;
+  activityKey: string;
   label: string;
   status: "saving" | "saved" | "error";
   error?: string;
@@ -54,11 +59,11 @@ export interface WriteReceipt {
   retry(): void;
 }
 
-/** Keep write receipts alive across modal dismissal and SPA navigation. */
-class WriteReceipts {
-  private receipts = new Map<string, WriteReceipt>();
+/** Keep write entries alive across modal dismissal and SPA navigation. */
+class WriteEntries {
+  private entries = new Map<string, WriteEntry>();
   private listeners = new Set<() => void>();
-  private snapshot: WriteReceipt[] = [];
+  private snapshot: WriteEntry[] = [];
 
   /** Subscribe without tying background work to the view that started it. */
   subscribe(listener: () => void) {
@@ -68,33 +73,32 @@ class WriteReceipts {
     };
   }
 
-  /** React requires a stable snapshot until a receipt changes. */
+  /** React requires a stable snapshot until an entry changes. */
   getSnapshot() {
     return this.snapshot;
   }
 
-  /** Replace only this entity's receipt; other saves and failures remain visible. */
-  update(receipt: WriteReceipt) {
-    this.receipts.set(receipt.id, receipt);
+  /** Replace only this entity's entry; other saves and failures remain visible. */
+  update(entry: WriteEntry) {
+    this.entries.set(entry.id, entry);
     this.notify();
   }
 
   /** Successful feedback expires; errors remain until a new attempt succeeds. */
   clearSaved(before: number) {
-    for (const receipt of this.receipts.values()) {
-      if (receipt.status === "saved" && receipt.savedAt! <= before)
-        this.receipts.delete(receipt.id);
+    for (const entry of this.entries.values()) {
+      if (entry.status === "saved" && entry.savedAt! <= before) this.entries.delete(entry.id);
     }
-    if (this.receipts.size === this.snapshot.length) return;
+    if (this.entries.size === this.snapshot.length) return;
     this.notify();
   }
 
-  /** Publish a stable snapshot when receipts change. */
+  /** Publish a stable snapshot when entries change. */
   private notify() {
-    this.snapshot = [...this.receipts.values()];
+    this.snapshot = [...this.entries.values()];
     this.listeners.forEach((listener) => listener());
   }
 }
 
-/** Every background write's receipt, for Activity and the unsaved-work warning. */
-export const writeReceipts = new WriteReceipts();
+/** Every background write's entry, for Activity and the unsaved-work warning. */
+export const writeEntries = new WriteEntries();

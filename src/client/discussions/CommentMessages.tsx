@@ -1,7 +1,6 @@
 import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
-import { ActivityScope } from "../resources/ActivityStatus";
 import { isTyping } from "../app/shortcuts";
 import type { DiscussionComment } from "../../shared/types";
 
@@ -151,7 +150,6 @@ export function CommentMessages(props: {
           );
         })}
       </div>
-      <ActivityScope scope={props.reads.scope} />
     </>
   );
 }

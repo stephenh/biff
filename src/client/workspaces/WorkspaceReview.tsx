@@ -109,7 +109,7 @@ export function WorkspaceReviewView(props: {
             activeId: local.activeThreadId,
             onRead: local.markRead,
             onResolve: local.resolveThread,
-            scopes: [local.scope],
+            activityKeys: [local.activityKey],
             onOpen: local.review ? local.open : undefined,
             onOpenFollowUpThread: (id) => {
               if (id.startsWith("local:")) local.openFollowUp(id);

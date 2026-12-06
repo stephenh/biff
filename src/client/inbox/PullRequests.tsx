@@ -4,14 +4,14 @@ import type { InboxAction, InboxList, InboxPR, InboxTab } from "../../shared/inb
 import { useInbox } from "./useInbox";
 import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { inboxFilters, visibleInboxRows } from "./visibleInboxRows";
 import { age, InboxRow } from "./InboxRow";
 import { OpenPullRequestForm } from "./OpenPullRequestForm";
 import { useDocumentTitle } from "../ui/reactHooks";
 import { inboxLink, useInboxSelection } from "./useInboxSelection";
 import { useInboxShortcuts } from "./useInboxShortcuts";
-import { inboxSaveScope, useInboxTriage } from "./useInboxTriage";
+import { useInboxTriage } from "./useInboxTriage";
 import { useInboxRows } from "./useInboxRows";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";
@@ -178,7 +178,6 @@ function InboxView() {
           ))}
         </nav>
       )}
-      <ActivityScope scope={inboxSaveScope} />
       {triage.undo && (
         <div key={triage.undo.shownAt} className="inbox-notice" role="status">
           {triage.undo.label}{" "}
@@ -296,7 +295,7 @@ function useInboxRepository(tab: InboxTab, list: InboxList | undefined) {
     const previous = repository;
     setRepository(nextRepository);
     backgroundWrite({
-      scope: `inbox-preferences:${tab}`,
+      activityKey: activityKeys.inboxPreferences(tab),
       label: "Save inbox repository filter",
       send: async () => {
         await trpc.inbox.savePreferences.mutate({ tab, repository: nextRepository });

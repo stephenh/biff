@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { MentionUser } from "../../shared/types";
 import { useResource, resourceLabel } from "../resources/api";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { completeMention, mentionAtCaret } from "./mentions";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -53,6 +53,8 @@ export function MentionTextarea(props: Props) {
       ? {
           key: `${reviewAlias(pr)}/mentions?q=${encodeURIComponent(search)}`,
           label: resourceLabel("Find repository users", pr),
+          // The dialog around the textarea can't know the query, so it claims one key per PR.
+          activityKey: activityKeys.mentions(reviewAlias(pr)),
           load: (signal) => trpc.pr.mentions.query({ pr, query: search }, { signal }),
         }
       : null,
@@ -147,7 +149,6 @@ export function MentionTextarea(props: Props) {
 
   return (
     <>
-      <ActivityScope scope={resource.activity} />
       <textarea
         ref={input}
         aria-label={props.label}

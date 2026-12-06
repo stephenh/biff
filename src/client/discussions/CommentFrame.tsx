@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { CommentSelection } from "./lineComments";
 import { commentOverlayStyle } from "./commentOverlayStyle";
-import { ModalBusyContext } from "../ui/ModalHeader";
+import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
 
 /** The shared browser supplies actions backed by its optimistic thread state. */
 export const EmbeddedThreadActions = createContext<ReactNode>(null);
@@ -24,17 +24,31 @@ export function CommentFrame(props: {
   label: string;
   busy: boolean;
   composer: RefObject<HTMLTextAreaElement | null>;
+  /** The thread's Activity keys, which the outer dialog's header claims while it embeds the thread. */
+  activityKeys: readonly (string | undefined)[];
   children: ReactNode;
   onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const setModalBusy = useContext(ModalBusyContext);
+  const setModalActivity = useContext(ModalActivityContext);
   const threadActions = useContext(EmbeddedThreadActions);
+  const embedded = props.selection.embedded;
+  const activityKeys = props.activityKeys.filter((key) => key !== undefined);
+  const joinedKeys = activityKeys.join("\n");
 
   useEffect(() => {
     setModalBusy?.(props.busy);
     return () => setModalBusy?.(false);
   }, [props.busy, setModalBusy]);
+
+  // An embedded thread passes its keys to the outer dialog's header. A standalone dialog's own
+  // header claims them instead; see `CommentHeader`.
+  useLayoutEffect(() => {
+    if (!embedded) return;
+    setModalActivity?.(activityKeys);
+    return () => setModalActivity?.([]);
+  }, [embedded, joinedKeys, setModalActivity]);
 
   useLayoutEffect(() => {
     const anchor = props.selection.anchor;
@@ -88,7 +102,7 @@ export function CommentFrame(props: {
     };
   }, []);
 
-  if (props.selection.embedded)
+  if (embedded)
     return (
       <section
         className="comment-detail"

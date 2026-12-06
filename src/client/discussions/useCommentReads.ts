@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { LineThread } from "./lineComments";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { notifyResource } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../server/trpc/refs";
@@ -20,14 +21,14 @@ export function useCommentReads(
 ) {
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set());
   const known = useMemo(() => new Set([...(receipts ?? []), ...marked]), [receipts, marked]);
-  const scope = review && `${reviewAlias(review)}/comment-reads`;
+  const activityKey = review && activityKeys.commentReads(reviewAlias(review));
 
   /** Snapshot exact displayed IDs: a reply arriving during this save remains unread. */
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
-    if (!review || !scope) return;
+    if (!review || !activityKey) return;
     const keys = selected.filter((key) => messageKeys(thread).includes(key));
     backgroundWrite({
-      scope,
+      activityKey,
       label: `Read ${thread.location.path}:${thread.location.line}`,
       // Retry runs this again, so it shows the keys as read again too.
       send: async () => {
@@ -49,7 +50,7 @@ export function useCommentReads(
       }),
     [threads, known],
   );
-  return { threads: annotated, markRead, scope };
+  return { threads: annotated, markRead, activityKey };
 }
 
 /** Local UUIDs survive edits, publication, and switching between collaboration and ordinary reviews. */

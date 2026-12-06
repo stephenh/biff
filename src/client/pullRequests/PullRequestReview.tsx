@@ -23,10 +23,11 @@ import {
 } from "../discussions/LocalDiscussion";
 import { useCommentReads } from "../discussions/useCommentReads";
 import { ActiveTime } from "../progress/ActiveTime";
-import { backgroundWrite, writeReceipts } from "../resources/backgroundWrite";
+import { backgroundWrite, writeEntries } from "../resources/backgroundWrite";
 import { resolveConversationThread } from "../discussions/githubCommentThreads";
 import { useConversation } from "../discussions/useConversation";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
@@ -90,9 +91,9 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     const version = status.data?.newChangesVersion;
     if (!status.data?.viewerNewChanges || version === undefined) return;
     status.setData((current) => current && { ...current, viewerNewChanges: false });
-    // The overview reports this write under the scope the inbox uses for the same action.
+    // The overview reports this write under the key the inbox uses for the same action.
     backgroundWrite({
-      scope: "review-changes",
+      activityKey: activityKeys.reviewChanges(),
       label: `Mark changes reviewed · ${repository} #${props.number}`,
       send: async () => {
         await trpc.inbox.acknowledgeChanges.mutate({ pr, head, version });
@@ -210,6 +211,13 @@ function PullRequestContent(props: {
   const alias = reviewAlias(props.pr);
   const pullRequest = props.review.pr;
   const draftState = useReviewDraft(props.pr, pullRequest.head.sha, pullRequest.base.sha);
+  useActivity({
+    activityKey: activityKeys.reviewDraftLoad(alias),
+    label: "Load review draft",
+    loading: !draftState.loaded,
+    error: draftState.storageError,
+    retry: () => void draftState.retryLoad(),
+  });
   const conversation = useConversation(props.pr);
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
     initialCommentFocus,
@@ -428,7 +436,7 @@ function PullRequestContent(props: {
                 else reads.markRead(thread);
               },
               onResolve: resolveComment,
-              scopes: [conversation.activity, local.scope],
+              activityKeys: [conversation.activityKey, local.activityKey],
               onOpen: openComments,
               onOpenFollowUpThread: openFollowUpThread,
               followUpThreadsReady: Boolean(conversation.data) && local.ready,
@@ -451,13 +459,6 @@ function PullRequestContent(props: {
           <p>This revision has an empty diff.</p>
         </div>
       )}
-      <ActivityStatus
-        scope={`load:${alias}/review-draft`}
-        label="Load review draft"
-        loading={!draftState.loaded}
-        error={draftState.storageError}
-        retry={() => void draftState.retryLoad()}
-      />
       {props.panelOpen === "overview" && (
         <PullRequestOverview
           pr={props.pr}
@@ -507,8 +508,8 @@ function PullRequestContent(props: {
  */
 function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
   const saves = useSyncExternalStore(
-    (listener) => writeReceipts.subscribe(listener),
-    () => writeReceipts.getSnapshot(),
+    (listener) => writeEntries.subscribe(listener),
+    () => writeEntries.getSnapshot(),
   );
   const unsaved = saves.some((entry) => entry.status !== "saved");
   const message = unsaved
@@ -519,7 +520,7 @@ function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
 
   /** Keep in-flight writes and browser-only line drafts intact; reload only after their owner saves them. */
   function reloadReview() {
-    if (writeReceipts.getSnapshot().some((entry) => entry.status !== "saved") || props.unsent)
+    if (writeEntries.getSnapshot().some((entry) => entry.status !== "saved") || props.unsent)
       return;
     window.location.reload();
   }

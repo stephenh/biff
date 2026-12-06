@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReviewSymbol, SymbolIndex } from "../../shared/symbols";
 import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
-import { ActivityScope } from "../resources/ActivityStatus";
 
 /**
  * Share one declaration picker between fuzzy search and ambiguous name navigation.
@@ -13,7 +12,8 @@ import { ActivityScope } from "../resources/ActivityStatus";
 export function SymbolPicker(props: {
   index: SymbolIndex;
   candidates?: ReviewSymbol[];
-  activityScope: string;
+  /** The symbol index's Activity key, so its failure shows in this dialog's header. */
+  activityKey: string;
   onSelect(symbol: ReviewSymbol): void;
   onClose(): void;
 }) {
@@ -110,6 +110,7 @@ export function SymbolPicker(props: {
       <ModalHeader
         title={title}
         closeLabel="Close symbol picker"
+        activityKeys={[props.activityKey]}
         onClose={props.onClose}
         shortcuts={[...pickerShortcuts, { keys: "Mod+o", description: "Select symbol query" }]}
       />
@@ -143,7 +144,6 @@ export function SymbolPicker(props: {
           </select>
         )}
       </div>
-      <ActivityScope scope={props.activityScope} />
       <div
         className="file-picker-results"
         id={`${id}-results`}

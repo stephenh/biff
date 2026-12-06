@@ -7,9 +7,10 @@ import { trpc } from "../resources/trpc";
 import { MentionTextarea } from "../ui/MentionTextarea";
 import { OverviewDialog } from "./OverviewDialog";
 import { Markdown } from "../ui/Markdown";
-import { backgroundWrite, writeReceipts } from "../resources/backgroundWrite";
+import { backgroundWrite, writeEntries } from "../resources/backgroundWrite";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
-import { ActivityStatus, ActivityScope } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 
 /** PR metadata and review submission stay separate from browsing comment threads. */
 export function PullRequestOverview(props: {
@@ -30,15 +31,15 @@ export function PullRequestOverview(props: {
   const [starting, setStarting] = useState(false);
   const submitting = useRef(false);
   const alias = reviewAlias(props.pr);
-  const scope = `github-review:${alias}`;
-  const receipts = useSyncExternalStore(
-    (listener) => writeReceipts.subscribe(listener),
-    () => writeReceipts.getSnapshot(),
+  const submissionKey = activityKeys.githubReview(alias);
+  const writes = useSyncExternalStore(
+    (listener) => writeEntries.subscribe(listener),
+    () => writeEntries.getSnapshot(),
   );
   const busy =
     starting ||
     locked ||
-    receipts.some((entry) => entry.scope === scope && entry.status === "saving");
+    writes.some((entry) => entry.activityKey === submissionKey && entry.status === "saving");
   const stale = !props.draftState.loaded;
   const included = draft.comments.filter((comment) => !comment.needsReanchoring);
 
@@ -59,8 +60,8 @@ export function PullRequestOverview(props: {
       // One Activity entry per PR: a new submission replaces an earlier failed one, so that
       // failure's Retry cannot publish words the reader has since changed.
       backgroundWrite({
-        id: scope,
-        scope,
+        id: submissionKey,
+        activityKey: submissionKey,
         label: `Submit review ${props.pullRequest.number}`,
         send: () =>
           props.draftState.publish(async () => {
@@ -91,30 +92,40 @@ export function PullRequestOverview(props: {
     }
   }
 
+  useActivity({
+    activityKey: activityKeys.reviewDraftLoad(alias),
+    label: "Load review draft",
+    loading: !props.draftState.loaded,
+    error: props.draftState.storageError,
+    retry: () => void props.draftState.retryLoad(),
+  });
+  const startKey = useActivity({
+    label: `Submit review #${props.pullRequest.number}`,
+    kind: "saving",
+    loading: starting,
+    error,
+  });
+
   return (
-    <OverviewDialog title={props.pullRequest.title} busy={starting} onClose={props.onClose}>
+    <OverviewDialog
+      title={props.pullRequest.title}
+      activityKeys={[
+        activityKeys.reviewDraftLoad(alias),
+        startKey,
+        props.draftState.activityKey,
+        submissionKey,
+        activityKeys.reviewChanges(),
+        activityKeys.mentions(alias),
+      ]}
+      busy={starting}
+      onClose={props.onClose}
+    >
       <ReReviewNotice status={props.status} />
       <p className="muted">
         {props.pullRequest.user.login} · {props.pullRequest.state} · {props.pullRequest.head.ref} →{" "}
         {props.pullRequest.base.ref}
       </p>
       <Markdown className="pr-description" body={props.pullRequest.body || "No description."} />
-      <ActivityStatus
-        scope={`load:${alias}/review-draft`}
-        label="Load review draft"
-        loading={!props.draftState.loaded}
-        error={props.draftState.storageError}
-        retry={() => void props.draftState.retryLoad()}
-      />
-      <ActivityStatus
-        label={`Submit review #${props.pullRequest.number}`}
-        kind="saving"
-        loading={starting}
-        error={error}
-      />
-      <ActivityScope scope={props.draftState.scope} />
-      <ActivityScope scope={scope} />
-      <ActivityScope scope="review-changes" />
       <section className="review-compose">
         <h3>Your review</h3>
         {draft.comments.some((comment) => comment.needsReanchoring) && (

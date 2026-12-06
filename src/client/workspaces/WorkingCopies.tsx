@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import type { WorkingCopy } from "../../shared/types";
 import { useResource } from "../resources/api";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";
 
@@ -15,14 +15,13 @@ export function WorkingCopies() {
   });
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
-  const scope = "working-copies:update";
 
   /** Keep the path in the form until the server registers it; Activity retries a failure. */
   function add(discover: boolean) {
     const requested = path;
     backgroundWrite({
-      id: scope,
-      scope,
+      id: activityKeys.workingCopies(),
+      activityKey: activityKeys.workingCopies(),
       label: "Update working copies",
       send: async () => {
         setBusy(true);
@@ -81,7 +80,6 @@ export function WorkingCopies() {
         Run <code>biff</code> from a JJ or Git working copy to register and open it. Or discover
         repositories inside a folder such as <code>~/homebound</code>.
       </p>
-      <ActivityScope scope={scope} />
       {resource.loading && !resource.data && (
         <p className="muted" aria-busy="true">
           Loading working copies…

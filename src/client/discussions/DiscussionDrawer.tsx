@@ -5,6 +5,8 @@ import { ModalHeader } from "../ui/ModalHeader";
 export function DiscussionDrawer(props: {
   title: string;
   closeLabel: string;
+  /** The Activity keys of the drawer's work, such as loading local comments or flagging a follow-up. */
+  activityKeys: readonly (string | undefined)[];
   children: ReactNode;
   onClose(): void;
 }) {
@@ -17,7 +19,12 @@ export function DiscussionDrawer(props: {
         if (event.key === "Escape" && !event.defaultPrevented) props.onClose();
       }}
     >
-      <ModalHeader title={props.title} closeLabel={props.closeLabel} onClose={props.onClose} />
+      <ModalHeader
+        title={props.title}
+        closeLabel={props.closeLabel}
+        activityKeys={props.activityKeys}
+        onClose={props.onClose}
+      />
       {props.children}
     </aside>
   );

@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Markdown } from "../ui/Markdown";
-import { ActivityScope } from "../resources/ActivityStatus";
 import { backgroundWrite } from "../resources/backgroundWrite";
 
 /** Keep failed edits in the composer; remove a comment only after its save succeeds. */
 export function EditableComment(props: {
-  scope: string;
+  /** The comment's `activityKeys.commentEdit` key, which its dialog claims. */
+  activityKey: string;
   header: ReactNode;
   body: string;
   own: boolean;
@@ -18,14 +18,13 @@ export function EditableComment(props: {
   const [body, setBody] = useState(props.body);
   const [saving, setSaving] = useState(false);
   const busy = saving || Boolean(props.locked);
-  const scope = `comment-edit:${props.scope}`;
 
   /** Server errors leave the original comment and unsaved text available; Activity offers Retry. */
   function save(remove = false) {
     const text = body;
     backgroundWrite({
-      id: scope,
-      scope,
+      id: props.activityKey,
+      activityKey: props.activityKey,
       label: remove ? "Delete comment" : "Edit comment",
       send: async () => {
         setSaving(true);
@@ -85,7 +84,6 @@ export function EditableComment(props: {
       ) : (
         <Markdown body={props.body} />
       )}
-      <ActivityScope scope={scope} />
     </>
   );
 }

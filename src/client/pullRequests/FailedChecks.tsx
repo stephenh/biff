@@ -3,7 +3,6 @@ import type { FailedCheck } from "../../shared/types";
 import { useResource, resourceLabel } from "../resources/api";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { ModalHeader } from "../ui/ModalHeader";
-import { ActivityScope } from "../resources/ActivityStatus";
 import { trpc } from "../resources/trpc";
 
 /**
@@ -48,13 +47,14 @@ export function FailedChecks(props: { repository: string; number: string | numbe
           titleId={`${id}-title`}
           closeLabel="Close failed CI checks"
           popoverTarget={id}
+          activityKeys={[checks.activityKey]}
+          open={open}
           shortcuts={[
             { keys: "Tab", description: "Choose a check" },
             { keys: "Enter", description: "Open check in a new tab" },
             { keys: "Escape", description: "Close" },
           ]}
         />
-        <ActivityScope scope={checks.activity} />
         {checks.loading && !checks.data && (
           <p className="muted" aria-busy="true">
             Loading failed checks…

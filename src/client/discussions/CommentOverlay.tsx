@@ -8,7 +8,7 @@ import { FollowUpButton } from "../progress/FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
 import { CommentMessages } from "./CommentMessages";
 import type { useCommentReads } from "./useCommentReads";
-import { ActivityScope } from "../resources/ActivityStatus";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -47,18 +47,39 @@ interface Props {
 export function CommentOverlay(props: Props) {
   const composer = useRef<HTMLTextAreaElement>(null);
   const alias = reviewAlias(props.pr);
-  const scope = `local-comment:${alias}:${JSON.stringify(props.selection.line)}`;
+  const localCommentKey = activityKeys.localComment(alias, props.selection.line);
   const [busy, setBusy] = useState(false);
   const published = props.thread && props.thread.draftIndex === undefined;
   const kind = props.thread?.kind;
+  // The dialog's header shows Activity for the review draft, the composer, and mention suggestions.
+  // A published thread adds marking its messages read and editing them. A review summary can't be
+  // edited, and only an inline thread has a Follow up button.
+  const overlayActivityKeys = [
+    activityKeys.reviewDraftLoad(alias),
+    localCommentKey,
+    activityKeys.githubComments(alias),
+    activityKeys.reviewDraft(alias),
+    activityKeys.mentions(alias),
+    ...(published
+      ? [
+          props.reads.activityKey,
+          ...(kind === "review"
+            ? []
+            : props.thread!.comments.map((comment) =>
+                activityKeys.commentEdit(alias, `${kind ?? "inline"}:${comment.id}`),
+              )),
+          kind ? undefined : activityKeys.followUps(alias),
+        ]
+      : []),
+  ];
 
   /** Keep the local composer open until the comment saves; a failure stays in Activity with Retry. */
   function saveLocalComment() {
     const save = props.onSaveLocalComment;
     if (!save) return;
     backgroundWrite({
-      id: scope,
-      scope,
+      id: localCommentKey,
+      activityKey: localCommentKey,
       label: `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
@@ -77,6 +98,7 @@ export function CommentOverlay(props: Props) {
       label={published ? "Comment thread" : props.thread ? "Review comment" : "New comment"}
       busy={busy}
       composer={composer}
+      activityKeys={overlayActivityKeys}
       onClose={props.onClose}
     >
       <CommentHeader
@@ -97,6 +119,7 @@ export function CommentOverlay(props: Props) {
         hideLine={Boolean(kind)}
         outdated={props.thread?.outdated}
         busy={busy}
+        activityKeys={overlayActivityKeys}
         onClose={props.onClose}
         status={
           <span
@@ -121,7 +144,10 @@ export function CommentOverlay(props: Props) {
                   </>
                 ) : (
                   <EditableComment
-                    scope={`${alias}:${kind ?? "inline"}:${comment.id}`}
+                    activityKey={activityKeys.commentEdit(
+                      alias,
+                      `${kind ?? "inline"}:${comment.id}`,
+                    )}
                     own={Boolean(comment.own)}
                     header={<strong>{comment.user.login}</strong>}
                     body={comment.body}
@@ -151,16 +177,12 @@ export function CommentOverlay(props: Props) {
             ))}
           </CommentMessages>
         )}
-        <ActivityScope scope={`load:${alias}/review-draft`} />
-        <ActivityScope scope={scope} />
         {props.thread?.needsReanchoring && (
           <p className="error">
             This thread's original hunk changed or could not be found. Its text and GitHub link are
             kept; choose a new line to place it.
           </p>
         )}
-        <ActivityScope scope={`github-comments:${alias}`} />
-        <ActivityScope scope={`review-draft:${alias}`} />
         {props.stale && !published && (
           <p className="error" role="alert">
             This review draft belongs to an older PR head. Start a fresh draft in PR overview before

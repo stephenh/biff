@@ -68,5 +68,5 @@ export function useHunkHistory(
     );
   }
 
-  return { ...resource, scope: resource.activity, see, query };
+  return { ...resource, see, query };
 }

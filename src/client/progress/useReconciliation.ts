@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReconciliationStatus } from "../../shared/progress/reconciliation";
 import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
@@ -26,7 +27,7 @@ export function useReconciliation(
       ? result.status
       : undefined;
   useActivity({
-    scope: alias ? `reconciliation:${alias}` : undefined,
+    activityKey: alias ? activityKeys.reconciliation(alias) : undefined,
     label: status
       ? `Prepare review files · ${Object.values(status.files).filter((state) => state === "ready").length}/${Object.keys(status.files).length} ready`
       : "Prepare review files",

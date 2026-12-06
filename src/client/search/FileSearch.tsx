@@ -3,7 +3,7 @@ import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/types";
 import { fileSearchMatches, paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { ShortcutStrip } from "../app/shortcuts";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
 
 interface FileSearchProps {
   file: FileDiffMetadata;
@@ -24,6 +24,12 @@ export function FileSearch(props: FileSearchProps) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<FileSearchMatch>();
+  useActivity({
+    label: `Search source · ${props.file.name}`,
+    loading,
+    error: failed ? "Full source unavailable; searching diff lines." : undefined,
+    retry: () => setAttempt((value) => value + 1),
+  });
   const matches = useMemo(
     () => fileSearchMatches(props.file, props.query, contents),
     [props.file, props.query, contents],
@@ -110,12 +116,6 @@ export function FileSearch(props: FileSearchProps) {
           }}
         />
       </label>
-      <ActivityStatus
-        label={`Search source · ${props.file.name}`}
-        loading={loading}
-        error={failed ? "Full source unavailable; searching diff lines." : undefined}
-        retry={() => setAttempt((value) => value + 1)}
-      />
       <span className="file-find-status" role="status">
         {props.query
           ? `${selectedIndex < 0 ? "" : `${selectedIndex + 1} of `}${matches.length} matches`

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { PullRequest } from "../../shared/types";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { LocalDiscussion } from "./LocalDiscussion";
@@ -149,8 +150,8 @@ export function usePullRequestComposer(options: {
     }));
     const selection = active;
     backgroundWrite({
-      id: `github-comments:${alias}:${requestId}`,
-      scope: `github-comments:${alias}`,
+      id: `${activityKeys.githubComments(alias)}:${requestId}`,
+      activityKey: activityKeys.githubComments(alias),
       label: `Comment ${line.path}:${line.line}`,
       send: async () => {
         setSaving(true);

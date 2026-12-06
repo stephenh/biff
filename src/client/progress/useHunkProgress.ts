@@ -129,7 +129,7 @@ export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, h
     saveMatching,
     saveFile,
     undo,
-    scope: resource.activity,
+    activityKey: resource.activityKey,
     ready: saved !== undefined && identified,
     error: error || resource.error,
     retry: resource.refresh,

@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import type { InboxAction, InboxPR, PersonalState } from "../../shared/inbox/inbox";
 import type { PullRequestRef } from "../../server/trpc/refs";
+import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useInbox } from "./useInbox";
 import { trpc } from "../resources/trpc";
-
-export const inboxSaveScope = "inbox-personal";
-const reviewChangesScope = "review-changes";
 
 /**
  * Archive, snooze, and restore inbox PRs, and offer to undo the latest change for five seconds.
@@ -41,7 +39,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
     else return;
     updateItem(pr.id, (item) => ({ ...item, personal }));
     backgroundWrite({
-      scope: inboxSaveScope,
+      activityKey: activityKeys.inboxTriage(),
       label: `${actionLabel(action)} · ${pr.repository.nameWithOwner} #${pr.number}`,
       send: async () => {
         const result = await trpc.inbox.triage.mutate({
@@ -68,7 +66,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
     const previous = undo.previous;
     updateItem(undo.id, (item) => ({ ...item, personal: previous }));
     backgroundWrite({
-      scope: inboxSaveScope,
+      activityKey: activityKeys.inboxTriage(),
       label: `Undo ${undo.label}`,
       send: async () => {
         await trpc.inbox.triage.mutate({
@@ -91,7 +89,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
       status: item.status && { ...item.status, viewerNewChanges: false },
     }));
     backgroundWrite({
-      scope: reviewChangesScope,
+      activityKey: activityKeys.reviewChanges(),
       label: `Mark changes reviewed · ${pr.repository.nameWithOwner} #${pr.number}`,
       send: async () => {
         await trpc.inbox.acknowledgeChanges.mutate({ pr: pullRequestRef(pr), head, version });

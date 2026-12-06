@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffOptions } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/types";
 import { useResource, resourceLabel } from "../resources/api";
-import { ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import { ModalHeader } from "../ui/ModalHeader";
 import { parseInput } from "./patches";
 import { closestHunkLine, lineLocation } from "../navigation/navigation";
@@ -48,6 +49,15 @@ export function HistoricalDiff(props: {
     () => groupHunkHistory(history.data?.observations ?? []),
     [history.data?.observations],
   );
+  const statusActivityKey = useActivity({
+    label: "Load historical hunks",
+    loading: history.loading,
+    error: history.error ?? history.data?.backfillError,
+    retry: history.refresh,
+  });
+  // Each group copies its own selection, so the header claims one copy key per group.
+  const pane = useId();
+  const copyActivityKeys = groups.map((_, index) => activityKeys.copySelection(`${pane}:${index}`));
   const nearest = groups.reduce((best, group, index) => {
     const line = props.location?.line ?? 1;
     const distance = Math.abs(line - Math.max(group.start, Math.min(line, group.end)));
@@ -74,17 +84,12 @@ export function HistoricalDiff(props: {
       <ModalHeader
         title={`Historical · ${props.path}`}
         closeLabel="Close historical diff"
+        activityKeys={[statusActivityKey, ...copyActivityKeys]}
         onClose={props.onClose}
         shortcuts={[
           ...textSelectionShortcuts,
           { keys: "Escape", description: "Clear text selection, then close" },
         ]}
-      />
-      <ActivityStatus
-        label="Load historical hunks"
-        loading={history.loading}
-        error={history.error ?? history.data?.backfillError}
-        retry={history.refresh}
       />
       {Boolean(history.data?.missing) && (
         <p className="historical-summary">Some older hunk text is unavailable.</p>
@@ -100,6 +105,7 @@ export function HistoricalDiff(props: {
             key={index}
             group={group}
             index={index}
+            copyActivityKey={copyActivityKeys[index]}
             path={props.path}
             location={index === nearest ? props.location : undefined}
             initial={index === nearest}
@@ -115,12 +121,13 @@ export function HistoricalDiff(props: {
 function HistoricalGroup(props: {
   group: HunkHistoryGroup;
   index: number;
+  copyActivityKey: string;
   path: string;
   location?: ReviewLine;
   initial: boolean;
   onSelectHunk(line: ReviewLine): void;
 }) {
-  const selection = useDiffTextSelection();
+  const selection = useDiffTextSelection(props.copyActivityKey);
   const [selected, setSelected] = useState<number>();
   const positioned = useRef(false);
   const page = Math.min(

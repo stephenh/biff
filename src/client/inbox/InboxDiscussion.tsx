@@ -11,7 +11,6 @@ import { useConversation } from "../discussions/useConversation";
 import { useLocalDiscussion } from "../discussions/LocalDiscussion";
 import { FileComments } from "../discussions/FileComments";
 import { useLocation } from "wouter";
-import { ActivityScope } from "../resources/ActivityStatus";
 import { trpc } from "../resources/trpc";
 
 /** Load PR metadata without fetching or mounting the diff viewer behind the inbox. */
@@ -38,7 +37,7 @@ export function InboxDiscussion(props: {
           path=""
           threads={[]}
           unreadOnly={props.unreadOnly}
-          activityScope={metadata.activity}
+          activityKey={metadata.activityKey}
           reviewOnly
           loading={metadata.loading}
           error={metadata.error}
@@ -49,8 +48,11 @@ export function InboxDiscussion(props: {
         />
       );
     return (
-      <OverviewDialog title={props.item.title} onClose={props.onClose}>
-        <ActivityScope scope={metadata.activity} />
+      <OverviewDialog
+        title={props.item.title}
+        activityKeys={[metadata.activityKey]}
+        onClose={props.onClose}
+      >
         <p className="muted">
           {metadata.error
             ? "Overview unavailable. Open Activity to retry."

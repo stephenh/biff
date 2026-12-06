@@ -86,7 +86,8 @@ import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
 import { placeFollowUps } from "../progress/FollowUpList";
 import { FollowUpList } from "../progress/FollowUpList";
 import { fileReviewed, isAutoReviewedFile } from "../../shared/progress/hunkProgress";
-import { ActivityScope, ActivityStatus } from "../resources/ActivityStatus";
+import { useActivity } from "../resources/activity";
+import { activityKeys } from "../resources/activityKeys";
 import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
@@ -143,8 +144,8 @@ export interface ViewerComments {
   /** The open thread, which file comments hosts inside its dialog. */
   content?: ReactNode;
   activeId?: string;
-  /** Activity scopes of the resources that own the threads, so their failures show in file comments. */
-  scopes?: string[];
+  /** Activity keys of the resources that own the threads, so their failures show in file comments. */
+  activityKeys?: string[];
   onRead?: (thread: LineThread) => void;
   /** Save a thread's resolution in the background; the owner shows the change immediately. */
   onResolve?: (thread: LineThread, resolved: boolean, complete?: boolean) => void;
@@ -300,6 +301,35 @@ export function Viewer(props: ViewerProps) {
     index,
   });
   const needsImportSource = sources.needsImportSource;
+  // These show in the page header. The progress error uses the progress resource's own key, so
+  // the two show as one entry.
+  useActivity({
+    activityKey: props.review ? progress.activityKey : undefined,
+    label: "Prepare review progress",
+    error: props.review ? progress.error : undefined,
+    retry: progress.retry,
+  });
+  useActivity({
+    label: sources.failed(file)
+      ? `Load source · ${file.name}`
+      : `Load source files (${sources.loads})`,
+    loading: sources.loads > 0,
+    error: sources.failed(file) ? `Could not load source for ${file.name}` : undefined,
+    retry: () => void sources.retry(),
+  });
+  useActivity({
+    label: "Load changes since review",
+    error: sinceReview.error,
+    retry: sinceReview.refresh,
+  });
+  useActivity({ label: "Load hunk history", error: history.error, retry: history.refresh });
+  useActivity({
+    activityKey: props.symbolSource ? symbols.activityKey : undefined,
+    label: `Index review symbols · ${symbols.index.completed}/${symbols.index.total} files`,
+    loading: Boolean(props.symbolSource) && symbolsPainted && symbols.index.state === "indexing",
+    error: props.symbolSource ? symbols.index.errors.join("\n") || undefined : undefined,
+    retry: symbols.retry,
+  });
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
   const historicalHunkCount = (history.data?.hunks ?? []).filter(
@@ -1395,17 +1425,6 @@ export function Viewer(props: ViewerProps) {
             />
           )}
 
-          {props.review && (
-            <ActivityStatus
-              scope={`load:${alias}/progress`}
-              label="Prepare review progress"
-              error={progress.error}
-              retry={progress.retry}
-            />
-          )}
-          {props.review && <ActivityScope scope={progress.scope} />}
-          {props.historical && <ActivityScope scope={history.scope} />}
-          <ActivityScope scope={followUps.scope} />
           {followUpsOpen && (
             <FollowUpList
               targets={followUpTargets}
@@ -1432,31 +1451,6 @@ export function Viewer(props: ViewerProps) {
             </div>
           )}
 
-          <ActivityStatus
-            label={
-              sources.failed(file)
-                ? `Load source · ${file.name}`
-                : `Load source files (${sources.loads})`
-            }
-            loading={sources.loads > 0}
-            error={sources.failed(file) ? `Could not load source for ${file.name}` : undefined}
-            retry={() => void sources.retry()}
-          />
-          <ActivityStatus
-            label="Load changes since review"
-            error={sinceReview.error}
-            retry={sinceReview.refresh}
-          />
-          <ActivityStatus label="Load hunk history" error={history.error} retry={history.refresh} />
-          {props.symbolSource && (
-            <ActivityStatus
-              scope={symbols.scope}
-              label={`Index review symbols · ${symbols.index.completed}/${symbols.index.total} files`}
-              loading={symbolsPainted && symbols.index.state === "indexing"}
-              error={symbols.index.errors.join("\n") || undefined}
-              retry={symbols.retry}
-            />
-          )}
           <DiffPanes
             reference={
               historical && props.historical && props.review ? (
@@ -1565,7 +1559,7 @@ export function Viewer(props: ViewerProps) {
           <SymbolPicker
             index={symbols.index}
             candidates={symbolPicker.candidates}
-            activityScope={symbols.scope}
+            activityKey={symbols.activityKey}
             onSelect={(symbol) => goToSymbol(symbol, symbolPicker.origin)}
             onClose={() => setSymbolPicker(undefined)}
           />
@@ -1575,8 +1569,10 @@ export function Viewer(props: ViewerProps) {
             files={files}
             path={file.name}
             threads={commentThreads}
-            saveScopes={comments?.scopes}
-            publicationScope={alias ? `github-comments:${alias}` : undefined}
+            activityKeys={[
+              ...(comments?.activityKeys ?? []),
+              alias ? activityKeys.githubComments(alias) : undefined,
+            ]}
             returnFocus={viewport.current}
             threadContent={comments?.content}
             activeThreadId={comments?.activeId}
