@@ -65,15 +65,17 @@ describe("sinceReview", () => {
       patch: `diff --git a/example.ts b/example.ts\n--- a/example.ts\n+++ b/example.ts\n@@ -1 +1 @@\n-before\n+${contents}\n`,
     };
     await recordPullRequest(storage, scope, [head], false, head);
+    const github = {
+      pullRequest: async () => current.pr,
+      contents: async () => ({
+        oldFile: { name: "example.ts", contents: "before" },
+        newFile: { name: "example.ts", contents },
+      }),
+    };
     await recordPrHunks(
       storage,
-      {
-        pullRequest: async () => current.pr,
-        contents: async () => ({
-          oldFile: { name: "example.ts", contents: "before" },
-          newFile: { name: "example.ts", contents },
-        }),
-      },
+      github,
+      github,
       scope,
       current,
       beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
@@ -219,7 +221,7 @@ describe("sinceReview", () => {
         submitted_at: "2026-11-04T12:00:01Z",
         html_url: current.pr.html_url,
       });
-    }, storage);
+    });
     const api = createApi(testServices(storage, github, "me"));
     const pending = apiClient(api).pr.submitReview.mutate({
       pr: { repo: "example/repo", number: 1 },
@@ -249,7 +251,7 @@ describe("sinceReview", () => {
     // When GitHub rejects the next submission
     const github = new GitHub(async () => {
       throw new Error("Submission rejected");
-    }, storage);
+    });
     const api = createApi(testServices(storage, github, "me"));
     await apiClient(api)
       .pr.submitReview.mutate({

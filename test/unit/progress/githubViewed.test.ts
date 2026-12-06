@@ -27,15 +27,15 @@ describe("githubViewed", () => {
     storage = new Storage(":memory:");
     pushed = [];
     failing = false;
-    const github = new GitHub(offlineGitHub, storage);
+    const github = new GitHub(offlineGitHub);
     github.review = async () => fixture();
     github.pullRequest = async () => fixture().pr;
-    github.threadSync.refresh = async () => {};
     github.setFileViewed = async (_repo, _number, path, viewed) => {
       if (failing) throw new Error("GitHub unavailable");
       pushed.push({ path, viewed });
     };
     services = testServices(storage, github);
+    services.threadSync.refresh = async () => {};
     hunks = await identifyHunks(parseInput(patch));
     // Opening the PR records its hunks, which says what the file's completion is.
     await createCaller(services).pr.review({ pr });

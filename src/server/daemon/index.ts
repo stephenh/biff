@@ -11,7 +11,7 @@ const data =
   join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "biff");
 const dist = resolve(import.meta.dir, "../../../dist");
 const storage = new Storage(join(data, "inbox.sqlite"));
-const github = new GitHub(runCommand, storage);
+const github = new GitHub(runCommand);
 const services = createServices(storage, github, await github.viewerLogin());
 startServices(services);
 const api = createApi(services, process.env.BIFF_PUBLIC_ORIGIN);

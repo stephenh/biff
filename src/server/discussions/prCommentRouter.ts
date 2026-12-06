@@ -9,7 +9,7 @@ import type {
 } from "../../shared/types";
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
-import { saveCommentReceipt } from "../pullRequests/conversationImport";
+import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
 import { updateGitHubCommentResolved } from "./threadStore";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
@@ -51,7 +51,8 @@ export const prCommentRouter = {
     )
     .mutation(async (options): Promise<Conversation> => {
       const input = options.input;
-      const github = options.ctx.services.github;
+      const services = options.ctx.services;
+      const github = services.github;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
       const alias = reviewAlias(input.pr);
@@ -63,7 +64,13 @@ export const prCommentRouter = {
       const queue = `github-thread:${alias}:${input.id}`;
       return options.ctx.services.storage.serialize(queue, async () => {
         // Find the thread and its messages.
-        const conversation = await github.conversation(repo, number);
+        const conversation = await refreshConversation(
+          services.storage,
+          github,
+          services.threadSync,
+          repo,
+          number,
+        );
         const root = conversation.inline.find(
           (comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id,
         );
@@ -83,7 +90,7 @@ export const prCommentRouter = {
           : input.resolved!;
         const resolution =
           !input.complete || (own && root.reviewThread.canResolve && !root.reviewThread.resolved)
-            ? await github.resolveThread(repo, number, input.id, resolved)
+            ? await services.publication.resolveThread(repo, number, input.id, resolved)
             : root.reviewThread;
 
         // Keep linked local threads and read receipts in step with GitHub.
@@ -111,7 +118,7 @@ export const prCommentRouter = {
     )
     .mutation((options): Promise<DiscussionComment> => {
       const input = options.input;
-      return options.ctx.services.github.comment(
+      return options.ctx.services.publication.comment(
         input.pr.repo,
         String(input.pr.number),
         input.body,
@@ -137,7 +144,8 @@ export const prCommentRouter = {
     )
     .mutation(async (options): Promise<DiscussionComment> => {
       const input = options.input;
-      const github = options.ctx.services.github;
+      const services = options.ctx.services;
+      const github = services.github;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
       const submission: ReviewSubmission = {
@@ -150,18 +158,19 @@ export const prCommentRouter = {
       let head = input.commitId;
 
       const receipt = input.submissionId
-        ? await github.submittedComment(repo, number, input.submissionId)
+        ? await services.publication.submittedComment(repo, number, input.submissionId)
         : undefined;
       if (!receipt && comment.id) {
         // Admission is independent of GitHub publication, including callers without a prior draft save.
-        await github.threadSync.saveDraft(repo, number, submission, true);
+        await services.threadSync.saveDraft(repo, number, submission, true);
         const current = await github.review(repo, number, "all");
-        comment = (await github.threadSync.submission(repo, number, submission, current))[0];
+        comment = (await services.threadSync.submission(repo, number, submission, current))[0];
         head = current.pr.head.sha;
       }
 
       const posted =
-        receipt ?? (await github.inlineComment(repo, number, head, comment, input.submissionId));
+        receipt ??
+        (await services.publication.inlineComment(repo, number, head, comment, input.submissionId));
 
       // Save GitHub's receipt on the draft comment's message, which carries the submission's marker rather than its own.
       const storage = options.ctx.services.storage;
@@ -177,7 +186,7 @@ export const prCommentRouter = {
         )(),
       );
       notifyDiscussion(storage);
-      await github.threadSync.refresh(repo, number);
+      await services.threadSync.refresh(repo, number);
       return posted;
     }),
 
@@ -194,7 +203,7 @@ export const prCommentRouter = {
     )
     .mutation(async (options): Promise<{ saved: true }> => {
       const input = options.input;
-      const github = options.ctx.services.github;
+      const publication = options.ctx.services.publication;
       const repo = input.pr.repo;
       const number = String(input.pr.number);
       if (input.action === "edit" && input.body === undefined)
@@ -203,14 +212,14 @@ export const prCommentRouter = {
       const storage = options.ctx.services.storage;
       if (input.kind === "inline") {
         await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
-          await github.editOrDeleteComment(repo, number, input.id, "inline", value);
+          await publication.editOrDeleteComment(repo, number, input.id, "inline", value);
           // editOrDeleteInDiscussion can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {
             const message = thread.messages.find((entry) => entry.published?.id === input.id);
             if (message) editOrDeleteInDiscussion(discussion, thread, message.id, value);
           }
         });
-      } else await github.editOrDeleteComment(repo, number, input.id, input.kind, value);
+      } else await publication.editOrDeleteComment(repo, number, input.id, input.kind, value);
       return { saved: true };
     }),
 
@@ -241,7 +250,7 @@ export const prCommentRouter = {
     )
     .mutation((options): Promise<CommentAttachment> => {
       const input = options.input;
-      return options.ctx.services.github.threadSync.reanchor(
+      return options.ctx.services.threadSync.reanchor(
         input.pr.repo,
         String(input.pr.number),
         input.githubId,

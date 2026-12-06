@@ -1,6 +1,8 @@
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/types";
-import type { GhCommand } from "../github/ghCommand";
+import type { GitHub } from "../github/github";
+import { queryPullRequestRow } from "./pullRequestStore";
+import { prAlias } from "../../shared/reviewAlias";
 import {
   queryRepositoryUsers,
   storeRepositoryUsers,
@@ -15,10 +17,19 @@ export class RepositoryUsers {
   private retryAfter = new Map<string, number>();
 
   constructor(
-    private gh: GhCommand,
+    private github: Pick<GitHub, "mentionableUsers" | "pullRequest">,
     private storage: Storage,
     private now: () => number = Date.now,
   ) {}
+
+  /** GitHub's mention suggestions for the PR's repository that match `search`, author first. */
+  async mentions(repo: string, number: string, search: string): Promise<MentionUser[]> {
+    if (search.length > 100) throw new Error("Mention search is too long");
+    // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
+    const saved = queryPullRequestRow(this.storage.db, prAlias(repo, number));
+    const author = saved?.author ?? (await this.github.pullRequest(repo, number)).user.login;
+    return this.search(repo, search, author);
+  }
 
   /** Share the repository cache while ranking each PR's author before the result limit. */
   async search(repo: string, query: string, preferredLogin?: string): Promise<MentionUser[]> {
@@ -69,22 +80,7 @@ export class RepositoryUsers {
 
   /** Publish only a complete paginated list so searches never see a partial refresh. */
   private async fetch(repo: string): Promise<RepositoryUsersSnapshot> {
-    const [owner, name] = repo.split("/");
-    const query = `query($owner: String!, $name: String!, $endCursor: String) {
-      repository(owner: $owner, name: $name) {
-        mentionableUsers(first: 100, after: $endCursor) {
-          nodes { login name }
-          pageInfo { hasNextPage endCursor }
-        }
-      }
-    }`;
-    // The mention list has never retried; moving it onto `read`'s retries is a separate change.
-    const pages = await this.gh.graphqlPages<{
-      repository: { mentionableUsers: { nodes: MentionUser[] } } | null;
-    }>(query, { fields: { owner, name } }, { retry: false });
-    if (!pages.length || pages.some((page) => !page.repository))
-      throw new Error("Repository is unavailable");
-    const users = pages.flatMap((page) => page.repository!.mentionableUsers.nodes);
+    const users = await this.github.mentionableUsers(repo);
     this.storage.db.transaction(() =>
       storeRepositoryUsers(this.storage.db, repo, users, this.now()),
     )();

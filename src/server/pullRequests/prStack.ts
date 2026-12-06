@@ -1,4 +1,9 @@
+import type { Database } from "bun:sqlite";
 import type { StackPosition } from "../../shared/types";
+import type { GitHub } from "../github/github";
+import { queryPrHunkProgress } from "../progress/hunkStore";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { prAlias } from "../../shared/reviewAlias";
 
 interface Branch {
   ref: string;
@@ -10,6 +15,33 @@ export interface StackPullRequest {
   title: string;
   base: Branch;
   head: Branch;
+}
+
+/**
+ * Where a PR sits in its stack of open PRs, with each stacked PR's review progress.
+ *
+ * It loads apart from the diff, so the repository-wide lookup can't delay the diff.
+ */
+export async function prStack(
+  db: Database,
+  github: Pick<GitHub, "openPullRequests">,
+  repo: string,
+  number: string,
+): Promise<StackPosition | null> {
+  const pulls = await github.openPullRequests(repo);
+  const stack = stackPosition(pulls, Number(number));
+  if (!stack) return stack;
+
+  // The list already includes both SHAs. Never download a diff just to fill a stack badge.
+  for (const pr of stack.pulls) {
+    const source = pulls.find((entry) => entry.number === pr.number)!;
+    if (!source.head.sha || !source.base.sha) continue;
+    // A stacked PR nobody has opened in Biff has no review, and so no progress.
+    const review = queryReviewByAlias(db, prAlias(repo, pr.number));
+    const progress = review && queryPrHunkProgress(db, review.id, source.head.sha, source.base.sha);
+    if (progress) pr.progress = progress;
+  }
+  return stack;
 }
 
 /**

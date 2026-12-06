@@ -106,7 +106,7 @@ describe("architecture", () => {
     expect(misnamed).toEqual([]);
   });
 
-  test("the client imports only types from the server, and shared imports neither", () => {
+  test("the client imports only types from the server, shared imports neither, and github/ imports no storage", () => {
     // Given the allowlisted imports
     const allowed = allowedImports.map(describeImport);
     // When we find imports that cross the boundaries
@@ -202,15 +202,23 @@ function allowedSqlSites(): SqlSite[] {
 }
 
 /**
- * Finds imports from the client into the server, and from shared into either.
+ * Finds imports that cross a boundary: client into server, shared into either, and the GitHub
+ * client into storage.
  *
  * Only `import type` and `export type` are erased under `verbatimModuleSyntax`. An inline
  * `import { type X }` still loads the module at runtime, so it counts as a runtime import.
  * Shared code may import neither, not even types, because it has to stand on its own.
+ * A file in `src/server/github/` may not import a module that `githubForbidden` matches, not even
+ * for types.
  */
 function importSites(): ImportSite[] {
   const sites: ImportSite[] = [];
-  for (const file of [...sourceFiles("src/client"), ...sourceFiles("src/shared")]) {
+  const files = [
+    ...sourceFiles("src/client"),
+    ...sourceFiles("src/shared"),
+    ...sourceFiles("src/server/github"),
+  ];
+  for (const file of files) {
     const text = readFileSync(join(root, file), "utf8");
     for (const match of text.matchAll(imports)) {
       // Group 1 is `type ` on a static import; group 2 or 3 is the path.
@@ -220,14 +228,24 @@ function importSites(): ImportSite[] {
       const target = normalize(join(dirname(file), specifier)).replace(/\.tsx?$/, "");
 
       // Shared imports nothing from either side; the client may import server types.
-      const crosses = file.startsWith("src/shared/")
-        ? target.startsWith("src/client/") || target.startsWith("src/server/")
-        : target.startsWith("src/server/") && !typeOnly;
+      const crosses = file.startsWith("src/server/github/")
+        ? githubForbidden.test(target)
+        : file.startsWith("src/shared/")
+          ? target.startsWith("src/client/") || target.startsWith("src/server/")
+          : target.startsWith("src/server/") && !typeOnly;
       if (crosses) sites.push({ file, imports: target });
     }
   }
   return sites;
 }
+
+/**
+ * What the GitHub client may not import: it reads and writes GitHub, and its callers save the results.
+ *
+ * I.e. `src/server/pullRequests/pullRequestStore` and `src/server/database/storage` match.
+ */
+const githubForbidden =
+  /^src\/server\/(database\/storage|.+Store|pullRequests\/conversationImport|discussions\/threadSync)$/;
 
 /** A static `import ... from "x"` or `export ... from "x"`, a side-effect `import "x"`, or a dynamic `import("x")`. */
 const imports =
@@ -252,6 +270,8 @@ function describeSql(site: SqlSite): string {
 
 /** Names the importing file and its target. */
 function describeImport(site: ImportSite): string {
+  if (site.file.startsWith("src/server/github/"))
+    return `${site.file} imports ${site.imports}; the GitHub client leaves saving to its callers`;
   return site.file.startsWith("src/shared/")
     ? `${site.file} imports ${site.imports}; src/shared imports nothing from the client or server`
     : `${site.file} imports ${site.imports} at runtime; the client imports only types from the server`;

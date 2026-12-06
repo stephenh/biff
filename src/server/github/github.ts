@@ -1,5 +1,3 @@
-import { queryReviewByAlias } from "../reviews/reviewStore";
-import { findOrCreateReview } from "../reviews/reviews";
 import type {
   Commit,
   Conversation,
@@ -15,26 +13,11 @@ import type {
 } from "../../shared/types";
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
-import { stackPosition, type StackPullRequest } from "../pullRequests/prStack";
-import { RepositoryUsers } from "../pullRequests/repositoryUsers";
+import type { StackPullRequest } from "../pullRequests/prStack";
 import type { PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
-import type { Storage } from "../database/storage";
-import { importConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
-import {
-  queryHasPullRequest,
-  updateConversationStale,
-  queryPullRequestRow,
-  updateConversationViewer,
-  storeSummary,
-} from "../pullRequests/pullRequestStore";
-import { updateGitHubMessage, updateGitHubResolution } from "../discussions/threadStore";
 import { parsePatchFiles } from "@pierre/diffs";
-import { ThreadSync } from "../discussions/threadSync";
-import { queryPrHunkProgress } from "../progress/hunkStore";
-import { invalidateSinceReview } from "../progress/sinceReview";
 import { prAlias } from "../../shared/reviewAlias";
-import { notifyDiscussion } from "../discussions/discussionThreads";
-import { GhCommand, isConnectionError } from "./ghCommand";
+import { GhCommand } from "./ghCommand";
 
 interface StatusPR {
   headRefOid: string;
@@ -95,19 +78,9 @@ const dashboardFields = `number title url repository { nameWithOwner } author { 
 /** GitHub operations use gh's existing credentials, never browser tokens. */
 export class GitHub {
   private viewer?: Promise<string>;
-  private commentWrites = new Map<string, Promise<DiscussionComment>>();
-  private reviewWrites = new Map<string, Promise<DiscussionComment>>();
-  readonly threadSync: ThreadSync;
-  private users: RepositoryUsers;
-  private sources = new Map<string, ReturnType<GitHub["loadContents"]>>();
   private gh: GhCommand;
-  constructor(
-    private run: RunCommand,
-    private storage: Storage,
-  ) {
+  constructor(private run: RunCommand) {
     this.gh = new GhCommand(run);
-    this.users = new RepositoryUsers(this.gh, storage);
-    this.threadSync = new ThreadSync(storage, this);
   }
 
   /**
@@ -304,13 +277,24 @@ export class GitHub {
     return { patch: hideWhitespace(raw), commits: commits.map((commit) => commit.sha) };
   }
 
-  /** Prefer the PR author within GitHub's repository-specific mention suggestions. */
-  async mentionUsers(repo: string, number: string, search: string): Promise<MentionUser[]> {
-    if (search.length > 100) throw new Error("Mention search is too long");
-    // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
-    const saved = queryPullRequestRow(this.storage.db, prAlias(repo, number));
-    const author = saved?.author ?? (await this.pullRequest(repo, number)).user.login;
-    return this.users.search(repo, search, author);
+  /** Every user GitHub suggests for @-mentions in a repository, across all pages. */
+  async mentionableUsers(repo: string): Promise<MentionUser[]> {
+    const [owner, name] = repo.split("/");
+    const query = `query($owner: String!, $name: String!, $endCursor: String) {
+      repository(owner: $owner, name: $name) {
+        mentionableUsers(first: 100, after: $endCursor) {
+          nodes { login name }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }`;
+    // The mention list has never retried; moving it onto `read`'s retries is a separate change.
+    const pages = await this.gh.graphqlPages<{
+      repository: { mentionableUsers: { nodes: MentionUser[] } } | null;
+    }>(query, { fields: { owner, name } }, { retry: false });
+    if (!pages.length || pages.some((page) => !page.repository))
+      throw new Error("Repository is unavailable");
+    return pages.flatMap((page) => page.repository!.mentionableUsers.nodes);
   }
 
   /**
@@ -389,23 +373,9 @@ export class GitHub {
     );
   }
 
-  /** Load stack metadata separately so repository-wide lookup cannot delay the diff. */
-  async stack(repo: string, number: string) {
-    const pulls = await this.gh.pages<StackPullRequest>(`${repoEndpoint(repo)}/pulls?state=open`);
-    const stack = stackPosition(pulls, Number(number));
-    if (!stack) return stack;
-
-    // The list already includes both SHAs. Never download a diff just to fill a stack badge.
-    for (const pr of stack.pulls) {
-      const source = pulls.find((entry) => entry.number === pr.number)!;
-      if (!source.head.sha || !source.base.sha) continue;
-      // A stacked PR nobody has opened in Biff has no review, and so no progress.
-      const review = queryReviewByAlias(this.storage.db, prAlias(repo, pr.number));
-      const progress =
-        review && queryPrHunkProgress(this.storage.db, review.id, source.head.sha, source.base.sha);
-      if (progress) pr.progress = progress;
-    }
-    return stack;
+  /** Every open PR in a repository, with the branches and SHAs that place it in a stack. */
+  async openPullRequests(repo: string): Promise<StackPullRequest[]> {
+    return this.gh.pages<StackPullRequest>(`${repoEndpoint(repo)}/pulls?state=open`);
   }
 
   /**
@@ -482,7 +452,12 @@ export class GitHub {
     ).merge_base_commit.sha;
   }
 
-  /** Load the exact old/new files behind an immutable PR or single-commit diff. */
+  /**
+   * Load the exact old/new files behind an immutable PR or single-commit diff.
+   *
+   * The old side resolves against the same immutable comparison the diff used. `FileSources`
+   * caches the answers; call it rather than this.
+   */
   async contents(
     repo: string,
     head: string,
@@ -490,33 +465,9 @@ export class GitHub {
     path: string,
     oldPath: string,
     single: boolean,
-  ) {
+  ): Promise<DiffContents> {
     if (!/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
       throw new Error("Invalid commit");
-    // Reconciliation and the browser request the same immutable source. Share both
-    // in-flight requests and results, with a bounded cache for long-running daemons.
-    const key = JSON.stringify([repo.toLowerCase(), head, base, path, oldPath, single]);
-    let source = this.sources.get(key);
-    if (!source) {
-      source = this.loadContents(repo, head, base, path, oldPath, single);
-      this.sources.set(key, source);
-      if (this.sources.size > 128) this.sources.delete(this.sources.keys().next().value!);
-      void source.catch(() => {
-        if (this.sources.get(key) === source) this.sources.delete(key);
-      });
-    }
-    return source;
-  }
-
-  /** Resolve the old side against the same immutable comparison used by the diff. */
-  private async loadContents(
-    repo: string,
-    head: string,
-    base: string,
-    path: string,
-    oldPath: string,
-    single: boolean,
-  ) {
     const before = single
       ? (await this.gh.get<{ parents: { sha: string }[] }>(`${repoEndpoint(repo)}/commits/${head}`))
           .parents[0]?.sha
@@ -555,34 +506,6 @@ export class GitHub {
       if (error instanceof Error && /\(HTTP 404\)/.test(error.message)) return undefined;
       throw error;
     }
-  }
-
-  /** Include pagination for long-running PR discussions and review threads. */
-  async conversation(repo: string, number: string): Promise<Conversation> {
-    const alias = prAlias(repo, number);
-    // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
-    const startedAt = Date.now();
-    const conversation = await this.fetchConversation(repo, number);
-    const { comments, inline, reviews, viewer } = conversation;
-    if (!queryHasPullRequest(this.storage.db, alias)) {
-      const [tracked] = await this.trackedPullRequests([alias]);
-      storeSummary(this.storage.db, tracked.pr);
-    }
-    const review = await findOrCreateReview(this.storage, alias);
-    this.storage.db.transaction(() => {
-      // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
-      if (!importConversation(this.storage.db, alias, { comments, inline, reviews }, startedAt))
-        updateConversationStale(this.storage.db, alias);
-      updateConversationViewer(this.storage.db, alias, viewer!);
-      invalidateSinceReview(this.storage.db, review.id, viewer!);
-    })();
-    if (inline.length) {
-      // The import may have published local messages and added GitHub threads that need attachments.
-      notifyDiscussion(this.storage);
-      await this.threadSync.refresh(repo, number);
-    }
-    const attached = await this.threadSync.attach(repo, number, inline.map(stripPublicationMarker));
-    return { ...conversation, inline: attached };
   }
 
   /**
@@ -634,20 +557,20 @@ export class GitHub {
     return pages.flatMap((page) => page.repository.pullRequest.reviewThreads.nodes);
   }
 
-  /** Resolve/reopen only a thread verified to belong to this PR. */
-  async resolveThread(
+  /**
+   * Resolve or reopen a thread verified to belong to this PR, and return its resolution.
+   *
+   * A thread already in the requested state needs no write. The caller saves the result.
+   */
+  async setThreadResolved(
     repo: string,
     number: string,
     id: string,
     resolved: boolean,
-  ): Promise<NonNullable<DiscussionComment["reviewThread"]>> {
+  ): Promise<ThreadResolution> {
     const thread = (await this.reviewThreads(repo, number)).find((entry) => entry.id === id);
     if (!thread) throw new Error("Thread not found in this PR");
-    if (thread.isResolved === resolved) {
-      const resolution = threadResolution(thread);
-      updateGitHubResolution(this.storage.db, prAlias(repo, number), resolution, Date.now());
-      return resolution;
-    }
+    if (thread.isResolved === resolved) return threadResolution(thread);
     if (!(resolved ? thread.viewerCanResolve : thread.viewerCanUnresolve))
       throw new Error("You cannot change this thread's resolution on GitHub.");
     const action = resolved ? "resolveReviewThread" : "unresolveReviewThread";
@@ -658,71 +581,29 @@ export class GitHub {
     const updated = data?.[action]?.thread;
     if (!updated)
       throw new Error("GitHub did not return the updated thread. Retry to confirm its state.");
-    const resolution = threadResolution(updated);
-    updateGitHubResolution(this.storage.db, prAlias(repo, number), resolution, Date.now());
-    return resolution;
+    return threadResolution(updated);
   }
 
-  /** Submit a review against the exact head the person reviewed. */
+  /**
+   * Submit a review against the exact head the person reviewed, once and without retries.
+   *
+   * A `requestId` adds hidden markers to the review and to each comment with an ID, so
+   * `findSubmittedReview` can find them after a lost response.
+   */
   async submitReview(
     repo: string,
     number: string,
     submission: ReviewSubmission,
     requestId?: string,
   ): Promise<DiscussionComment> {
-    if (requestId !== undefined) {
-      const key = `${prAlias(repo, number)}:${requestId}`;
-      const existing = this.reviewWrites.get(key);
-      if (existing) return existing;
-      const task = this.publishReview(repo, number, submission, requestId);
-      this.reviewWrites.set(key, task);
-      void task.catch(() => this.reviewWrites.delete(key));
-      return task;
-    }
-    return this.writeReview(repo, number, submission);
-  }
-
-  /** Resolve a retry before validating anchors: an already-published hunk may have changed since success. */
-  async submittedReview(
-    repo: string,
-    number: string,
-    requestId: string,
-    submission?: ReviewSubmission,
-  ): Promise<DiscussionComment | undefined> {
-    const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${requestId}`);
-    if (pending) return pending;
-    return this.reviewReceipt(repo, number, requestId, submission);
-  }
-
-  /** Recover an interrupted write by its receipt, never by blindly sending the review again. */
-  private async publishReview(
-    repo: string,
-    number: string,
-    submission: ReviewSubmission,
-    requestId: string,
-  ): Promise<DiscussionComment> {
-    try {
-      const receipt = await this.reviewReceipt(repo, number, requestId, submission);
-      if (receipt) return receipt;
-      const marker = publicationMarker(requestId, requestId);
-      return await this.writeReview(
-        repo,
-        number,
-        { ...submission, body: `${submission.body}\n\n${marker}` },
-        true,
-      );
-    } catch (cause) {
-      if (!isConnectionError(cause)) throw cause;
-      try {
-        const receipt = await this.reviewReceipt(repo, number, requestId, submission);
-        if (receipt) return receipt;
-      } catch {
-        /* No receipt means unconfirmed, not rejected or safe to resend automatically. */
-      }
-      throw new Error(
-        "GitHub connection was interrupted. Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
-      );
-    }
+    if (requestId === undefined) return this.writeReview(repo, number, submission);
+    const marker = publicationMarker(requestId, requestId);
+    return this.writeReview(
+      repo,
+      number,
+      { ...submission, body: `${submission.body}\n\n${marker}` },
+      true,
+    );
   }
 
   /**
@@ -730,7 +611,7 @@ export class GitHub {
    *
    * Adding a summary after a failed attempt must not leave the older attempt able to repost its identical comments.
    */
-  private async reviewReceipt(
+  async findSubmittedReview(
     repo: string,
     number: string,
     requestId: string,
@@ -802,145 +683,123 @@ export class GitHub {
     return githubAttachment(id, this.run);
   }
 
-  /** Post a general PR comment, or reply to an existing inline thread. */
-  async comment(repo: string, number: string, body: string, replyTo?: number, requestId?: string) {
-    const endpoint = pullEndpoint(repo, number);
-    const comment = await this.publishComment(
-      repo,
-      number,
-      replyTo === undefined ? "general" : "inline",
-      body,
-      requestId,
-      (text) =>
-        replyTo !== undefined
-          ? this.gh.write(`${endpoint}/comments/${replyTo}/replies`, { body: text })
-          : this.gh.write(`${repoEndpoint(repo)}/issues/${number}/comments`, { body: text }),
-    );
-    // Inline receipts are attached to their existing local message by ThreadSync/the publisher.
-    // Allocating a second message here would race that acknowledgement's GitHub-ID constraint.
-    if (replyTo === undefined) {
-      await findOrCreateReview(this.storage, prAlias(repo, number));
-      this.storage.db.transaction(() =>
-        saveCommentReceipt(this.storage.db, prAlias(repo, number), comment, "issue_comment"),
-      )();
-    }
-    return comment;
-  }
-
-  /** Publish one line comment against the exact head shown in the diff. */
-  async inlineComment(
+  /**
+   * Post a general PR comment, or reply to an existing inline thread, once and without retries.
+   *
+   * A `requestId` adds its hidden marker, so `findPublishedComment` can find it after a lost response.
+   */
+  async postComment(
     repo: string,
     number: string,
-    commitId: string,
-    comment: DraftComment & { start_line?: number; start_side?: "LEFT" | "RIGHT" },
+    body: string,
+    replyTo?: number,
     requestId?: string,
-  ) {
+  ): Promise<DiscussionComment> {
     const endpoint = pullEndpoint(repo, number);
-    const published = await this.publishComment(
-      repo,
-      number,
-      "inline",
-      comment.body,
-      requestId,
-      async (body) => {
-        const pr = await this.gh.get<PullRequest>(endpoint);
-        if (pr.head.sha !== commitId)
-          throw new Error(
-            "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",
-          );
-        return this.gh.write(`${endpoint}/comments`, {
-          commit_id: commitId,
-          path: comment.path,
-          side: comment.side,
-          line: comment.line,
-          ...(comment.start_line
-            ? { start_line: comment.start_line, start_side: comment.start_side }
-            : {}),
-          body,
-        });
-      },
-    );
-    return published;
-  }
-
-  /** Recover a published inline comment before requiring its old hunk to still exist. */
-  async submittedComment(
-    repo: string,
-    number: string,
-    requestId: string,
-  ): Promise<DiscussionComment | undefined> {
-    const pending = this.commentWrites.get(`${prAlias(repo, number)}:${requestId}`);
-    if (pending) return pending;
-    return findByMarker(
-      await this.gh.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`),
-      publicationMarker(requestId, requestId),
-    );
+    const text = withMarker(body, requestId);
+    return replyTo !== undefined
+      ? this.gh.write(`${endpoint}/comments/${replyTo}/replies`, { body: text })
+      : this.gh.write(`${repoEndpoint(repo)}/issues/${number}/comments`, { body: text });
   }
 
   /**
-   * Recover a published comment before retrying an append that may already have reached GitHub.
+   * Publish one line comment against the exact head shown in the diff, once and without retries.
    *
-   * Reuse the existing hidden publication marker format so edits preserve the receipt and Biff
-   * hides it from the discussion. Looking up the marker also recovers across server restarts.
+   * A `requestId` adds its hidden marker, as in `postComment`.
    */
-  private publishComment(
+  async postInlineComment(
     repo: string,
     number: string,
-    kind: "inline" | "general",
-    body: string,
-    requestId: string | undefined,
-    write: (body: string) => Promise<DiscussionComment>,
+    commitId: string,
+    comment: InlineDraft,
+    requestId?: string,
   ): Promise<DiscussionComment> {
-    if (requestId === undefined) return write(body);
-    const key = `${prAlias(repo, number)}:${requestId}`;
-    const pending = this.commentWrites.get(key);
-    if (pending) return pending;
+    const endpoint = pullEndpoint(repo, number);
+    const pr = await this.gh.get<PullRequest>(endpoint);
+    if (pr.head.sha !== commitId)
+      throw new Error(
+        "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",
+      );
+    return this.gh.write(`${endpoint}/comments`, {
+      commit_id: commitId,
+      path: comment.path,
+      side: comment.side,
+      line: comment.line,
+      ...(comment.start_line
+        ? { start_line: comment.start_line, start_side: comment.start_side }
+        : {}),
+      body: withMarker(comment.body, requestId),
+    });
+  }
 
-    const marker = publicationMarker(requestId, requestId);
+  /**
+   * The comment GitHub already accepted for `requestId`, found by its hidden marker.
+   *
+   * Looking up the marker recovers a lost response, even across server restarts.
+   */
+  async findPublishedComment(
+    repo: string,
+    number: string,
+    kind: CommentKind,
+    requestId: string,
+  ): Promise<DiscussionComment | undefined> {
     const endpoint =
       kind === "inline"
         ? `${pullEndpoint(repo, number)}/comments`
         : `${repoEndpoint(repo)}/issues/${number}/comments`;
-    const task = this.gh
-      .pages<DiscussionComment>(endpoint)
-      .then((comments) => findByMarker(comments, marker) ?? write(`${body}\n\n${marker}`));
-    this.commentWrites.set(key, task);
-    void task.catch(() => this.commentWrites.delete(key));
-    return task;
+    return findByMarker(
+      await this.gh.pages<DiscussionComment>(endpoint),
+      publicationMarker(requestId, requestId),
+    );
   }
 
-  /** Restrict edits to the author even when GitHub grants broader repository permissions. */
-  async editOrDeleteComment(
+  /** Edit one of the viewer's comments, or say it's missing from the PR. */
+  async editOwnComment(
     repo: string,
     number: string,
     id: number,
-    kind: "inline" | "general",
-    body?: string,
-  ): Promise<void> {
+    kind: CommentKind,
+    body: string,
+  ): Promise<"edited" | "missing"> {
+    const own = await this.ownComment(repo, number, id, kind);
+    if (!own) return "missing";
+    // Preserve the receipt marker so interrupted publication can still recover this message.
+    const marker = own.comment.body.match(publicationMarkerSuffix)?.[0] ?? "";
+    await this.gh.write(own.endpoint, { body: body + marker }, "PATCH");
+    return "edited";
+  }
+
+  /** Delete one of the viewer's comments, or say it's already missing from the PR. */
+  async deleteOwnComment(
+    repo: string,
+    number: string,
+    id: number,
+    kind: CommentKind,
+  ): Promise<"deleted" | "missing"> {
+    const own = await this.ownComment(repo, number, id, kind);
+    if (!own) return "missing";
+    await this.gh.write(own.endpoint, undefined, "DELETE");
+    return "deleted";
+  }
+
+  /** Restrict edits to the author even when GitHub grants broader repository permissions. */
+  private async ownComment(
+    repo: string,
+    number: string,
+    id: number,
+    kind: CommentKind,
+  ): Promise<{ comment: DiscussionComment; endpoint: string } | undefined> {
     const pull = pullEndpoint(repo, number);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid comment ID");
     const comments = await this.gh.pages<DiscussionComment>(
       kind === "inline" ? `${pull}/comments` : `${repoEndpoint(repo)}/issues/${number}/comments`,
     );
     const comment = comments.find((entry) => entry.id === id);
-    if (!comment) {
-      // A retry after GitHub accepted a deletion should still remove the saved local copy.
-      if (body === undefined) {
-        updateGitHubMessage(this.storage.db, prAlias(repo, number), id, kind);
-        return;
-      }
-      throw new Error("Comment not found in this PR");
-    }
+    if (!comment) return;
     if (comment.user.login.toLowerCase() !== (await this.viewerLogin()).toLowerCase())
       throw new Error("You can only change your own comments.");
     const endpoint = `${repoEndpoint(repo)}/${kind === "inline" ? "pulls" : "issues"}/comments/${id}`;
-    if (body === undefined) await this.gh.write(endpoint, undefined, "DELETE");
-    else {
-      // Preserve the receipt marker so interrupted publication can still recover this message.
-      const marker = comment.body.match(publicationMarkerSuffix)?.[0] ?? "";
-      await this.gh.write(endpoint, { body: body + marker }, "PATCH");
-    }
-    updateGitHubMessage(this.storage.db, prAlias(repo, number), id, kind, body);
+    return { comment, endpoint };
   }
 
   /** Share the authenticated identity until the server restarts, retrying failed lookups. */
@@ -1002,6 +861,21 @@ export async function githubAttachment(
   });
 }
 
+/** The old and new files behind one file of a diff, by name. */
+export interface DiffContents {
+  oldFile: { name: string; contents: string };
+  newFile: { name: string; contents: string };
+}
+
+/** Whether a comment is a line comment in a review thread or a general PR comment. */
+export type CommentKind = "inline" | "general";
+
+/** A line comment to publish, optionally spanning lines from `start_line`. */
+export type InlineDraft = DraftComment & { start_line?: number; start_side?: "LEFT" | "RIGHT" };
+
+/** A GitHub thread's resolution and what the viewer may change, as Biff stores it. */
+export type ThreadResolution = NonNullable<DiscussionComment["reviewThread"]>;
+
 /** The review-request events `requestTimelineFields` reads; other event types come back as empty objects. */
 interface RequestTimeline {
   nodes: ({ createdAt: string; requestedReviewer?: { login?: string } | null } | null)[];
@@ -1052,8 +926,13 @@ function hasMarker(comment: DiscussionComment, marker: string): boolean {
   return Boolean(comment.body?.trimEnd().endsWith(marker));
 }
 
+/** `body` with the hidden marker for `requestId` appended, or `body` alone without one. */
+function withMarker(body: string, requestId: string | undefined): string {
+  return requestId === undefined ? body : `${body}\n\n${publicationMarker(requestId, requestId)}`;
+}
+
 /** Hide publication receipts from discussion text while leaving GitHub's stored body intact for recovery. */
-function stripPublicationMarker(comment: DiscussionComment): DiscussionComment {
+export function stripPublicationMarker(comment: DiscussionComment): DiscussionComment {
   return { ...comment, body: withoutPublicationMarker(comment.body ?? "") };
 }
 
@@ -1062,8 +941,8 @@ export function withoutPublicationMarker(body: string): string {
   return body.replace(publicationMarkerSuffix, "");
 }
 
-/** A GitHub thread's resolution and what the viewer may change, as Biff stores it. */
-function threadResolution(thread: GitHubThread): NonNullable<DiscussionComment["reviewThread"]> {
+/** A GitHub thread's resolution and what the viewer may change. */
+function threadResolution(thread: GitHubThread): ThreadResolution {
   return {
     id: thread.id,
     resolved: thread.isResolved,

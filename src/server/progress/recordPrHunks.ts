@@ -8,6 +8,7 @@ import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
 import type { GitHubReview } from "../../shared/types";
 import type { GitHub } from "../github/github";
+import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
 import { captureHunkTexts } from "../../shared/diffs/hunkText";
 import { queryNeedsHunkHistory } from "./hunkStore";
@@ -22,7 +23,8 @@ import { parsePrAlias } from "../../shared/reviewAlias";
  */
 export async function recordPrHunks(
   storage: Storage,
-  github: Pick<GitHub, "contents" | "pullRequest">,
+  github: Pick<GitHub, "pullRequest">,
+  sources: Pick<FileSources, "contents">,
   pr: string,
   review: Pick<GitHubReview, "pr" | "patch" | "commit">,
   token: HunkReconciliation,
@@ -38,7 +40,7 @@ export async function recordPrHunks(
     !queryNeedsHunkHistory(storage.db, reviewId, head, base)
   )
     return true;
-  const hunks = await classifyPrHunks(github, pr, review, reporter);
+  const hunks = await classifyPrHunks(sources, pr, review, reporter);
   if (!hunks) return false;
 
   // Import sources take seconds to download; a push in the meantime makes this diff stale.
@@ -56,7 +58,7 @@ export async function recordPrHunks(
  * either one would mark the missing hunks as gone.
  */
 async function classifyPrHunks(
-  github: Pick<GitHub, "contents">,
+  sources: Pick<FileSources, "contents">,
   pr: string,
   review: Pick<GitHubReview, "pr" | "patch" | "commit">,
   reporter?: ReconciliationReporter,
@@ -104,7 +106,7 @@ async function classifyPrHunks(
       const file = files[index];
       reporter?.running(file.name);
       const contents = importSourceMayHelp(file)
-        ? await github.contents(repo, head, base, file.name, file.prevName ?? file.name, false)
+        ? await sources.contents(repo, head, base, file.name, file.prevName ?? file.name, false)
         : undefined;
       groupsByFile[index] = findImportGroups(file, contents);
       reporter?.ready(file.name);

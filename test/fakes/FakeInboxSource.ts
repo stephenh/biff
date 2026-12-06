@@ -1,4 +1,5 @@
 import type { InboxSource } from "../../src/server/inbox/inbox";
+import type { ThreadSync } from "../../src/server/discussions/threadSync";
 import type {
   InboxTab,
   PullEvent,
@@ -7,6 +8,9 @@ import type {
 } from "../../src/shared/inbox/inbox";
 import { prAlias } from "../../src/shared/reviewAlias";
 import type { Conversation, PullRequestStatus, PullRequestSummary } from "../../src/shared/types";
+
+/** A `ThreadSync` for inbox tests, whose refreshes do nothing. */
+export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
 
 /**
  * A PR's status and discussion as tests describe them.
@@ -45,7 +49,6 @@ export interface FakePullRequest {
  */
 export class FakeInboxSource implements InboxSource {
   readonly pullRequests: FakePullRequest[] = [];
-  threadSync: InboxSource["threadSync"] = { refresh: async () => {} };
   /** GitHub's clock, which dates review requests and their removal; tests share theirs with the inbox. */
   now: () => number = Date.now;
   /** Each approver's review ID, by lowercase login, so an approval keeps one ID across refreshes. */

@@ -1,3 +1,4 @@
+import { refreshConversation } from "../pullRequests/conversationImport";
 import type { HunkHistory, SeenHunks } from "../../shared/progress/hunkHistory";
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
@@ -322,7 +323,14 @@ async function threadFollowUp(
   }
   if (!("repo" in ref))
     throw new TRPCError({ code: "BAD_REQUEST", message: "Open this thread in its PR" });
-  const conversation = await ctx.services.github.conversation(ref.repo, String(ref.number));
+  const services = ctx.services;
+  const conversation = await refreshConversation(
+    storage,
+    services.github,
+    services.threadSync,
+    ref.repo,
+    String(ref.number),
+  );
   const thread = conversation.inline.find(
     (entry) => !entry.in_reply_to_id && `github:${entry.id}` === id,
   );

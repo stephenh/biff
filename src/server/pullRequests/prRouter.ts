@@ -1,3 +1,4 @@
+import { prStack } from "./prStack";
 import { type } from "arktype";
 import { registerReviewChanges } from "../inbox/reviewChanges";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -77,7 +78,7 @@ export const prRouter = router({
         { head: review.pr.head.sha, base: review.pr.base.sha },
         files,
         async (reporter) => {
-          await services.github.threadSync.refresh(repo, number, review);
+          await services.threadSync.refresh(repo, number, review);
           // Saved-state reads wait only for threads to move to this comparison, not for
           // classification, which can download sources for seconds.
           reporter.sharedReady();
@@ -91,7 +92,12 @@ export const prRouter = router({
   stack: procedure
     .input(type({ pr: PullRequestRef }))
     .query((options): Promise<StackPosition | null> =>
-      options.ctx.services.github.stack(options.input.pr.repo, String(options.input.pr.number)),
+      prStack(
+        options.ctx.services.storage.db,
+        options.ctx.services.github,
+        options.input.pr.repo,
+        String(options.input.pr.number),
+      ),
     ),
 
   /** Failed CI checks with links, read when the reader opens the CI popover. */
@@ -108,7 +114,7 @@ export const prRouter = router({
   mentions: procedure
     .input(type({ pr: PullRequestRef, query: "string <= 100" }))
     .query((options): Promise<MentionUser[]> => {
-      return options.ctx.services.github.mentionUsers(
+      return options.ctx.services.repositoryUsers.mentions(
         options.input.pr.repo,
         String(options.input.pr.number),
         options.input.query,
@@ -186,7 +192,18 @@ async function recordComparison(
     const reviewId = queryReviewByAlias(storage.db, alias)?.id;
     if (!reviewId) throw new Error("Open the PR in Biff before preparing its files");
     const token = beginHunkReconciliation(storage, reviewId, "pr");
-    if (await recordPrHunks(storage, services.github, alias, review, token, reporter)) return;
+    if (
+      await recordPrHunks(
+        storage,
+        services.github,
+        services.fileSources,
+        alias,
+        review,
+        token,
+        reporter,
+      )
+    )
+      return;
   }
   throw new Error("GitHub's diff was incomplete or the PR changed; refresh the review");
 }

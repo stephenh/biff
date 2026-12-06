@@ -1,7 +1,11 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
+import { Publication } from "../discussions/publication";
+import { ThreadSync } from "../discussions/threadSync";
 import type { GitHub } from "../github/github";
 import { Inbox } from "../inbox/inbox";
+import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
+import { RepositoryUsers } from "../pullRequests/repositoryUsers";
 import { settleReviewReconciliations } from "../reviews/reviewReconciliation";
 import type { Storage } from "../database/storage";
 import { SymbolIndexes } from "../symbols/symbolIndexes";
@@ -11,6 +15,10 @@ import { Workspaces } from "../workspaces/workspaces";
 export interface Services {
   storage: Storage;
   github: GitHub;
+  fileSources: FileSources;
+  threadSync: ThreadSync;
+  publication: Publication;
+  repositoryUsers: RepositoryUsers;
   workspaces: Workspaces;
   agentSessions: AgentSessions;
   prReads: PullRequestReads;
@@ -29,14 +37,20 @@ const drainTimeoutMs = 10_000;
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
  */
 export function createServices(storage: Storage, github: GitHub, viewer: string): Services {
+  const fileSources = new FileSources(github);
+  const threadSync = new ThreadSync(storage, github, fileSources);
   return {
     storage,
     github,
+    fileSources,
+    threadSync,
+    publication: new Publication(storage, github),
+    repositoryUsers: new RepositoryUsers(github, storage),
     workspaces: new Workspaces(storage),
     agentSessions: new AgentSessions(storage),
-    prReads: new PullRequestReads(storage, github),
+    prReads: new PullRequestReads(storage, github, threadSync),
     symbols: new SymbolIndexes(storage),
-    inbox: new Inbox(storage, viewer, github),
+    inbox: new Inbox(storage, viewer, github, threadSync),
   };
 }
 

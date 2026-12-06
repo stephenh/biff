@@ -1,3 +1,4 @@
+import { prStack } from "../../../src/server/pullRequests/prStack";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHub } from "../../../src/server/github/github";
@@ -44,7 +45,7 @@ describe("prStackProgress", () => {
           head: { ref: "second", sha: "c".repeat(40), repo: { full_name: "Example/Project" } },
         },
       ]);
-    }, storage);
+    });
   });
   afterEach(async () => {
     await storage.close();
@@ -73,7 +74,7 @@ describe("prStackProgress", () => {
     await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
 
     // When the stack is loaded with a differently cased repository name
-    const result = await github.stack("Example/Project", "10");
+    const result = await prStack(storage.db, github, "Example/Project", "10");
 
     // Then only current reviewable units contribute to the cached progress
     expect(result?.pulls[0].progress).toEqual({ reviewed: 1, total: 2 });
@@ -82,7 +83,7 @@ describe("prStackProgress", () => {
   test("omits progress when the PR has never been compared", async () => {
     // Given no stored comparison for either PR
     // When their stack is loaded
-    const result = await github.stack("Example/Project", "10");
+    const result = await prStack(storage.db, github, "Example/Project", "10");
 
     // Then unknown totals are not presented as zero
     expect(result?.pulls).toEqual([
@@ -105,7 +106,7 @@ describe("prStackProgress", () => {
     );
 
     // When the current stack is loaded
-    const result = await github.stack("Example/Project", "10");
+    const result = await prStack(storage.db, github, "Example/Project", "10");
 
     // Then the old total is not shown for the new head
     expect(result?.pulls[0].progress).toBeUndefined();
@@ -125,7 +126,7 @@ describe("prStackProgress", () => {
     );
 
     // When its stack is loaded
-    const result = await github.stack("Example/Project", "10");
+    const result = await prStack(storage.db, github, "Example/Project", "10");
 
     // Then the old comparison is not treated as current
     expect(result?.pulls[0].progress).toBeUndefined();
@@ -145,7 +146,7 @@ describe("prStackProgress", () => {
     );
 
     // When its stack is loaded
-    const result = await github.stack("Example/Project", "10");
+    const result = await prStack(storage.db, github, "Example/Project", "10");
 
     // Then its known zero total is retained
     expect(result?.pulls[0].progress).toEqual({ reviewed: 0, total: 0 });
