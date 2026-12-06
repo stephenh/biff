@@ -390,7 +390,46 @@ test.describe("Import folding", () => {
       page.getByRole("button", { name: "2 Import changes · 1 thread", exact: true }),
     ).toHaveAttribute("aria-expanded", "true");
   });
+
+  test("a file whose only edit is an import opens without a selected line", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file whose only change replaces one import
+    // When the review opens
+    await openImportOnlyFile(page, biff);
+    // Then no line is selected, because the file's only hunk is folded
+    await expect(page.locator("[data-biff-focused]")).toHaveCount(0);
+  });
+
+  test("j from a file whose only edit is an import selects the line after the fold", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file whose only change replaces one import
+    await openImportOnlyFile(page, biff);
+    // When the reader moves down a line
+    await page.keyboard.press("j");
+    // Then the first readable line after the folded import is selected
+    await expect(page.locator("[data-biff-focused]")).toHaveText("const body = 1;");
+  });
 });
+
+/** Open the `fixture` working copy, whose one file changes only its import, and wait for the fold. */
+async function openImportOnlyFile(page: Page, biff: Biff): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    files: {
+      "file.ts": {
+        before: 'import { A } from "a";\nconst body = 1;\n',
+        after: 'import { B } from "b";\nconst body = 1;\n',
+      },
+    },
+  });
+  await page.goto("/workspaces/fixture");
+  await page.getByRole("button", { name: "2 Import changes", exact: true }).waitFor();
+  await page.locator('.file-stage[aria-busy="false"]').waitFor();
+}
 
 /** A test's diff and the file text behind it; each part left out uses the import stanza. */
 interface ImportsFixture {

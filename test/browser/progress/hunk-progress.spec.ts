@@ -537,6 +537,48 @@ test.describe("Hunk progress", () => {
     // Then navigation selects the next paragraph rather than skipping the function body
     await expect(page.locator("[data-biff-focused]")).toHaveText("  prune(joins);");
   });
+
+  test("N wraps from the last follow-up to the first", async ({ page, biff }) => {
+    // Given the first two of three hunks are flagged and the reader is on the third
+    await flagTwoHunks(page, biff);
+    // And follow-up navigation has reached the second follow-up
+    await page.keyboard.press("N");
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 2" })).toBeVisible();
+    await page.keyboard.press("N");
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 2 of 2" })).toBeVisible();
+
+    // When the reader moves to the next follow-up
+    await page.keyboard.press("N");
+
+    // Then navigation wraps to the first follow-up
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 2" })).toBeVisible();
+  });
+
+  test("P wraps from the first follow-up to the last", async ({ page, biff }) => {
+    // Given the first two of three hunks are flagged
+    await flagTwoHunks(page, biff);
+    // And follow-up navigation has reached the first follow-up
+    await page.keyboard.press("N");
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 2" })).toBeVisible();
+
+    // When the reader moves to the previous follow-up
+    await page.keyboard.press("P");
+
+    // Then navigation wraps to the last follow-up
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 2 of 2" })).toBeVisible();
+  });
+
+  test("P with no follow-up selected opens the nearest one above the cursor", async ({
+    page,
+    biff,
+  }) => {
+    // Given the first two of three hunks are flagged and the reader is on the third
+    await flagTwoHunks(page, biff);
+    // When the reader moves to the previous follow-up
+    await page.keyboard.press("P");
+    // Then the second follow-up, the nearest one above, is selected
+    await expect(page.getByRole("status").filter({ hasText: "Follow-up 2 of 2" })).toBeVisible();
+  });
 });
 
 const alias = "example/project/12";
@@ -633,4 +675,19 @@ function pickerProgress(page: Page) {
   return page
     .locator(".file-picker-results .file-progress")
     .evaluateAll((rings) => rings.map((ring) => ring.getAttribute("aria-label")));
+}
+
+/** Open PR 12 and flag its first two hunks; each flag advances, so the third hunk ends up selected. */
+async function flagTwoHunks(page: Page, biff: Biff): Promise<void> {
+  await createPullRequest(biff, demoFiles, demoPatch);
+  await page.goto("/pr/example/project/12");
+  await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
+    "aria-valuetext",
+    "0 of 3 hunks reviewed",
+  );
+  await page.locator('.file-stage[aria-busy="false"]').waitFor();
+  await page.keyboard.press("!");
+  await expect(page.getByRole("button", { name: "Follow-ups (1)", exact: true })).toBeVisible();
+  await page.keyboard.press("!");
+  await expect(page.getByRole("button", { name: "Follow-ups (2)", exact: true })).toBeVisible();
 }
