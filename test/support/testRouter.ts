@@ -220,6 +220,8 @@ export const testRouter = t.router({
           author: input.author,
           body: input.body ?? "",
           patch: input.patch ?? gitPatch(input.files),
+          // The PR's one commit makes the whole change, so its own diff is the PR's diff.
+          commitPatches: { [head]: input.patch ?? gitPatch(input.files) },
           files: { [base]: side(input.files, "before"), [head]: side(input.files, "after") },
           changedFiles: Object.keys(input.files).length,
           ...(input.headRef === undefined ? {} : { headRef: input.headRef }),
@@ -424,6 +426,8 @@ export const testRouter = t.router({
         pr.files[pr.base] = { ...pr.files[pr.base], ...side(input.files, "before") };
         pr.files[head] = side(input.files, "after");
         pr.patch = input.patch ?? gitPatch(input.files);
+        // A push's own diff is its files' changes from the base, the same as the PR's new diff.
+        pr.commitPatches[head] = pr.patch;
         pr.changedFiles = Object.keys(input.files).length;
         pr.summary.updatedAt = new Date(github.now()).toISOString();
         return pr;
