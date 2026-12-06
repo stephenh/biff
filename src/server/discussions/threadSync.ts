@@ -2,6 +2,7 @@ import { saveReviewDraft, readReviewDraft } from "./reviewDrafts";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
 import { queryHasHunks } from "../progress/hunkStore";
+import { queryFollowsReview } from "../inbox/inboxStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {
@@ -239,9 +240,7 @@ export class ThreadSync {
       !supplied &&
       !discussion.threads.length &&
       !(review && queryHasHunks(this.storage.db, review.id)) &&
-      !this.storage.db
-        .query("SELECT id FROM pr_user_state WHERE id=? AND last_review_id IS NOT NULL")
-        .get(alias)
+      !queryFollowsReview(this.storage.db, alias)
     )
       return;
     const previous = review
