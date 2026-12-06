@@ -17,6 +17,12 @@ export interface HunkPosition {
   lineIndex?: number;
 }
 
+/** A browser history entry's reading position: a file, and the line in it when there is one. */
+export interface ReviewNavigationTarget {
+  path: string;
+  line?: ReviewLine;
+}
+
 /** Which hidden lines the reader has shown in the open file. */
 export interface RevealState {
   /** `d` keeps the deletions near the cursor open. */
@@ -489,6 +495,18 @@ export function leaveFoldedImport(
     cursor: lineLocation(structure.rendered(nav.fileIndex), next.index),
     scroll: { mode, id: nav.scroll.id + 1 },
   };
+}
+
+/** The reader's position for a history entry: a pending request, or else the cursor. */
+export function here(nav: ViewerNavigation, structure: ReviewStructure): ReviewNavigationTarget {
+  return { path: structure.files[nav.fileIndex].name, line: nav.request ?? nav.cursor };
+}
+
+/** A file's history entry, at its first hunk with visible code when it has one. */
+export function fileTarget(structure: ReviewStructure, fileIndex: number): ReviewNavigationTarget {
+  const file = structure.files[fileIndex];
+  const first = firstNonImportHunk(file, structure.importGroups(fileIndex), new Set(), 0);
+  return { path: file.name, line: lineLocation(file, first?.index ?? hunkStarts(file)[0]) };
 }
 
 /** Show or hide hidden lines in the open file. */

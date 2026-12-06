@@ -1,18 +1,31 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReviewLine } from "../../shared/types";
 import { reviewFileRoute } from "./fileRoute";
+import type { ReviewNavigationTarget } from "./viewerNavigation";
 import { useStableCallback } from "../ui/reactHooks";
 
-export interface ReviewNavigationTarget {
-  path: string;
+/** Where a review opens, read once from its URL, its browser entry and this tab's saved cursor. */
+export interface ReviewOpening {
+  /** The review's path without the file suffix, such as `/pr/owner/repo/12`. */
+  base?: string;
+  /** The URL's query, such as `?rev=@-`, which belongs to the review's identity. */
+  search: string;
+  /** The file to open: the one the URL names, or the first. */
+  fileIndex: number;
+  /** The file the URL names, if any. The review stays in it instead of resuming in another. */
+  routeFile?: number;
+  /** A line to restore: the entry's last line, the URL's `#R12` anchor, or the saved cursor. */
   line?: ReviewLine;
 }
 
 interface NavigationOptions {
-  base?: string;
-  search: string;
+  opening: ReviewOpening;
   files: readonly { name: string }[];
   routeNames: readonly string[];
+  /** The open file's path. Reading into another file updates the URL without a history entry. */
+  path: string;
+  /** Search previews must not touch the origin entry's URL or its remembered line. */
+  searchOpen: boolean;
   onNavigate: (target: ReviewNavigationTarget) => void;
 }
 
@@ -21,14 +34,37 @@ const positions = new Map<string, { scope: string; target: ReviewNavigationTarge
 const stateKey = "biffNavigationId";
 
 /**
+ * Read where a review opens, from the current URL and browser entry.
+ *
+ * Browser traversal back to an entry restores the line it was last read at. A new tab or reload
+ * uses the URL's line anchor, and without one, the cursor this tab last saved for the same file.
+ */
+export function readReviewOpening(
+  files: readonly { name: string }[],
+  routeNames: readonly string[],
+): ReviewOpening {
+  const route = reviewFileRoute(window.location.pathname);
+  const search = window.location.search;
+  const fileIndex = Math.max(0, routeNames.indexOf(route?.file ?? ""));
+  const routeFile = route?.file === undefined ? undefined : fileIndex;
+  const scope = route ? `${route.base}${search}` : undefined;
+  const opening = { base: route?.base, search, fileIndex, routeFile };
+  const line =
+    readTarget({ opening, files, routeNames })?.line ??
+    readReviewPosition(scope, routeFile === undefined ? undefined : files[fileIndex]?.name);
+  return { ...opening, line };
+}
+
+/**
  * Checkpoint intentional jumps while keeping ordinary reading out of browser history.
  *
  * Entry IDs survive SPA unmounts, but coordinates deliberately do not survive reloads.
- * The URL remains a shareable jump anchor, not a live cursor display.
+ * The URL remains a shareable jump anchor, not a live cursor display. This tab's last shown cursor
+ * also goes to sessionStorage, so a reload of the same file URL returns to it.
  */
 export function useReviewNavigation(options: NavigationOptions) {
-  const scope = `${options.base ?? ""}${options.search}`;
-  const [initialTarget] = useState(() => readTarget(options, scope));
+  const opening = options.opening;
+  const scope = `${opening.base ?? ""}${opening.search}`;
   const entryId = useRef(readEntryId());
   const writing = useRef(false);
   const lastLocation = useRef(locationKey());
@@ -42,7 +78,7 @@ export function useReviewNavigation(options: NavigationOptions) {
     lastLocation.current = next;
     if (!inScope(options)) return;
     entryId.current = readEntryId();
-    const target = readTarget(options, scope);
+    const target = readTarget(options);
     if (target) options.onNavigate(target);
   });
 
@@ -57,6 +93,17 @@ export function useReviewNavigation(options: NavigationOptions) {
       for (const event of events) window.removeEventListener(event, locationChanged);
     };
   }, [scope, locationChanged]);
+
+  useEffect(() => {
+    // Search previews must not replace the origin entry's file URL.
+    if (!options.searchOpen) syncFile(options.path);
+  }, [options.path, options.routeNames, options.searchOpen]);
+
+  /** Save the line the viewport shows, for Back to this entry and for a reload of this tab. */
+  function showed(line: ReviewLine) {
+    if (opening.base) saveReviewPosition(scope, line);
+    if (!options.searchOpen) remember({ path: options.path, line });
+  }
 
   /** Keep the last rendered source coordinate without touching the URL or Forward. */
   function remember(target: ReviewNavigationTarget) {
@@ -105,7 +152,7 @@ export function useReviewNavigation(options: NavigationOptions) {
     const anchor = target.line
       ? `#${target.line.side === "LEFT" ? "L" : "R"}${target.line.line}`
       : "";
-    const url = `${options.base}/f/${encodeURIComponent(options.routeNames[fileIndex])}${options.search}${anchor}`;
+    const url = `${opening.base}/f/${encodeURIComponent(options.routeNames[fileIndex])}${opening.search}${anchor}`;
     writing.current = true;
     try {
       const state = replace ? window.history.state : null;
@@ -120,15 +167,15 @@ export function useReviewNavigation(options: NavigationOptions) {
     }
   }
 
-  return { initialTarget, remember, jump, syncFile };
+  return { showed, jump };
 }
 
 /** Limit an old, still-mounted viewer to its own review and comparison. */
-function inScope(options: NavigationOptions): boolean {
+function inScope(options: Pick<NavigationOptions, "opening">): boolean {
   return (
-    Boolean(options.base) &&
-    reviewFileRoute(window.location.pathname)?.base === options.base &&
-    window.location.search === options.search
+    Boolean(options.opening.base) &&
+    reviewFileRoute(window.location.pathname)?.base === options.opening.base &&
+    window.location.search === options.opening.search
   );
 }
 
@@ -150,8 +197,11 @@ function locationKey(): string {
 }
 
 /** Memory wins on traversal; a new tab or reload uses the explicit URL coordinate. */
-function readTarget(options: NavigationOptions, scope: string): ReviewNavigationTarget | undefined {
+function readTarget(
+  options: Pick<NavigationOptions, "opening" | "files" | "routeNames">,
+): ReviewNavigationTarget | undefined {
   if (!inScope(options)) return;
+  const scope = `${options.opening.base ?? ""}${options.opening.search}`;
   const id = readEntryId();
   const saved = id ? positions.get(id) : undefined;
   if (saved?.scope === scope) return saved.target;
@@ -164,4 +214,40 @@ function readTarget(options: NavigationOptions, scope: string): ReviewNavigation
   const line = Number(match[2]);
   if (!Number.isSafeInteger(line)) return { path };
   return { path, line: { path, line, side: match[1] === "L" ? "LEFT" : "RIGHT" } };
+}
+
+/** Restore only the explicit file URL, never a different file or comparison. */
+function readReviewPosition(
+  scope: string | undefined,
+  path: string | undefined,
+): ReviewLine | undefined {
+  if (!scope || !path) return;
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(`biff:position:${scope}`) ?? "null");
+    if (
+      !saved ||
+      typeof saved !== "object" ||
+      !("path" in saved) ||
+      saved.path !== path ||
+      !("line" in saved) ||
+      typeof saved.line !== "number" ||
+      !Number.isSafeInteger(saved.line) ||
+      saved.line < 1 ||
+      !("side" in saved) ||
+      (saved.side !== "LEFT" && saved.side !== "RIGHT")
+    )
+      return;
+    return { path, line: saved.line, side: saved.side };
+  } catch {
+    /* Browser storage is optional for the reading cursor. */
+  }
+}
+
+/** Keep tab-local source coordinates independent of commit hashes and hunk identities. */
+function saveReviewPosition(scope: string, line: ReviewLine) {
+  try {
+    sessionStorage.setItem(`biff:position:${scope}`, JSON.stringify(line));
+  } catch {
+    /* Browser storage is optional for the reading cursor. */
+  }
 }

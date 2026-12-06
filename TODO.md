@@ -27,7 +27,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### F5 — The rest of `Viewer.tsx`
 
-- `src/client/viewer/Viewer.tsx` is about 2,100 lines. Its URL/jump history and its scroll/cursor code share many refs with the rest of the viewer. Splitting either out as a hook only moved the coupling, so both were left in place. `src/client/pullRequests/PullRequestReview.tsx` is about 550 lines.
+- `src/client/viewer/Viewer.tsx` is about 1,750 lines. Navigation is split out: a pure model (`viewerNavigation.ts`), the cursor's scrolling (`useCursorScroll.ts`), and URL and history (`useReviewNavigation.ts`). About 370 of the remaining lines are JSX. The file bar and the reviewed-hunk styling are the next candidates to move out. `src/client/pullRequests/PullRequestReview.tsx` is about 550 lines.
 
 ### Q3 — Background work visibility
 
