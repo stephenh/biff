@@ -47,6 +47,16 @@ export interface PullRequestInput {
   headRef?: string;
   /** The branch the PR merges into, such as `main` or another PR's branch. */
   baseRef?: string;
+  /** Whether GitHub requests the viewer's review, which puts the PR in the inbox's Needs Review tab. */
+  reviewRequested?: boolean;
+  /** When the PR was opened, such as `2026-10-01T00:00:00Z`. Older Biff snapshots don't have it. */
+  createdAt?: string;
+  /** When anything on the PR last changed; `2026-01-01T00:00:00Z` by default. */
+  updatedAt?: string;
+  /** `MERGED` or `CLOSED` for a finished PR. GitHub's searches don't find finished PRs. */
+  state?: FakePullRequest["state"];
+  /** When a finished PR merged or closed, such as eight days ago. */
+  closedAt?: string;
 }
 
 /** What `pullRequests.update` can change; each field left out stays as it is. */
@@ -156,7 +166,8 @@ export const testRouter = t.router({
   /** PRs on GitHub. */
   pullRequests: t.router({
     /**
-     * Open a PR whose one commit changes `files`, requesting the viewer's review.
+     * Open a PR whose one commit changes `files`. The PR requests the viewer's review only when
+     * `reviewRequested` is set.
      *
      * GitHub serves the diff from `files` unless `patch` is given, and each file's old and new text.
      */
@@ -166,7 +177,7 @@ export const testRouter = t.router({
         const input = options.input;
         const head = input.head ?? "a".repeat(40);
         const base = input.base ?? "b".repeat(40);
-        return options.ctx.server.github.open(input.alias, {
+        const pr = options.ctx.server.github.open(input.alias, {
           head,
           base,
           commits: [
@@ -183,7 +194,18 @@ export const testRouter = t.router({
           changedFiles: Object.keys(input.files).length,
           ...(input.headRef === undefined ? {} : { headRef: input.headRef }),
           ...(input.baseRef === undefined ? {} : { baseRef: input.baseRef }),
+          ...(input.state === undefined ? {} : { state: input.state }),
+          ...(input.closedAt === undefined ? {} : { closedAt: input.closedAt }),
+          // Like GitHub's lookup, a tracked PR belongs to My PRs when the viewer wrote it.
+          tab:
+            (input.author ?? "author") === options.ctx.server.github.login
+              ? "authored"
+              : "requested",
         });
+        pr.activity.reviewRequested = input.reviewRequested ?? false;
+        if (input.createdAt !== undefined) pr.summary.createdAt = input.createdAt;
+        if (input.updatedAt !== undefined) pr.summary.updatedAt = input.updatedAt;
+        return pr;
       }),
 
     /**
@@ -242,6 +264,8 @@ export const testRouter = t.router({
           ? conversation.comments
           : conversation.inline
         ).push(comment);
+        // GitHub moves the PR's `updatedAt`, which tells the inbox to read the conversation again.
+        github.pr(input.alias).summary.updatedAt = comment.created_at!;
         return comment;
       }),
 
@@ -279,6 +303,7 @@ export const testRouter = t.router({
           commit_id: input.commitId ?? pr.activity.head,
         };
         conversationOf(pr).reviews.push(review);
+        pr.summary.updatedAt = new Date(github.now()).toISOString();
         return review;
       }),
   }),

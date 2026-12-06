@@ -1,115 +1,78 @@
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { inboxList } from "../fixtures/inbox-fixture";
-import {
-  holdUntil,
-  fakeApi,
-  fakeState,
-  prReviewFixture,
-  rejectWith,
-  type ApiHandlers,
-  type FakeState,
-} from "../fixtures/fakeApi";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { activity } from "../fixtures/activity";
+import { failRequests, holdRequests } from "../support/requests";
+import { expect, test, type Biff } from "../support/server";
 
 test.describe("Activity", () => {
-  let browser: Browser;
-  let page: Page;
-  let api: ApiHandlers;
-  let state: FakeState;
-  test.beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
-    });
-  });
-  test.afterAll(async () => {
-    await browser.close();
-  });
-  test.beforeEach(async () => {
-    page = await browser.newPage({ baseURL: "http://127.0.0.1:5173" });
-    state = fakeState();
-    api = await fakeApi(page, {}, state);
-  });
-  test.afterEach(async () => {
-    await page.close();
-  });
-
-  test("successful reads return to idle without claiming a save", async () => {
+  test("successful reads return to idle without claiming a save", async ({ page }) => {
     // Given a held initial working-copy lookup
-    const held = Promise.withResolvers<void>();
-    holdUntil(api, "workspaces.list", held.promise);
+    const held = await holdRequests(page, "workspaces.list");
     await page.goto("/workspaces");
     const indicator = page.locator(".shell-nav > .activity-slot");
     await expect(indicator).toHaveAttribute("data-activity-state", "loading");
 
     // When the read completes
-    held.resolve();
+    await held.release();
 
     // Then completion is idle, not a saved-write receipt
     await expect(indicator).toHaveAttribute("data-activity-state", "idle");
   });
 
-  test("a refresh leaves its loaded content available", async () => {
+  test("a refresh leaves its loaded content available", async ({ page, biff }) => {
     // Given working copies already loaded and a held refresh
-    const held = Promise.withResolvers<void>();
-    let hold = false;
-    api["workspaces.list"] = async () => {
-      if (hold) await held.promise;
-      return [{ id: "fixture", name: "Fixture", path: "/fixture" }];
-    };
+    await addWorkingCopy(biff);
     await page.goto("/workspaces");
     await page.getByRole("link", { name: "Fixture", exact: true }).waitFor();
-    hold = true;
+    await holdRequests(page, "workspaces.list");
 
-    try {
-      // When the reader refreshes the list
-      await page.getByRole("button", { name: "Refresh", exact: true }).click();
-      await activity(page, "Activity: Loading (1)").waitFor();
+    // When the reader refreshes the list
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await activity(page, "Activity: Loading (1)").waitFor();
 
-      // Then the previous snapshot remains usable
-      await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
-    } finally {
-      held.resolve();
-    }
+    // Then the previous snapshot remains usable
+    await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
   });
 
-  test("a foreground failure after navigation retains a working retry", async () => {
-    // Given a held registration request
-    const held = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    let fail = true;
-    const saved: string[] = [];
-    api["workspaces.add"] = async (input) => {
-      started.resolve();
-      await held.promise;
-      if (fail) throw new Error("Registration unavailable");
-      saved.push(input.path);
-      return { id: "fixture", name: "fixture", path: input.path };
-    };
+  test("a foreground failure after navigation retains a working retry", async ({ page, biff }) => {
+    // Given a Git repository, and a held registration request
+    const path = mkdtempSync(join(tmpdir(), "biff-activity-"));
+    execFileSync("git", ["init", "--quiet", path]);
+    const held = await holdRequests(page, "workspaces.add");
     await page.goto("/workspaces");
-    await page.getByRole("textbox", { name: "Working copy path", exact: true }).fill("/fixture");
+    await page.getByRole("textbox", { name: "Working copy path", exact: true }).fill(path);
+    const sent = page.waitForRequest((request) => request.url().includes("/workspaces.add"));
     await page.getByRole("button", { name: "Add working copy", exact: true }).click();
-    await started.promise;
+    await sent;
     // And the request fails after the owner unmounts
     await page.getByRole("link", { name: "My PRs", exact: true }).click();
-    held.resolve();
+    await held.fail("Registration unavailable");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("Registration unavailable", { exact: true }).waitFor();
-    fail = false;
 
     // When the reader retries from the shell
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the original path is persisted despite its form having unmounted
-    await expect.poll(() => saved).toEqual(["/fixture"]);
+    await expect
+      .poll(async () => (await biff.api.workspaces.list.query()).map((copy) => copy.name))
+      .toEqual([basename(path)]);
   });
 
-  test("routine inbox polls do not animate the activity slot", async () => {
+  test("routine inbox polls do not animate the activity slot", async ({ page, biff }) => {
     // Given an inbox whose initial snapshot has loaded
+    for (const tab of ["authored", "requested"] as const) {
+      await biff.api.inbox.refresh.mutate({ tab });
+      await expect
+        .poll(async () => (await biff.api.inbox.list.query({ tab })).refreshing)
+        .toBe(false);
+    }
     let polls = 0;
-    api["inbox.list"] = () => {
-      polls++;
-      return inboxList([]);
-    };
+    page.on("request", (request) => {
+      if (request.url().includes("/inbox.list")) polls++;
+    });
     await page.goto("/prs");
     const indicator = page.locator(".shell-nav > .activity-slot");
     await expect(indicator).toHaveAttribute("data-activity-state", "idle");
@@ -121,18 +84,13 @@ test.describe("Activity", () => {
     await expect(indicator).toHaveAttribute("data-activity-state", "idle");
   });
 
-  test("a failed load names what it loads and which PR", async () => {
+  test("a failed load names what it loads and which PR", async ({ page, biff }) => {
     // Given a PR whose follow-ups cannot be read
-    api["pr.review"] = (input) =>
-      prReviewFixture({
-        pr: {
-          number: input.pr.number,
-          head: { sha: "a".repeat(40) },
-          base: { sha: "b".repeat(40) },
-        },
-        patch: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n",
-      });
-    rejectWith(api, "review.followUps", "Follow-ups unavailable");
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "a.ts": { before: "old\n", after: "new\n" } },
+    });
+    await failRequests(page, "review.followUps", "Follow-ups unavailable");
     await page.goto("/pr/example/repo/1");
 
     // When the reader opens Activity
@@ -144,31 +102,29 @@ test.describe("Activity", () => {
     ).toBeVisible();
   });
 
-  test("forgetting a working copy removes its card before the server answers", async () => {
+  test("forgetting a working copy removes its card before the server answers", async ({
+    page,
+    biff,
+  }) => {
     // Given a registered working copy
-    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await addWorkingCopy(biff);
     await page.goto("/workspaces");
     // And the server holds the removal
-    const held = Promise.withResolvers<void>();
-    holdUntil(api, "workspaces.remove", held.promise);
+    await holdRequests(page, "workspaces.remove");
 
-    try {
-      // When the reader forgets it
-      await page.getByRole("button", { name: "Forget", exact: true }).click();
+    // When the reader forgets it
+    await page.getByRole("button", { name: "Forget", exact: true }).click();
 
-      // Then its card is gone while the request is still pending
-      await expect(page.getByRole("link", { name: "Fixture", exact: true })).toHaveCount(0);
-    } finally {
-      held.resolve();
-    }
+    // Then its card is gone while the request is still pending
+    await expect(page.getByRole("link", { name: "Fixture", exact: true })).toHaveCount(0);
   });
 
-  test("a failed forget shows the working copy again", async () => {
+  test("a failed forget shows the working copy again", async ({ page, biff }) => {
     // Given a registered working copy
-    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await addWorkingCopy(biff);
     await page.goto("/workspaces");
     // And the server rejects removing it
-    rejectWith(api, "workspaces.remove", "Removal unavailable");
+    await failRequests(page, "workspaces.remove", "Removal unavailable");
 
     // When the reader forgets it
     await page.getByRole("button", { name: "Forget", exact: true }).click();
@@ -178,23 +134,25 @@ test.describe("Activity", () => {
     await expect(page.getByRole("link", { name: "Fixture", exact: true })).toBeVisible();
   });
 
-  test("Retry completes a failed forget", async () => {
+  test("Retry completes a failed forget", async ({ page, biff }) => {
     // Given a registered working copy whose first removal fails
-    state.workingCopies = [{ id: "fixture", name: "Fixture", path: "/fixture" }];
+    await addWorkingCopy(biff);
     await page.goto("/workspaces");
-    const remove = api["workspaces.remove"];
-    let attempts = 0;
-    api["workspaces.remove"] = (input) => {
-      if (++attempts === 1) throw new Error("Removal unavailable");
-      return remove(input);
-    };
+    const failing = await failRequests(page, "workspaces.remove", "Removal unavailable");
     await page.getByRole("button", { name: "Forget", exact: true }).click();
+    await activity(page, "Activity: 1 operation needs attention").waitFor();
+    await failing.stop();
 
     // When the reader retries from Activity
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the server no longer has the working copy
-    await expect.poll(() => state.workingCopies).toEqual([]);
+    await expect.poll(async () => await biff.api.workspaces.list.query()).toEqual([]);
   });
 });
+
+/** Register the `fixture` working copy, named Fixture, which changes nothing. */
+async function addWorkingCopy(biff: Biff): Promise<void> {
+  await biff.fakes.workingCopies.create.mutate({ id: "fixture", name: "Fixture", files: {} });
+}
