@@ -282,6 +282,22 @@ test.describe("Review URLs", () => {
     // Then the explicit file remains selected
     await expect(page.getByLabel("Current file")).toHaveText("settings.json");
   });
+
+  test("a line URL past the end of the file reports that the line is outside the diff", async ({
+    page,
+    biff,
+  }) => {
+    // Given a three-line file with one changed line
+    await createWorkingCopy(biff, { "short.txt": { before: "a\nb\nc\n", after: "a\nB\nc\n" } });
+    // When a URL names a line the file doesn't have
+    await page.goto("/workspaces/project/f/short.txt#R99");
+    // Then the viewer explains why it can't select that line
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "That line is outside the context included in this diff." }),
+    ).toBeVisible();
+  });
 });
 
 const alias = "example/project/12";
