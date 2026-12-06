@@ -4,16 +4,16 @@ import { isImportOnly, matchesHunk, type RenderedHunk } from "../../shared/diffs
 import type { ImportGroup } from "../../shared/diffs/importGroups";
 import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
 import type { FoldedRange } from "../folds/deletionFolds";
-import { firstNonImportHunk, foldedImportAt } from "../folds/importFolds";
+import { firstNonImportHunk, foldedImportAt, importGroupId } from "../folds/importFolds";
 import type { FollowUpTarget } from "../progress/FollowUpList";
-import { hunkStarts, lineLocation } from "./navigation";
+import { hunkStarts, lineLocation, rowOf } from "./navigation";
 
-/** A reading position: a file, a hunk in it, and optionally a unified row. */
+/** A file, a hunk in it, and optionally a unified row, which hunk navigation steps between. */
 export interface HunkPosition {
   fileIndex: number;
-  /** The hunk the cursor is in, counted the way `hunkStarts` counts them. */
+  /** The hunk, counted the way `hunkStarts` counts them. */
   hunkIndex: number;
-  /** The cursor's unified row. Without one, the cursor is on the hunk's first changed row. */
+  /** A unified row in the hunk. Without one, the position is the hunk's first changed row. */
   lineIndex?: number;
 }
 
@@ -30,12 +30,36 @@ export interface RevealState {
 }
 
 /**
+ * How the viewport should show the cursor after a transition.
+ *
+ * - `fileStart`: the file just opened. Its first scroll puts the top of the code below the file
+ *   picker, and in a review its first unreviewed hunk becomes the cursor.
+ * - `center`: center the cursor's row.
+ * - `follow`: keep the row in view as line navigation moves it, without recentering every step.
+ * - `none`: leave the viewport where it is, as after a click.
+ */
+export type ScrollMode = "fileStart" | "center" | "follow" | "none";
+
+/**
  * The viewer's navigation state: where the reader is, and which hidden lines they've shown.
  *
  * Every transition below takes this and returns the next one, reading only the review's structure.
  * A transition returns the same object when nothing changes, so React skips the render.
  */
-export interface ViewerNavigation extends HunkPosition {
+export interface ViewerNavigation {
+  fileIndex: number;
+  /**
+   * The reading cursor, as a source line in the open file. Source lines survive hydration, which
+   * can renumber unified rows. Undefined when the file has no text hunk.
+   */
+  cursor?: ReviewLine;
+  /**
+   * A line a search, comment, symbol or URL asked for, which `resolve` hasn't placed yet. It may
+   * need full source, or an import group expanded, before the rendered diff shows it.
+   */
+  request?: ReviewLine;
+  /** A new `id` asks the viewport to scroll once, in `mode`; the viewport remembers the last id. */
+  scroll: { mode: ScrollMode; id: number };
   reveal: RevealState;
   /** The key of the follow-up the reader opened last, or "" when navigation has moved on. */
   followUp: string;
@@ -46,6 +70,13 @@ export interface ViewerNavigation extends HunkPosition {
 /** What transitions read about the review. The viewer builds it again on every render. */
 export interface ReviewStructure {
   files: FileDiffMetadata[];
+  /**
+   * The diff Pierre rendered for a file when it is the open file, which full source can replace;
+   * otherwise the file's parsed diff. Read it when called: Pierre can render between React renders.
+   */
+  rendered(fileIndex: number): FileDiffMetadata;
+  /** Whether the viewer can fetch full source, which unmodified lines in a partial patch need. */
+  canLoadSource: boolean;
   /** Every text hunk, in review order: by file, then by row. */
   hunks: RenderedHunk[];
   /** True in a review once saved progress has loaded, so hunk navigation skips reviewed hunks. */
@@ -61,6 +92,18 @@ export interface ReviewStructure {
   followUps: FollowUpTarget[];
 }
 
+/** What the viewer does after `resolve`, besides rendering `nav` when it changed. */
+export interface Resolution {
+  nav: ViewerNavigation;
+  /** Wait for another render, because full source for the requested line is still loading. */
+  wait?: boolean;
+  /** Expand this import group first, because it hides the requested line. */
+  expandImport?: string;
+  error?: string;
+  /** The cursor is in a folded import group with no later code, so show the file without one. */
+  hidden?: boolean;
+}
+
 /** Every file opens with its deletions and unmodified lines hidden. */
 const hidden: RevealState = {
   deletions: false,
@@ -69,32 +112,77 @@ const hidden: RevealState = {
   unmodifiedPeek: false,
 };
 
-/** Start at a file's first hunk with every hidden line hidden. */
-export function initialNavigation(fileIndex: number): ViewerNavigation {
-  return { fileIndex, hunkIndex: 0, reveal: hidden, followUp: "", seq: 0 };
+/** Start at a file's first hunk, as a newly opened file. */
+export function initialNavigation(files: FileDiffMetadata[], fileIndex: number): ViewerNavigation {
+  return {
+    fileIndex,
+    cursor: firstStop(files[fileIndex]),
+    scroll: { mode: "fileStart", id: 0 },
+    reveal: hidden,
+    followUp: "",
+    seq: 0,
+  };
 }
 
-/** The unified row the cursor is on: its explicit row, or the first changed row of its hunk. */
-export function cursorRow(position: HunkPosition, file: FileDiffMetadata): number | undefined {
-  return position.lineIndex ?? hunkStarts(file)[position.hunkIndex];
+/** The unified row of the cursor in the open file's rendered diff. */
+export function cursorRow(nav: ViewerNavigation, structure: ReviewStructure): number | undefined {
+  return nav.cursor && rowOf(structure.rendered(nav.fileIndex), nav.cursor);
+}
+
+/**
+ * The hunk the cursor is in. A row belongs to the last hunk that starts at or above it.
+ *
+ * Deleted rows belong to their replacement's hunk even though its preferred navigation stop is the
+ * first addition, several rows further down. `following` is the first hunk starting below the row,
+ * or -1 when none does, which means the last hunk. The max puts rows above the first hunk, and
+ * files with no hunks, in hunk 0. I.e. with starts [3, 10, 17], row 12 is hunk 1, row 1 is hunk 0
+ * and row 20 is hunk 2.
+ */
+export function cursorHunk(nav: ViewerNavigation, structure: ReviewStructure): number {
+  const row = cursorRow(nav, structure);
+  if (row === undefined) return 0;
+  const starts = hunkStarts(structure.files[nav.fileIndex], false);
+  const following = starts.findIndex((start) => start > row);
+  return Math.max(0, (following < 0 ? starts.length : following) - 1);
 }
 
 /** Open a file at its first hunk, hiding the lines the reader showed in the previous file. */
-export function openFile(nav: ViewerNavigation, fileIndex: number): ViewerNavigation {
-  return { fileIndex, hunkIndex: 0, reveal: hidden, followUp: "", seq: nav.seq + 1 };
+export function openFile(
+  nav: ViewerNavigation,
+  structure: ReviewStructure,
+  fileIndex: number,
+): ViewerNavigation {
+  return {
+    fileIndex,
+    cursor: firstStop(structure.files[fileIndex]),
+    scroll: { mode: "fileStart", id: nav.scroll.id + 1 },
+    reveal: hidden,
+    followUp: "",
+    seq: nav.seq + 1,
+  };
 }
 
 /**
  * Move to a hunk. A move to another file hides the lines the reader showed in this one.
  *
- * This always returns a new object, even for the current hunk, so the viewer scrolls to it again.
+ * Moving to another file's first hunk opens that file at its start. This always returns a new
+ * object, even for the current hunk, so the viewer scrolls to it again.
  */
-export function goToHunk(nav: ViewerNavigation, next: HunkPosition): ViewerNavigation {
+export function goToHunk(
+  nav: ViewerNavigation,
+  structure: ReviewStructure,
+  next: HunkPosition,
+): ViewerNavigation {
+  const row = next.lineIndex ?? hunkStarts(structure.files[next.fileIndex])[next.hunkIndex];
+  const fileChanged = next.fileIndex !== nav.fileIndex;
   return {
     fileIndex: next.fileIndex,
-    hunkIndex: next.hunkIndex,
-    lineIndex: next.lineIndex,
-    reveal: next.fileIndex === nav.fileIndex ? nav.reveal : hidden,
+    cursor: row === undefined ? undefined : lineLocation(structure.rendered(next.fileIndex), row),
+    scroll: {
+      mode: fileChanged && next.hunkIndex === 0 ? "fileStart" : "center",
+      id: nav.scroll.id + 1,
+    },
+    reveal: fileChanged ? hidden : nav.reveal,
     followUp: "",
     seq: nav.seq + 1,
   };
@@ -104,7 +192,7 @@ export function goToHunk(nav: ViewerNavigation, next: HunkPosition): ViewerNavig
  * Move to the next or previous hunk, skipping hunks hidden in folded import groups.
  *
  * In a review with saved progress, this moves to the next unreviewed hunk instead. Outside a
- * review, it stops at either end of the review.
+ * review, it stops at either end of the review, centering the cursor again.
  */
 export function moveHunk(
   nav: ViewerNavigation,
@@ -116,7 +204,13 @@ export function moveHunk(
   const groups = structure.openImportGroups();
   const expanded = structure.expandedImports(file.name);
   const starts = hunkStarts(file);
-  let next = nextHunk(structure.files, nav, direction);
+  // `nextHunk` returns `here` itself at either end of the review, which keeps the cursor's row.
+  const here = {
+    fileIndex: nav.fileIndex,
+    hunkIndex: cursorHunk(nav, structure),
+    lineIndex: cursorRow(nav, structure),
+  };
+  let next = nextHunk(structure.files, here, direction);
   if (
     next.fileIndex === nav.fileIndex &&
     foldedImportAt(groups, expanded, starts[next.hunkIndex])
@@ -124,7 +218,7 @@ export function moveHunk(
     // The next hunk starts inside a folded import group, so look for one with visible code.
     const target = firstNonImportHunk(file, groups, expanded, next.hunkIndex, direction);
     if (target)
-      return goToHunk(nav, {
+      return goToHunk(nav, structure, {
         fileIndex: nav.fileIndex,
         hunkIndex: target.hunkIndex,
         lineIndex: target.index,
@@ -137,7 +231,7 @@ export function moveHunk(
     );
     if (next.fileIndex === nav.fileIndex) return nav;
   }
-  return goToHunk(nav, next);
+  return goToHunk(nav, structure, next);
 }
 
 /**
@@ -155,7 +249,8 @@ export function nextUnreviewed(
   exclude: RenderedHunk[] = [],
 ): ViewerNavigation {
   // Count from the cursor's place in the file order, even on a file without hunks.
-  const candidates = unreviewedCandidates(structure.hunks, nav, direction, exclude.length > 0);
+  const position = { fileIndex: nav.fileIndex, hunkIndex: cursorHunk(nav, structure) };
+  const candidates = unreviewedCandidates(structure.hunks, position, direction, exclude.length > 0);
   for (const hunk of candidates) {
     // Skip hunks just completed, already reviewed, or made only of imports.
     if (exclude.includes(hunk) || structure.reviewed(hunk)) continue;
@@ -168,7 +263,7 @@ export function nextUnreviewed(
     const expanded = structure.expandedImports(file.name);
     const visible = firstNonImportHunk(file, groups, expanded, hunk.hunkIndex);
     if (!visible || visible.hunkIndex !== hunk.hunkIndex) continue;
-    return goToHunk(nav, {
+    return goToHunk(nav, structure, {
       fileIndex: hunk.fileIndex,
       hunkIndex: hunk.hunkIndex,
       lineIndex: visible.index,
@@ -178,25 +273,126 @@ export function nextUnreviewed(
 }
 
 /**
- * Put the cursor on a unified row of the open file, and work out which hunk the row belongs to.
+ * Put the cursor on a unified row of the open file's rendered diff, as a click or `j` does.
  *
- * Deleted rows belong to their replacement's hunk even though its preferred navigation stop is the
- * first addition, several rows further down. The row belongs to the last hunk that starts at or
- * above it. `following` is the first hunk starting below the row, or -1 when none does, which means
- * the last hunk. The max puts rows above the first hunk, and files with no hunks, in hunk 0. I.e.
- * with starts [3, 10, 17], row 12 is hunk 1, row 1 is hunk 0 and row 20 is hunk 2.
+ * This ends any pending request. Returns `nav` when the row has no source line, or when the cursor
+ * is already there with the same scroll and no request.
  */
 export function selectRow(
   nav: ViewerNavigation,
   structure: ReviewStructure,
   row: number,
+  mode: ScrollMode,
 ): ViewerNavigation {
-  // Return the same object when the cursor is already here, so React skips the render.
-  if (nav.lineIndex === row) return nav;
-  const starts = hunkStarts(structure.files[nav.fileIndex], false);
-  const following = starts.findIndex((start) => start > row);
-  const hunkIndex = Math.max(0, (following < 0 ? starts.length : following) - 1);
-  return { ...nav, hunkIndex, lineIndex: row };
+  const cursor = lineLocation(structure.rendered(nav.fileIndex), row);
+  if (!cursor) return nav;
+  if (sameLine(nav.cursor, cursor) && !nav.request && nav.scroll.mode === mode) return nav;
+  return { ...nav, cursor, request: undefined, scroll: { mode, id: nav.scroll.id + 1 } };
+}
+
+/**
+ * Ask for a source line in the open file, and show the hidden lines it needs.
+ *
+ * A deleted line needs the nearby deletions open. A line outside the patch's hunks needs the
+ * unmodified lines open. `resolve` moves the cursor there once the rendered diff shows the line.
+ */
+export function requestLine(
+  nav: ViewerNavigation,
+  line: ReviewLine,
+  unmodified: boolean,
+): ViewerNavigation {
+  const next = updateReveal(nav, {
+    ...(line.side === "LEFT" && { deletions: true }),
+    ...(unmodified && { unmodified: true }),
+  });
+  return { ...next, request: line, scroll: { mode: "center", id: nav.scroll.id + 1 } };
+}
+
+/**
+ * Keep the cursor's line centered while unmodified lines expand or collapse around it.
+ *
+ * Asking for the cursor's own line makes `resolve` wait until full source has loaded, so the
+ * viewport doesn't center a row of the partial layout. A cursor in a folded import group, as in a
+ * file whose only edit is an import, has no visible row, so it asks for nothing.
+ */
+export function anchorContext(nav: ViewerNavigation, structure: ReviewStructure): ViewerNavigation {
+  const row = cursorRow(nav, structure);
+  const expanded = structure.expandedImports(structure.files[nav.fileIndex].name);
+  const folded = row !== undefined && foldedImportAt(structure.openImportGroups(), expanded, row);
+  return {
+    ...nav,
+    request: nav.request ?? (folded ? undefined : nav.cursor),
+    scroll: { mode: "center", id: nav.scroll.id + 1 },
+  };
+}
+
+/** Put the cursor on a hunk's preferred line, as a review opens there. */
+export function placeAtHunk(
+  nav: ViewerNavigation,
+  structure: ReviewStructure,
+  hunk: RenderedHunk,
+): ViewerNavigation {
+  return {
+    ...nav,
+    fileIndex: hunk.fileIndex,
+    cursor: lineLocation(structure.rendered(hunk.fileIndex), hunk.selected),
+    request: undefined,
+    scroll: { mode: "center", id: nav.scroll.id + 1 },
+  };
+}
+
+/**
+ * Finish the navigation steps that need the rendered diff, before the viewport shows the cursor.
+ *
+ * The viewer calls this after Pierre renders the open file. The steps run in order, and the first
+ * that changes anything returns; the viewer renders the result and calls this again:
+ * 1. On a file's first scroll in a review, move the cursor to its first unreviewed hunk.
+ * 2. Place a requested line. Wait while full source loads, expand an import group that hides it,
+ *    or report that the diff doesn't include it.
+ * 3. Move a cursor out of a folded import group, or report that no code is left to show.
+ *
+ * `firstShow` is true until the viewport first scrolls to this file.
+ */
+export function resolve(
+  nav: ViewerNavigation,
+  structure: ReviewStructure,
+  firstShow: boolean,
+): Resolution {
+  // Explicit comment/search targets win over resuming at an unreviewed hunk.
+  if (!nav.request && nav.scroll.mode === "fileStart" && firstShow) {
+    const resumed = resumeAtFileStart(nav, structure);
+    if (resumed !== nav) return { nav: resumed };
+  }
+
+  const request = nav.request;
+  if (request) {
+    const rendered = structure.rendered(nav.fileIndex);
+    // Unmodified lines were requested, but full source is still loading.
+    const unmodified = nav.reveal.unmodified || nav.reveal.unmodifiedPeek;
+    if (unmodified && rendered.isPartial && structure.canLoadSource) return { nav, wait: true };
+    // The line is inside a folded import group; expanding it renders again.
+    const expanded = structure.expandedImports(structure.files[nav.fileIndex].name);
+    const group = structure
+      .openImportGroups()
+      .find(
+        (entry) =>
+          entry.keys.includes(`${request.side}:${request.line}`) &&
+          !entry.keys.some((key) => expanded.has(key)),
+      );
+    if (group) return { nav, expandImport: importGroupId(group) };
+    // When the rendered diff has a row for the line, it becomes the cursor. Otherwise the diff
+    // doesn't include it.
+    const row = rowOf(rendered, request);
+    if (row === undefined)
+      return {
+        nav: { ...nav, request: undefined },
+        error: "That line is outside the context included in this diff.",
+      };
+    return { nav: { ...nav, cursor: lineLocation(rendered, row), request: undefined } };
+  }
+
+  const unfolded = leaveFoldedImport(nav, structure);
+  return unfolded ? { nav: unfolded } : { nav, hidden: true };
 }
 
 /**
@@ -263,8 +459,9 @@ export function resumeAtFileStart(
       !structure.reviewed(hunk) &&
       !foldedImportAt(structure.openImportGroups(), expanded, hunk.selected),
   );
-  if (!target || nav.lineIndex === target.selected) return nav;
-  return { ...nav, hunkIndex: target.hunkIndex, lineIndex: target.selected };
+  if (!target) return nav;
+  const cursor = lineLocation(structure.rendered(nav.fileIndex), target.selected);
+  return sameLine(nav.cursor, cursor) ? nav : { ...nav, cursor };
 }
 
 /**
@@ -281,27 +478,17 @@ export function leaveFoldedImport(
   const file = structure.files[nav.fileIndex];
   const groups = structure.openImportGroups();
   const expanded = structure.expandedImports(file.name);
-  const row = cursorRow(nav, file);
+  const row = cursorRow(nav, structure);
   if (row === undefined || !foldedImportAt(groups, expanded, row)) return nav;
-  const next = firstNonImportHunk(file, groups, expanded, nav.hunkIndex);
-  return next && { ...nav, hunkIndex: next.hunkIndex, lineIndex: next.index };
-}
-
-/**
- * Show the hidden lines a requested source line needs.
- *
- * A deleted line needs the nearby deletions open. A line outside the patch's hunks needs the
- * unmodified lines open.
- */
-export function revealLine(
-  nav: ViewerNavigation,
-  line: ReviewLine,
-  unmodified: boolean,
-): ViewerNavigation {
-  return updateReveal(nav, {
-    ...(line.side === "LEFT" && { deletions: true }),
-    ...(unmodified && { unmodified: true }),
-  });
+  const next = firstNonImportHunk(file, groups, expanded, cursorHunk(nav, structure));
+  if (!next) return;
+  // Scroll to the new cursor, keeping how the last navigation asked to scroll.
+  const mode = nav.scroll.mode === "none" ? "center" : nav.scroll.mode;
+  return {
+    ...nav,
+    cursor: lineLocation(structure.rendered(nav.fileIndex), next.index),
+    scroll: { mode, id: nav.scroll.id + 1 },
+  };
 }
 
 /** Show or hide hidden lines in the open file. */
@@ -334,7 +521,7 @@ export function openFollowUp(
   const hunk =
     item.type === "hunk" ? structure.hunks.find((entry) => matchesHunk(item, entry)) : undefined;
   const moved = hunk
-    ? goToHunk(nav, {
+    ? goToHunk(nav, structure, {
         fileIndex: hunk.fileIndex,
         hunkIndex: hunk.hunkIndex,
         lineIndex: hunk.selected,
@@ -360,11 +547,8 @@ export function followUpStep(
   // The selected follow-up's position, or -1 when none is selected.
   let next = targets.findIndex((target) => followUpKey(target.item) === nav.followUp);
   if (next < 0) {
-    // Nothing selected: start from the cursor. A row without a source line,
-    // such as a collapsed row in a partial patch, counts as line 0.
-    const file = structure.files[nav.fileIndex];
-    const row = cursorRow(nav, file);
-    const line = (row === undefined ? undefined : lineLocation(file, row)?.line) ?? 0;
+    // Nothing selected: start from the cursor. A file without a cursor counts as line 0.
+    const line = nav.cursor?.line ?? 0;
     const fileIndex = nav.fileIndex;
     // Forward: the first target after the cursor, or -1 if none.
     // Backward: `reduce` keeps the last target before the cursor, or -1 if none.
@@ -507,6 +691,17 @@ export function focusedHunk(
       newLine += content.additions;
     }
   }
+}
+
+/** The first changed row of a file's first hunk, as a source line; undefined without text hunks. */
+function firstStop(file: FileDiffMetadata): ReviewLine | undefined {
+  const start = hunkStarts(file)[0];
+  return start === undefined ? undefined : lineLocation(file, start);
+}
+
+/** Whether two source lines are the same line on the same side. */
+function sameLine(a: ReviewLine | undefined, b: ReviewLine | undefined): boolean {
+  return a?.line === b?.line && a?.side === b?.side;
 }
 
 /**
