@@ -35,7 +35,7 @@ const SymbolQuery = type({
 });
 
 /** Procedures that prepare a review's files, for PRs and local reviews alike. */
-export const reviewFileProcedures = {
+export const reviewFileRouter = {
   /** Progress of the shared job that classifies files and moves saved state to this comparison. */
   reconciliation: procedure
     .input(type({ review: DurableReviewRef }))

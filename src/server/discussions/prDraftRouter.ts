@@ -30,7 +30,7 @@ const ReviewContent = {
 } as const;
 
 /** Procedures for the reader's pending GitHub review on one PR. */
-export const prDraftProcedures = {
+export const prDraftRouter = {
   /** The durable review draft, with its comments moved to the PR's current head where they still match. */
   reviewDraft: procedure
     .input(type({ pr: PullRequestRef }))

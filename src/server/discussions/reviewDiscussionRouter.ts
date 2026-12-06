@@ -22,7 +22,7 @@ const LocalId = "0 < string <= 200";
 const ThreadRef = type({ review: DurableReviewRef, threadId: LocalId });
 
 /** Procedures for Biff's own comment threads, which work for PRs and local reviews alike. */
-export const reviewDiscussionProcedures = {
+export const reviewDiscussionRouter = {
   /** Every local thread with its messages and read receipts. Reading a PR's discussion waits for shared reconciliation. */
   discussion: procedure
     .input(type({ review: DurableReviewRef }))

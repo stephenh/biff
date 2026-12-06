@@ -62,7 +62,7 @@ const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {
     ],
     read: ["logical_hunks"],
   },
-  "src/server/discussions/prDraftProcedures.ts": { read: ["prs"] },
+  "src/server/discussions/prDraftRouter.ts": { read: ["prs"] },
   "src/server/discussions/reviewDrafts.ts": {
     write: ["review_draft_receipts", "review_draft_state", "reviews"],
     read: ["review_threads", "thread_attachment_heads"],

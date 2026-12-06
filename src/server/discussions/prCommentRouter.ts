@@ -16,7 +16,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { CommentText, CommitSha, DraftCommentInput, ReadKeys, SubmissionId } from "../trpc/schemas";
 
 /** Procedures that write PR comments and threads to GitHub. */
-export const prCommentProcedures = {
+export const prCommentRouter = {
   /**
    * Resolve or reopen a general PR comment; this is Biff's personal state and never changes GitHub.
    *
