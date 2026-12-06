@@ -1,6 +1,6 @@
 import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
-import type { Workspaces } from "../workspaces/workspaces";
+import type { WorkingCopies } from "../workingCopies/workingCopies";
 import type { LocalSnapshot } from "../../shared/types";
 import { findOrCreateLocalReview, closeReview } from "./reviews";
 import {
@@ -16,7 +16,7 @@ export async function prepareLocalReview(
   storage: Storage,
   snapshot: LocalSnapshot,
   github: GitHubClient,
-  workspaces?: Workspaces,
+  workingCopies?: WorkingCopies,
 ): Promise<LocalSnapshot> {
   if (snapshot.changes !== "all") return snapshot;
   let identity = await findOrCreateLocalReview(storage, snapshot);
@@ -27,11 +27,11 @@ export async function prepareLocalReview(
     if (pr.state === "closed") {
       await closeReview(storage, identity.id);
       identity = await findOrCreateLocalReview(storage, snapshot);
-    } else if (workspaces && snapshot.tip) {
+    } else if (workingCopies && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.
       const base = await github.mergeBase(repo, pr.base.sha, pr.head.sha);
-      snapshot = await workspaces.bookmarkSnapshot(
-        snapshot.workspace.id,
+      snapshot = await workingCopies.bookmarkSnapshot(
+        snapshot.workingCopy.id,
         snapshot.bookmark,
         snapshot.changes,
         base,

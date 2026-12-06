@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Shell navigation", () => {

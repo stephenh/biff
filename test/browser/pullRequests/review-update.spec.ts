@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { ReviewTimings } from "../../../src/client/viewer/diffMetrics";
-import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { readingDefaults } from "../../../src/shared/preferences";
 import { expect, test, type Biff } from "../support/server";
 

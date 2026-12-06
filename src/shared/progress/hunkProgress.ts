@@ -8,7 +8,7 @@ export interface ReviewedHunk extends HunkIdentity {
 export interface ReviewIdentity {
   id: string;
   pr?: string;
-  local?: { workspace: string; bookmark: string };
+  local?: { workingCopy: string; bookmark: string };
   closed: boolean;
 }
 

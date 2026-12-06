@@ -1,8 +1,8 @@
 /** A PR, or a local review in a registered working copy, as procedures and the browser name them. */
-export type AliasedReview = { repo: string; number: number } | { workspace: string; id: string };
+export type AliasedReview = { repo: string; number: number } | { workingCopy: string; id: string };
 
 /**
- * The alias that names a review: `owner/name/12` for a PR, or `jj/<workspace>/<review>` for a local review.
+ * The alias that names a review: `owner/name/12` for a PR, or `jj/<workingCopy>/<review>` for a local review.
  *
  * The server maps aliases to logical reviews through `review_aliases`. The browser keys its caches,
  * save queues, and drafts by the same string, so one review has one key in both places.
@@ -12,7 +12,7 @@ export type AliasedReview = { repo: string; number: number } | { workspace: stri
 export function reviewAlias(review: AliasedReview): string {
   return "repo" in review
     ? prAlias(review.repo, review.number)
-    : `jj/${review.workspace}/${review.id}`;
+    : `jj/${review.workingCopy}/${review.id}`;
 }
 
 /** A PR's alias, such as `acme/app/12`, from its repository and number. */

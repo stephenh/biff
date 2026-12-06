@@ -15,7 +15,7 @@ import type { AgentSession } from "../../../src/shared/agentSession";
 import type { DiscussionComment, LocalSnapshot } from "../../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "../../support/apiClient";
-import type { WorkspaceReviewRef } from "../../../src/server/trpc/refs";
+import type { WorkingCopyReviewRef } from "../../../src/server/trpc/refs";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
 
@@ -25,7 +25,7 @@ describe("discussion", () => {
   let services: Services;
   let api: ReturnType<typeof createApi>;
   let snapshot: LocalSnapshot;
-  let local: WorkspaceReviewRef;
+  let local: WorkingCopyReviewRef;
   let github: FakeGitHub;
   let remoteHead: string;
   let remoteOld: string;
@@ -56,10 +56,13 @@ describe("discussion", () => {
     // Each test publishes onto an empty PR, so its comments are 1, 2 and so on.
     github.nextId = 1;
     services = testServices(storage, github);
-    const workspace = await services.workspaces.add(directory);
+    const workingCopy = await services.workingCopies.add(directory);
     api = createApi(services);
-    snapshot = await client().workspaces.openDiff.query({ id: workspace.id, bookmark: "feature" });
-    local = { workspace: workspace.id, id: snapshot.progressScope! };
+    snapshot = await client().workingCopies.openDiff.query({
+      id: workingCopy.id,
+      bookmark: "feature",
+    });
+    local = { workingCopy: workingCopy.id, id: snapshot.progressScope! };
     loseResponse = false;
     rejectChanges = false;
     rejectResolution = false;
@@ -175,7 +178,7 @@ describe("discussion", () => {
     // When the durable store is reopened
     const restored = await readDiscussion(
       storage,
-      `jj/${snapshot.workspace.id}/${snapshot.progressScope}`,
+      `jj/${snapshot.workingCopy.id}/${snapshot.progressScope}`,
     );
 
     // Then its original snapshot and body are retained
@@ -391,16 +394,16 @@ describe("discussion", () => {
     await comment();
 
     // When the bookmark starts a new review
-    await client().workspaces.startReview.mutate({
-      id: snapshot.workspace.id,
+    await client().workingCopies.startReview.mutate({
+      id: snapshot.workingCopy.id,
       bookmark: "feature",
     });
-    const next = await client().workspaces.openDiff.query({
-      id: snapshot.workspace.id,
+    const next = await client().workingCopies.openDiff.query({
+      id: snapshot.workingCopy.id,
       bookmark: "feature",
     });
     const discussion = await client().review.discussion.query({
-      review: { workspace: snapshot.workspace.id, id: next.progressScope! },
+      review: { workingCopy: snapshot.workingCopy.id, id: next.progressScope! },
     });
 
     // Then the new work has its own empty discussion
@@ -765,7 +768,7 @@ describe("discussion", () => {
     const keys = thread.messages.map((message) => `local:${message.id}`);
     await updateDiscussion(
       storage,
-      `jj/${snapshot.workspace.id}/${snapshot.progressScope}`,
+      `jj/${snapshot.workingCopy.id}/${snapshot.progressScope}`,
       (discussion) => {
         discussion.threads[0].messages.push({
           id: "late-reply",
@@ -931,11 +934,11 @@ describe("discussion", () => {
     // Given working-copy edits above a feature bookmark and the browser's explicit WIP view
     await runCommand(["jj", "new"], { cwd: directory });
     await writeFile(`${directory}/file.ts`, "const first = 30;\nconst second = 40;\n");
-    snapshot = await client().workspaces.openDiff.query({
-      id: snapshot.workspace.id,
+    snapshot = await client().workingCopies.openDiff.query({
+      id: snapshot.workingCopy.id,
       bookmark: "",
     });
-    local = { workspace: snapshot.workspace.id, id: snapshot.progressScope! };
+    local = { workingCopy: snapshot.workingCopy.id, id: snapshot.progressScope! };
     // And a comment posted before the agent starts its default review
     const discussion = await comment();
 

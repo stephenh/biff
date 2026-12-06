@@ -161,7 +161,7 @@ test.describe("Review range selector", () => {
     // Given a working copy whose `feature` bookmark has been reviewed in Biff
     const files = { "a.ts": { before: "old\n", after: "new\n" } };
     const copy = await biff.fakes.workingCopies.create.mutate({ id: "fixture", files });
-    await biff.api.workspaces.openDiff.query({ id: "fixture" });
+    await biff.api.workingCopies.openDiff.query({ id: "fixture" });
     // And a PR whose head is that bookmark's tip. Reading the PR links its review to the bookmark's.
     await biff.fakes.pullRequests.create.mutate({
       alias: "example/repo/1",
@@ -184,7 +184,7 @@ test.describe("Review range selector", () => {
 
 /** The PR's head; its one commit is the only individual commit the picker offers. */
 const head = "a".repeat(40);
-/** The working copy's change ID, which `FakeWorkspaceProvider` gives every working copy. */
+/** The working copy's change ID, which `FakeWorkingCopyProvider` gives every working copy. */
 const change = "k".repeat(32);
 
 /** Open a PR whose one commit has a long message, which the range picker lists. */

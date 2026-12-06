@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ReviewTimings } from "../../../src/client/viewer/diffMetrics";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
 
 // These tests import the viewer's timing module by its source path, and only Vite serves source
@@ -153,7 +153,7 @@ const hunkProgressFiles: Record<string, FileChange> = {
  * Open the `fixture` working copy's review from Vite, with the page's API answered by the real server.
  *
  * `route.continue` rewrites each `/api` request in the browser's network stack, so the server's
- * streamed subscriptions keep streaming. I.e. `/api/trpc/workspaces.openDiff` on Vite's port goes to
+ * streamed subscriptions keep streaming. I.e. `/api/trpc/workingCopies.openDiff` on Vite's port goes to
  * the same path on the worker's server.
  */
 async function openThroughVite(

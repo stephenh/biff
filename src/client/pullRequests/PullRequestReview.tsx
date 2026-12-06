@@ -14,7 +14,7 @@ import { GitHubCommentThread } from "../discussions/GitHubCommentThread";
 import { usePendingReview } from "../discussions/pendingReview";
 import { CommentOverlay } from "../discussions/CommentOverlay";
 import type { CommentSelection, LineThread } from "../discussions/lineComments";
-import { LinkedLocalReview } from "../workspaces/LocalReviewOptions";
+import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
 import { useDocumentTitle } from "../ui/reactHooks";
 import {
   LocalDiscussionPanel,

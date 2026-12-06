@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
-import { Workspaces } from "../../../src/server/workspaces/workspaces";
+import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
@@ -35,12 +35,12 @@ describe("Storage", () => {
 
   test("working-copy registrations survive closing and reopening the shared database", async () => {
     // Given a registered canonical working copy
-    const workspaces = new Workspaces(storage, async () => directory);
-    await workspaces.add(directory, "Project");
+    const workingCopies = new WorkingCopies(storage, async () => directory);
+    await workingCopies.add(directory, "Project");
 
     // When the database connection is reopened
     await reopen();
-    const entries = await new Workspaces(storage).list();
+    const entries = await new WorkingCopies(storage).list();
 
     // Then the registration remains available
     expect(entries.map((entry) => entry.name)).toEqual(["Project"]);
@@ -248,7 +248,7 @@ function snapshot(path: string): LocalSnapshot {
     author: { name: "Author", email: "author@example.com", timestamp: "2026-10-18T00:00:00Z" },
   };
   return {
-    workspace: { id: "workspace", name: "Project", path },
+    workingCopy: { id: "workingCopy", name: "Project", path },
     selected: revision,
     revisions: [revision],
     patch: "",

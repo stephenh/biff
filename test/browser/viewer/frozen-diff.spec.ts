@@ -238,7 +238,7 @@ test.describe("Frozen diff", () => {
     await createWorkingCopy(biff);
     await openUncachedReference(page, 1);
     // And its source request is held
-    const held = await holdRequests(page, "workspaces.contents");
+    const held = await holdRequests(page, "workingCopies.contents");
     const requested = page.waitForRequest((request) => isContents(request.url()));
     await page
       .getByRole("button", { name: "Show unmodified lines in frozen diff", exact: true })
@@ -352,7 +352,7 @@ async function openUncachedReference(page: Page, failures: number) {
   let remaining = failures;
   await failRequests(
     page,
-    "workspaces.contents",
+    "workingCopies.contents",
     "Source temporarily unavailable",
     () => remaining-- > 0,
   );
@@ -411,5 +411,5 @@ async function openReview(page: Page, biff: Biff): Promise<void> {
 
 /** Whether a URL requests file contents, which the viewer loads for syntax highlighting and context. */
 function isContents(url: string): boolean {
-  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
+  return /\/api\/trpc\/(?:pr|workingCopies)\.contents(?:\?|$)/.test(url);
 }

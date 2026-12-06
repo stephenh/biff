@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Native diff virtualization", () => {

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../../src/server/daemon/api";
 import { runCommand } from "../../../src/server/daemon/commands";
-import { Workspaces } from "../../../src/server/workspaces/workspaces";
+import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../../src/server/database/storage";
 import type { LocalSnapshot } from "../../../src/shared/types";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -26,7 +26,7 @@ import { testServices } from "../../support/testServices";
 describe("reviewIdentity", () => {
   let directory: string;
   let storage: Storage;
-  let workspaces: Workspaces;
+  let workingCopies: WorkingCopies;
   let services: Services;
   let github: FakeGitHub;
   let api: ReturnType<typeof createApi>;
@@ -54,9 +54,9 @@ describe("reviewIdentity", () => {
         () => undefined,
       );
     services = testServices(storage, github);
-    workspaces = services.workspaces;
-    id = (await workspaces.add(directory)).id;
-    remote = await workspaces.bookmarkSnapshot(id, "feature");
+    workingCopies = services.workingCopies;
+    id = (await workingCopies.add(directory)).id;
+    remote = await workingCopies.bookmarkSnapshot(id, "feature");
     state = "open";
     targetTip = undefined;
     api = createApi(services);
@@ -90,7 +90,7 @@ describe("reviewIdentity", () => {
 
   /** Open the bookmark's combined review through normal routing. */
   function local(): Promise<LocalSnapshot> {
-    return client().workspaces.openDiff.query({ id: id, bookmark: "feature" });
+    return client().workingCopies.openDiff.query({ id: id, bookmark: "feature" });
   }
 
   /** Sync GitHub, then return the browser's typed client, which sends HTTP requests to the API. */
@@ -107,7 +107,7 @@ describe("reviewIdentity", () => {
 
   /** Name a snapshot's local review for typed procedures. */
   function localRef(snapshot: LocalSnapshot) {
-    return { workspace: id, id: snapshot.progressScope! };
+    return { workingCopy: id, id: snapshot.progressScope! };
   }
 
   test("opening a PR discovers local marks by exact commit ID", async () => {
@@ -224,7 +224,7 @@ describe("reviewIdentity", () => {
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the bookmark starts another review and its file is unmarked
-    await client().workspaces.startReview.mutate({ id: id, bookmark: "feature" });
+    await client().workingCopies.startReview.mutate({ id: id, bookmark: "feature" });
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const next = await local();
     await caller().review.saveApprovals({
@@ -293,7 +293,7 @@ describe("reviewIdentity", () => {
 
     // And another bookmark review contains the same exact commit
     await jj("bookmark", "create", "other-feature");
-    await client().workspaces.openDiff.query({ id: id, bookmark: "other-feature" });
+    await client().workingCopies.openDiff.query({ id: id, bookmark: "other-feature" });
 
     // When opening the PR with ambiguous identity evidence
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
@@ -447,7 +447,7 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "create", "child");
-    const child = await workspaces.bookmarkSnapshot(id, "child", "all", "main");
+    const child = await workingCopies.bookmarkSnapshot(id, "child", "all", "main");
     const identity = await findOrCreateLocalReview(storage, child);
 
     // When the parent PR is opened
@@ -468,7 +468,7 @@ describe("reviewIdentity", () => {
     // When the child is recorded against main
     const child = await findOrCreateLocalReview(
       storage,
-      await workspaces.bookmarkSnapshot(id, "child", "all", "main"),
+      await workingCopies.bookmarkSnapshot(id, "child", "all", "main"),
     );
 
     // Then it remains independent of the parent PR
@@ -479,7 +479,7 @@ describe("reviewIdentity", () => {
     // Given unbookmarked agent edits above the pushed feature tip
     await jj("new");
     await writeFile(`${directory}/agent.ts`, "agent();\n");
-    const snapshot = await workspaces.bookmarkSnapshot(id);
+    const snapshot = await workingCopies.bookmarkSnapshot(id);
     const identity = await findOrCreateLocalReview(storage, snapshot);
 
     // When the PR for the bookmark is opened
@@ -495,7 +495,7 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
+    remote = await workingCopies.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
@@ -513,12 +513,12 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
+    remote = await workingCopies.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
 
     // When the parent commit is selected from the PR-derived range
-    const selected = await client().workspaces.openDiff.query({
+    const selected = await client().workingCopies.openDiff.query({
       id: id,
       bookmark: "feature",
       changes: parent,
@@ -547,12 +547,12 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "set", "feature");
-    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "main");
+    remote = await workingCopies.bookmarkSnapshot(id, "feature", "all", "main");
     await local();
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });
     const before = await local();
     // And the PR now targets its parent feature
-    remote = await workspaces.bookmarkSnapshot(id, "feature", "all", "parent");
+    remote = await workingCopies.bookmarkSnapshot(id, "feature", "all", "parent");
 
     // When reloading without any base parameter
     const after = await local();
@@ -571,7 +571,7 @@ describe("reviewIdentity", () => {
     await jj("new");
     await writeFile(`${directory}/child.ts`, "child();\n");
     await jj("bookmark", "create", "child");
-    remote = await workspaces.bookmarkSnapshot(id, "child", "all", "main");
+    remote = await workingCopies.bookmarkSnapshot(id, "child", "all", "main");
 
     // When the child PR is opened
     await client().pr.openDiff.query({ pr: { repo: "example/project", number: 12 } });

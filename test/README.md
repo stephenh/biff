@@ -13,7 +13,7 @@ Tests are grouped by what is real in them. Put a new test in the first directory
 Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/discussions/`. Shared code sits beside them:
 
 - `support/`: helpers for `bun test`, such as `testServices`, `MemoryStorage`, `apiClient` and the preload `setup.ts`
-- `fakes/`: `FakeGitHub` and `FakeWorkspaceProvider`, stateful stand-ins for GitHub and for jj or Git working copies
+- `fakes/`: `FakeGitHub` and `FakeWorkingCopyProvider`, stateful stand-ins for GitHub and for jj or Git working copies
 - `fixtures/`: diffs and sources that unit tests and specs both read
 - `browser/support/`: the Playwright fixture that starts a real server, and request helpers
 - `browser/fixtures/`: Playwright helpers, such as `activity`, and the modules the component specs mount
@@ -32,7 +32,7 @@ Only `unit/github/` drives `GhClient` and `GhCommand` through a scripted `gh` co
 
 ## browser
 
-Specs drive the real UI against a real Biff server. Only GitHub (`FakeGitHub`) and working copies (`FakeWorkspaceProvider`) are fake.
+Specs drive the real UI against a real Biff server. Only GitHub (`FakeGitHub`) and working copies (`FakeWorkingCopyProvider`) are fake.
 
 - Import `test` and `expect` from `browser/support/server.ts`. Each Playwright worker starts `support/browserServer.ts` on its own free port; it serves the app that Playwright's global setup builds. Before each test the server drops its database and fakes, so a test starts from nothing.
 - The `biff` fixture has two clients. `biff.api` calls the same procedures the browser calls, to arrange state and to check what the server saved. `biff.fakes` calls the test-only router in `support/testRouter.ts`, which only the browser-test server mounts.

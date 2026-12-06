@@ -30,23 +30,23 @@ describe("agentSessions", () => {
     await storage.close();
   });
 
-  test("identical paths on different workspace identities do not resume the same session", async () => {
-    // Given a conversation on a desktop workspace
+  test("identical paths on different working copy identities do not resume the same session", async () => {
+    // Given a conversation on a desktop working copy
     await sessions.start(snapshot("desktop"), "conversation");
 
     // When the same conversation identifier starts on a laptop at the same path
     const laptop = await sessions.start(snapshot("laptop"), "conversation");
 
-    // Then lookup is scoped by central workspace identity
+    // Then lookup is scoped by the working copy's central identity
     expect((await sessions.list("laptop")).map((session) => session.id)).toEqual([laptop.id]);
   });
 
-  test("moving a workspace path does not create a new agent conversation", async () => {
-    // Given a session on a stable workspace identity
-    const original = await sessions.start(snapshot("workspace"), "conversation");
-    // And a new provider location for the same workspace
-    const moved = snapshot("workspace");
-    moved.workspace.path = "/moved/project";
+  test("moving a working copy path does not create a new agent conversation", async () => {
+    // Given a session on a working copy with a stable identity
+    const original = await sessions.start(snapshot("workingCopy"), "conversation");
+    // And a new provider location for the same working copy
+    const moved = snapshot("workingCopy");
+    moved.workingCopy.path = "/moved/project";
 
     // When the conversation resumes
     const resumed = await sessions.start(moved, "conversation");
@@ -57,7 +57,7 @@ describe("agentSessions", () => {
 
   test("acknowledging feedback does not rewrite the accepted snapshot", async () => {
     // Given a captured review and a database rejecting snapshot writes
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
     storage.db
       .exec(`CREATE TRIGGER immutable_snapshot BEFORE UPDATE ON review_snapshots BEGIN SELECT RAISE(ABORT,'immutable'); END;
       CREATE TRIGGER no_extra_snapshot BEFORE INSERT ON review_snapshots BEGIN SELECT RAISE(ABORT,'unexpected capture'); END;`);
@@ -71,7 +71,7 @@ describe("agentSessions", () => {
 
   test("a failed capture leaves the accepted snapshot intact", async () => {
     // Given an accepted snapshot
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
 
     // When the provider disconnects during refresh
     await sessions
@@ -86,11 +86,11 @@ describe("agentSessions", () => {
 
   test("refresh retains the previous immutable capture", async () => {
     // Given a session referencing a captured patch
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
 
     // When a new snapshot is accepted
     await sessions.refresh(session.id, async () => ({
-      ...snapshot("workspace"),
+      ...snapshot("workingCopy"),
       patch: "new patch",
     }));
 
@@ -100,7 +100,7 @@ describe("agentSessions", () => {
 
   test("agents share canonical messages but acknowledge feedback independently", async () => {
     // Given two agents attached to the same bookmark review
-    const captured = snapshot("workspace");
+    const captured = snapshot("workingCopy");
     captured.identity = await bookmarkReview();
     const first = await sessions.start(captured, "first");
     const second = await sessions.start(captured, "second");
@@ -120,12 +120,12 @@ describe("agentSessions", () => {
 
   test("a session on a single commit shares a review the browser can name by its alias", async () => {
     // Given a session on a snapshot without a bookmark review
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
 
     // When the browser reads the discussion of the alias it builds from the session
     const discussion = await readDiscussion(
       storage,
-      reviewAlias({ workspace: "workspace", id: session.reviewId }),
+      reviewAlias({ workingCopy: "workingCopy", id: session.reviewId }),
     );
 
     // Then it is the session's own review
@@ -134,7 +134,7 @@ describe("agentSessions", () => {
 
   test("an agent reply does not wake the agent", async () => {
     // Given an agent that acknowledged the reader's comment
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
     const delivered = await sessions.get(session.id);
     await sessions.acknowledge(session.id, delivered.humanSequence);
@@ -155,7 +155,7 @@ describe("agentSessions", () => {
 
   test("deleting the reader's last message wakes the agent although the thread is gone", async () => {
     // Given an agent that acknowledged the reader's comment
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
     const delivered = await sessions.get(session.id);
     await sessions.acknowledge(session.id, delivered.humanSequence);
@@ -171,14 +171,14 @@ describe("agentSessions", () => {
 
   test("finished sessions retain their historical discussion", async () => {
     // Given a finished conversation with feedback
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Original");
     const finished = await sessions.finish(session.id);
 
     // When the review's discussion changes later
     await updateDiscussion(
       storage,
-      reviewAlias({ workspace: "workspace", id: session.reviewId }),
+      reviewAlias({ workingCopy: "workingCopy", id: session.reviewId }),
       (discussion) => {
         discussion.threads[0].messages[0].body = "Later edit";
         humanChange(discussion, discussion.threads[0]);
@@ -194,12 +194,12 @@ describe("agentSessions", () => {
 
   test("a refresh onto another review starts its acknowledgement again", async () => {
     // Given an agent that acknowledged feedback in its first review
-    const session = await sessions.start(snapshot("workspace"), "conversation");
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
     await comment(session, "Feedback");
     await sessions.acknowledge(session.id, (await sessions.get(session.id)).humanSequence);
 
     // When a refresh captures a snapshot of a different review
-    const captured = snapshot("workspace");
+    const captured = snapshot("workingCopy");
     captured.identity = await bookmarkReview();
     const refreshed = await sessions.refresh(session.id, async () => captured);
 
@@ -207,16 +207,16 @@ describe("agentSessions", () => {
     expect(refreshed.acknowledged).toBe(0);
   });
 
-  /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workspace/<review>`. */
+  /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workingCopy/<review>`. */
   async function bookmarkReview() {
-    return { id: await commitReview(storage, "workspace", "b".repeat(40)), closed: false };
+    return { id: await commitReview(storage, "workingCopy", "b".repeat(40)), closed: false };
   }
 
   /** Save the reader's comment in the session's review, as the browser would. */
   async function comment(session: AgentSession, body: string): Promise<void> {
     await updateDiscussion(
       storage,
-      reviewAlias({ workspace: session.snapshot.workspace.id, id: session.reviewId }),
+      reviewAlias({ workingCopy: session.snapshot.workingCopy.id, id: session.reviewId }),
       (discussion) => {
         const posted = thread();
         posted.messages.push({
@@ -231,7 +231,7 @@ describe("agentSessions", () => {
 });
 
 /** Two providers may use the same filesystem path; the central ID distinguishes them. */
-function snapshot(workspace: string): LocalSnapshot {
+function snapshot(workingCopy: string): LocalSnapshot {
   const selected = {
     commit_id: "a".repeat(40),
     change_id: "change",
@@ -239,7 +239,7 @@ function snapshot(workspace: string): LocalSnapshot {
     author: { name: "Author", email: "author@example.com", timestamp: "2026-10-26T00:00:00Z" },
   };
   return {
-    workspace: { id: workspace, name: "Project", path: "/home/stephen/project" },
+    workingCopy: { id: workingCopy, name: "Project", path: "/home/stephen/project" },
     selected,
     revisions: [selected],
     patch: "captured patch",

@@ -109,7 +109,7 @@ test.describe("Unmodified context expansion", () => {
   }) => {
     // Given an uncached source lookup after the initial syntax lookup failed
     await createWorkingCopy(biff);
-    const failing = await failRequests(page, "workspaces.contents", "Source unavailable");
+    const failing = await failRequests(page, "workingCopies.contents", "Source unavailable");
     const initial = page.waitForResponse((response) => isContents(response.url()));
     await page.goto("/workspaces/fixture");
     await initial;
@@ -119,7 +119,7 @@ test.describe("Unmodified context expansion", () => {
       .filter({ hasText: "const changed10 = 10;" })
       .waitFor();
     // And a held retry for expanding unmodified lines
-    const held = await holdRequests(page, "workspaces.contents");
+    const held = await holdRequests(page, "workingCopies.contents");
     await page.keyboard.press("n");
     await page
       .locator("[data-biff-focused]")
@@ -167,7 +167,7 @@ async function openContextReview(page: Page, biff: Biff): Promise<void> {
 
 /** Whether a URL requests file contents, which the viewer loads for syntax highlighting and context. */
 function isContents(url: string): boolean {
-  return /\/api\/trpc\/(?:pr|workspaces)\.contents(?:\?|$)/.test(url);
+  return /\/api\/trpc\/(?:pr|workingCopies)\.contents(?:\?|$)/.test(url);
 }
 
 /** Measure visual focus independently of renderer indexes and virtual scroll estimates. */

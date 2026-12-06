@@ -27,13 +27,14 @@ const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
 export const agentSessionsRouter = router({
   /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
   list: procedure
-    .input(type({ workspace: Text }))
+    .input(type({ workingCopy: Text }))
     .query(async (options): Promise<AgentSession[]> => {
       // The OpenCode plugin knows only its root path; resolve it at this boundary.
-      const workspace = (await options.ctx.services.workspaces.list()).find(
-        (entry) => entry.id === options.input.workspace || entry.path === options.input.workspace,
+      const workingCopy = (await options.ctx.services.workingCopies.list()).find(
+        (entry) =>
+          entry.id === options.input.workingCopy || entry.path === options.input.workingCopy,
       );
-      return workspace ? options.ctx.services.agentSessions.list(workspace.id) : [];
+      return workingCopy ? options.ctx.services.agentSessions.list(workingCopy.id) : [];
     }),
 
   /**
@@ -48,14 +49,19 @@ export const agentSessionsRouter = router({
       const services = options.ctx.services;
       if (input.revision !== undefined && input.bookmark !== undefined)
         throw new Error("Choose a revision or a bookmark, not both.");
-      const workspace = await services.workspaces.add(input.path);
+      const workingCopy = await services.workingCopies.add(input.path);
       // An omitted target uses the browser's unbookmarked scope so its comments reach this agent.
       const snapshot =
         input.revision === undefined || input.revision === "@"
-          ? await services.workspaces.bookmarkSnapshot(workspace.id, input.bookmark ?? "")
-          : await services.workspaces.revisionSnapshot(workspace.id, input.revision);
+          ? await services.workingCopies.bookmarkSnapshot(workingCopy.id, input.bookmark ?? "")
+          : await services.workingCopies.revisionSnapshot(workingCopy.id, input.revision);
       return options.ctx.services.agentSessions.start(
-        await prepareLocalReview(services.storage, snapshot, services.github, services.workspaces),
+        await prepareLocalReview(
+          services.storage,
+          snapshot,
+          services.github,
+          services.workingCopies,
+        ),
         input.agentSession ?? "",
       );
     }),
@@ -115,15 +121,15 @@ export const agentSessionsRouter = router({
       // Older agent sessions did not record inference, but their bookmark ranges were
       // always selected automatically at startup. Let those sessions follow edits too.
       const loaded = previous.tip
-        ? await services.workspaces.bookmarkSnapshot(
-            previous.workspace.id,
+        ? await services.workingCopies.bookmarkSnapshot(
+            previous.workingCopy.id,
             previous.bookmark,
             previous.changes,
             undefined,
             previous.followWorkingCopy ?? true,
           )
-        : await services.workspaces.revisionSnapshot(previous.workspace.id, "@");
-      return prepareLocalReview(services.storage, loaded, services.github, services.workspaces);
+        : await services.workingCopies.revisionSnapshot(previous.workingCopy.id, "@");
+      return prepareLocalReview(services.storage, loaded, services.github, services.workingCopies);
     });
   }),
 

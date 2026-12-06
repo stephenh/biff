@@ -22,7 +22,7 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */
 export type DiscussionSource =
   | { alias: string; repo: string; number: string }
-  | { alias: string; workspace: string };
+  | { alias: string; workingCopy: string };
 
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
@@ -63,8 +63,13 @@ export async function createThread(
   // Read the exact file versions the reader commented on, from the working copy or from GitHub.
   let contents: FileDiffLoadedFiles;
   let hunk: ReviewThread["hunk"];
-  if ("workspace" in source)
-    contents = await services.workspaces.contents(source.workspace, commitId, path, baseCommitId);
+  if ("workingCopy" in source)
+    contents = await services.workingCopies.contents(
+      source.workingCopy,
+      commitId,
+      path,
+      baseCommitId,
+    );
   else {
     const review = await services.github.pullRequestDiff(source.repo, source.number, "all");
     if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId)

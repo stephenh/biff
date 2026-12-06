@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { createTwoFilesPatch } from "diff";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
@@ -28,7 +28,7 @@ test.describe("Syntax highlighting", () => {
     await createWorkingCopy(biff);
     const held = await holdRequests(
       page,
-      "workspaces.contents",
+      "workingCopies.contents",
       (input) => input.path !== "other.ts",
     );
     await page.goto("/workspaces/fixture");
@@ -81,7 +81,7 @@ test.describe("Syntax highlighting", () => {
     await createWorkingCopy(biff);
     await failRequests(
       page,
-      "workspaces.contents",
+      "workingCopies.contents",
       "Source unavailable",
       (input) => input.path !== "other.ts",
     );
@@ -105,7 +105,7 @@ test.describe("Syntax highlighting", () => {
     await createWorkingCopy(biff);
     const held = await holdRequests(
       page,
-      "workspaces.contents",
+      "workingCopies.contents",
       (input) => input.path !== "other.ts",
     );
     await page.goto("/workspaces/fixture");

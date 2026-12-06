@@ -16,7 +16,7 @@ export interface ReviewMetadata extends ReviewIdentity {
 interface ReviewRow {
   id: ReviewId;
   pr: string | null;
-  local_workspace: string | null;
+  local_working_copy: string | null;
   local_bookmark: string | null;
   closed: number;
   discussion_version: number;
@@ -130,18 +130,18 @@ export function storeLocalSnapshot(
   fresh: boolean,
   newId: ReviewId,
 ): ReviewId {
-  const workspaceBookmark = JSON.stringify([snapshot.workspace.id, snapshot.bookmark || ""]);
+  const workingCopyBookmark = JSON.stringify([snapshot.workingCopy.id, snapshot.bookmark || ""]);
   const previous = db
     .query<{ review_id: ReviewId }, [string]>(
-      "SELECT review_id FROM local_reviews WHERE workspace_bookmark=?",
+      "SELECT review_id FROM local_reviews WHERE working_copy_bookmark=?",
     )
-    .get(workspaceBookmark);
+    .get(workingCopyBookmark);
   let review = previous ? queryReviewMetadata(db, previous.review_id) : undefined;
   const commits = snapshot.revisions.map((revision) => revision.commit_id);
   const changes = snapshot.revisions.map((revision) => revision.change_id);
   // A Git branch has no JJ change identity. Its review lasts until explicitly reset or closed.
   const unrelated =
-    snapshot.workspace.vcs !== "git" &&
+    snapshot.workingCopy.vcs !== "git" &&
     review &&
     changes.length > 0 &&
     review.changes.length > 0 &&
@@ -149,22 +149,22 @@ export function storeLocalSnapshot(
     !commits.some((id) => review!.commits.includes(id));
   if (!review || fresh || review.closed || unrelated) {
     if (review)
-      db.query("UPDATE reviews SET local_workspace=NULL,local_bookmark=NULL WHERE id=?").run(
+      db.query("UPDATE reviews SET local_working_copy=NULL,local_bookmark=NULL WHERE id=?").run(
         review.id,
       );
     // Keep the historical local alias prefix for both backends so existing aliases stay valid.
     review = {
       ...insertReviewIfMissing(
         db,
-        reviewAlias({ workspace: snapshot.workspace.id, id: newId }),
+        reviewAlias({ workingCopy: snapshot.workingCopy.id, id: newId }),
         newId,
       ),
       commits: [],
       changes: [],
     };
     db.query(
-      "INSERT INTO local_reviews (workspace_bookmark,review_id) VALUES (?,?) ON CONFLICT(workspace_bookmark) DO UPDATE SET review_id=excluded.review_id",
-    ).run(workspaceBookmark, newId);
+      "INSERT INTO local_reviews (working_copy_bookmark,review_id) VALUES (?,?) ON CONFLICT(working_copy_bookmark) DO UPDATE SET review_id=excluded.review_id",
+    ).run(workingCopyBookmark, newId);
   }
   addCommits(db, review.id, "commit_position", commits);
   // Only the bookmark's tip counts as a bookmark tip. Other commits in the range don't, including
@@ -179,8 +179,8 @@ export function storeLocalSnapshot(
       change,
       review.id,
     );
-  db.query("UPDATE reviews SET local_workspace=?,local_bookmark=? WHERE id=?").run(
-    snapshot.workspace.id,
+  db.query("UPDATE reviews SET local_working_copy=?,local_bookmark=? WHERE id=?").run(
+    snapshot.workingCopy.id,
     snapshot.bookmark || "",
     review.id,
   );
@@ -218,11 +218,11 @@ export function storePullRequest(
  */
 export function storeCommitReview(
   db: Database,
-  workspace: string,
+  workingCopy: string,
   commitId: string,
   id: ReviewId,
 ): void {
-  insertReviewIfMissing(db, reviewAlias({ workspace, id }), id);
+  insertReviewIfMissing(db, reviewAlias({ workingCopy, id }), id);
   addCommits(db, id, "commit_position", [commitId]);
 }
 
@@ -320,17 +320,17 @@ export function updateReconciledHeadsCleared(db: Database, reviewId: ReviewId): 
  */
 export function queryLinkCandidates(db: Database): LinkCandidate[] {
   // Each pair joins a remote review `r` to a local review `l`:
-  // - `r` has a PR, no workspace, is open, and has no JJ changes.
+  // - `r` has a PR, no working copy, is open, and has no JJ changes.
   // - `rh` is one of `r`'s PR heads; `lh` is a bookmark tip of `l` with the same SHA.
-  // - `l` has a workspace, no PR yet, and is open.
+  // - `l` has a working copy, no PR yet, and is open.
   return db
     .query<LinkCandidate, []>(`SELECT DISTINCT l.id AS local,r.id AS remote
     FROM reviews r JOIN review_commits rh ON rh.review_id=r.id AND rh.pr_head_position IS NOT NULL
     JOIN review_commits lh ON lh.bookmark_tip_position IS NOT NULL AND lh.commit_sha=rh.commit_sha
     JOIN reviews l ON l.id=lh.review_id
-    WHERE r.pr IS NOT NULL AND r.local_workspace IS NULL AND r.closed=0
+    WHERE r.pr IS NOT NULL AND r.local_working_copy IS NULL AND r.closed=0
       AND NOT EXISTS (SELECT 1 FROM review_changes WHERE review_id=r.id)
-      AND l.local_workspace IS NOT NULL AND l.pr IS NULL AND l.closed=0`)
+      AND l.local_working_copy IS NOT NULL AND l.pr IS NULL AND l.closed=0`)
     .all();
 }
 
@@ -437,8 +437,8 @@ function storedReview(row: ReviewRow): StoredReview {
     id: row.id,
     closed: Boolean(row.closed),
     ...(row.pr === null ? {} : { pr: row.pr }),
-    ...(row.local_workspace === null
+    ...(row.local_working_copy === null
       ? {}
-      : { local: { workspace: row.local_workspace, bookmark: row.local_bookmark! } }),
+      : { local: { workingCopy: row.local_working_copy, bookmark: row.local_bookmark! } }),
   };
 }

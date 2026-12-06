@@ -8,12 +8,12 @@ import type { ReviewMetadata } from "../../src/server/reviews/reviewStore";
  * observes them. This replaces each collection's membership, as `queryReviewMetadata` reads it back.
  */
 export function seedReview(db: Database, review: ReviewMetadata): void {
-  db.query(`INSERT INTO reviews (id,pr,local_workspace,local_bookmark,closed,discussion_version) VALUES (?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET pr=excluded.pr,local_workspace=excluded.local_workspace,
+  db.query(`INSERT INTO reviews (id,pr,local_working_copy,local_bookmark,closed,discussion_version) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET pr=excluded.pr,local_working_copy=excluded.local_working_copy,
     local_bookmark=excluded.local_bookmark,closed=excluded.closed,discussion_version=excluded.discussion_version`).run(
     review.id,
     review.pr ?? null,
-    review.local?.workspace ?? null,
+    review.local?.workingCopy ?? null,
     review.local?.bookmark ?? null,
     Number(review.closed),
     review.discussionVersion ?? 0,

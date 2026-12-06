@@ -40,7 +40,7 @@ Any supplied Origin must exactly match the requested authority's expected origin
 
 `biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon, whether started by the CLI or systemd. If no Biff daemon answers, it starts `src/server/daemon/index.ts` using the CLI's Bun executable, inherits the CLI environment, and appends logs to `$BIFF_DATA_DIR/daemon.log`.
 
-- API calls, workspace registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
+- API calls, working copy registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
 - Printed/opened browser URLs also **stay on loopback**, including `biff review start`'s JSON `url`. `BIFF_PUBLIC_ORIGIN` is a server-side security setting, not a URL-generation setting. For a remote browser, replace `http://127.0.0.1:4567` with `https://biff.draconian.app`, preserving the entire path and query.
 - Setting the variable in a CLI shell does **not** reconfigure a daemon it reuses. Restart the daemon with the setting. The CLI and service must use the same `BIFF_PORT`.
 - If the service is stopped, running `biff` can start a CLI-owned daemon again. Avoid CLI/agent commands while a deploy restarts the service. Once systemd owns the listener again, the CLI simply reuses it.

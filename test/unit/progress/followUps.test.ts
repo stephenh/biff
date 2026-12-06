@@ -154,11 +154,11 @@ describe("followUps", () => {
       const identity = await findOrCreateReview(storage, "example/project/12");
       storage.db
         .query("INSERT INTO review_aliases VALUES (?, ?)")
-        .run("jj/workspace/local", identity.id);
+        .run("jj/workingCopy/local", identity.id);
       const [hunk] = await identifyHunks(parseInput(patch));
       await followUpHunk(
         storage,
-        reviewIdFor(storage, "jj/workspace/local"),
+        reviewIdFor(storage, "jj/workingCopy/local"),
         "local",
         hunk,
         "unpublished",
@@ -167,9 +167,9 @@ describe("followUps", () => {
       // When the older remote diff is reconciled
       await recordPatch(storage, "example/project/12", "", "remote", "pr");
       // Then unpublished work stays flagged
-      expect(followUps(storage, reviewIdFor(storage, "jj/workspace/local"), "local")).toMatchObject(
-        [{ hash: hunk.hash, source: "local" }],
-      );
+      expect(
+        followUps(storage, reviewIdFor(storage, "jj/workingCopy/local"), "local"),
+      ).toMatchObject([{ hash: hunk.hash, source: "local" }]);
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toEqual([]);
     } finally {
       await storage.close();
@@ -254,7 +254,7 @@ describe("relational followUps", () => {
   let storage: Storage;
   let hunk: HunkIdentity;
   const pr = "example/project/12";
-  const local = "jj/workspace/local";
+  const local = "jj/workingCopy/local";
 
   beforeEach(async () => {
     storage = new Storage(":memory:");
@@ -402,7 +402,7 @@ describe("relational followUps", () => {
   test("linking reviews merges presence and redirects comment anchors", async () => {
     // Given separate local and PR identities with comments on the same edit
     const localIdentity = await findOrCreateLocalReview(storage, snapshot());
-    const localScope = `jj/workspace/${localIdentity.id}`;
+    const localScope = `jj/workingCopy/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => {
       discussion.threads.push(thread("biff-thread", hunk));
     });
@@ -541,7 +541,7 @@ function snapshot(): LocalSnapshot {
     author: { name: "Author", email: "author@example.com", timestamp: "today" },
   };
   return {
-    workspace: { id: "workspace", path: "/workspace", name: "Workspace" },
+    workingCopy: { id: "workingCopy", path: "/workingCopy", name: "WorkingCopy" },
     bookmark: "feature",
     selected: revision,
     revisions: [revision],

@@ -82,10 +82,15 @@ export const reviewFileRouter = {
       const alias = await requestAlias(options.ctx, review);
       const retry = input.retry === true;
       if (!("repo" in review)) {
-        const workspace = review.workspace;
+        const workingCopy = review.workingCopy;
         return symbols.read(
           symbolSource(alias, input, (file) =>
-            options.ctx.services.workspaces.contents(workspace, input.head, file.path, input.base),
+            options.ctx.services.workingCopies.contents(
+              workingCopy,
+              input.head,
+              file.path,
+              input.base,
+            ),
           ),
           retry,
         );

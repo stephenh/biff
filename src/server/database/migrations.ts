@@ -45,6 +45,7 @@ export const schemaMigrations: Migration[] = [
   { version: 49, apply: stateUndo },
   { version: 50, apply: threadKinds },
   { version: 51, apply: pendingReviews },
+  { version: 52, apply: workingCopies },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -641,4 +642,52 @@ function threadKinds(db: Database): void {
 function pendingReviews(db: Database): void {
   db.exec(`ALTER TABLE review_draft_state RENAME TO pending_reviews;
     ALTER TABLE review_draft_receipts RENAME TO pending_review_receipts;`);
+}
+
+/**
+ * Call a registered working copy a working copy, as the UI does, instead of a workspace.
+ *
+ * - The `workspaces` table becomes `working_copies`.
+ * - `reviews.local_workspace` becomes `local_working_copy`.
+ * - `local_reviews.workspace_bookmark` becomes `working_copy_bookmark`; it holds the working copy
+ *   and bookmark that select a local review.
+ * - `review_snapshots.workspace_id` and `agent_sessions.workspace_id` become `working_copy_id`, and
+ *   their indexes are renamed to match.
+ * - Each saved snapshot's `workspace` key becomes `workingCopy`, so `readSnapshot` can return old
+ *   snapshots as they are. Its digest is recomputed from the new JSON, as `acceptSnapshot` would.
+ *
+ * Local aliases keep their `jj/<workingCopy>/<review>` text, so existing aliases stay valid.
+ */
+function workingCopies(db: Database): void {
+  db.exec(`ALTER TABLE workspaces RENAME TO working_copies;
+    ALTER TABLE reviews RENAME COLUMN local_workspace TO local_working_copy;
+    ALTER TABLE local_reviews RENAME COLUMN workspace_bookmark TO working_copy_bookmark;
+    ALTER TABLE review_snapshots RENAME COLUMN workspace_id TO working_copy_id;
+    DROP INDEX review_snapshots_workspace;
+    CREATE INDEX review_snapshots_working_copy ON review_snapshots(working_copy_id);
+    ALTER TABLE agent_sessions RENAME COLUMN workspace_id TO working_copy_id;
+    DROP INDEX agent_sessions_workspace;
+    CREATE INDEX agent_sessions_working_copy ON agent_sessions(working_copy_id,agent_session);`);
+
+  const rows = db
+    .query<{ id: string; snapshot_json: string }, []>(
+      "SELECT id,snapshot_json FROM review_snapshots",
+    )
+    .all();
+  for (const row of rows) {
+    // Rebuild the object key by key so `workingCopy` takes `workspace`'s place in the JSON.
+    const snapshot = JSON.parse(row.snapshot_json) as Record<string, unknown>;
+    const renamed = Object.fromEntries(
+      Object.entries(snapshot).map((entry) => [
+        entry[0] === "workspace" ? "workingCopy" : entry[0],
+        entry[1],
+      ]),
+    );
+    const json = JSON.stringify(renamed);
+    db.query("UPDATE review_snapshots SET snapshot_json=?,digest=? WHERE id=?").run(
+      json,
+      createHash("sha256").update(json).digest("hex"),
+      row.id,
+    );
+  }
 }

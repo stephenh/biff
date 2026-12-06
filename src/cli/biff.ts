@@ -22,7 +22,7 @@ if (args.includes("--help")) {
     } else {
       let path = args.includes("--prs") ? "/prs" : "/workspaces";
       if (!args.includes("--dashboard") && !args.includes("--prs")) {
-        const result = await biffClient(origin).workspaces.add.mutate({ path: process.cwd() });
+        const result = await biffClient(origin).workingCopies.add.mutate({ path: process.cwd() });
         const revision = args.find((arg) => !arg.startsWith("--"));
         path = `/workspaces/${result.id}${revision ? `?rev=${encodeURIComponent(revision)}` : ""}`;
       }

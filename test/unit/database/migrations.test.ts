@@ -68,6 +68,7 @@ describe("migrations", () => {
       { version: 49 },
       { version: 50 },
       { version: 51 },
+      { version: 52 },
     ]);
   });
 
@@ -159,6 +160,7 @@ describe("migrations", () => {
       { version: 49 },
       { version: 50 },
       { version: 51 },
+      { version: 52 },
       { version: 999 },
     ]);
   });
@@ -200,7 +202,7 @@ describe("migrations", () => {
 
       // Then durable ownership survives while old session URLs are intentionally retired
       expect(db.query("SELECT id FROM reviews").all()).toEqual([{ id: "review" }]);
-      expect(db.query("SELECT * FROM workspaces").all()).toEqual([
+      expect(db.query("SELECT * FROM working_copies").all()).toEqual([
         { id: "workspace", name: "Project", path: "/project" },
       ]);
       expect(db.query("SELECT id FROM agent_sessions").all()).toEqual([]);
@@ -472,7 +474,10 @@ describe("migrations", () => {
     const id = "a".repeat(64);
     try {
       createSchema(db);
-      migrate(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 52),
+      );
       db.exec(`ALTER TABLE local_reviews RENAME COLUMN workspace_bookmark TO scope;
         ALTER TABLE agent_sessions ADD COLUMN discussion_scope TEXT;
         DELETE FROM schema_migrations WHERE version=35;`);
@@ -485,8 +490,8 @@ describe("migrations", () => {
       // When the upgrade runs
       migrate(db);
       // Then the lookup is kept under its new name
-      expect(db.query("SELECT workspace_bookmark,review_id FROM local_reviews").all()).toEqual([
-        { workspace_bookmark: '["ws1","main"]', review_id: id },
+      expect(db.query("SELECT working_copy_bookmark,review_id FROM local_reviews").all()).toEqual([
+        { working_copy_bookmark: '["ws1","main"]', review_id: id },
       ]);
     } finally {
       db.close();
@@ -560,7 +565,10 @@ describe("migrations", () => {
     const db = new Database(":memory:");
     try {
       createSchema(db);
-      migrate(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 52),
+      );
       db.exec("DELETE FROM schema_migrations WHERE version=42");
       // And a finished session whose thread anchor still names its hunk `change`
       const identity = {
@@ -782,6 +790,34 @@ describe("migrations", () => {
       db.close();
     }
   });
+
+  test("the working-copy upgrade renames a saved snapshot's working copy", () => {
+    // Given a version-51 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 52),
+      );
+      // And a snapshot saved with its working copy under `workspace`
+      const workingCopy = { id: "ws1", name: "Project", path: "/project" };
+      db.query(
+        "INSERT INTO review_snapshots (id,digest,workspace_id,captured_at,snapshot_json) VALUES ('snapshot','old','ws1','today',?)",
+      ).run(JSON.stringify({ workspace: workingCopy, patch: "diff" }));
+
+      // When the working-copy migration runs
+      migrate(db);
+
+      // Then the snapshot names it `workingCopy`, in the renamed column's row
+      expect(db.query("SELECT working_copy_id,snapshot_json FROM review_snapshots").get()).toEqual({
+        working_copy_id: "ws1",
+        snapshot_json: JSON.stringify({ workingCopy, patch: "diff" }),
+      });
+    } finally {
+      db.close();
+    }
+  });
 });
 
 /**
@@ -792,7 +828,10 @@ describe("migrations", () => {
 function version35Database(): Database {
   const db = new Database(":memory:");
   createSchema(db);
-  migrate(db);
+  migrate(
+    db,
+    schemaMigrations.filter((migration) => migration.version < 52),
+  );
   db.exec(`CREATE TABLE agent_session_threads (id INTEGER PRIMARY KEY);
     CREATE TABLE agent_session_messages (id INTEGER PRIMARY KEY);
     ALTER TABLE reviews DROP COLUMN human_sequence;

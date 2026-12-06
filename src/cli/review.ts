@@ -16,7 +16,7 @@ export async function reviewCommand(args: string[], origin: string) {
       bookmark: option(args, "--bookmark"),
       agentSession: option(args, "--session"),
     });
-    const url = `${origin}/workspaces/${session.snapshot.workspace.id}?review=${session.id}`;
+    const url = `${origin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
     console.log(JSON.stringify({ ...session, url }));
     if (!args.includes("--no-open"))
       await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);

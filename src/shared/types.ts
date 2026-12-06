@@ -39,7 +39,7 @@ export interface GitWorkingTree {
 }
 export interface LocalSnapshot {
   snapshotId?: string;
-  workspace: WorkingCopy;
+  workingCopy: WorkingCopy;
   revisions: Revision[];
   selected: Revision;
   patch: string;

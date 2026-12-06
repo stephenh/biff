@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { withoutPublicationMarker } from "../../../src/server/github/githubClient";
-import { filesFromPatch } from "../../fakes/FakeWorkspaceProvider";
+import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/types";
-import type { WorkspaceReviewRef } from "../../server/trpc/refs";
+import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
 import { useResource } from "../resources/api";
 import { trpc } from "../resources/trpc";
 import { Viewer, type ViewerProps } from "../viewer/Viewer";
@@ -16,18 +16,18 @@ import {
 import { ActiveTime } from "../progress/ActiveTime";
 import { ReviewPage } from "../app/ReviewPage";
 
-/** Local review URLs carry the workspace and revision, including mutable @ and @-. */
+/** Local review URLs carry the working copy and revision, including mutable @ and @-. */
 export function WorkingCopyReview(props: { id: string }) {
   const search = useSearch();
   const revision = new URLSearchParams(search).get("rev") || "all";
   const resource = useResource<LocalSnapshot>({
-    key: `workspaces/${props.id}/review?${search}`,
+    key: `workingCopies/${props.id}/review?${search}`,
     label: "Load review",
     load: (signal) =>
-      trpc.workspaces.openDiff.query(workspaceReviewQuery(props.id, search), { signal }),
+      trpc.workingCopies.openDiff.query(workingCopyReviewQuery(props.id, search), { signal }),
   });
   return (
-    <WorkspaceReviewView
+    <WorkingCopyReviewView
       id={props.id}
       revision={revision}
       data={resource.data}
@@ -37,8 +37,8 @@ export function WorkingCopyReview(props: { id: string }) {
   );
 }
 
-/** One workspace view owns navigation, source loading, and progress, with optional collaboration controls. */
-export function WorkspaceReviewView(props: {
+/** One working-copy view owns navigation, source loading, and progress, with optional collaboration controls. */
+export function WorkingCopyReviewView(props: {
   id: string;
   revision: string;
   data?: LocalSnapshot;
@@ -47,14 +47,14 @@ export function WorkspaceReviewView(props: {
   controls?: ReactNode;
   children?: ReactNode;
   /** The review whose local discussion to show, such as an agent session's review of a single commit. */
-  discussion?: WorkspaceReviewRef;
+  discussion?: WorkingCopyReviewRef;
 }) {
   const [, navigate] = useLocation();
   const data = props.data;
   const revision = props.revision;
   // Progress belongs to the logical review, or to the change itself before it has one.
-  const review: WorkspaceReviewRef | undefined = data && {
-    workspace: props.id,
+  const review: WorkingCopyReviewRef | undefined = data && {
+    workingCopy: props.id,
     id: data.progressScope || data.selected.change_id,
   };
   // Discussions, active time, and symbols need a logical review.
@@ -72,7 +72,7 @@ export function WorkspaceReviewView(props: {
 
   return (
     <ReviewPage
-      title={<WorkspaceReviewTitle id={props.id} revision={revision} data={data} />}
+      title={<WorkingCopyReviewTitle id={props.id} revision={revision} data={data} />}
       status={data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
       actions={
         <>
@@ -120,9 +120,9 @@ export function WorkspaceReviewView(props: {
           review={review}
           progressHead={data.selected.commit_id}
           patch={data.patch}
-          source={`${data.workspace.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`}
+          source={`${data.workingCopy.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`}
           loadDiffFiles={(file) =>
-            trpc.workspaces.contents.mutate({
+            trpc.workingCopies.contents.mutate({
               id: props.id,
               commit: data.selected.commit_id,
               base: data.changes === "all" ? data.base?.commit_id : undefined,
@@ -143,7 +143,7 @@ export function WorkspaceReviewView(props: {
  * A bookmark review offers All changes or one of its commits. Without a bookmark, the title picks
  * any recent revision, including the mutable @ and @-.
  */
-function WorkspaceReviewTitle(props: { id: string; revision: string; data?: LocalSnapshot }) {
+function WorkingCopyReviewTitle(props: { id: string; revision: string; data?: LocalSnapshot }) {
   const [, navigate] = useLocation();
   const data = props.data;
   const revision = props.revision;
@@ -162,7 +162,7 @@ function WorkspaceReviewTitle(props: { id: string; revision: string; data?: Loca
         {data?.tip ? (
           <select
             className="review-title-select"
-            aria-label={data.workspace.vcs === "git" ? "Branch" : "Bookmark"}
+            aria-label={data.workingCopy.vcs === "git" ? "Branch" : "Bookmark"}
             value={data.bookmark || ""}
             onChange={(event) => selectRange(event.target.value)}
           >
@@ -174,17 +174,17 @@ function WorkspaceReviewTitle(props: { id: string; revision: string; data?: Loca
         ) : (
           <select
             className="review-title-select"
-            aria-label={data?.workspace.vcs === "git" ? "Git revision" : "JJ revision"}
+            aria-label={data?.workingCopy.vcs === "git" ? "Git revision" : "JJ revision"}
             value={revision}
             onChange={(event) =>
               navigate(`/workspaces/${props.id}?rev=${encodeURIComponent(event.target.value)}`)
             }
           >
             <option value="@">
-              @ · {data?.workspace.vcs === "git" ? "working tree" : "working commit"}
+              @ · {data?.workingCopy.vcs === "git" ? "working tree" : "working commit"}
             </option>
             <option value="@-">
-              @- · {data?.workspace.vcs === "git" ? "HEAD" : "previous commit"}
+              @- · {data?.workingCopy.vcs === "git" ? "HEAD" : "previous commit"}
             </option>
             <RevisionOptions revisions={data?.revisions ?? []} />
             {revision !== "@" &&
@@ -196,7 +196,7 @@ function WorkspaceReviewTitle(props: { id: string; revision: string; data?: Loca
         )}
       </strong>
       <div className="review-metadata">
-        <span className="muted">{data?.workspace.name || "Working copy"}</span>
+        <span className="muted">{data?.workingCopy.name || "Working copy"}</span>
         {data?.tip && (
           <select
             className="review-range-select"
@@ -260,7 +260,7 @@ function PatchViewer(props: ViewerProps & { patch: string; source: string }) {
  *
  * I.e. `?bookmark=` asks for the default bookmark explicitly, while an empty `rev` or `changes` means none.
  */
-function workspaceReviewQuery(id: string, search: string) {
+function workingCopyReviewQuery(id: string, search: string) {
   const params = new URLSearchParams(search);
   return {
     id,

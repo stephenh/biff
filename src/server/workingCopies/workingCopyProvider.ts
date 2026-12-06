@@ -5,18 +5,18 @@ export interface SnapshotContents {
   newFile: { name: string; contents: string };
 }
 
-/** Source operations use registered workspaces; review state always belongs to the server. */
-export interface WorkspaceProvider {
-  revisionSnapshot(workspace: WorkingCopy, revision: string): Promise<LocalSnapshot>;
+/** Source operations use registered working copies; review state always belongs to the server. */
+export interface WorkingCopyProvider {
+  revisionSnapshot(workingCopy: WorkingCopy, revision: string): Promise<LocalSnapshot>;
   bookmarkSnapshot(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     bookmark?: string,
     changes?: string,
     baseOverride?: string,
     followWorkingCopy?: boolean,
   ): Promise<LocalSnapshot>;
   contents(
-    workspace: WorkingCopy,
+    workingCopy: WorkingCopy,
     commit: string,
     path: string,
     base?: string,

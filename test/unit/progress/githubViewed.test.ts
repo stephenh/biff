@@ -102,9 +102,9 @@ describe("githubViewed", () => {
   test("a local review never pushes", async () => {
     // Given a local review of the same file
     storage.db
-      .query("INSERT INTO workspaces (id,name,path) VALUES (?,?,?)")
-      .run("workspace", "Fixture", "/fixture");
-    const local = { workspace: "workspace", id: "c".repeat(64) };
+      .query("INSERT INTO working_copies (id,name,path) VALUES (?,?,?)")
+      .run("workingCopy", "Fixture", "/fixture");
+    const local = { workingCopy: "workingCopy", id: "c".repeat(64) };
     // When the reader approves every hunk
     await createCaller(services).review.saveApprovals({
       review: local,

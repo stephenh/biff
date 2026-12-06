@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { FileChange } from "../../fakes/FakeWorkspaceProvider";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
@@ -135,7 +135,7 @@ test.describe("File search", () => {
     const oldSource = "const foo = 1;\n" + "// context\n".repeat(12) + "before();\n";
     const newSource = oldSource.replace("before();", "after(foo);");
     // And the full-source response is held while the reader starts searching
-    const held = await holdRequests(page, "workspaces.contents");
+    const held = await holdRequests(page, "workingCopies.contents");
     await openWorkingCopy(page, biff, { "file.ts": { before: oldSource, after: newSource } });
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("/");

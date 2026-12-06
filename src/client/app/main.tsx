@@ -1,15 +1,15 @@
 import { Component, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useSearch } from "wouter";
-import { WorkingCopies } from "../workspaces/WorkingCopies";
+import { WorkingCopies } from "../workingCopies/WorkingCopies";
 import { PullRequests } from "../inbox/PullRequests";
-import { WorkingCopyReview } from "../workspaces/WorkspaceReview";
+import { WorkingCopyReview } from "../workingCopies/WorkingCopyReview";
 import { PullRequestReview } from "../pullRequests/PullRequestReview";
 import { CollapseDeletedContext, ReadingTypographyContext, useReadingSettings } from "./Settings";
-import { WorkspaceCollaboration } from "../workspaces/WorkspaceCollaboration";
+import { WorkingCopyCollaboration } from "../workingCopies/WorkingCopyCollaboration";
 import { useNavigationShortcuts } from "../navigation/useNavigationShortcuts";
 import { NavigationTarget, ShellNavigation } from "./ShellNavigation";
-import { pullRequestRoute, workspaceRoute } from "../navigation/fileRoute";
+import { pullRequestRoute, workingCopyRoute } from "../navigation/fileRoute";
 import "./style.css";
 
 /** A plain SPA shell: every review has a normal URL and browser history. */
@@ -37,8 +37,8 @@ function App() {
                 <Route path="/workspaces">
                   <WorkingCopies />
                 </Route>
-                <Route path={workspaceRoute}>
-                  {(params) => <WorkspaceRoute key={params.id} id={params.id!} />}
+                <Route path={workingCopyRoute}>
+                  {(params) => <WorkingCopyRoute key={params.id} id={params.id!} />}
                 </Route>
                 <Route path="/prs">
                   <PullRequests />
@@ -93,11 +93,11 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error?: string 
   }
 }
 
-/** Collaboration attaches to the workspace URL rather than owning a separate viewing mode. */
-function WorkspaceRoute(props: { id: string }) {
+/** Collaboration attaches to the working-copy URL rather than owning a separate viewing mode. */
+function WorkingCopyRoute(props: { id: string }) {
   const review = new URLSearchParams(useSearch()).get("review");
   return review ? (
-    <WorkspaceCollaboration key={review} id={review} workspaceId={props.id} />
+    <WorkingCopyCollaboration key={review} id={review} workingCopyId={props.id} />
   ) : (
     <WorkingCopyReview id={props.id} />
   );

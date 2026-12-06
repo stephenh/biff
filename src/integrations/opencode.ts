@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin";
 import { resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
-import { workspaceRoot } from "../server/workspaces/localWorkspaceProvider";
+import { workingCopyRoot } from "../server/workingCopies/localWorkingCopyProvider";
 import type { AgentSession } from "../shared/agentSession";
 import { biffClient, isUnreachable } from "../cli/client";
 import { forwardFeedback } from "./feedback";
@@ -16,7 +16,7 @@ export default Plugin.define({
     const biff = biffClient(origin).agentSessions;
     const watching = new Set<string>();
     const cli = resolve(import.meta.dir, "../cli/biff.ts");
-    let workspace: string | undefined;
+    let workingCopy: string | undefined;
 
     await ctx.command.transform((editor) => {
       editor.add({
@@ -35,7 +35,7 @@ export default Plugin.define({
             ...input.prompt,
             sessionID: input.sessionID,
             delivery: input.delivery,
-            text: `Biff review ${started.id} is open at ${origin}/workspaces/${started.snapshot.workspace.id}?review=${started.id}. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
+            text: `Biff review ${started.id} is open at ${origin}/workspaces/${started.snapshot.workingCopy.id}?review=${started.id}. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
           });
           watch(started);
         },
@@ -53,9 +53,9 @@ export default Plugin.define({
     /** Reconnect to active agent sessions after a daemon or plugin restart. */
     async function restore() {
       try {
-        // Sessions can start in a nested directory; Biff stores the canonical workspace root.
-        workspace ??= await workspaceRoot(ctx.location.directory);
-        const sessions = await biff.list.query({ workspace }, { signal: stop.signal });
+        // Sessions can start in a nested directory; Biff stores the canonical working-copy root.
+        workingCopy ??= await workingCopyRoot(ctx.location.directory);
+        const sessions = await biff.list.query({ workingCopy }, { signal: stop.signal });
         for (const session of sessions) watch(session);
       } catch (error) {
         // Biff need not be running until the first /biff invocation.

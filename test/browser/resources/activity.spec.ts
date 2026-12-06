@@ -9,7 +9,7 @@ import { expect, test, type Biff } from "../support/server";
 test.describe("Activity", () => {
   test("successful reads return to idle without claiming a save", async ({ page }) => {
     // Given a held initial working-copy lookup
-    const held = await holdRequests(page, "workspaces.list");
+    const held = await holdRequests(page, "workingCopies.list");
     await page.goto("/workspaces");
     const indicator = page.locator(".shell-nav > .activity-slot");
     await expect(indicator).toHaveAttribute("data-activity-state", "loading");
@@ -26,7 +26,7 @@ test.describe("Activity", () => {
     await addWorkingCopy(biff);
     await page.goto("/workspaces");
     await page.getByRole("link", { name: "Fixture", exact: true }).waitFor();
-    await holdRequests(page, "workspaces.list");
+    await holdRequests(page, "workingCopies.list");
 
     // When the reader refreshes the list
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -40,10 +40,10 @@ test.describe("Activity", () => {
     // Given a Git repository, and a held registration request
     const path = mkdtempSync(join(tmpdir(), "biff-activity-"));
     execFileSync("git", ["init", "--quiet", path]);
-    const held = await holdRequests(page, "workspaces.add");
+    const held = await holdRequests(page, "workingCopies.add");
     await page.goto("/workspaces");
     await page.getByRole("textbox", { name: "Working copy path", exact: true }).fill(path);
-    const sent = page.waitForRequest((request) => request.url().includes("/workspaces.add"));
+    const sent = page.waitForRequest((request) => request.url().includes("/workingCopies.add"));
     await page.getByRole("button", { name: "Add working copy", exact: true }).click();
     await sent;
     // And the request fails after the owner unmounts
@@ -57,7 +57,7 @@ test.describe("Activity", () => {
 
     // Then the original path is persisted despite its form having unmounted
     await expect
-      .poll(async () => (await biff.api.workspaces.list.query()).map((copy) => copy.name))
+      .poll(async () => (await biff.api.workingCopies.list.query()).map((copy) => copy.name))
       .toEqual([basename(path)]);
   });
 
@@ -110,7 +110,7 @@ test.describe("Activity", () => {
     await addWorkingCopy(biff);
     await page.goto("/workspaces");
     // And the server holds the removal
-    await holdRequests(page, "workspaces.remove");
+    await holdRequests(page, "workingCopies.remove");
 
     // When the reader forgets it
     await page.getByRole("button", { name: "Forget", exact: true }).click();
@@ -124,7 +124,7 @@ test.describe("Activity", () => {
     await addWorkingCopy(biff);
     await page.goto("/workspaces");
     // And the server rejects removing it
-    await failRequests(page, "workspaces.remove", "Removal unavailable");
+    await failRequests(page, "workingCopies.remove", "Removal unavailable");
 
     // When the reader forgets it
     await page.getByRole("button", { name: "Forget", exact: true }).click();
@@ -138,7 +138,7 @@ test.describe("Activity", () => {
     // Given a registered working copy whose first removal fails
     await addWorkingCopy(biff);
     await page.goto("/workspaces");
-    const failing = await failRequests(page, "workspaces.remove", "Removal unavailable");
+    const failing = await failRequests(page, "workingCopies.remove", "Removal unavailable");
     await page.getByRole("button", { name: "Forget", exact: true }).click();
     await activity(page, "Activity: 1 operation needs attention").waitFor();
     await failing.stop();
@@ -148,7 +148,7 @@ test.describe("Activity", () => {
     await page.getByRole("button", { name: "Retry", exact: true }).click();
 
     // Then the server no longer has the working copy
-    await expect.poll(async () => await biff.api.workspaces.list.query()).toEqual([]);
+    await expect.poll(async () => await biff.api.workingCopies.list.query()).toEqual([]);
   });
 });
 
