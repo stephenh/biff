@@ -31,12 +31,12 @@ process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());
 
 /**
- * Stop taking requests, let admitted work finish, and close the database before exiting.
+ * Stop taking requests, let admitted work and open responses finish, and close the database.
  *
- * Open live streams would keep `server.stop()` waiting forever, so shutdown does not wait for it.
+ * `stopServices` closes live streams and answers long polls, so `server.stop()` can settle
+ * within its ten-second drain.
  */
 async function shutdown(): Promise<void> {
-  void server.stop();
-  await stopServices(services);
+  await stopServices(services, server.stop());
   process.exit(0);
 }

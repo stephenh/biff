@@ -10,10 +10,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 - A comment or reply whose write fails with a dropped connection, a 5xx or a timeout shows gh's raw error, although GitHub may have accepted it. Retry is safe, because it looks for the comment's marker first, but the message doesn't say the outcome is unknown, as a review's does.
 
-### B5 — Shutdown doesn't drain live streams
-
-- `stopServices` stops polling, waits up to ten seconds for work already started, and closes SQLite. Open live streams are cut rather than closed.
-
 ### F4 — Resource loading
 
 - **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
@@ -32,7 +28,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
 - **B2:** no operation waits on GitHub while it holds the `"review"` queue. Changes to a Biff thread call GitHub first, then save GitHub's answer, and `updateDiscussion` only takes a synchronous change. The single queue stays, because everything else in it is a short SQLite write.
 - **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes save their discussion version as `reviews.human_change_version` in the same transaction.
-- **B5 (most):** `createServices` builds every service once for the daemon and for tests; `Services` has no optional members; SIGTERM/SIGINT drain work and close SQLite.
+- **B5:** `createServices` builds every service once for the daemon and for tests; `Services` has no optional members. SIGTERM/SIGINT close live streams so browsers reconnect, answer agents' long polls, wait for open responses and admitted work, and close SQLite.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.
 - **B7:** schema changes are ordered migrations in `src/server/database/migrations.ts`.
 - **C2:** every human read, resolve and complete request names the messages the reader saw (`keys` is required), so a reply that arrives after loading stays unread. The fallback that read every message is gone.
@@ -60,6 +56,7 @@ The inbox's archive and snooze code still uses vague names. This rename is parke
 
 ## Not planned
 
+- **One conversation import for the inbox and the PR page.** `Inbox.importConversation`, `refreshConversation` and `PullRequestReads` all save rows through `importConversation`, but the steps around it differ. The inbox records GitHub's `updatedAt` so it can skip unchanged PRs. It also marks comments read before importing, creates a review only when there's activity, and attaches threads through its own `threadSync.refresh` for the head it saw. `refreshConversation` always creates a review, resets since-review state for the viewer, and attaches threads to its answer. Sending the inbox through it would create a review for every tracked PR and reset since-review state on each refresh, so the paths stay separate.
 - Joist, GraphQL, or a client cache such as Apollo.
 - Remote working-copy providers; see [CLIENT_WORKSPACES.md](CLIENT_WORKSPACES.md).
 - Multiple users, multiple processes, or offline browser writes.
