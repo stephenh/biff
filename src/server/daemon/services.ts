@@ -6,7 +6,7 @@ import { Inbox } from "../inbox/inbox";
 import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
 import { RepositoryUsers } from "../pullRequests/repositoryUsers";
-import { settleReviewReconciliations } from "../reviews/reviewReconciliation";
+import { settleReviewReconciliations } from "../reviews/reconciliationJobs";
 import type { Storage } from "../database/storage";
 import { SymbolIndexes } from "../symbols/symbolIndexes";
 import { WorkingCopies } from "../workingCopies/workingCopies";

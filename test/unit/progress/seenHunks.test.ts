@@ -5,18 +5,15 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { Storage } from "../../../src/server/database/storage";
 import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
-import {
-  beginHunkReconciliation,
-  hunkApprovals,
-  recordLatestHunks,
-} from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
 import { queryHunkHistory, querySeenHunks } from "../../../src/server/progress/hunkStore";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import {
   settleReviewReconciliations,
   startReviewReconciliation,
-} from "../../../src/server/reviews/reviewReconciliation";
+} from "../../../src/server/reviews/reconciliationJobs";
 import type { Comparison } from "../../../src/shared/progress/hunkHistory";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
@@ -298,7 +295,7 @@ describe("seenHunks", () => {
       hunks.map((hunk) => ({ ...hunk, text: texts.get(hunk) })),
       version.head,
       source,
-      beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), source),
+      beginHunkGeneration(storage, reviewIdFor(storage, reviewScope), source),
       version.base,
     );
     return hunks;

@@ -1,7 +1,13 @@
 import { perStorage, type Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/types";
 
-export interface HunkReconciliation {
+/**
+ * A number Biff takes before it reads a review's diff, which marks that read as the latest one.
+ *
+ * Before saving the read's hunks or follow-ups, Biff checks the number is still current. So a read
+ * that finishes after a newer one started, or after the review merged, saves nothing.
+ */
+export interface HunkGeneration {
   review: ReviewId;
   source: "local" | "pr";
   version: number;
@@ -9,12 +15,15 @@ export interface HunkReconciliation {
 /** All domain operations on a database share the same fetch generations. */
 const versionsFor = perStorage(() => new Map<string, number>());
 
-/** Capture a generation before reading a comparison, so a later flag or merge can reject its result. */
-export function beginReconciliation(
+/**
+ * Take the next generation before reading a diff. A later read, follow-up flag or merge makes it
+ * stale.
+ */
+export function beginHunkGeneration(
   storage: Storage,
   review: ReviewId,
   source: "local" | "pr",
-): HunkReconciliation {
+): HunkGeneration {
   const versions = versionsFor(storage);
   const key = `${review}:${source}`;
   const version = (versions.get(key) ?? 0) + 1;
@@ -22,12 +31,12 @@ export function beginReconciliation(
   return { review, source, version };
 }
 
-/** Newer user actions and identity merges supersede earlier network responses. */
-export function currentReconciliation(
+/** Whether `token` is still the latest generation for its review and source. */
+export function isCurrentHunkGeneration(
   storage: Storage,
   review: ReviewId,
   source: "local" | "pr",
-  token: HunkReconciliation,
+  token: HunkGeneration,
 ): boolean {
   return (
     token.review === review &&
@@ -36,8 +45,12 @@ export function currentReconciliation(
   );
 }
 
-/** In-flight generations are ephemeral; durable comparison heads handle restart recovery. */
-export function invalidateReconciliations(storage: Storage, review: ReviewId): void {
+/**
+ * Make every started read of the review stale, such as after a follow-up flag or a merge.
+ *
+ * Generations live only in memory; after a restart, the saved comparison heads take over.
+ */
+export function invalidateHunkGenerations(storage: Storage, review: ReviewId): void {
   const versions = versionsFor(storage);
   for (const source of ["local", "pr"]) {
     const key = `${review}:${source}`;

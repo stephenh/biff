@@ -9,7 +9,7 @@ import {
   type DiscussionSource,
 } from "./discussionActions";
 import { readDiscussion } from "./discussionThreads";
-import { waitForReviewState } from "../reviews/reviewReconciliation";
+import { waitForReviewState } from "../reviews/reconciliationJobs";
 import { CommentText, ReadKeys, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, stopSignal, type ApiContext } from "../trpc/init";
 import { DurableReviewRef, requestAlias } from "../trpc/refs";

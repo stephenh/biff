@@ -7,10 +7,10 @@ import {
 import { followUpHunk, followUps } from "../../../src/server/progress/followUps";
 import {
   hunkApprovals,
-  beginHunkReconciliation,
   parsePatchHunks,
   recordLatestHunks,
 } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -268,7 +268,7 @@ async function recordPatch(
   patch: string,
   head: string,
   source: "pr" | "local",
-  token = beginHunkReconciliation(storage, reviewIdFor(storage, scope), source),
+  token = beginHunkGeneration(storage, reviewIdFor(storage, scope), source),
 ) {
   await recordLatestHunks(
     storage,

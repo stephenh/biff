@@ -1,6 +1,7 @@
 import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { updateDiscussion, readDiscussion } from "./discussionThreads";
-import { needsPrComparison, beginHunkReconciliation } from "../progress/logicalHunks";
+import { needsPrComparison } from "../progress/logicalHunks";
+import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../progress/hunkStore";
 import { queryFollowsReview } from "../inbox/inboxStore";
 import { queryAttachmentHead, upsertAttachmentHead } from "./anchorStore";
@@ -25,7 +26,7 @@ import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
 import { recordPrHunks } from "../progress/recordPrHunks";
-import { reviewReconciliation } from "../reviews/reviewReconciliation";
+import { reviewReconciliation } from "../reviews/reconciliationJobs";
 import { prAlias } from "../../shared/reviewAlias";
 import { errorMessage } from "../../shared/errors";
 
@@ -271,7 +272,7 @@ export class ThreadSync {
     discussion = await readDiscussion(this.storage, alias);
     const reconciliation = managed
       ? undefined
-      : beginHunkReconciliation(this.storage, discussion.identity!.id, "pr");
+      : beginHunkGeneration(this.storage, discussion.identity!.id, "pr");
     const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
     const current = comparison.hunks;
     if (reconciliation)

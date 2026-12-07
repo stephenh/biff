@@ -3,11 +3,8 @@ import type { GitHubClient } from "../github/githubClient";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import type { LocalSnapshot } from "../../shared/types";
 import { findOrCreateLocalReview, closeReview } from "./reviews";
-import {
-  beginHunkReconciliation,
-  parsePatchHunks,
-  recordLatestHunks,
-} from "../progress/logicalHunks";
+import { parsePatchHunks, recordLatestHunks } from "../progress/logicalHunks";
+import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
 /**
@@ -28,7 +25,7 @@ export async function prepareLocalReview(
 ): Promise<LocalSnapshot> {
   if (snapshot.changes !== "all") return snapshot;
   let identity = await findOrCreateLocalReview(storage, snapshot);
-  const reconciliation = beginHunkReconciliation(storage, identity.id, "local");
+  const token = beginHunkGeneration(storage, identity.id, "local");
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
     const pr = await github.pullRequest(repo, number);
@@ -58,7 +55,7 @@ export async function prepareLocalReview(
       hunks,
       snapshot.selected.commit_id,
       "local",
-      reconciliation,
+      token,
       snapshot.base?.commit_id ?? "",
     );
   }

@@ -4,7 +4,7 @@ import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
 import { insertUserStateIfMissing } from "../inbox/inboxStore";
 import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
-import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
+import { reviewReconciliation, waitForReviewState } from "../reviews/reconciliationJobs";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
 import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";

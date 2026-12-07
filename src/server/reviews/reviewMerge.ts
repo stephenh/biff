@@ -12,7 +12,7 @@ import { updateMergedThreads } from "../discussions/threadStore";
 import { updateMergedActiveTime } from "../progress/activeTimeStore";
 import { storeMergedHunks } from "../progress/hunkStore";
 import { updateMergedSessions } from "../agentSessions/agentSessionStore";
-import { invalidateReconciliations } from "./reconciliation";
+import { invalidateHunkGenerations } from "../progress/hunkGenerations";
 
 /**
  * Link each local review to the PR whose head is its bookmark tip, merging the PR's review into it.
@@ -53,6 +53,6 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   updateReconciledHeadsCleared(db, to);
   updateMergedSessions(db, from, to);
   deleteReview(db, from);
-  invalidateReconciliations(storage, from);
-  invalidateReconciliations(storage, to);
+  invalidateHunkGenerations(storage, from);
+  invalidateHunkGenerations(storage, to);
 }

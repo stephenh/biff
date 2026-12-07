@@ -13,10 +13,10 @@ import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/types";
 import {
-  currentReconciliation,
-  invalidateReconciliations,
-  type HunkReconciliation,
-} from "../reviews/reconciliation";
+  isCurrentHunkGeneration,
+  invalidateHunkGenerations,
+  type HunkGeneration,
+} from "./hunkGenerations";
 import {
   insertGitHubThread,
   queryGitHubThread,
@@ -91,7 +91,7 @@ export function followUpHunk(
       // A comparison fetched before this flag must not clear it, so bump the generations.
       // Leave the reconciled heads alone: they are the last classified comparison, and
       // clearing them makes the next one count every hunk as new changes.
-      invalidateReconciliations(storage, reviewId);
+      invalidateHunkGenerations(storage, reviewId);
       return followUps(storage, reviewId, source);
     })(),
   );
@@ -133,12 +133,12 @@ export function clearAbsentPrFollowUps(
   storage: Storage,
   reviewId: ReviewId,
   hunks: HunkIdentity[],
-  token: HunkReconciliation,
+  token: HunkGeneration,
 ): Promise<boolean> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      if (!currentReconciliation(storage, reviewId, "pr", token)) return false;
+      if (!isCurrentHunkGeneration(storage, reviewId, "pr", token)) return false;
       for (const flagged of queryFlaggedHunks(db, reviewId, "pr")) {
         if (hunks.some((hunk) => matchesHunk(flagged.identity, hunk))) continue;
         updatePrFollowUpGone(db, flagged.id);

@@ -14,7 +14,7 @@ import {
   reviewReconciliation,
   waitForReviewComparison,
   waitForReviewState,
-} from "./reviewReconciliation";
+} from "./reconciliationJobs";
 import { markCommentsRead } from "../discussions/commentReads";
 import { findOrCreateReview } from "./reviews";
 import type { ReviewId } from "../../shared/types";
@@ -77,7 +77,7 @@ export const reviewRouter = router({
   // Identity creates the review, so local reads accept only durable review IDs, not jj change IDs.
   findOrCreate: procedure
     .input(type({ review: DurableReviewRef }))
-    .query(async (options): Promise<ReviewIdentity> => {
+    .mutation(async (options): Promise<ReviewIdentity> => {
       return findOrCreateReview(
         options.ctx.services.storage,
         await requestAlias(options.ctx, options.input.review),

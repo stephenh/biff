@@ -8,7 +8,7 @@ import {
   settleReviewReconciliations,
   startReviewReconciliation,
   waitForReviewState,
-} from "../../../src/server/reviews/reviewReconciliation";
+} from "../../../src/server/reviews/reconciliationJobs";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
@@ -18,7 +18,7 @@ import type { PullRequestDiff } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 
-describe("reviewReconciliation", () => {
+describe("reconciliationJobs", () => {
   let storage: Storage;
   const scope = "example/repo/1";
   const head = "a".repeat(40);

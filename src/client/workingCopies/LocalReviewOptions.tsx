@@ -126,7 +126,7 @@ function useReviewIdentity(review: ReviewRef) {
   const resource = useResource<ReviewIdentity>({
     key: `${alias}/identity`,
     label: resourceLabel("Find linked review", review),
-    load: (signal) => trpc.review.findOrCreate.query({ review }, { signal }),
+    load: (signal) => trpc.review.findOrCreate.mutate({ review }, { signal }),
   });
   useEffect(() => {
     window.addEventListener("focus", resource.refresh);

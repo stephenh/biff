@@ -5,8 +5,8 @@ import {
   startReviewReconciliation,
   waitForReviewState,
   type ReconciliationReporter,
-} from "../reviews/reviewReconciliation";
-import { beginHunkReconciliation } from "../progress/logicalHunks";
+} from "../reviews/reconciliationJobs";
+import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { recordPrHunks } from "../progress/recordPrHunks";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
@@ -193,7 +193,7 @@ async function recordComparison(
     // Look the review up on each pass: linking a local review since the last one moves the PR to another review.
     const reviewId = queryReviewByAlias(storage.db, alias)?.id;
     if (!reviewId) throw new Error("Open the PR in Biff before preparing its files");
-    const token = beginHunkReconciliation(storage, reviewId, "pr");
+    const token = beginHunkGeneration(storage, reviewId, "pr");
     if (
       await recordPrHunks(
         storage,

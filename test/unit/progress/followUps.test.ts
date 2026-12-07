@@ -7,11 +7,11 @@ import {
 } from "../../../src/server/progress/followUps";
 import {
   hunkApprovals,
-  beginHunkReconciliation,
   needsFollowUpDiff,
   parsePatchHunks,
   recordLatestHunks,
 } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import {
   findOrCreateReview,
   findOrCreateLocalReview,
@@ -224,11 +224,7 @@ describe("followUps", () => {
         "old",
         true,
       );
-      const token = beginHunkReconciliation(
-        storage,
-        reviewIdFor(storage, "example/project/12"),
-        "pr",
-      );
+      const token = beginHunkGeneration(storage, reviewIdFor(storage, "example/project/12"), "pr");
       // And a reader flags a newer version while that fetch is pending
       await followUpHunk(
         storage,
@@ -344,8 +340,8 @@ describe("relational followUps", () => {
   test("a held older fetch cannot undo a newer completed comparison", async () => {
     // Given two independent source fetches started in order
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "initial", true);
-    const older = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
-    const newer = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
+    const older = beginHunkGeneration(storage, reviewIdFor(storage, pr), "pr");
+    const newer = beginHunkGeneration(storage, reviewIdFor(storage, pr), "pr");
     const held = Promise.withResolvers<void>();
     const pending = held.promise.then(() => recordPatch(storage, pr, "", "older", "pr", older));
     // And the newer comparison finishes first
@@ -363,7 +359,7 @@ describe("relational followUps", () => {
   test("same-head flag reversals invalidate a pending empty snapshot", async () => {
     // Given a pending fetch at the same head as the original flag
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", true);
-    const pending = beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr");
+    const pending = beginHunkGeneration(storage, reviewIdFor(storage, pr), "pr");
     // And the user clears then restores that flag before it completes
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", false);
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "head", true);
@@ -390,7 +386,7 @@ describe("relational followUps", () => {
       [second],
       "new",
       "pr",
-      beginHunkReconciliation(storage, reviewIdFor(storage, pr), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, pr), "pr"),
     );
 
     // Then only that exact duplicate remains flagged
@@ -572,7 +568,7 @@ async function recordPatch(
   patch: string,
   head: string,
   source: "pr" | "local",
-  token = beginHunkReconciliation(storage, reviewIdFor(storage, scope), source),
+  token = beginHunkGeneration(storage, reviewIdFor(storage, scope), source),
 ) {
   await recordLatestHunks(
     storage,
