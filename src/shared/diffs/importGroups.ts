@@ -78,15 +78,15 @@ export function findImportGroups(
   let previousNewEnd = 0;
 
   for (const section of file.hunks) {
+    const oldStart = firstLine(section.deletionStart, section.deletionCount);
+    const newStart = firstLine(section.additionStart, section.additionCount);
     // Full-source context participates in the same metadata group even if the
     // native renderer currently represents it as an unchanged-lines separator.
     // `gap` counts the unchanged lines between the previous section and this one.
     // I.e. a previous section ending at old line 12 and this one starting at 20 leaves 7.
-    const gap = section.deletionStart - previousOldEnd - 1;
-    // Unchanged lines line up one-to-one, so the gap is normally equal on both sides.
-    // It differs when a section has no lines on one side, because its header then names
-    // the line before (`@@ -5,0 +6,2 @@`). That case falls through to the else branch.
-    if (gap > 0 && gap === section.additionStart - previousNewEnd - 1) {
+    const gap = oldStart - previousOldEnd - 1;
+    // Unchanged lines line up one-to-one, so the gap is equal on both sides.
+    if (gap > 0 && gap === newStart - previousNewEnd - 1) {
       // Pierre reserves the gap's rows just above the section: rows
       // unifiedLineStart - gap through unifiedLineStart - 1. Offset 1 is the first.
       // Without full source these lines classify as code, which flushes the stanza.
@@ -97,16 +97,16 @@ export function findImportGroups(
           section.unifiedLineStart - gap + offset - 1,
         );
     } else if (
-      // No gap rows to add: the sections touch, the first section starts at line 1, or the
-      // gaps differ. Both ranges are empty in the first two cases, so nothing flushes.
-      // Otherwise end the stanza unless known source shows only imports and blanks.
-      !onlyImports(oldSource, previousOldEnd + 1, section.deletionStart - 1) ||
-      !onlyImports(newSource, previousNewEnd + 1, section.additionStart - 1)
+      // No gap rows to add: the sections touch, or the first section starts at line 1.
+      // Both ranges are empty then, so nothing flushes. Only a malformed patch has
+      // gaps that differ; it ends the stanza unless known source shows only imports.
+      !onlyImports(oldSource, previousOldEnd + 1, oldStart - 1) ||
+      !onlyImports(newSource, previousNewEnd + 1, newStart - 1)
     )
       flush();
     // Walk the section's rows with their old and new line numbers.
-    let oldLine = section.deletionStart;
-    let newLine = section.additionStart;
+    let oldLine = oldStart;
+    let newLine = newStart;
     let index = section.unifiedLineStart;
     for (const content of section.hunkContent) {
       if (content.type === "context") {
@@ -222,8 +222,8 @@ export function findImportGroups(
         // source can qualify.
         leading:
           start <= section.unifiedLineStart &&
-          onlyImports(oldSource, 1, section.deletionStart - 1) &&
-          onlyImports(newSource, 1, section.additionStart - 1),
+          onlyImports(oldSource, 1, firstLine(section.deletionStart, section.deletionCount) - 1) &&
+          onlyImports(newSource, 1, firstLine(section.additionStart, section.additionCount) - 1),
       });
     }
     rows = [];
@@ -319,6 +319,18 @@ function parseSource(lines: string[], name: string) {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The first line an @@ section covers on one side.
+ *
+ * When a side has no lines, the header names the line before the change on that side, so
+ * the section starts one line later.
+ * I.e. `@@ -5,0 +6,2 @@` inserts after old line 5, so its old side starts at 6 and the
+ * old lines 1–5 are all above it. `@@ -0,0 +1,2 @@` in a new file starts at old line 1.
+ */
+function firstLine(start: number, count: number): number {
+  return count ? start : start + 1;
 }
 
 /** Omitted code is never assumed to be an import just because both ends are imports. */

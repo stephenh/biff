@@ -211,6 +211,38 @@ describe("importGroups", () => {
     // Then complete source is still required
     expect(needed).toEqual(true);
   });
+
+  test("full source joins a zero-context insertion to the next import edit", () => {
+    // Given a -U0 patch whose first @@ section adds a line and has no old lines
+    const file = patchFile(
+      '@@ -1,0 +2 @@\n+import Added from "added";\n@@ -3 +4 @@\n-import C from "c";\n+import C2 from "c";\n',
+    );
+    // And complete sources with an unchanged import between the two sections
+    const contents = {
+      oldFile: {
+        name: file.name,
+        contents: 'import A from "a";\nimport B from "b";\nimport C from "c";\nconst x = 1;\n',
+      },
+      newFile: {
+        name: file.name,
+        contents:
+          'import A from "a";\nimport Added from "added";\nimport B from "b";\nimport C2 from "c";\nconst x = 1;\n',
+      },
+    };
+
+    // When import stanzas are classified against those sources
+    const groups = findImportGroups(file, contents);
+
+    // Then the fold covers the unchanged imports above and between the sections
+    expect(groups).toMatchObject([
+      {
+        start: 0,
+        end: 4,
+        changes: 3,
+        keys: ["LEFT:1", "RIGHT:1", "RIGHT:2", "LEFT:2", "RIGHT:3", "LEFT:3", "RIGHT:4"],
+      },
+    ]);
+  });
 });
 
 /** Build a TypeScript patch while keeping each scenario's actual hunk text visible. */
