@@ -53,7 +53,7 @@ biff-deploy            # build origin/main and make it live
 biff-deploy <revision> # deploy another commit deliberately
 ```
 
-It builds the commit in `~/.local/share/biff/releases/<sha>`, backs up the database when migrations change, switches `~/.local/share/biff/current`, restarts the service, and rolls back if the health check fails.
+It builds the commit in `~/.local/share/biff/releases/<sha>`, backs up the database when migrations change, switches `~/.local/share/biff/current`, restarts the service, and rolls back if the health check fails, unless the new release already migrated the database past what the previous release knows.
 
 - Deploy only what the user asked for, normally merged `main`. Run relevant tests first.
 - Use `biff-deploy` or `systemctl --user restart biff.service`, not `bun start`, manual daemon kills, or a second CLI-started daemon. Isolated test/dev servers must not compete for the live port or database.
