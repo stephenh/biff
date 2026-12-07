@@ -7,7 +7,7 @@ import {
   storeMergedReview,
 } from "./reviewStore";
 import { storeMergedCommentReads } from "../discussions/commentReadStore";
-import { storeMergedPendingReview } from "../discussions/pendingReviewStore";
+import { updateMergedPendingReview } from "../discussions/pendingReviewStore";
 import { updateMergedThreads } from "../discussions/threadStore";
 import { moveActiveTime } from "../progress/activeTime";
 import { storeMergedHunks } from "../progress/hunkStore";
@@ -44,7 +44,7 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
   storeMergedReview(db, from, to);
   storeMergedCommentReads(db, from, to);
-  storeMergedPendingReview(db, from, to);
+  updateMergedPendingReview(db, from, to);
   // General conversations and threads imported without an anchor move too.
   updateMergedThreads(db, from, to);
   moveActiveTime(db, from, to);

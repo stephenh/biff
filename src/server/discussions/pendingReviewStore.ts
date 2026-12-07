@@ -51,19 +51,13 @@ export function insertPublicationReceipt(
 }
 
 /**
- * Move `from`'s pending review to `to` when two reviews merge.
+ * Move `from`'s pending review and its publication receipts to `to` when two reviews merge.
  *
- * It upserts `from`'s summary onto `to`, and inserts the publication receipts `to` lacks.
+ * Only the PR page writes a pending review, and it finds the review through the PR's alias. A
+ * merge's `to` is a local review that has no PR yet, and a PR alias never points at such a
+ * review. So `to` never has a pending review or receipts of its own.
  */
-export function storeMergedPendingReview(db: Database, from: ReviewId, to: ReviewId): void {
-  // When both reviews have a pending review, `from`'s replaces `to`'s. When only `to` has
-  // one, nothing is inserted and it stays. Their receipts are a union.
-  db.query(`INSERT INTO pending_reviews (review_id,version,body,commit_id) SELECT ?,version,body,commit_id FROM pending_reviews WHERE review_id=?
-    ON CONFLICT(review_id) DO UPDATE SET version=excluded.version,body=excluded.body,commit_id=excluded.commit_id`).run(
-    to,
-    from,
-  );
-  db.query(
-    `INSERT INTO pending_review_receipts (review_id,kind,token) SELECT ?,kind,token FROM pending_review_receipts WHERE review_id=? ON CONFLICT DO NOTHING`,
-  ).run(to, from);
+export function updateMergedPendingReview(db: Database, from: ReviewId, to: ReviewId): void {
+  db.query("UPDATE pending_reviews SET review_id=? WHERE review_id=?").run(to, from);
+  db.query("UPDATE pending_review_receipts SET review_id=? WHERE review_id=?").run(to, from);
 }
