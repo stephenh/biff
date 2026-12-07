@@ -298,7 +298,7 @@ export class GhClient implements GitHubClient {
   /**
    * Refresh only known PRs, in bounded batches, without searching review history.
    *
-   * Missing or inaccessible results are failures, not evidence that a PR closed.
+   * A PR GitHub doesn't return, or can't show, fails the read; it doesn't mean the PR closed.
    * I.e. p0 and p1 address two stored repository/number pairs in one GraphQL call.
    */
   async trackedPullRequests(ids: string[]): Promise<TrackedPullRequest[]> {
@@ -427,7 +427,12 @@ export class GhClient implements GitHubClient {
     return this.gh.get<PullRequest>(pullEndpoint(repo, number));
   }
 
-  /** Pin diffs to SHAs so a concurrent push cannot mismatch line-comment coordinates. */
+  /**
+   * The PR's diff, for every change (`"all"`) or one of its commits, with the PR and its commits.
+   *
+   * The full diff compares the exact base and head SHAs from the PR read. So a push meanwhile can't
+   * give line comments the coordinates of a different diff.
+   */
   async pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff> {
     const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
@@ -699,9 +704,12 @@ export class GhClient implements GitHubClient {
   }
 
   /**
-   * Find the exact receipt, or a later acknowledged review that fulfilled the same message intent.
+   * The review GitHub accepted for `submissionId`, found by its marker, or undefined.
    *
-   * Adding a summary after a failed attempt must not leave the older attempt able to repost its identical comments.
+   * Without that marker, it also accepts a later review whose comments carry the same comment
+   * markers and text, with the same outcome and summary. I.e. the reader's first attempt failed,
+   * and they added a summary and submitted again. Retrying the first attempt then finds the second
+   * review, and doesn't post the comments twice.
    */
   async findSubmittedReview(
     repo: string,
@@ -871,7 +879,13 @@ export class GhClient implements GitHubClient {
     return "deleted";
   }
 
-  /** Restrict edits to the author even when GitHub grants broader repository permissions. */
+  /**
+   * The viewer's own comment in this PR, with its endpoint, or undefined when the PR doesn't have
+   * it.
+   *
+   * It throws for another person's comment, even when the viewer's repository role would let
+   * GitHub accept the change.
+   */
   private async ownComment(
     repo: string,
     number: string,
@@ -891,7 +905,11 @@ export class GhClient implements GitHubClient {
     return { comment, endpoint };
   }
 
-  /** Share the authenticated identity until the server restarts, retrying failed lookups. */
+  /**
+   * The authenticated GitHub login, read once and kept until restart.
+   *
+   * A failed read tries again next time.
+   */
   viewer(): Promise<string> {
     this.login ??= this.gh
       .get<{ login: string }>("user")
@@ -1023,7 +1041,7 @@ function withMarker(body: string, submissionId: string | undefined): string {
     : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
 }
 
-/** Hide publication receipts from discussion text while leaving GitHub's stored body intact for recovery. */
+/** The comment with its hidden publication marker removed, for display. GitHub keeps the marker. */
 export function stripPublicationMarker(comment: GitHubComment): GitHubComment {
   return { ...comment, body: withoutPublicationMarker(comment.body ?? "") };
 }
@@ -1159,7 +1177,12 @@ function requestTime(
   return times.length ? Math.max(...times) : Number.isFinite(created) ? created : 0;
 }
 
-/** Keep failed jobs and statuses; missing or unsafe provider URLs fall back to GitHub checks. */
+/**
+ * The check's name and link when it failed, or undefined when it passed or is still running.
+ *
+ * The link is the provider's details page. When the provider gave none, or gave a URL that isn't
+ * http or https, it's `fallback`, GitHub's checks page.
+ */
 function failedCheck(context: CheckContext | null, fallback: string): FailedCheck | undefined {
   if (!context) return;
   const failed =

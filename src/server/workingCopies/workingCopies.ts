@@ -23,7 +23,7 @@ import {
  */
 const workingTreeExpiryMs = 7 * 86400_000;
 
-/** Own registrations centrally and route source operations through a working-copy provider. */
+/** The registered working copies, saved in SQLite, read through a working-copy provider. */
 export class WorkingCopies {
   private local: LocalWorkingCopyProvider;
   private provider: WorkingCopyProvider;
@@ -68,7 +68,12 @@ export class WorkingCopies {
     return this.accept(id, await this.provider.revisionSnapshot(this.workingCopy(id), revision));
   }
 
-  /** Preserve bookmark and base selection semantics across the provider boundary. */
+  /**
+   * A snapshot of a bookmark's changes, or of `@` when `bookmark` is undefined.
+   *
+   * `changes` selects commits, `baseOverride` replaces the base, and `followWorkingCopy` follows
+   * the working copy's edits; the provider applies them.
+   */
   async bookmarkSnapshot(
     id: string,
     bookmark?: string,

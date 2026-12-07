@@ -69,8 +69,8 @@ async function classifyPrHunks(
   const { repo } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
 
-  // Bound GitHub traffic while overlapping independent files. Keep results in
-  // patch order so request completion order cannot change canonical hunk order.
+  // Bound GitHub traffic while overlapping independent files. Keep results in patch order, so the
+  // order the requests finish in can't change the order of the hunks.
   await forEachLimited(files, 3, async (file, index) => {
     reporter?.running(file.name);
     const contents = importSourceMayHelp(file)

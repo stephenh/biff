@@ -11,7 +11,11 @@ import {
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
-/** Persist complete repository mention lists and serve stale users during weekly refreshes. */
+/**
+ * Each repository's @-mention suggestions, saved in SQLite and refreshed from GitHub weekly.
+ *
+ * A search answers from the saved list, even while a refresh of an old list runs.
+ */
 export class RepositoryUsers {
   private pending = new Map<string, Promise<RepositoryUsersSnapshot>>();
   private retryAfter = new Map<string, number>();
@@ -25,13 +29,15 @@ export class RepositoryUsers {
   /** GitHub's mention suggestions for the PR's repository that match `search`, author first. */
   async mentions(repo: string, number: string, search: string): Promise<MentionUser[]> {
     if (search.length > 100) throw new Error("Mention search is too long");
-    // Open reviews already have this metadata; typing must not fetch the PR on every keystroke.
+    // A PR Biff saved already has its author, so typing doesn't read the PR on every keystroke.
     const saved = queryPullRequestRow(this.storage.db, prAlias(repo, number));
     const author = saved?.author ?? (await this.github.pullRequest(repo, number)).user.login;
     return this.search(repo, search, author);
   }
 
-  /** Share the repository cache while ranking each PR's author before the result limit. */
+  /**
+   * Up to 20 saved users matching `query`, with `preferredLogin`, such as the PR's author, first.
+   */
   async search(repo: string, query: string, preferredLogin?: string): Promise<MentionUser[]> {
     repo = repo.toLowerCase();
     let snapshot = queryRepositoryUsers(this.storage.db, repo);
@@ -64,7 +70,11 @@ export class RepositoryUsers {
       .slice(0, 20);
   }
 
-  /** Deduplicate refreshes and back off failures while keeping the last complete snapshot. */
+  /**
+   * Refresh the repository's list from GitHub. A call while one runs joins it.
+   *
+   * After a failure, searches keep the last saved list, and the next refresh waits an hour.
+   */
   private refresh(repo: string): Promise<RepositoryUsersSnapshot> {
     const existing = this.pending.get(repo);
     if (existing) return existing;
@@ -78,7 +88,7 @@ export class RepositoryUsers {
     return promise;
   }
 
-  /** Publish only a complete paginated list so searches never see a partial refresh. */
+  /** Read every page of the repository's mentionable users, then save the whole list at once. */
   private async fetch(repo: string): Promise<RepositoryUsersSnapshot> {
     const users = await this.github.mentionableUsers(repo);
     this.storage.db.transaction(() =>

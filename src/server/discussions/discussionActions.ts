@@ -400,10 +400,11 @@ function changeThreadOnGitHub(
 }
 
 /**
- * Publish only unsent messages, retaining a per-message receipt for honest mixed thread status.
+ * Post a thread's unsent messages to GitHub, and set `published` on each one GitHub accepted.
  *
- * Stable hidden markers recover a successful GitHub write whose response or local save was lost.
- * They also prevent a retry after partial publication from duplicating earlier messages. A
+ * Each message is marked published on its own, so a thread can show some messages sent and some
+ * not. Before posting, it looks for the message's hidden marker on GitHub. That finds a comment
+ * GitHub accepted when its answer, or Biff's save, was lost, so a retry doesn't post it twice. A
  * comment counts only if its text matches too, so a message edited since then is posted again.
  */
 async function publishThread(thread: ReviewThread, pr: string, services: Services): Promise<void> {

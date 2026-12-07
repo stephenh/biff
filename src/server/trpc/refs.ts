@@ -89,7 +89,8 @@ export async function findAliasReviewId(
   ctx: ProcedureContext,
   alias: string,
 ): Promise<ReviewId | undefined> {
-  // Serialize behind admitted writes, so a review created by an earlier request is visible.
+  // Read in the review queue, after earlier writes, so it sees any review created by an earlier
+  // request.
   const review = await ctx.services.storage.serialize("review", async () =>
     queryReviewByAlias(ctx.services.storage.db, alias),
   );

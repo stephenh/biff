@@ -41,7 +41,10 @@ type Resource = keyof CachedPrReads;
 type Snapshot = CachedPrReads[Resource];
 const interval = 120_000;
 
-/** Serve saved PR projections immediately; one background refresh owns each PR's remote reads. */
+/**
+ * Answer a PR's overview, status and conversation from SQLite at once, and refresh them from
+ * GitHub in the background. One refresh runs per PR, and the three reads share it.
+ */
 export class PullRequestReads {
   private pending = new Map<string, Promise<void>>();
   private failures = new Map<string, { error: string; at: number }>();
@@ -54,7 +57,17 @@ export class PullRequestReads {
     private now: () => number = Date.now,
   ) {}
 
-  /** Read only committed SQLite state; an uncached resource is explicitly pending, never empty. */
+  /**
+   * One of a PR's saved reads, from SQLite, and the state of its refresh from GitHub.
+   *
+   * It never waits for GitHub. `data` is missing until Biff has saved the resource, so the browser
+   * shows it as loading rather than empty. The status and the conversation count only when they
+   * were read as the current viewer; the overview is the same for everyone.
+   *
+   * It also starts a background refresh when the resource is at least two minutes old, unless the
+   * last refresh failed less than two minutes ago. `force`, which the reader's Retry sends, always
+   * starts one. I.e. a status saved three minutes ago answers at once with `refreshing: true`.
+   */
   async read<R extends Resource>(
     repo: string,
     number: string,
@@ -99,7 +112,11 @@ export class PullRequestReads {
     return { ...(data ? { data: data as CachedPrReads[R] } : {}), sync };
   }
 
-  /** Coalesce tabs and retry requests; the next local poll sees the committed result. */
+  /**
+   * Refresh the PR from GitHub in the background. A call while one runs joins it.
+   *
+   * A failure is saved as the PR's refresh error, which the next read reports.
+   */
   refresh(repo: string, number: string): Promise<void> {
     const alias = prAlias(repo, number);
     const existing = this.pending.get(alias);
@@ -107,7 +124,7 @@ export class PullRequestReads {
     const task = this.storage
       .serialize(`github-read:${alias}`, () => this.fetch(repo, number))
       .catch((cause) => {
-        // An invalid URL need not allocate a fake PR merely to show its first-load failure.
+        // A PR Biff never saved, such as from a mistyped URL, keeps its error in memory instead.
         const error = errorMessage(cause);
         updateRefreshError(this.storage.db, alias, error, this.now());
         this.failures.set(alias, { error, at: this.now() });
@@ -118,7 +135,7 @@ export class PullRequestReads {
     return task;
   }
 
-  /** Finish admitted remote work before tests or shutdown close the database. */
+  /** Wait for the refreshes that already started, before tests or shutdown close the database. */
   async drain(): Promise<void> {
     await Promise.all(this.pending.values());
   }

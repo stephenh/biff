@@ -30,7 +30,7 @@ import {
   updatePrReviewable,
 } from "./hunkStore";
 
-/** Read approvals through local/PR aliases after previously admitted writes. */
+/** The review's approved hunks, read in the review queue, so earlier writes are visible. */
 export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedHunk[]> {
   return storage.serialize("review", async () => queryReviewedHunks(storage.db, reviewId));
 }
@@ -62,7 +62,7 @@ export function updateHunkApprovals(
   );
 }
 
-/** Capture the shared generation before fetching comparison evidence. */
+/** Start a comparison for one source, before fetching its diff; see `beginReconciliation`. */
 export function beginHunkReconciliation(
   storage: Storage,
   reviewId: ReviewId,
@@ -147,11 +147,11 @@ export function recordLatestHunks(
       updatePresence(db, reviewId, source, present, head);
       // Only `recordPrHunks` passes a base for PR runs; a PR run without one clears it.
       updateReconciledHead(db, reviewId, source, head, base);
-      // Only complete, classified PR comparisons can create attention. A first inventory is not a change.
+      // Only a complete, classified PR comparison can flag new changes, and a first one never does.
       // All five must hold:
       // - the diff is a PR's, not a local one, and the review is linked to that PR;
       // - it has a base, which only the classified comparison in `recordPrHunks` passes;
-      // - the previous PR run also had a base, so this is not the first inventory;
+      // - the previous PR run also had a base, so this is not the first comparison;
       // - the PR was open before this run;
       // - a reviewable unit appeared that the previous PR head did not have.
       if (pr && base && previous?.prBase && !wasClosed && newReviewableChanges) {

@@ -78,7 +78,10 @@ const interval = 120_000;
 const completedInterval = 30 * 60_000;
 const day = 86_400_000;
 
-/** Separate GitHub snapshots from durable personal choices in one local inbox database. */
+/**
+ * The PR inbox: each tab's list of PRs, which Biff refreshes from GitHub in the background. It also
+ * holds the reader's archive and snooze choices, which never come from GitHub.
+ */
 export class Inbox {
   private db: Database;
   private pending = new Map<InboxTab, Promise<void>>();
@@ -105,7 +108,7 @@ export class Inbox {
     this.db = storage.db;
   }
 
-  /** Keep both inbox tabs warm without requiring an open browser. */
+  /** Refresh each due tab now, then every two minutes, even with no browser open. */
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => this.wake(), interval);
@@ -113,7 +116,7 @@ export class Inbox {
     this.wake();
   }
 
-  /** Stop scheduling before draining admitted refreshes. */
+  /** Stop the timer, then wait for the refreshes and saves that already started. */
   async stop(): Promise<void> {
     clearInterval(this.timer);
     this.timer = undefined;
@@ -134,7 +137,7 @@ export class Inbox {
     );
   }
 
-  /** Polling and explicit refreshes share the same per-tab admission guard. */
+  /** Start a refresh of each tab whose saved list is due; see `isStale`. */
   private wake(): void {
     for (const tab of ["authored", "requested"] as const) {
       if (this.isStale(tab)) void this.refresh(tab, false, false);
@@ -142,14 +145,21 @@ export class Inbox {
   }
 
   /**
-   * Return active and archived snapshots synchronously; only background jobs talk to GitHub.
+   * The tab's saved PRs, answered from SQLite without waiting on GitHub. It also writes.
    *
-   * Automatic archives still refresh for reply discovery; manual archives opt out.
+   * First it archives the tab's closed PRs that now qualify, because reading a reply or clearing
+   * a follow-up can make one eligible between refreshes. It skips this while the tab is refreshing,
+   * because the refresh archives when it ends. Then it starts a background refresh of each tab
+   * whose list is due, so an open browser keeps both tabs fresh between the timer's runs.
+   *
+   * The list holds the PRs the last discovery returned, plus every PR the tab tracks. I.e. a PR
+   * whose review request was withdrawn still lists, so it stays searchable. `truncated` says that
+   * discovery hit its limit of 100 PRs.
    */
   list(tab: InboxTab): InboxList {
     const saved = queryInboxQueue(this.db, tab);
     const remembered = queryTrackedPrs(this.db, tab);
-    // Message receipts and local follow-ups can change eligibility between GitHub refreshes.
+    // Reading a reply or clearing a follow-up can make a PR eligible between GitHub refreshes.
     if (!this.pending.has(tab))
       this.archiveEligible(
         tab,
@@ -159,7 +169,7 @@ export class Inbox {
     for (const other of ["authored", "requested"] as const)
       if (this.isStale(other)) void this.refresh(other, false, false);
     const ids = saved ? queryQueuedPrIds(this.db, saved.id) : [];
-    // Keep history searchable independently of current discovery membership.
+    // List every PR the tab tracks, not only the last discovery's, so older PRs stay searchable.
     return {
       prs: [...new Set([...ids, ...remembered.map((row) => row.id)])]
         .map((id) => this.item(id))
@@ -172,7 +182,7 @@ export class Inbox {
     };
   }
 
-  /** Keep repository choices across browsers and server restarts. */
+  /** The tab's repository filter, saved first when `value` is given. */
   preferences(
     tab: InboxTab,
     value?: NonNullable<InboxList["preferences"]>,
@@ -181,7 +191,11 @@ export class Inbox {
     return { repository: queryInboxRepository(this.db, tab) ?? "" };
   }
 
-  /** Remember a URL-opened PR without treating navigation as Restore or Mark read. */
+  /**
+   * Track a PR the reader opened by URL, and refresh its details.
+   *
+   * Opening it restores nothing from the archive and marks nothing read.
+   */
   async track(repo: string, number: string): Promise<void> {
     const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
@@ -192,7 +206,12 @@ export class Inbox {
     await this.refreshDetails(result);
   }
 
-  /** Deduplicate tab polling, focus refreshes, and explicit refresh buttons. */
+  /**
+   * Refresh one tab from GitHub. A call while the tab is refreshing joins that refresh.
+   *
+   * A call that wants manually archived PRs, when the running refresh skips them, runs again after
+   * it. `force` reads closed PRs even before their 30-minute wait has passed.
+   */
   refresh(tab: InboxTab, includeArchived = false, force = true): Promise<void> {
     const pending = this.pending.get(tab);
     if (pending)
@@ -213,7 +232,11 @@ export class Inbox {
     return task;
   }
 
-  /** Serialize personal writes per PR while other reviews and tab refreshes remain usable. */
+  /**
+   * Save an archive or snooze action.
+   *
+   * Actions on one PR run one at a time; other PRs don't wait.
+   */
   async save(id: string, action: InboxAction): Promise<ReturnType<Inbox["act"]>> {
     const task = (this.writes.get(id) ?? Promise.resolve())
       .catch(() => {})
@@ -227,7 +250,7 @@ export class Inbox {
   }
 
   /**
-   * Apply personal choices independently of GitHub snapshots.
+   * Apply an archive or snooze action to the PR's saved personal state, without calling GitHub.
    *
    * Answers with the PR and its personal state before the change, which the browser's Undo sends
    * back as a `set`. `archivedAt` dates a new archive; `saveAction` passes GitHub's time for
@@ -275,12 +298,17 @@ export class Inbox {
     })();
   }
 
-  /** Pin review acknowledgment before publication starts, using the already authenticated inbox reader. */
+  /**
+   * The PR's current new-changes version, with the head the reader reviewed.
+   *
+   * Review submission reads it before publishing, so a push that lands meanwhile isn't marked
+   * reviewed.
+   */
   newChangesVersion(id: string, head: string): NewChangesVersion {
     return { head, version: newChangesStatus(this.db, id).newChangesVersion ?? 0 };
   }
 
-  /** Explicit acknowledgment changes only Biff's attention, never GitHub requests or message receipts. */
+  /** Mark the PR's new changes reviewed. It changes nothing on GitHub and marks no message read. */
   acknowledgeChanges(id: string, seen: NewChangesVersion): Promise<void> {
     return acknowledgeNewChanges(this.storage, id, this.viewer, seen);
   }
@@ -310,10 +338,11 @@ export class Inbox {
   }
 
   /**
-   * Publish tab membership before fetching details so cold starts progressively populate.
+   * Refresh one tab: discover its PRs, save the tab's list, then refresh each PR's details.
    *
-   * Discovery finds new requests; remembered membership survives request removal.
-   * Refresh discussions before deciding whether a closed review has unread activity.
+   * Saving the list before the details lets a first load show PRs while their conversations still
+   * load. PRs the tab already tracks stay listed after discovery stops returning them. Archiving
+   * runs last, because it needs each PR's conversation to know whether anything is unread.
    */
   private async fetch(tab: InboxTab, includeArchived: boolean, force: boolean) {
     const discovered = await this.github.searchPullRequests(tab);
@@ -351,8 +380,8 @@ export class Inbox {
       for (const read of discovered) this.saveTracking({ ...read, state: "OPEN", tab });
       for (const result of retained) this.saveTracking({ ...result, tab });
       for (const read of reads) this.saveRead(read);
-      // A URL submission may finish while GitHub is loading. Include its newly
-      // registered membership instead of overwriting it with the older snapshot.
+      // A PR the reader opened by URL may have been tracked while this refresh waited on
+      // GitHub. Listing every tracked PR keeps it, rather than this older answer replacing it.
       // The queue is the PRs read now, plus every unarchived PR tracked in this tab.
       // That also keeps closed PRs that were not due this cycle in the list.
       const queued = new Set([...ids, ...queryUnarchivedTrackedIds(this.db, tab)]);
@@ -383,8 +412,9 @@ export class Inbox {
    * Bring a PR's conversation, thread attachments and follow-ups up to date with its saved status.
    *
    * Each step writes only its own rows:
-   * 1. The conversation, only when GitHub's `updatedAt` moved since the last complete import. Bot
-   *    receipts are saved before the import, so unread counts never include them.
+   * 1. The conversation, only when GitHub's `updatedAt` moved since the last complete import.
+   *    Comments by review bots are marked read before the import, so unread counts never include
+   * them.
    * 2. Thread attachments for the status's head and base.
    * 3. Follow-up flags on hunks the latest diff no longer has.
    * 4. A first comparison for an imported review, so later pushes can show as new changes.
@@ -439,7 +469,8 @@ export class Inbox {
       read.pr.repository.nameWithOwner,
       String(read.pr.number),
     );
-    // Allocate through the shared progress writer before synchronous discussion persistence.
+    // The import saves threads under the PR's review, inside a transaction that can't wait for
+    // `findOrCreateReview`. So create the review first when the conversation has any activity.
     const events = conversationActivity(conversation);
     if (events.length) await findOrCreateReview(this.storage, id);
     await autoReadComments(this.storage, id, events);
@@ -461,7 +492,21 @@ export class Inbox {
       );
   }
 
-  /** Unread comes only from message receipts; review work includes requests and new reviewable code. */
+  /**
+   * One PR as the inbox lists it, built from what Biff saved; undefined when the PR isn't saved.
+   *
+   * - `status` adds the reader's own state to GitHub's saved status: whether they approved or
+   *   requested changes, whether GitHub asks them to review again after approving, and new changes.
+   * - `unreadThreads` counts threads with a reply or review the reader hasn't read. Only read
+   *   receipts decide that; see `relevantComments`.
+   * - `needsReview` holds for an open PR the reader wrote or whose review GitHub requests.
+   * - `waitingOnAuthor` holds for an open PR that needs nothing from the reader, when their latest
+   *   review handed it back to the author.
+   * - `autoArchivedAt` is hidden while a manual restore lasts.
+   *
+   * I.e. take an open PR that requests the reader's review and has unread replies in two threads.
+   * It lists with `needsReview: true` and `unreadThreads: 2`, and isn't waiting on its author.
+   */
   private item(id: string): InboxPR | undefined {
     const row = queryPullRequestRow(this.db, id);
     if (!row) return;
@@ -535,10 +580,12 @@ export class Inbox {
   }
 
   /**
-   * Archive completed reviews only after their conversation and follow-ups are known.
+   * Archive or un-archive the refreshed PRs automatically, then drop the archived ones from the
+   * tab.
    *
-   * Failed refreshes retain the previous visibility. Explicit follow-ups
-   * never expire, and a manually restored PR gets seven days from that action.
+   * It decides only when Biff imported the PR's current conversation completely and the last
+   * refresh succeeded. So it never archives on stale data. A PR with a follow-up never archives,
+   * and a manual restore holds it back for seven days.
    */
   private archiveEligible(tab: InboxTab, refreshed: string[]) {
     this.db.transaction(() => {
@@ -618,7 +665,7 @@ function personalState(personal: Personal): PersonalState {
   };
 }
 
-/** One PR shares personal state across both tabs and repository-name casing. */
+/** A PR's alias, which both tabs share. Repository names are lowercased, as GitHub ignores case. */
 function prId(pr: PullRequestSummary) {
   return prAlias(pr.repository.nameWithOwner, pr.number);
 }

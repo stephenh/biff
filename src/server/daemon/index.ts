@@ -28,7 +28,7 @@ process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());
 
 /**
- * Stop taking requests, let admitted work and open responses finish, and close the database.
+ * Stop taking requests, let started work and open responses finish, and close the database.
  *
  * `stopServices` closes live streams and answers long polls, so `server.stop()` can settle
  * within its ten-second drain.

@@ -5,7 +5,12 @@ import type { ReviewId } from "../../shared/types";
 import { queryObservedHunks, updateSeenAt, type ObservedHunk } from "./hunkStore";
 import type { Storage } from "../database/storage";
 
-/** Admit delayed focus saves only for identities in a server-observed comparison. */
+/**
+ * Record when the reader first saw a hunk, and return that time.
+ *
+ * The hunk must be in the comparison the browser showed, as the server recorded it. The browser
+ * saves this a moment after focus, and the PR may have moved since.
+ */
 export function seeHunk(
   storage: Storage,
   reviewId: ReviewId,

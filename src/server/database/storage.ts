@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { createSchema } from "./schema";
 import { migrate } from "./migrations";
 
-/** One connection owns Biff's backend state and initializes new databases. */
+/** Biff's one SQLite connection. Opening it creates a new database's schema and runs migrations. */
 export class Storage {
   readonly db: Database;
   private writes = new Map<string, Promise<unknown>>();
@@ -38,8 +38,9 @@ export class Storage {
   }
 
   /**
-   * Serialize asynchronous mutations within a domain, including across service instances.
+   * Run `operation` after every earlier operation with the same `domain` key, such as `"review"`.
    *
+   * The queues are per `Storage`, so every service that shares this connection shares them.
    * GitHub calls may await network I/O; never leave a SQLite transaction open during those awaits.
    * Each service commits its completed mutation synchronously before acknowledging it.
    */
@@ -52,7 +53,7 @@ export class Storage {
     return pending;
   }
 
-  /** Drain admitted domain mutations before shutting down the shared connection. */
+  /** Wait for the operations already queued, then close the connection. */
   async close() {
     await Promise.all(this.writes.values());
     this.db.close();

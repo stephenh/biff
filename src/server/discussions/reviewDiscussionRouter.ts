@@ -26,7 +26,7 @@ export const reviewDiscussionRouter = {
   /**
    * Every anchored thread with its messages and read receipts; views show only the Biff threads.
    *
-   * Reading a PR's discussion waits for shared reconciliation.
+   * Reading a PR's discussion first waits for its thread attachments; see `waitForReviewState`.
    */
   discussion: procedure
     .input(type({ review: DurableReviewRef }))

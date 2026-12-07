@@ -31,7 +31,7 @@ export interface Services {
   stopping: AbortController;
 }
 
-/** How long shutdown waits for admitted work before it closes the database anyway. */
+/** How long shutdown waits for work already started before it closes the database anyway. */
 const drainTimeoutMs = 10_000;
 
 /**
@@ -73,12 +73,12 @@ export function startServices(services: Services): void {
 }
 
 /**
- * Close live streams, stop polling, let admitted work finish, then close the database.
+ * Close live streams, stop polling, let work already started finish, then close the database.
  *
  * `responses` is the HTTP server's stop, which settles once its open responses finish. Closing
  * live streams and answering long polls first lets it settle. Background work can wait on GitHub
  * for up to a minute. Shutdown stops waiting after ten seconds, so a restart cannot hang on a
- * slow request. `Storage.close` still waits for admitted local writes.
+ * slow request. `Storage.close` still waits for the SQLite writes already queued.
  */
 export async function stopServices(
   services: Services,

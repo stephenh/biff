@@ -58,8 +58,8 @@ export class ThreadSync {
       if (!comment.id) throw new Error("Missing review comment ID");
       const commitId = comment.commitId ?? pendingReview.commitId;
       const baseCommitId = comment.baseCommitId;
-      // Persist before any GitHub reads. Sync can reconstruct missing hunk evidence
-      // from these immutable coordinates even after a timeout or daemon restart.
+      // Save the comment before any GitHub read. A later sync can find its hunk from these
+      // commit coordinates, even after a timeout or a daemon restart.
       const anchored = comment;
       threads.push({
         id: comment.id,
@@ -216,9 +216,13 @@ export class ThreadSync {
   }
 
   /**
-   * Reconcile only changed comparisons, verifying the head again before committing attachment updates.
+   * Move the PR's thread attachments to its current comparison, when that comparison changed.
    *
-   * Fingerprints exclude coordinates, but matching still requires the selected text and duplicate evidence to agree.
+   * It returns early when the head and base match the attachments' and the hunks are recorded. It
+   * also records the comparison's hunks, unless the review's reconciliation job is doing that.
+   * Each thread follows its hunk by content, not by line. A duplicated edit still needs its
+   * selected text and coordinates to match. Before saving, it reads the head again, and starts
+   * over, up to twice, when the PR moved meanwhile.
    */
   private async sync(
     repo: string,
