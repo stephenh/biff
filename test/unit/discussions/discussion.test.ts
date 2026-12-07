@@ -1233,6 +1233,65 @@ describe("discussion", () => {
       published: { id: 2 },
     });
   });
+  test("a publish GitHub is holding doesn't block another review's write", async () => {
+    // Given a Biff thread whose publication GitHub is holding
+    const discussion = await comment();
+    await client().pr.openDiff.query({ pr });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    publicationStarted = started.resolve;
+    publicationGate = release.promise;
+    const publishing = client().review.publishThread.mutate({
+      review: local,
+      threadId: discussion.threads[0].id,
+    });
+    await started.promise;
+
+    // When another review saves a read receipt
+    const saving = updateDiscussion(storage, "example/other/7", (other) => {
+      other.commentReads = ["general:1"];
+    });
+    const outcome = await Promise.race([
+      saving.then(() => "saved"),
+      Bun.sleep(500).then(() => "blocked"),
+    ]);
+    release.resolve();
+    await publishing;
+
+    // Then the other review's write finished while GitHub held the publish
+    expect(outcome).toEqual("saved");
+  });
+
+  test("an edit made while its thread is publishing changes the posted comment", async () => {
+    // Given a Biff thread whose publication GitHub is holding
+    const discussion = await comment();
+    const thread = discussion.threads[0];
+    await client().pr.openDiff.query({ pr });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    publicationStarted = started.resolve;
+    publicationGate = release.promise;
+    const publishing = client().review.publishThread.mutate({ review: local, threadId: thread.id });
+    await started.promise;
+    // And the reader edits the message before GitHub answers
+    const editing = client().review.editOrDeleteMessage.mutate({
+      review: local,
+      action: "edit",
+      threadId: thread.id,
+      messageId: thread.messages[0].id,
+      body: "Edited while publishing.",
+    });
+
+    // When GitHub accepts the original text
+    release.resolve();
+    await Promise.all([publishing, editing]);
+
+    // Then GitHub's one comment has the edited text
+    expect(published().map((comment) => comment.body)).toEqual([
+      `Edited while publishing.\n\n<!-- biff:${thread.id}:${thread.messages[0].id} -->`,
+    ]);
+  });
+
   /** Set up a real shared discussion and publication before exercising either route. */
   async function publishedSession(): Promise<AgentSession> {
     const discussion = await comment();
