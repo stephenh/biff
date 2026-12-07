@@ -348,7 +348,7 @@ export function updateReconciledHeadsCleared(db: Database, reviewId: ReviewId): 
  * Find local and PR reviews that share an exact commit and may be one review.
  *
  * A PR with JJ change history was previously linked. Detaching its bookmark must not rediscover it
- * as an unrelated remote review. Query only linking evidence, never all review discussions.
+ * as an unrelated remote review. The query reads commits and reviews only, never discussions.
  */
 export function queryLinkCandidates(db: Database): LinkCandidate[] {
   // Each pair joins a remote review `r` to a local review `l`:
@@ -452,7 +452,12 @@ function addCommits(
     );
 }
 
-/** A bookmark tip can be outside a selected range, so membership cannot be inferred from another role. */
+/**
+ * The commits that hold one role, such as bookmark tip, in the order Biff recorded them.
+ *
+ * Each role has its own position column, because a commit can hold one role without another. I.e. a
+ * bookmark tip can sit outside the selected range of commits.
+ */
 function commitHistory(
   rows: CommitRow[],
   column: "commit_position" | "bookmark_tip_position" | "pr_head_position",

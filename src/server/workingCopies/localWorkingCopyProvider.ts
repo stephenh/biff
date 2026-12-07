@@ -8,7 +8,10 @@ import { parsePatchFiles } from "@pierre/diffs";
 import type { WorkingCopyProvider } from "./workingCopyProvider";
 import { GitWorkingCopyProvider } from "./gitWorkingCopyProvider";
 
-/** Route local JJ and Git operations without owning review state or the working-copy registry. */
+/**
+ * Reads working copies on this machine with jj, or with Git when the directory isn't a jj
+ * workspace.
+ */
 export class LocalWorkingCopyProvider implements WorkingCopyProvider {
   constructor(private run: RunCommand = runCommand) {}
 
@@ -116,7 +119,12 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
     };
   }
 
-  /** Recover omitted context from the same immutable JJ revision. */
+  /**
+   * The old and new source of one file at `commit`, for the context lines its diff left out.
+   *
+   * It reads both from one jj diff with unlimited context, against `base` or the commit's parents,
+   * so the source matches the commit the diff showed. A Git working copy reads through Git instead.
+   */
   async contents(
     workingCopy: WorkingCopy,
     commit: string,
@@ -385,7 +393,12 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
   }
 }
 
-/** Prefer JJ in colocated repositories, but respect nested Git repositories and linked worktrees. */
+/**
+ * The root of the working copy that contains `path`.
+ *
+ * Walking up from `path`, a jj workspace wins, even one colocated with Git. A `.git` found first
+ * means a Git repository, such as a nested one or a linked worktree, and Git names its root.
+ */
 export async function workingCopyRoot(path: string, run: RunCommand = runCommand): Promise<string> {
   let directory = await realpath(path);
   while (true) {

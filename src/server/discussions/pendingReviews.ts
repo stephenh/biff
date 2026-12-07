@@ -13,7 +13,10 @@ import {
   type PendingReviewRow,
 } from "./pendingReviewStore";
 
-/** Review comments remain canonical threads; summary state belongs to the review, not its head. */
+/**
+ * The review's pending review: its summary and its unsent pending comments, with the head and base
+ * the comments are attached to. The summary belongs to the review, not to one head.
+ */
 export function readPendingReview(storage: Storage, reviewId: ReviewId): Promise<PendingReview> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
@@ -35,7 +38,7 @@ export function readPendingReview(storage: Storage, reviewId: ReviewId): Promise
  *
  * `version` is the browser's edit time, so a save that arrives late cannot replace newer text. The
  * server keeps its own locations for existing comments, except when the reader re-anchors one.
- * Published or removed comments stay that way. `addOnly` admits new comments without touching the
+ * Published or removed comments stay that way. `addOnly` saves new comments without touching the
  * summary, other comments, or the version, so publishing never loses a comment.
  */
 export async function savePendingReview(

@@ -389,7 +389,7 @@ export function updatePrFollowUpGone(db: Database, id: string): void {
   ).run(id);
 }
 
-/** The hunks at a PR head, which publication captures as the submitted inventory. */
+/** The hunks present at a PR head. Submitting a review saves them as the hunks it covered. */
 export function queryHunksAtPrHead(db: Database, reviewId: ReviewId, head: string): HunkIdentity[] {
   return db
     .query<LogicalHunkRow, [string, string]>(

@@ -20,7 +20,10 @@ export interface NewChangesVersion {
   version: number;
 }
 
-/** Project the durable boolean and the previous review's context onto all PR surfaces. */
+/**
+ * The PR's new changes for the browser: whether a push brought new work since the reader's last
+ * review, its version, and that review's state. Empty until Biff first flags new changes.
+ */
 export function newChangesStatus(db: Database, pr: string): Partial<PullRequestStatus> {
   const row = queryAttentionWithReview(db, pr);
   if (!row) return {};
@@ -49,7 +52,12 @@ export function reviewWaitingStatus(
   return row ? { waitingOnAuthor: true, waitingSince: row.submitted_at ?? undefined } : {};
 }
 
-/** Imported completed reviews need one quiet inventory before future changes can be detected. */
+/**
+ * Whether the PR needs a first classified comparison before a push can show as new changes.
+ *
+ * That's the case when Biff follows a completed review of the reader's, but no comparison has
+ * recorded a base yet. The first comparison only records the PR's hunks; it flags nothing.
+ */
 export function needsNewChangesBaseline(db: Database, pr: string): boolean {
   const review = queryReviewByAlias(db, pr);
   const cursors = review && queryReconciledCursors(db, review.id);
@@ -57,11 +65,23 @@ export function needsNewChangesBaseline(db: Database, pr: string): boolean {
 }
 
 /**
- * Measure new changes from the reader's latest completed review, once per review.
+ * Follow the reader's latest completed review, and clear new changes when that review covers them.
  *
- * When that review covered the current head, this clears the PR's new changes. A version the reader saw
- * (`seen`) must never clear a newer push: its head protects against older commits, and its version
- * also protects against a base change at the same head.
+ * `pr_user_state.last_review_id` names the review that new changes are measured from. This moves it
+ * to the reader's newest completed review, once per review:
+ * - `latest` is the reader's newest approval, change request, dismissal or commented review. An
+ *   empty commented review counts only when Biff submitted it (`submittedReview`) or already
+ *   follows it, because GitHub also creates one for each standalone inline comment.
+ * - `previous` is the GitHub ID of the review Biff already follows. GitHub's review IDs only grow,
+ *   so `previous >= latest.github_id` means the followed review is the same or newer, and nothing
+ *   changes. I.e. following review 42, a refresh whose newest review is 40 stays on 42.
+ * - `covered` holds when the review saw the last comparison's head: `seen.head` when the reader
+ *   passed `seen`, otherwise the review's commit. With `seen`, its version must also still be
+ *   current, so a base change at the same head isn't cleared. I.e. with the last comparison at
+ *   head abc, a review of abc clears new changes, and a review of an older head leaves them set.
+ *
+ * It first clears the since-review labels when the reader's latest submitted review has no
+ * recorded base; see `invalidateSinceReview`.
  */
 export function followLatestReview(
   db: Database,
@@ -75,8 +95,9 @@ export function followLatestReview(
   const current = queryAttention(db, pr);
   if (!current) return;
 
-  // GitHub also creates empty COMMENTED reviews for standalone inline comments. Only a summary,
-  // an explicit Biff submission, or its retained receipt proves a completed comment-only review.
+  // GitHub also creates empty COMMENTED reviews for standalone inline comments. A comment-only
+  // review counts as completed only with a summary, when Biff submitted it, or when Biff follows
+  // it.
   const latest = queryLatestCompletedReview(
     db,
     pr,
@@ -98,7 +119,12 @@ export function followLatestReview(
   updateChangesReceipt(db, pr, latest.id, covered);
 }
 
-/** Acknowledge only the displayed version; retries are harmless until another change is discovered. */
+/**
+ * Mark the PR's new changes reviewed, when `seen` is still their current version and head.
+ *
+ * Otherwise it throws and asks the reader to refresh, so a newer push isn't marked reviewed.
+ * Repeating the same call is harmless.
+ */
 export function acknowledgeNewChanges(
   storage: Storage,
   pr: string,

@@ -48,7 +48,11 @@ export class AgentSessions {
     subscribeDiscussion(storage, () => this.wake());
   }
 
-  /** Recover host subscriptions from saved sessions after a plugin restart. */
+  /**
+   * The working copy's sessions that an agent host, such as the OpenCode plugin after a restart,
+   * may resume. That's each session updated recently, unless it finished and the agent has handled
+   * all its feedback.
+   */
   async list(workingCopy: string): Promise<AgentSession[]> {
     const ids = queryResumableSessionIds(
       this.storage.db,

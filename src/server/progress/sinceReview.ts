@@ -17,7 +17,12 @@ import {
   querySinceReviewHunks,
 } from "./hunkStore";
 
-/** Copy the displayed complete inventory before publication can overlap another push. */
+/**
+ * The hunks the reader is about to submit a review of: those at `head` in the last comparison.
+ *
+ * Review submission reads them before publishing, because a push can land while GitHub accepts
+ * the review. Undefined when the last comparison isn't at this head and base.
+ */
 export function captureSinceReview(
   db: Database,
   reviewId: ReviewId,
@@ -32,7 +37,11 @@ export function captureSinceReview(
   };
 }
 
-/** A newer external submission must not relabel membership from an older review. */
+/**
+ * Clear the review's since-review labels unless the reader's latest submitted review recorded its
+ * head and base. A review submitted on github.com has no base, so labels from an older Biff review
+ * no longer apply.
+ */
 export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: string): void {
   const pr = queryReviewPr(db, reviewId);
   // A review not linked to a PR has no submitted review, so it has no since-review labels.
@@ -40,7 +49,12 @@ export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: 
   if (!latest?.comparison_base_sha || !latest.commit_sha) updateSinceReviewCleared(db, reviewId);
 }
 
-/** Read membership only for the authenticated reader and the current complete comparison. */
+/**
+ * The reader's latest submitted review, and each hunk labeled new or existing since it.
+ *
+ * `present` says the hunk is in the last comparison. A review without a recorded base has no
+ * labels.
+ */
 export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string): SinceReview {
   invalidateSinceReview(db, reviewId, viewer);
   const pr = queryReviewPr(db, reviewId);
@@ -70,10 +84,12 @@ export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string
 }
 
 /**
- * Reset membership from the submitted inventory, never from a later reconciliation.
+ * Label the review's hunks new or existing since the review Biff just submitted.
  *
- * A push can finish while GitHub accepts the review. Its current-only hunks stay new.
- * The receipt and reset share a transaction at the caller; retries cannot reset twice.
+ * The labels come from `units`, the hunks the reader reviewed, never from a later comparison. A
+ * push can land while GitHub accepts the review, and its hunks stay new. The caller saves GitHub's
+ * receipt in the same transaction. This does nothing once the review has a base, so a retry can't
+ * reset the labels twice.
  */
 export function recordSinceReview(
   db: Database,

@@ -126,7 +126,8 @@ export const pendingReviewRouter = {
           "The reviewed comparison is no longer current. Refresh the PR before submitting.",
         );
 
-      // Admit line comments first and follow them to the current head, so a rejected review keeps them.
+      // Save the line comments in the pending review first, and move them to the current head, so
+      // GitHub rejecting the review can't lose them.
       if (!receipt && submission.comments.length) {
         await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");

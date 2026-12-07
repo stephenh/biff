@@ -1,6 +1,6 @@
 import type { PullRequestStatus } from "../types";
 
-/** Derive personal status from saved requests and approvers, never a previous account's cached flags. */
+/** Whether the viewer approved, requested changes, or is asked to review again after approving. */
 export function viewerReviewStatus(status: PullRequestStatus, viewer: string) {
   const viewerHasApproved =
     status.approvers?.some((login) => login.toLowerCase() === viewer.toLowerCase()) ?? false;

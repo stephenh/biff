@@ -178,9 +178,10 @@ export async function reconcileFollowUpThreads(
 }
 
 /**
- * Attach a flag to canonical discussion identity, preserving anchor evidence if hydration is pending.
+ * Flag or unflag a thread, creating a placeholder for a GitHub thread Biff hasn't imported yet.
  *
- * A placeholder has no invented message body. GitHub hydration reuses its thread key and supplies real messages.
+ * The placeholder is a thread row with the flag's location as its anchor and no messages. The
+ * next conversation import finds it by its thread key and fills in the real messages.
  */
 function flagThread(db: Database, review: ReviewId, flag: ThreadFollowUp, enabled: boolean): void {
   const local = flag.id.startsWith("local:");

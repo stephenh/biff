@@ -10,7 +10,16 @@ import {
 } from "../progress/logicalHunks";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
-/** Attach the shared logical review and PR comparison to a local or agent snapshot. */
+/**
+ * Find or create a local snapshot's review, and record its hunks, before the browser or an agent
+ * loads it. A snapshot of only some of the bookmark's commits comes back unchanged.
+ *
+ * When the review is linked to a PR, the PR decides two things. A closed PR closes the review, so
+ * the bookmark starts a new one. An open PR replaces the snapshot's base with the merge base on
+ * GitHub, so the local diff matches the PR's. I.e. a bookmark whose local `main` is stale still
+ * shows the same hunks as its PR. The snapshot's hunks are recorded only for the bookmark's tip
+ * with its default base, because only that comparison is the review's.
+ */
 export async function prepareLocalReview(
   storage: Storage,
   snapshot: LocalSnapshot,

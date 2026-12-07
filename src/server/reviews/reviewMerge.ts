@@ -23,7 +23,7 @@ import { invalidateReconciliations } from "./reconciliation";
 export function linkReviews(storage: Storage): void {
   const pairs = queryLinkCandidates(storage.db);
   // Merge only one-to-one matches. If a local review matches two PRs, or a PR
-  // matches two local reviews, the evidence is ambiguous and nothing merges.
+  // matches two local reviews, Biff can't tell which pair is one review, so nothing merges.
   for (const pair of pairs) {
     if (
       pairs.filter((other) => other.local === pair.local).length !== 1 ||

@@ -43,7 +43,9 @@ export const prCommentRouter = {
    * Resolve or reopen a GitHub review thread, or "complete" it after reading.
    *
    * Completing resolves only a thread the reader started and may resolve, then marks its displayed
-   * messages, `keys`, read. A reply the reader hadn't loaded stays unread. Answers the conversation with the thread's new state for optimistic reconciliation.
+   * messages, `keys`, read. A reply the reader hadn't loaded stays unread. Answers with the
+   * conversation and the thread's new state, which the browser shows in place of its optimistic
+   * change.
    */
   resolveThread: procedure
     .input(
@@ -168,8 +170,8 @@ export const prCommentRouter = {
         ? await services.publication.submittedComment(repo, number, input.submissionId)
         : undefined;
       if (!receipt && comment.id) {
-        // Admission is independent of GitHub publication, including for callers that never saved
-        // the pending review.
+        // Save the comment in the pending review before posting it, so a failed post can't lose it.
+        // This holds even for a caller that never saved the pending review.
         await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");
         comment = (await services.threadSync.submission(repo, number, submission, current))[0];

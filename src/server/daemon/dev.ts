@@ -15,7 +15,7 @@ process.on("SIGTERM", stop);
 await Promise.race(api ? [api.exited, vite.exited] : [vite.exited]);
 stop();
 
-/** Keep dev server children from surviving their launcher. */
+/** Stop the API daemon this launcher started, if any, and Vite, so neither outlives it. */
 function stop() {
   api?.kill();
   vite.kill();

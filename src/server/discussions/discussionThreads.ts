@@ -45,22 +45,28 @@ export type StoredDiscussion = Discussion & { identity: StoredReview; humanChang
 
 const listeners = perStorage(() => new Set<() => void>());
 
-/** Relational discussion storage keeps thread identity independent of snapshots and publication. */
+/** Reads and saves a review's anchored threads, with their anchors, attachments and messages. */
 export class DiscussionThreads {
   constructor(private db: Database) {}
 
-  /** Reconstruct the existing discussion contract without exposing SQLite representation to callers. */
+  /**
+   * The review's anchored threads, each with its latest anchor, its attachment and its live
+   * messages.
+   */
   get(review: ReviewId): ReviewThread[] {
     // This API serves anchored diff discussions. General conversations and metadata-only imports
     // live in the same tables but must not be interpreted as line comments or editable drafts.
-    // A follow-up can also retain anchor evidence while its message awaits hydration.
+    // A GitHub thread flagged before Biff imported it is listed too: it has a placeholder anchor
+    // and no messages until the import fills them in.
     return queryAnchoredThreadRows(this.db, review).map((row) => readThread(this.db, row));
   }
 
   /**
-   * Keep original evidence as history when a person explicitly chooses a different anchor.
+   * Save one thread: its row, a new anchor when its location changed, its attachment and messages.
    *
-   * A logical hunk can be shared, but each anchor retains its own duplicate-disambiguation coordinates and selected range.
+   * Re-anchoring adds an anchor and keeps the old ones as history. Several anchors can point at one
+   * hunk row, and each keeps its own coordinates and selected lines. A deleted local message is
+   * removed, and a deleted published message stays as a tombstone.
    */
   save(review: ReviewId, thread: ReviewThread) {
     // Stamp what an import from GitHub could overwrite: resolution, text, publication and deletion.
@@ -103,7 +109,10 @@ export class DiscussionThreads {
     }
   }
 
-  /** Unique edits share a logical hunk across moves; duplicate edits retain position-dependent identity. */
+  /**
+   * The ID of the hunk row that matches an anchor's hunk, created if missing; see
+   * `upsertLogicalHunk`.
+   */
   private hunk(review: ReviewId, anchor: CommentHunkAnchor | undefined): string | null {
     if (!anchor) return null;
     return upsertLogicalHunk(this.db, review, anchor.hunk);
@@ -129,7 +138,7 @@ export function readDiscussion(
 }
 
 /**
- * Serialize discussion edits in the review queue.
+ * Change an alias's discussion in the review queue, and save what changed.
  *
  * `change` is synchronous, so nothing waits on GitHub while it holds the queue. Callers that
  * change GitHub do that first, then save GitHub's answer here. Only changed threads and read
@@ -185,7 +194,12 @@ export async function updateDiscussion(
   return result;
 }
 
-/** Persist changed anchored threads only; unanchored imports and general conversations stay untouched. */
+/**
+ * Save the threads that differ between `before` and `after`, and delete the ones `after` dropped.
+ *
+ * Only anchored threads are compared, so general conversations and unanchored imports are
+ * untouched.
+ */
 export function saveThreadChanges(
   db: Database,
   review: ReviewId,
@@ -205,12 +219,12 @@ export function saveThreadChanges(
     if (!isDeepStrictEqual(previous.get(thread.id), thread)) store.save(review, thread);
 }
 
-/** Wake attached agents and browser streams only after durable discussion writes. */
+/** Wake attached agents and browser streams. Call it after a discussion change commits. */
 export function notifyDiscussion(storage: Storage): void {
   for (const listener of listeners(storage)) listener();
 }
 
-/** All callers sharing a database receive the same committed discussion notifications. */
+/** Call `listener` after each discussion change on this database; returns the unsubscribe. */
 export function subscribeDiscussion(storage: Storage, listener: () => void): () => void {
   const subscribers = listeners(storage);
   subscribers.add(listener);
@@ -285,9 +299,10 @@ export function markRead(discussion: Pick<Discussion, "commentReads">, keys: str
 }
 
 /**
- * Project stable thread/message identity together with the latest chosen anchor and current attachment.
+ * One thread as the browser sees it: its latest anchor, its attachment and its live messages.
  *
- * Anchor evidence keeps its own duplicate coordinates even when another thread shares the logical hunk.
+ * The anchor's hunk takes its coordinates from the anchor, not from the shared hunk row. So two
+ * threads on one duplicated edit keep their own positions.
  */
 function readThread(db: Database, row: ThreadRow): ReviewThread {
   const anchor = queryLatestAnchor(db, row.id)!;
@@ -346,7 +361,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
   };
 }
 
-/** Publication receipts belong to the message, never to its current attachment. */
+/** One saved message. A published message carries GitHub's ID and link as `published`. */
 function messageFromRow(row: MessageRow): ReviewMessage {
   return {
     id: row.id,

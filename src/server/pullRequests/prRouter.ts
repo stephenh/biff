@@ -31,7 +31,7 @@ import type { SinceReview } from "../../shared/progress/sinceReview";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
 /**
- * A PR whose saved projection the browser polls.
+ * A PR whose saved data the browser polls.
  *
  * `refresh` asks the shared background refresh to run now. It never waits for GitHub: the
  * answer is the saved snapshot with `sync.refreshing`, and later polls see the result.

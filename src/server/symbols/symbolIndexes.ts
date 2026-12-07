@@ -35,10 +35,10 @@ const astGrep = fileURLToPath(
 );
 
 /**
- * Admit indexing separately from review reads and serialize the speculative work.
+ * Index review files' symbols in the background, one job and one file at a time.
  *
- * Jobs yield between files; a large PR must not launch a subprocess or source request
- * per file at once. Completed file indexes survive restarts, while failures remain retryable.
+ * A job pauses between files, so a large PR never starts a subprocess or a source request per
+ * file at once. Finished file indexes are saved, so they survive restarts; a failed job can retry.
  */
 export class SymbolIndexes {
   private jobs = new Map<string, IndexJob>();
@@ -48,7 +48,11 @@ export class SymbolIndexes {
 
   constructor(private storage: Storage) {}
 
-  /** Return immediately; neither source loading nor parsing belongs in this response's critical path. */
+  /**
+   * The index for these files as it stands now, starting a job when none exists.
+   *
+   * It never waits.
+   */
   read(source: SymbolSource, retry = false): SymbolIndex {
     const key = JSON.stringify([source.alias, source.revision, source.files]);
     let job = this.jobs.get(key);
@@ -72,15 +76,15 @@ export class SymbolIndexes {
   }
 
   /**
-   * Register background work with Storage so shutdown waits before closing SQLite.
+   * Run the queued jobs, in a `Storage` queue so shutdown waits for them before closing SQLite.
    *
-   * Retain a bounded number of completed jobs, but never evict admitted queued work.
+   * When it holds more than 16 jobs, it drops the oldest finished ones, never a queued job.
    */
   drain(): Promise<void> {
     if (this.work) return this.work;
     this.work = this.storage
       .serialize("symbol-indexes", async () => {
-        // Defer even the executable/version probe until after the admission response.
+        // Start nothing, not even the ast-grep version check, until `read` has answered.
         await Bun.sleep(0);
         while (this.queue.length) {
           const job = this.queue.shift()!;
@@ -105,9 +109,10 @@ export class SymbolIndexes {
   }
 
   /**
-   * Reuse completed file indexes and persist new declarations one file at a time.
+   * Index each file of a job, using its saved index when there is one, and save new ones.
    *
-   * Resolve the review again after awaits: local/PR linking can replace its original owner.
+   * It looks the review up again after each await, because linking a local review to its PR can
+   * merge the review into another one meanwhile.
    */
   private async index(job: IndexJob): Promise<void> {
     const source = job.source;

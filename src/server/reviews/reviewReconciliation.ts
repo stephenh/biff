@@ -14,7 +14,12 @@ export interface ReconciliationReporter {
 }
 const jobs = perStorage(() => new Map<string, Job>());
 
-/** Admit one job per comparison; serialize replacements so old work cannot finish over a new snapshot. */
+/**
+ * Start the reconciliation job for a review's comparison, or return the one already running for it.
+ *
+ * A job for a new head or base replaces the old one, but starts only after the old one ends. So old
+ * work can't finish over the new comparison's results.
+ */
 export function startReviewReconciliation(
   storage: Storage,
   alias: string,
@@ -45,7 +50,7 @@ export function startReviewReconciliation(
   return job.status;
 }
 
-/** Status reads do not start new work or require a synthetic reconciliation identity. */
+/** The alias's current job status, or undefined when none started. Reading starts nothing. */
 export function reviewReconciliation(
   storage: Storage,
   alias: string,
@@ -53,12 +58,19 @@ export function reviewReconciliation(
   return jobs(storage).get(alias)?.status;
 }
 
-/** State endpoints wait only for shared approvals and attachments, never for other files' source. */
+/**
+ * Wait until the job has moved the thread attachments, which reads of approvals, follow-ups and
+ * comments need. It doesn't wait for hunk classification, which can need every file's source.
+ */
 export async function waitForReviewState(storage: Storage, alias: string): Promise<void> {
   await jobs(storage).get(alias)?.shared.promise;
 }
 
-/** Focus can precede PR-wide finalization; retain its identity after the inventory commits. */
+/**
+ * Wait until the whole job has finished, including hunk classification; throw when it failed.
+ *
+ * Marking a hunk seen needs it, because the hunk must be in the comparison the job recorded.
+ */
 export async function waitForReviewComparison(storage: Storage, alias: string): Promise<void> {
   const job = jobs(storage).get(alias);
   await job?.done;
@@ -66,12 +78,12 @@ export async function waitForReviewComparison(storage: Storage, alias: string): 
     throw new Error(job.status.error ?? "Could not prepare the review comparison");
 }
 
-/** Drain admitted work before closing its database, including failed jobs. */
+/** Wait for every job to end, failed ones included, so the database can close. */
 export async function settleReviewReconciliations(storage: Storage): Promise<void> {
   await Promise.all([...jobs(storage).values()].map((job) => job.done));
 }
 
-/** A failed job retains its comparison and work so Retry works after navigating away. */
+/** Run a failed job again, keeping the files it already finished. The reader's Retry calls this. */
 export function retryReviewReconciliation(
   storage: Storage,
   alias: string,
@@ -95,7 +107,7 @@ export function retryReviewReconciliation(
   return job?.status;
 }
 
-/** Catch background failures and expose them through status rather than unhandled rejections. */
+/** Run a job after `previous` ends, and record its progress and any failure in its status. */
 function run(job: Job, previous?: Promise<void>) {
   void job.shared.promise.catch(() => {});
   job.done = Promise.resolve(previous).then(async () => {
