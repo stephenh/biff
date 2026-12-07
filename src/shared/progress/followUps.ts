@@ -15,7 +15,7 @@ export interface ThreadFollowUp {
 }
 export type FollowUp = HunkFollowUp | ThreadFollowUp;
 
-/** Stable list keys do not depend on the currently displayed file order. */
+/** A follow-up's list key, from its identity, so it stays the same when files are reordered. */
 export function followUpKey(item: FollowUp): string {
   return item.type === "thread"
     ? item.id

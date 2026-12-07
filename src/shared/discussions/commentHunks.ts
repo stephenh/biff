@@ -85,7 +85,12 @@ export function anchorComment(
   };
 }
 
-/** Prefer logical edits, then recover unchanged selected text within the same file. */
+/**
+ * Where a comment belongs in the current diff, or undefined when Biff can't place it.
+ *
+ * It follows the comment's hunk when exactly one hunk matches. Otherwise it looks for the comment's
+ * selected text, unchanged, elsewhere in the same file.
+ */
 export function followComment(
   diff: CommentHunks,
   comment: PendingComment,

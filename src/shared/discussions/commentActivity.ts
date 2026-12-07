@@ -61,7 +61,10 @@ export function isAutoReadAuthor(login: string): boolean {
   return autoReadCommentAuthors.some((author) => author.toLowerCase() === login.toLowerCase());
 }
 
-/** Explicit reopen choices override the default collapse of automated PR-level comments. */
+/**
+ * Whether a PR-level comment shows as resolved: the reader's choice, or else whether a bot wrote
+ * it.
+ */
 export function isCommentResolved(comment: GitHubComment): boolean {
   return (
     comment.biffResolved ??

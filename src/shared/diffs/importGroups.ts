@@ -17,7 +17,11 @@ export interface ImportGroup {
   leading: boolean;
 }
 
-/** Restrict import folding to TypeScript files, including module and declaration variants. */
+/**
+ * Whether a file is TypeScript, such as `.ts`, `.mts`, `.cts` or `.tsx`.
+ *
+ * Only those get import folds.
+ */
 function isTypeScriptFile(name: string): boolean {
   return /\.(?:[cm]?ts|tsx)$/i.test(name);
 }
@@ -307,7 +311,9 @@ function importLines(lines: string[], name: string): Set<number> {
   return result;
 }
 
-/** Keep unsupported or incomplete syntax visible rather than folding uncertain rows. */
+/**
+ * The parsed program, or undefined when the lines don't parse, so uncertain rows are never folded.
+ */
 function parseSource(lines: string[], name: string) {
   try {
     return parse(lines.map((line) => line.replace(/\r?\n$/, "")).join("\n"), {

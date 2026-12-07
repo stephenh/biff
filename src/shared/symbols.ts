@@ -19,7 +19,11 @@ export interface SymbolFile {
   oldPath: string;
 }
 
-/** Keep identifiers whole, including private JavaScript names and mentions in comments and strings. */
+/**
+ * Each identifier in `text`, with its range, including in comments and strings.
+ *
+ * In JavaScript and TypeScript a private name keeps its `#`, so `#foo` and `foo` stay apart.
+ */
 export function symbolWords(
   text: string,
   path = "",

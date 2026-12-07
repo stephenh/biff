@@ -7,7 +7,14 @@ export interface HunkText {
   newLine: number;
 }
 
-/** Extract stable hunk bodies once; positional headers belong to individual observations. */
+/**
+ * Each hunk's and metadata unit's diff text, for the history pane to show later.
+ *
+ * A text hunk's `diffText` is its deleted and added lines, without an @@ header, because the
+ * header's line numbers belong to one comparison; `oldLine` and `newLine` record them for it. A
+ * metadata unit's text is its rename, mode and index lines. I.e. a hunk replacing old line 4
+ * with two lines gives `"-a\n+b\n+c\n"`, with `oldLine` 4.
+ */
 export function captureHunkTexts(
   files: FileDiffMetadata[],
   hunks: RenderedHunk[],
@@ -71,7 +78,7 @@ export function captureHunkTexts(
   return result;
 }
 
-/** Counts are derived from the stored body, never persisted separately. */
+/** How many old and new lines a saved hunk text has, counted from its `-` and `+` lines. */
 export function hunkLineCounts(text: string): { old: number; new: number } {
   const lines = text.split("\n");
   return {
@@ -81,9 +88,9 @@ export function hunkLineCounts(text: string): { old: number; new: number } {
 }
 
 /**
- * Build the small standalone patch needed by the reference renderer.
+ * A patch for one file that holds the given hunk texts, so the history pane can render them.
  *
- * Several logical hunks from one comparison share a single file header.
+ * The hunks share one file header.
  */
 export function renderHunkTexts(path: string, texts: (HunkText & { kind?: string })[]): string {
   const oldPath = JSON.stringify(`a/${path}`);
@@ -103,7 +110,11 @@ export function renderHunkTexts(path: string, texts: (HunkText & { kind?: string
   return patch;
 }
 
-/** Preserve absent final newlines in both the stored content and reconstructed patches. */
+/**
+ * One patch line.
+ *
+ * A line without a final newline gets the "\\ No newline at end of file" marker.
+ */
 function patchLine(prefix: string, line: string): string {
   return prefix + line + (line.endsWith("\n") ? "" : "\n\\ No newline at end of file\n");
 }

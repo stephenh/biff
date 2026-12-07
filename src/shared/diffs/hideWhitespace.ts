@@ -20,7 +20,11 @@ export function hideWhitespace(patch: string): string {
     .join("");
 }
 
-/** Preserve file headers verbatim, including renames, modes, and blob IDs. */
+/**
+ * One file's diff without its whitespace-only hunks, or "" when nothing else changed.
+ *
+ * The header stays as is.
+ */
 function filterFile(file: string): string {
   const sections = file.split(/(?=^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/m);
   if (sections.length === 1) return file;

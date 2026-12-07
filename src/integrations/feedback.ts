@@ -7,7 +7,12 @@ export interface FeedbackPrompt {
   text: string;
 }
 
-/** Deliver feedback at least once, with stable host IDs to deduplicate admission retries. */
+/**
+ * Send the reader's new feedback into the agent's OpenCode session, until the review finishes.
+ *
+ * Each batch is delivered before it is acknowledged, so a crash in between sends it again. Its
+ * prompt ID comes from the session and its version, so OpenCode drops the repeat.
+ */
 export async function forwardFeedback(options: {
   session: AgentSession;
   signal: AbortSignal;
@@ -31,7 +36,8 @@ export async function forwardFeedback(options: {
         delivery: "steer",
         text: `Biff review ${session.id}. Push delivery is active; do not run wait or ack. ${instructions}\n${JSON.stringify({ humanChangeVersion: session.humanChangeVersion, finished: session.finished, threads })}`,
       });
-      // Only advance the batch we admitted, not feedback posted while admission was in flight.
+      // Acknowledge the version this batch was read at, not feedback the reader added during
+      // delivery.
       await options.acknowledge(session.humanChangeVersion);
     }
     if (session.finished) return;
