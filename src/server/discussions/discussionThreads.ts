@@ -129,15 +129,17 @@ export function readDiscussion(
 }
 
 /**
- * Serialize discussion edits while completing network work outside the SQLite transaction.
+ * Serialize discussion edits in the review queue.
  *
- * Only changed threads and read receipts are written. A failed callback never commits a partial
- * discussion or a newly allocated review; identity linking uses the same admission queue.
+ * `change` is synchronous, so nothing waits on GitHub while it holds the queue. Callers that
+ * change GitHub do that first, then save GitHub's answer here. Only changed threads and read
+ * receipts are written. A failed change never commits a partial discussion or a newly
+ * allocated review.
  */
 export async function updateDiscussion(
   storage: Storage,
   alias: string,
-  change: (discussion: StoredDiscussion) => void | Promise<void>,
+  change: (discussion: StoredDiscussion) => undefined,
 ): Promise<StoredDiscussion> {
   let changed = false;
   const result = await storage.serialize("review", async () => {
@@ -155,7 +157,7 @@ export async function updateDiscussion(
       threads: structuredClone(before),
       commentReads: [...reads],
     };
-    await change(discussion);
+    change(discussion);
     discussion.commentReads = [...new Set(discussion.commentReads ?? [])];
     // A new `humanChangeVersion` counts as a change even when it is all that changed.
     changed =
@@ -163,9 +165,7 @@ export async function updateDiscussion(
       !isDeepStrictEqual(reads, discussion.commentReads) ||
       discussion.humanChangeVersion !== humanChangeVersion;
     db.transaction(() => {
-      // Linking a PR can move the alias to another review while the callback waits on GitHub.
-      if (insertReviewIfMissing(db, alias, identity.id).id !== identity.id)
-        throw new Error("This review changed while saving. Retry your changes.");
+      insertReviewIfMissing(db, alias, identity.id);
       saveThreadChanges(db, identity.id, before, discussion.threads);
       const nextReads = new Set(discussion.commentReads);
       for (const key of reads) if (!nextReads.has(key)) deleteCommentRead(db, identity.id, key);

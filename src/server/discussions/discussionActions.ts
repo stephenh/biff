@@ -124,8 +124,8 @@ export async function createThread(
 /**
  * Publish a Biff thread's unsent messages to the PR this review is linked to.
  *
- * It publishes and saves the receipts in one thread change, like a GitHub edit or resolution. If
- * any write fails, nothing is saved; a retry finds what GitHub already accepted by its markers.
+ * It posts the messages, then saves their receipts in one thread change. If any write fails,
+ * nothing is saved; a retry finds what GitHub already accepted by its markers.
  */
 export async function publishBiffThread(
   services: Services,
@@ -139,9 +139,23 @@ export async function publishBiffThread(
     const { repo, number } = parsePrAlias(identity.pr);
     await services.threadSync.refresh(repo, number);
   }
-  return updateThread(storage, alias, threadId, async (thread, discussion) => {
-    if (!discussion.identity.pr) throw new Error("Open the matching PR in Biff before publishing.");
-    await publishThread(thread, discussion.identity.pr, services);
+  return changeThreadOnGitHub(storage, alias, threadId, async (sent, discussion) => {
+    if (!discussion.identity?.pr)
+      throw new Error("Open the matching PR in Biff before publishing.");
+    await publishThread(sent, discussion.identity.pr, services);
+    return (thread) => {
+      // Save each receipt on the message GitHub received. A reply added meanwhile isn't in
+      // `sent`, so it stays local. The thread queue makes an edit wait for this publish, so
+      // the text normally still matches. The text check makes sure a message never claims a
+      // receipt for words GitHub didn't receive. When the reader deleted the thread meanwhile,
+      // there is nothing to save, and the next import shows GitHub's copy.
+      for (const message of thread?.messages ?? []) {
+        const posted = sent.messages.find((entry) => entry.id === message.id);
+        if (!message.published && posted?.published && posted.body === message.body)
+          message.published = posted.published;
+      }
+      return undefined;
+    };
   });
 }
 
@@ -179,8 +193,8 @@ export function editOrDeleteMessage(
   messageId: string,
   body: string | undefined,
 ): Promise<Discussion> {
-  return updateThread(services.storage, alias, threadId, async (thread, discussion) => {
-    const message = thread.messages.find((entry) => entry.id === messageId);
+  return changeThreadOnGitHub(services.storage, alias, threadId, async (saved) => {
+    const message = saved.messages.find((entry) => entry.id === messageId);
     if (!message) throw new Error("Comment not found");
     if (message.author !== "user") throw new Error("You can only change your own comments.");
     if (message.published) {
@@ -193,7 +207,15 @@ export function editOrDeleteMessage(
         body,
       );
     }
-    editOrDeleteInDiscussion(discussion, thread, messageId, body);
+    return (thread, discussion) => {
+      // For a published message, Publication already saved GitHub's edit or deletion. A deletion
+      // can remove the thread's last message, and then the thread is gone too.
+      if (thread?.messages.some((entry) => entry.id === messageId))
+        editOrDeleteInDiscussion(discussion, thread, messageId, body);
+      // Either way it is the reader's change, so attached agents wake.
+      else humanChange(discussion, thread);
+      return undefined;
+    };
   });
 }
 
@@ -235,8 +257,8 @@ export function resolveBiffThread(
   keys: string[],
   author: "user" | "agent" = "user",
 ): Promise<Discussion> {
-  return updateThread(services.storage, alias, threadId, async (thread, discussion) => {
-    const published = thread.messages.find((message) => message.published)?.published;
+  return changeThreadOnGitHub(services.storage, alias, threadId, async (saved) => {
+    const published = saved.messages.find((message) => message.published)?.published;
     if (published) {
       const { repo, number } = parsePrAlias(published.pr);
       const remote = (await services.github.reviewThreads(repo, number)).find(
@@ -246,11 +268,16 @@ export function resolveBiffThread(
       await services.publication.resolveThread(repo, number, remote.id, resolved);
     }
 
-    thread.resolved = resolved;
-    if (author === "agent") return;
-    humanChange(discussion, thread);
-    // A displayed message may have been deleted before the request arrived; its receipt is harmless.
-    if (resolved) markRead(discussion, keys);
+    return (thread, discussion) => {
+      // A thread deleted meanwhile has nothing left to resolve.
+      if (!thread) return undefined;
+      thread.resolved = resolved;
+      if (author === "agent") return undefined;
+      humanChange(discussion, thread);
+      // A displayed message may have been deleted before the request arrived; its receipt is harmless.
+      if (resolved) markRead(discussion, keys);
+      return undefined;
+    };
   });
 }
 
@@ -330,12 +357,45 @@ function updateThread(
   storage: Storage,
   alias: string,
   threadId: string,
-  change: (thread: ReviewThread, discussion: StoredDiscussion) => void | Promise<void>,
+  change: (thread: ReviewThread, discussion: StoredDiscussion) => undefined,
 ): Promise<Discussion> {
-  return updateDiscussion(storage, alias, async (discussion) => {
+  return updateDiscussion(storage, alias, (discussion) => {
     const thread = discussion.threads.find((entry) => entry.id === threadId);
     if (!thread) throw new Error("Comment thread not found");
-    await change(thread, discussion);
+    return change(thread, discussion);
+  });
+}
+
+/**
+ * Change one thread on GitHub first, then save GitHub's answer in the review queue.
+ *
+ * `remote` gets a copy of the saved thread, calls GitHub, and returns the change to save.
+ * That change gets undefined when the thread was deleted while GitHub answered. GitHub calls
+ * run outside the review queue, so one slow request doesn't hold up every review's writes.
+ * The `thread:<id>` queue still runs one GitHub change per thread at a time. I.e. two tabs
+ * publishing a thread post it once, and an edit made while a thread is publishing waits,
+ * then edits the comment GitHub posted.
+ */
+function changeThreadOnGitHub(
+  storage: Storage,
+  alias: string,
+  threadId: string,
+  remote: (
+    thread: ReviewThread,
+    discussion: Awaited<ReturnType<typeof readDiscussion>>,
+  ) => Promise<(thread: ReviewThread | undefined, discussion: StoredDiscussion) => undefined>,
+): Promise<Discussion> {
+  return storage.serialize(`thread:${threadId}`, async () => {
+    const discussion = await readDiscussion(storage, alias);
+    const thread = discussion.threads.find((entry) => entry.id === threadId);
+    if (!thread) throw new Error("Comment thread not found");
+    const change = await remote(structuredClone(thread), discussion);
+    return updateDiscussion(storage, alias, (current) =>
+      change(
+        current.threads.find((entry) => entry.id === threadId),
+        current,
+      ),
+    );
   });
 }
 

@@ -219,16 +219,16 @@ export const prCommentRouter = {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid comment" });
       const value = input.action === "edit" ? input.body : undefined;
       const storage = options.ctx.services.storage;
-      if (input.kind === "inline") {
-        await updateDiscussion(storage, reviewAlias(input.pr), async (discussion) => {
-          await publication.editOrDeleteComment(repo, number, input.id, "inline", value);
+      await publication.editOrDeleteComment(repo, number, input.id, input.kind, value);
+      // Change GitHub before taking the review queue, then keep Biff's saved copy in step.
+      if (input.kind === "inline")
+        await updateDiscussion(storage, reviewAlias(input.pr), (discussion) => {
           // editOrDeleteInDiscussion can remove a thread, so iterate over a copy.
           for (const thread of discussion.threads.slice()) {
             const message = thread.messages.find((entry) => entry.published?.id === input.id);
             if (message) editOrDeleteInDiscussion(discussion, thread, message.id, value);
           }
         });
-      } else await publication.editOrDeleteComment(repo, number, input.id, input.kind, value);
       return { saved: true };
     }),
 

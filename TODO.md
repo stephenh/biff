@@ -10,12 +10,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 - A comment or reply whose write fails with a dropped connection, a 5xx or a timeout shows gh's raw error, although GitHub may have accepted it. Retry is safe, because it looks for the comment's marker first, but the message doesn't say the outcome is unknown, as a review's does.
 
-### B2 — One lock for every review
-
-- **Today:** 26 operations run inside `storage.serialize("review", …)`, so an operation on one review waits for every other review's operations.
-- **Goal:** check whether any of them wait on GitHub while holding the lock. If none do, the lock is cheap and this can close. If some do, move the GitHub call outside the lock or lock per review.
-- **Known:** editing, deleting, resolving and publishing a Biff thread call GitHub inside `updateDiscussion`, so they hold the lock for the request.
-
 ### B5 — Shutdown doesn't drain live streams
 
 - `stopServices` stops polling, waits up to ten seconds for work already started, and closes SQLite. Open live streams are cut rather than closed.
@@ -36,6 +30,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 ## Done
 
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
+- **B2:** no operation waits on GitHub while it holds the `"review"` queue. Changes to a Biff thread call GitHub first, then save GitHub's answer, and `updateDiscussion` only takes a synchronous change. The single queue stays, because everything else in it is a short SQLite write.
 - **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes save their discussion version as `reviews.human_change_version` in the same transaction.
 - **B5 (most):** `createServices` builds every service once for the daemon and for tests; `Services` has no optional members; SIGTERM/SIGINT drain work and close SQLite.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.

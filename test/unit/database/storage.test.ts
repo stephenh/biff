@@ -104,13 +104,13 @@ describe("Storage", () => {
     expect(storage.db.query("SELECT id FROM reviews").all()).toEqual([]);
   });
 
-  test("failed asynchronous discussion edits do not poison later saves", async () => {
+  test("failed discussion edits do not poison later saves", async () => {
     // Given an established review
     await findOrCreateReview(storage, "example/repo/1");
 
-    // When one asynchronous edit fails and a later read marker is saved
-    await updateDiscussion(storage, "example/repo/1", async () => {
-      throw new Error("GitHub unavailable");
+    // When one edit fails and a later read marker is saved
+    await updateDiscussion(storage, "example/repo/1", () => {
+      throw new Error("Edit failed");
     }).catch(() => {});
     await markCommentsRead(storage, reviewIdFor(storage, "example/repo/1"), ["github:3"]);
 
