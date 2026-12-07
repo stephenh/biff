@@ -1,6 +1,8 @@
 import { join, resolve, sep } from "node:path";
 import type { Services } from "./services";
+import { apiVersion } from "./daemonConfig";
 import { handleTrpc } from "../trpc/router";
+import { errorMessage } from "../../shared/errors";
 
 /**
  * Route local and explicitly configured public API requests; browser paths use the SPA.
@@ -37,12 +39,12 @@ export function createApi(services: Services, publicOrigin?: string) {
       const method = request.method;
       // Version 2 serves agent reviews and working-copy registration over tRPC; the CLI checks it.
       if (url.pathname === "/api/health" && method === "GET")
-        return json({ name: "biff", version: 2 });
+        return json({ name: "biff", version: apiVersion });
       if (path[1] === "github" && path[2] === "attachment" && path.length === 4 && method === "GET")
         return await services.github.attachment(path[3]);
       return failure("API endpoint not found", 404);
-    } catch (error) {
-      return failure(error instanceof Error ? error.message : "Request failed", 400);
+    } catch (cause) {
+      return failure(errorMessage(cause), 400);
     }
   };
 }

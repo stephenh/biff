@@ -40,3 +40,29 @@ export async function runCommand(args: string[], options: CommandOptions = {}): 
     clearTimeout(timer);
   }
 }
+
+/**
+ * Run `work` for each item, with at most `limit` items in progress at once.
+ *
+ * Each of up to `limit` workers takes the next item as soon as it finishes one, so a slow item
+ * holds up only its own worker. It waits for every worker to finish, then throws the first failure.
+ * I.e. 10 items with a limit of 3 start 3 workers, which then share the other 7 items.
+ */
+export async function forEachLimited<T>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  // `next` is the index of the first item no worker has taken yet.
+  let next = 0;
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        await work(items[index], index);
+      }
+    }),
+  );
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+}

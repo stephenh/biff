@@ -1,9 +1,6 @@
 import { createTRPCClient, httpLink, TRPCClientError } from "@trpc/client";
 import type { AppRouter } from "../server/trpc/router";
 
-/** The `/api/health` version this checkout's CLI and plugin expect, from `src/server/daemon/api.ts`. */
-export const apiVersion = 2;
-
 /**
  * A typed client for a Biff daemon's tRPC procedures, used by the CLI and the OpenCode plugin.
  *

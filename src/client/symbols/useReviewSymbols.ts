@@ -5,6 +5,7 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
+import { errorMessage } from "../../shared/errors";
 
 /** The review to index and the comparison it shows. */
 export interface ReviewSymbolSource {
@@ -92,7 +93,7 @@ export function useReviewSymbols(
         retry = false;
         finished = index.state !== "indexing";
         if (index.state === "indexing") timer = setTimeout(() => void poll(), 750);
-      } catch (error) {
+      } catch (cause) {
         if (!controller.signal.aborted) {
           finished = true;
           setResult((previous) => ({
@@ -100,7 +101,7 @@ export function useReviewSymbols(
             index: {
               ...(previous?.key === key ? previous.index : emptyIndex),
               state: "failed",
-              errors: [error instanceof Error ? error.message : String(error)],
+              errors: [errorMessage(cause)],
             },
           }));
         }

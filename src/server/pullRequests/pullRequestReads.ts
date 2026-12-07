@@ -28,6 +28,7 @@ import { reconcileFollowUpThreads } from "../progress/followUps";
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
+import { errorMessage } from "../../shared/errors";
 
 /** Each cached PR read and the type it serves. */
 export interface CachedPrReads {
@@ -108,7 +109,7 @@ export class PullRequestReads {
       .serialize(`github-read:${alias}`, () => this.fetch(repo, number))
       .catch((cause) => {
         // An invalid URL need not allocate a fake PR merely to show its first-load failure.
-        const error = cause instanceof Error ? cause.message : String(cause);
+        const error = errorMessage(cause);
         updateRefreshError(this.storage.db, alias, error, this.now());
         this.failures.set(alias, { error, at: this.now() });
         if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);

@@ -4,6 +4,7 @@ import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { useResourceEvents } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
+import { errorMessage } from "../../shared/errors";
 
 /**
  * Poll the local snapshot without clearing the currently displayed list.
@@ -61,7 +62,7 @@ export function useInbox(tab: InboxTab, archived = false) {
           setSaved((previous) => ({
             key,
             list: previous?.key === key ? previous.list : undefined,
-            error: cause instanceof Error ? cause.message : String(cause),
+            error: errorMessage(cause),
           }));
       }
     }

@@ -1,5 +1,5 @@
 // The API runs in Bun; Vite remains a plain client dev server with an /api proxy.
-export {};
+import { daemonOrigin } from "./daemonConfig";
 const api = (await apiRunning())
   ? undefined
   : Bun.spawn(["bun", "--watch", "src/server/daemon/index.ts"], {
@@ -24,7 +24,7 @@ function stop() {
 /** The CLI may already have started the shared API daemon. */
 async function apiRunning(): Promise<boolean> {
   try {
-    const response = await fetch(`http://127.0.0.1:${process.env.BIFF_PORT || 4567}/api/health`, {
+    const response = await fetch(`${daemonOrigin}/api/health`, {
       signal: AbortSignal.timeout(500),
     });
     const result = (await response.json()) as { name?: string };

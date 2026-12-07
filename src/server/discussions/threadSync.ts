@@ -27,6 +27,7 @@ import type { Storage } from "../database/storage";
 import { recordPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reviewReconciliation";
 import { prAlias } from "../../shared/reviewAlias";
+import { errorMessage } from "../../shared/errors";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */
 export class ThreadSync {
@@ -95,10 +96,7 @@ export class ThreadSync {
     try {
       await this.refresh(repo, number);
     } catch (cause) {
-      console.warn(
-        "Pending review saved; attachment refresh will retry:",
-        cause instanceof Error ? cause.message : String(cause),
-      );
+      console.warn("Pending review saved; attachment refresh will retry:", errorMessage(cause));
     }
     // The refresh made GitHub calls, so look the review up again in case it was merged meanwhile.
     return readPendingReview(this.storage, (await findOrCreateReview(this.storage, alias)).id);
