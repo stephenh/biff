@@ -11,7 +11,7 @@ import {
 import { readDiscussion } from "./discussionThreads";
 import { waitForReviewState } from "../reviews/reviewReconciliation";
 import { CommentText, ReadKeys, RequiredSubmissionId } from "../trpc/schemas";
-import { procedure, type ApiContext } from "../trpc/init";
+import { procedure, stopSignal, type ApiContext } from "../trpc/init";
 import { DurableReviewRef, requestAlias } from "../trpc/refs";
 import type { Discussion } from "../../shared/discussions/discussion";
 
@@ -42,7 +42,12 @@ export const reviewDiscussionRouter = {
     .subscription(async function* (options): AsyncGenerator<Discussion> {
       const source = await discussionSource(options.ctx, options.input.review);
       if ("repo" in source) await waitForReviewState(options.ctx.services.storage, source.alias);
-      yield* discussionUpdates(options.ctx.services.storage, source.alias, options.signal);
+      const signal = stopSignal(options);
+      yield* discussionUpdates(options.ctx.services.storage, source.alias, signal);
+      // Throwing an AbortError ends the stream without tRPC's "return" event. A browser that
+      // hears "return" stops following, but one whose stream just ends reconnects, as it should
+      // when the daemon restarts.
+      signal.throwIfAborted();
     }),
 
   /**

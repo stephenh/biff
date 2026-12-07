@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { replyToThread, resolveBiffThread } from "../discussions/discussionActions";
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
-import { procedure, router } from "../trpc/init";
+import { procedure, router, stopSignal } from "../trpc/init";
 import type { AgentSession } from "../../shared/agentSession";
 
 /** One agent session, by the UUID `biff review start` printed. */
@@ -86,7 +86,7 @@ export const agentSessionsRouter = router({
       return options.ctx.services.agentSessions.wait(
         options.input.id,
         (session) => session.humanChangeVersion > (after ?? session.acknowledged),
-        options.signal ?? new AbortController().signal,
+        stopSignal(options),
       );
     }),
 
@@ -100,7 +100,7 @@ export const agentSessionsRouter = router({
     .input(SessionRef)
     .subscription(async function* (options): AsyncGenerator<AgentSession> {
       const sessions = options.ctx.services.agentSessions;
-      const signal = options.signal ?? new AbortController().signal;
+      const signal = stopSignal(options);
       let sent: string | undefined;
       while (!signal.aborted) {
         const session = await sessions.wait(
@@ -113,6 +113,8 @@ export const agentSessionsRouter = router({
         sent = session.updatedAt;
         if (session.finished) return;
       }
+      // End the stream without tRPC's "return" event, so the browser reconnects; see `discussionUpdates`.
+      signal.throwIfAborted();
     }),
 
   /** Capture the working copy again so the session shows the agent's latest edits. */
