@@ -25,6 +25,16 @@ export class Storage {
     )
       createSchema(this.db);
     migrate(this.db);
+
+    // A delete leaves free pages inside the file, so the file stays at its largest size. VACUUM
+    // can't run inside a migration's transaction, so it runs here, before the daemon listens.
+    const free = this.db
+      .query<{ freelist_count: number }, []>("PRAGMA freelist_count")
+      .get()!.freelist_count;
+    const pages = this.db.query<{ page_count: number }, []>("PRAGMA page_count").get()!.page_count;
+    // Only a large delete, such as migration 54, frees more than half the file. Ordinary pruning
+    // frees a few pages that later writes reuse. VACUUM of a 345 MB database takes about 2 seconds.
+    if (free * 2 > pages) this.db.exec("VACUUM");
   }
 
   /**

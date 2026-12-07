@@ -2,6 +2,7 @@ import { readDiscussion, subscribeDiscussion } from "../discussions/discussionTh
 import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/types";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
+import { deleteUnreferencedSnapshots } from "../reviews/reviewSnapshotStore";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/types";
 import type { ReviewThread } from "../../shared/discussions/discussion";
@@ -21,6 +22,15 @@ import {
 
 /** Sessions without activity for this long are pruned when another session starts. */
 const sessionExpiryMs = 7 * 86400_000;
+
+/**
+ * How long an unreferenced snapshot is kept, so pruning never deletes a capture in use.
+ *
+ * `start` and `refresh` save a snapshot, then await its review before a session references it.
+ * Another working copy's `start` can prune during that await. Live Git reads also find their
+ * file stamps in the snapshot that `openDiff` saved, which no session references.
+ */
+const snapshotGraceMs = 86400_000;
 
 /**
  * Agent sessions: a coding agent attached to one review's discussion.
@@ -61,6 +71,7 @@ export class AgentSessions {
     return this.storage.serialize(`agent_working_copy:${snapshot.workingCopy.id}`, async () => {
       const db = this.storage.db;
       deleteSessionsBefore(db, new Date(Date.now() - sessionExpiryMs).toISOString());
+      deleteUnreferencedSnapshots(db, new Date(Date.now() - snapshotGraceMs).toISOString());
       for (const openId of queryOpenSessionIds(db, snapshot.workingCopy.id, agentSession)) {
         const session = await this.get(openId);
         if (agentSession && sameReview(session.snapshot, snapshot)) return session;

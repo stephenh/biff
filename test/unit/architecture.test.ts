@@ -16,7 +16,7 @@ const owners: Record<string, string> = {
   local_reviews: "src/server/reviews/reviewStore.ts",
   review_commits: "src/server/reviews/reviewStore.ts",
   review_changes: "src/server/reviews/reviewStore.ts",
-  review_snapshots: "src/server/reviews/reviewSnapshots.ts",
+  review_snapshots: "src/server/reviews/reviewSnapshotStore.ts",
   working_copies: "src/server/workingCopies/workingCopyStore.ts",
   review_threads: "src/server/discussions/threadStore.ts",
   review_messages: "src/server/discussions/threadStore.ts",

@@ -20,6 +20,7 @@ import { Inbox } from "../../../src/server/inbox/inbox";
 import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
+import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 
 describe("Storage", () => {
   let directory: string;
@@ -230,6 +231,22 @@ describe("Storage", () => {
         .all()
         .map((key) => key.table),
     ).toEqual(["reviews"]);
+  });
+
+  test("reopening the database reclaims the pages that a large delete freed", async () => {
+    // Given a saved 4 MB snapshot
+    const saved = acceptSnapshot(storage.db, {
+      ...snapshot(directory),
+      patch: "x".repeat(4_000_000),
+    });
+    // And its deletion, which leaves its pages free in the file
+    storage.db.query("DELETE FROM review_snapshots WHERE id=?").run(saved.snapshotId!);
+
+    // When the daemon reopens the database
+    await reopen();
+
+    // Then no free pages remain
+    expect(storage.db.query("PRAGMA freelist_count").get()).toEqual({ freelist_count: 0 });
   });
 
   /** Exercise real connection teardown rather than just constructing a new service. */
