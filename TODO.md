@@ -1,6 +1,6 @@
 # Cleanup TODO
 
-Open cleanup work, checked against `main` on **2026-12-04**. [ARCHITECTURE.md](ARCHITECTURE.md) describes the current design and refers to these IDs. Finished items are listed at the end so those references still resolve.
+Open cleanup work, checked against `main` on **2026-12-04**. [ARCHITECTURE.md](ARCHITECTURE.md) describes the current design and cites a few of these IDs. Finished items are listed at the end so older references still resolve.
 
 Biff has one user. Prefer the simplest design that keeps typed text and review progress safe. Don't add machinery for multiple users, multiple tabs editing the same thing, or offline use.
 
@@ -49,13 +49,27 @@ Found while documenting dense code. Each one needs a failing test before a fix.
 - **B6:** API calls are tRPC procedures with ArkType input validation and typed results. The only other routes are `/api/health`, which the CLI checks, and GitHub attachment images.
 - **B7:** schema changes are ordered migrations in `src/server/database/migrations.ts`.
 - **C2:** every human read, resolve and complete request names the messages the reader saw (`keys` is required), so a reply that arrives after loading stays unread. The fallback that read every message is gone.
-- **C3:** hunk approvals live in `hunk_approvals`, and file completion is derived from them.
+- **C3:** hunk approvals live on `logical_hunks` (`reviewed_head`, `reviewed_at`), and file completion is derived from them.
 - **C4:** GitHub Viewed is push-only. Saving PR progress sets the file's Viewed checkbox; nothing imports GitHub's marks or syncs them in the background.
 - **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once.
 - **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The pending review uses "last save wins, and publishing locks the draft".
 - **Q1:** CI runs the unit, e2e and full Playwright suites on every PR.
-- **Q2:** terminology follows the ARCHITECTURE.md domain table; an audit of remaining names is in progress.
+- **Q2:** terminology follows the ARCHITECTURE.md glossary; an audit of remaining names is in progress.
 - **PR cache:** each GitHub response (discovery, status, conversation) writes only its own rows. Biff's own writes stamp `biff_changed_at_ms`, and an import that started earlier skips them, so no PR-wide version, `activityVersions` or `archiving` guard is left. Review requests and archives are compared by GitHub's timestamps, and approvers come from saved reviews.
+
+## Parked
+
+### Inbox archive and snooze names (rename group B)
+
+The inbox's archive and snooze code still uses vague names. This rename is parked. When it resumes, the proposed names are:
+
+| Today               | Proposed                                 |
+| ------------------- | ---------------------------------------- |
+| `PersonalState`     | `ArchiveState`                           |
+| `InboxAction`       | `ArchiveAction`                          |
+| `inbox.triage`      | `inbox.updateArchive`                    |
+| `saveAction`, `act` | `applyArchiveAction`, `saveArchiveState` |
+| `archiveEligible`   | `autoArchiveCompleted`                   |
 
 ## Not planned
 
