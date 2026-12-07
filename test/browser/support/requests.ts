@@ -19,6 +19,14 @@ export type ProcedureInput<Path extends ProcedurePath> =
 
 /** Held requests to one procedure. The test sends them on with `release`, or fails them with `fail`. */
 export interface HeldRequests {
+  /**
+   * Resolves once `count` requests have been held in total.
+   *
+   * Pressing a key or clicking returns before the browser's request reaches the hold. A test that
+   * releases right after the action can miss it, and that request then goes to the server on its
+   * own, racing the released ones. Wait for it first when the order matters.
+   */
+  waitForHeld(count: number): Promise<void>;
   /** Send the held requests to the real server, one at a time in the order the browser made them. */
   release(): Promise<void>;
   /** Answer the held requests with an error, as if the server had failed them. */
@@ -39,13 +47,24 @@ export async function holdRequests<Path extends ProcedurePath>(
   when: (input: ProcedureInput<Path>) => boolean = () => true,
 ): Promise<HeldRequests> {
   const held: Route[] = [];
+  // `arrived` counts every request ever held; `held` empties on release.
+  let arrived = 0;
+  const waiters: { count: number; resolve(): void }[] = [];
   let holding = true;
   await page.route(procedureUrl(path), async (route) => {
     if (!holding || !when(inputOf(route.request()) as ProcedureInput<Path>))
       return route.fallback();
     held.push(route);
+    arrived++;
+    for (const waiter of waiters) if (waiter.count <= arrived) waiter.resolve();
   });
   return {
+    waitForHeld(count) {
+      if (count <= arrived) return Promise.resolve();
+      const waiter = Promise.withResolvers<void>();
+      waiters.push({ count, resolve: waiter.resolve });
+      return waiter.promise;
+    },
     async release() {
       holding = false;
       for (const route of held.splice(0)) await route.fulfill({ response: await route.fetch() });
