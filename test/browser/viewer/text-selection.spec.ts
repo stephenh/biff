@@ -36,6 +36,8 @@ test.describe("Diff text selection", () => {
   }) => {
     // Given selected text below a collapsed replacement
     await openReview(page, biff, "const removed = 1;\n", "const alpha = omega;\nconst next = 2;\n");
+    // And the page's timers run only when the test moves its clock
+    await page.clock.install();
     const row = sourceRow(page, "const alpha = omega;");
     const start = await wordPoint(row, "alpha", "start");
     const end = await wordPoint(row, "omega", "end");
@@ -59,6 +61,8 @@ test.describe("Diff text selection", () => {
   }) => {
     // Given a partial selection below a deletion strip
     await openReview(page, biff, "const removed = 1;\n", "const alpha = omega;\nconst next = 2;\n");
+    // And the page's timers run only when the test moves its clock
+    await page.clock.install();
     const row = sourceRow(page, "const alpha = omega;");
     const start = await wordPoint(row, "alpha", "start");
     const end = await wordPoint(row, "omega", "end");
@@ -78,6 +82,8 @@ test.describe("Diff text selection", () => {
   test("selected deleted code remains open after the pointer leaves it", async ({ page, biff }) => {
     // Given a hovered replacement deletion
     await openReview(page, biff, "const removed = 1;\n", "const replacement = 2;\n");
+    // And the page's timers run only when the test moves its clock
+    await page.clock.install();
     await page.locator("[data-content] [data-deletion-fold]").first().hover();
     const row = sourceRow(page, "const removed = 1;");
     await row.waitFor();
@@ -421,9 +427,9 @@ async function clipboard(page: Page): Promise<string> {
   return page.evaluate(() => navigator.clipboard.readText());
 }
 
-/** Include the actual hover timer rather than asserting before it could have fired. */
+/** Run the page's clock past the deletion strip's hover delay, so its timer has fired. */
 async function hoverDelay(page: Page) {
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await page.clock.runFor(120);
 }
 
 /** Enough source to force window replacement while remaining easy to inspect. */
