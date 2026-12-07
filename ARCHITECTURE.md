@@ -131,7 +131,7 @@ Domain code rejects a request by throwing a plain `Error`. The `domainErrors` mi
 
 - **Unit** (`test/unit/`, `bun test`) covers procedures and domain code over real SQLite and real jj and Git repositories. `testServices` builds services the way the daemon does, and `FakeGitHub` stands in for GitHub as state, so a test checks what GitHub ends up holding.
 - **Browser** (`test/browser/`, Playwright) drives the real UI. Each worker starts a real Biff server (`test/support/browserServer.ts`) with `FakeGitHub` and `FakeWorkingCopyProvider`, and resets it before each test. Tests arrange data through the real API and the test router (`test/support/testRouter.ts`), which only creates, reads, updates and deletes one kind of thing. There are no seed procedures and no shared fixtures that encode use cases.
-- **E2E** (`test/e2e/`, `bun test`) starts a server in process for the few things only a real server shows, such as an agent session's stream reconnecting.
+- **E2E** (`test/e2e/`, `bun test`) starts a server in process over real jj repositories, which the browser suite fakes. It covers local reviews and agent sessions end to end, such as comments surviving a daemon restart and an agent session's stream reconnecting.
 - **Architecture** (`test/unit/architecture.test.ts`) checks table ownership, store names and the import rules. It allows no exceptions.
 
 CI runs format, lint, the build, `bun test`, and the browser suite in four shards. See [test/README.md](test/README.md) for where a new test belongs.

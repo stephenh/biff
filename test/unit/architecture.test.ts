@@ -29,7 +29,7 @@ const owners: Record<string, string> = {
   review_comment_reads: "src/server/discussions/commentReadStore.ts",
   logical_hunks: "src/server/progress/hunkStore.ts",
   logical_hunk_observations: "src/server/progress/hunkStore.ts",
-  review_active_time: "src/server/progress/activeTime.ts",
+  review_active_time: "src/server/progress/activeTimeStore.ts",
   prs: "src/server/pullRequests/pullRequestStore.ts",
   pr_reviews: "src/server/pullRequests/pullRequestStore.ts",
   repositories: "src/server/pullRequests/repositoryUserStore.ts",
@@ -40,7 +40,7 @@ const owners: Record<string, string> = {
   inbox_preferences: "src/server/inbox/inboxStore.ts",
   pr_user_state: "src/server/inbox/inboxStore.ts",
   agent_sessions: "src/server/agentSessions/agentSessionStore.ts",
-  symbol_indexes: "src/server/symbols/symbolIndexes.ts",
+  symbol_indexes: "src/server/symbols/symbolIndexStore.ts",
   schema_migrations: "src/server/database/migrations.ts",
 };
 

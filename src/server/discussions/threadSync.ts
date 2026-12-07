@@ -355,7 +355,7 @@ export class ThreadSync {
     return (await this.comparison(repo, base, head, patch)).hunks;
   }
 
-  /** Cache immutable comparisons, not mutable PR metadata; failed reads remain retryable. */
+  /** Cache immutable comparisons, not the PR overview, which changes; failed reads remain retryable. */
   private comparison(
     repo: string,
     base: string,

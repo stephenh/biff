@@ -51,4 +51,4 @@ Two specs mount one piece of the UI without the app or its API: `browser/resourc
 
 ## e2e
 
-These start a Biff server in-process with `Bun.serve`, so they run under `bun test`; Playwright's runner uses Node. Keep them few: they cover what only a real server shows, such as an agent session's live stream reconnecting.
+These start a Biff server in-process with `Bun.serve`, so they run under `bun test`; Playwright's runner uses Node. They exist because they use real jj repositories, which the browser suite replaces with `FakeWorkingCopyProvider`. Keep them few: they cover local reviews and agent sessions end to end, such as comments surviving a daemon restart and an agent session's live stream reconnecting.

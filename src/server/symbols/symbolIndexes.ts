@@ -9,6 +9,7 @@ import { queryReviewByAlias } from "../reviews/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
 import type { Storage } from "../database/storage";
 import { errorMessage } from "../../shared/errors";
+import { querySymbolIndex, upsertSymbolIndex } from "./symbolIndexStore";
 
 export interface SymbolSource {
   alias: string;
@@ -22,9 +23,6 @@ interface IndexJob {
   source: SymbolSource;
   result: SymbolIndex;
   pending: boolean;
-}
-interface CachedIndex {
-  symbols_json: string;
 }
 interface OutlineEntry {
   name: string;
@@ -120,32 +118,19 @@ export class SymbolIndexes {
     await findOrCreateReview(this.storage, source.alias);
     for (const file of source.files) {
       try {
+        const key = {
+          revision: source.revision,
+          path: file.path,
+          oldPath: file.oldPath,
+          indexerVersion: version,
+        };
         let review = queryReviewByAlias(this.storage.db, source.alias)!;
-        const cached = this.storage.db
-          .query<
-            CachedIndex,
-            [string, string, string, string, string]
-          >(`SELECT symbols_json FROM symbol_indexes
-          WHERE review_id=? AND revision=? AND path=? AND old_path=? AND indexer_version=?`)
-          .get(review.id, source.revision, file.path, file.oldPath, version);
-        let symbols: ReviewSymbol[];
-        if (cached) symbols = JSON.parse(cached.symbols_json);
-        else {
+        let symbols = querySymbolIndex(this.storage.db, { ...key, reviewId: review.id });
+        if (!symbols) {
           const contents = await source.load(file);
           symbols = await outlineSymbols(file, contents);
           review = queryReviewByAlias(this.storage.db, source.alias)!;
-          this.storage.db
-            .query(`INSERT INTO symbol_indexes (review_id,revision,path,old_path,indexer_version,symbols_json)
-            VALUES (?,?,?,?,?,?) ON CONFLICT(review_id,revision,path,old_path,indexer_version)
-            DO UPDATE SET symbols_json=excluded.symbols_json`)
-            .run(
-              review.id,
-              source.revision,
-              file.path,
-              file.oldPath,
-              version,
-              JSON.stringify(symbols),
-            );
+          upsertSymbolIndex(this.storage.db, { ...key, reviewId: review.id }, symbols);
         }
         for (const symbol of symbols) job.result.symbols.push(symbol);
       } catch (cause) {

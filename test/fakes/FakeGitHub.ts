@@ -441,10 +441,10 @@ export class FakeGitHub implements GitHubClient {
     repo: string,
     number: string,
     body: string,
-    options: { replyTo?: number; requestId?: string } = {},
+    options: { replyTo?: number; submissionId?: string } = {},
   ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
-    const text = withMarker(body, options.requestId);
+    const text = withMarker(body, options.submissionId);
     if (options.replyTo === undefined) {
       const comment = this.comment(pr, text, "issuecomment");
       pr.published.comments.push(comment);
@@ -470,14 +470,14 @@ export class FakeGitHub implements GitHubClient {
     number: string,
     commitId: string,
     comment: InlinePendingComment,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
     if (pr.activity.head !== commitId)
       throw new Error(
         "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",
       );
-    const posted = this.lineComment(pr, comment, withMarker(comment.body, requestId), commitId);
+    const posted = this.lineComment(pr, comment, withMarker(comment.body, submissionId), commitId);
     return structuredClone(posted);
   }
 
@@ -485,11 +485,11 @@ export class FakeGitHub implements GitHubClient {
     repo: string,
     number: string,
     kind: CommentKind,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment | undefined> {
     const conversation = this.allComments(this.find(prAlias(repo, number)));
     const comments = kind === "inline" ? conversation.inline : conversation.comments;
-    return structuredClone(findByMarker(comments, publicationMarker(requestId, requestId)));
+    return structuredClone(findByMarker(comments, publicationMarker(submissionId, submissionId)));
   }
 
   /** Submit a review and its line comments, which must match the PR's current head and base. */
@@ -497,7 +497,7 @@ export class FakeGitHub implements GitHubClient {
     repo: string,
     number: string,
     submission: ReviewSubmission,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
     if (pr.activity.head !== submission.commitId)
@@ -509,7 +509,7 @@ export class FakeGitHub implements GitHubClient {
     const id = this.nextId++;
     const review: GitHubComment = {
       id,
-      body: withMarker(submission.body, requestId),
+      body: withMarker(submission.body, submissionId),
       user: { login: this.login },
       html_url: `${pr.summary.url}#pullrequestreview-${id}`,
       state: reviewStates[submission.event],
@@ -518,23 +518,23 @@ export class FakeGitHub implements GitHubClient {
     };
     pr.published.reviews.push(review);
     for (const comment of submission.comments) {
-      // With a `requestId`, each comment's marker holds the comment's own ID, so a retry can match
+      // With a `submissionId`, each comment's marker holds the comment's own ID, so a retry can match
       // the comments one by one.
-      const body = requestId && comment.id ? withMarker(comment.body, comment.id) : comment.body;
+      const body = submissionId && comment.id ? withMarker(comment.body, comment.id) : comment.body;
       const posted = this.lineComment(pr, comment, body, submission.commitId);
       posted.pull_request_review_id = id;
     }
     return structuredClone(review);
   }
 
-  /** The review GitHub accepted for `requestId`, found by its exact marker. */
+  /** The review GitHub accepted for `submissionId`, found by its exact marker. */
   async findSubmittedReview(
     repo: string,
     number: string,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment | undefined> {
     const reviews = this.allComments(this.find(prAlias(repo, number))).reviews;
-    return structuredClone(findByMarker(reviews, publicationMarker(requestId, requestId)));
+    return structuredClone(findByMarker(reviews, publicationMarker(submissionId, submissionId)));
   }
 
   /**
@@ -850,7 +850,9 @@ function threadResolution(thread: GitHubThread): ThreadResolution {
   };
 }
 
-/** `body` with the hidden marker for `requestId` appended, or `body` alone without one. */
-function withMarker(body: string, requestId: string | undefined): string {
-  return requestId === undefined ? body : `${body}\n\n${publicationMarker(requestId, requestId)}`;
+/** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */
+function withMarker(body: string, submissionId: string | undefined): string {
+  return submissionId === undefined
+    ? body
+    : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
 }

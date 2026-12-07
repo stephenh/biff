@@ -18,7 +18,7 @@
 # Optimistic UX and background saves
 
 - Apply a user's change immediately and send its mutation without waiting. Navigation, focus, scrolling, and unrelated actions never wait for a save.
-- For data a `useResource` owns, use its `mutate(label, update, send)`: it shows `update` now, sends, shows the server's answer, and on failure reloads the server's data. Other writes use `backgroundWrite({ scope, label, send, failed })`. Give each a useful label, such as the file and line.
+- For data a `useResource` owns, use its `mutate(label, update, send)`: it shows `update` now, sends, shows the server's answer, and on failure reloads the server's data. Other writes use `backgroundWrite({ id?, activityKey, label, send, failed? })`. Give each a useful label, such as the file and line.
 - On failure, show the error in Activity with Retry, which sends the same write again. Reload the server's state rather than tracking what the last acknowledged value was. Keep drafts and selection.
 - Don't queue, coalesce, or order writes in the browser. If two in-flight writes race, the next reload shows what the server saved.
 - For appends such as publishing a comment, send a stable submission ID and deduplicate on the server, so Retry cannot post twice. Keep the composer text until the server acknowledges it.

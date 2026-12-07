@@ -9,7 +9,7 @@ import {
 import { storeMergedCommentReads } from "../discussions/commentReadStore";
 import { updateMergedPendingReview } from "../discussions/pendingReviewStore";
 import { updateMergedThreads } from "../discussions/threadStore";
-import { moveActiveTime } from "../progress/activeTime";
+import { updateMergedActiveTime } from "../progress/activeTimeStore";
 import { storeMergedHunks } from "../progress/hunkStore";
 import { updateMergedSessions } from "../agentSessions/agentSessionStore";
 import { invalidateReconciliations } from "./reconciliation";
@@ -47,7 +47,7 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   updateMergedPendingReview(db, from, to);
   // General conversations and threads imported without an anchor move too.
   updateMergedThreads(db, from, to);
-  moveActiveTime(db, from, to);
+  updateMergedActiveTime(db, from, to);
   storeMergedHunks(db, from, to);
   // Merged hunks change what each source last saw, so both reconcile again.
   updateReconciledHeadsCleared(db, to);

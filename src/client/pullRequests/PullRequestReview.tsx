@@ -41,7 +41,7 @@ import { usePullRequestComposer } from "../discussions/usePullRequestComposer";
  */
 type Reanchoring = { kind: "pendingComment"; id: string } | { kind: "thread"; githubId: number };
 
-/** One PR view supports the diff, a metadata overview, and the shared comment browser. */
+/** One PR view supports the diff, the PR overview, and the shared comment browser. */
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
   const repository = `${props.owner}/${props.repo}`;
   const pr = { repo: repository, number: Number(props.number) };

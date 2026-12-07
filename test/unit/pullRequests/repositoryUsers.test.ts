@@ -273,7 +273,7 @@ describe("RepositoryUsers", () => {
   });
 
   test("mention searches reuse the saved PR author without another GitHub metadata read", async () => {
-    // Given locally saved PR metadata
+    // Given a locally saved PR overview
     storeSummary(storage.db, {
       number: 12,
       title: "A PR",

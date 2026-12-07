@@ -129,7 +129,7 @@ export interface MentionUser {
 }
 /** A PR comment, line comment or review, as GitHub's REST API returns it, plus Biff's fields. */
 export interface GitHubComment {
-  /** Browser-only publication identity and feedback; not evidence of a GitHub acknowledgement. */
+  /** GitHub's ID for the comment or review, such as the `42` in `#discussion_r42`. */
   id: number;
   body: string;
   user: { login: string; type?: string };
