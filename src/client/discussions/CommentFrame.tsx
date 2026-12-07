@@ -15,7 +15,8 @@ import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
 export const EmbeddedThreadActions = createContext<ReactNode>(null);
 
 /**
- * Reuse the same composer in a line dialog or as a page inside file comments.
+ * A comment thread and its composer, shown in its own line dialog or as a page inside file
+ * comments.
  *
  * Embedded threads use the outer dialog's focus boundary and Back navigation, not a second modal.
  */

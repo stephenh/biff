@@ -12,13 +12,16 @@ interface DiscussionDraft {
 const drafts = new Map<string, DiscussionDraft>();
 const listeners = new Set<() => void>();
 
-/** Retain per-thread reply drafts across modal dismissal, navigation, and background publication. */
+/**
+ * The PR's reply drafts, one per thread, saved in localStorage so closing a dialog or leaving the
+ * page keeps them.
+ */
 export function useDiscussionDraft(pr: PullRequestRef, key: string) {
   const alias = reviewAlias(pr);
   const draft = useSyncExternalStore(subscribe, () => readDraft(alias));
   const entry = draft.bodies[key];
 
-  /** Keep an in-memory copy even when the browser cannot persist storage. */
+  /** Save this thread's draft; it stays in memory even when localStorage can't save it. */
   function setComment(body: string) {
     const current = readDraft(alias);
     saveDraft(alias, { ...current, bodies: { ...current.bodies, [key]: { body } } });
@@ -66,7 +69,7 @@ function readDraft(alias: string): DiscussionDraft {
   return draft;
 }
 
-/** Publish local state before notifying mounted readers. */
+/** Save the drafts to localStorage, keep them in memory, then tell mounted hooks they changed. */
 function saveDraft(alias: string, draft: DiscussionDraft) {
   try {
     localStorage.setItem(`biff:discussion:${alias}`, JSON.stringify(draft));

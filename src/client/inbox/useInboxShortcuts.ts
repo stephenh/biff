@@ -26,7 +26,10 @@ export function useInboxShortcuts(options: {
   // A layout effect, like the one that focuses a row: a passive effect would leave the previous
   // render's handler installed after the row has focus, and its stale row list ignores a quick A or S.
   useLayoutEffect(() => {
-    /** Keep horizontal author navigation separate from vertical triage and native link actions. */
+    /**
+     * Handle an inbox shortcut: h and l change the author tab, and the others act on the selected
+     * row.
+     */
     function onKeyDown(event: KeyboardEvent) {
       const key = event.key === "S" || event.key === "A" ? event.key.toLowerCase() : event.key;
       if (event.defaultPrevented || event.isComposing || !matchesShortcut(event, shortcuts)) return;

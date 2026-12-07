@@ -3,7 +3,10 @@ import type { ReviewLine } from "../../shared/types";
 import { ModalHeader } from "../ui/ModalHeader";
 import { messageShortcuts } from "../app/shortcutDefinitions";
 
-/** Keep the title, file anchor, and dismiss action in the same place in every comment dialog. */
+/**
+ * A comment dialog's header: its title, its file and line, and its close button, laid out the same
+ * in every dialog.
+ */
 export function CommentHeader(props: {
   title: string;
   line: ReviewLine;

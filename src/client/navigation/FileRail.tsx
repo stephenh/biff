@@ -109,7 +109,7 @@ function CopyPath(props: { path: string; viewed: boolean }) {
   );
 }
 
-/** Keep directory information in tooltips rather than the horizontal labels. */
+/** A path's file name, for the rail's labels; the full path shows in the tooltip. */
 function basename(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }

@@ -191,7 +191,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
 }
 
 /**
- * Share the discussion and the pending review between the diff, overlay, and summary panel.
+ * The PR page's diff, comment overlay and review panel, which share its discussion and pending
+ * review.
  *
  * Keep PR-level thread coordinates out of single-commit views, where line numbers
  * can describe a different version of the file.
@@ -514,7 +515,10 @@ function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
       ? "Save or clear your line-comment drafts before reloading. Your saved comments are kept."
       : "Reload to review the latest code. Your saved comments are kept.";
 
-  /** Keep in-flight writes and browser-only line drafts intact; reload only after their owner saves them. */
+  /**
+   * Reload the page, but only when every write has saved and every line comment was sent, so
+   * nothing typed is lost.
+   */
   function reloadReview() {
     if (writeEntries.getSnapshot().some((entry) => entry.status !== "saved") || props.unsent)
       return;

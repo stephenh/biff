@@ -49,7 +49,12 @@ export function buildThreads(
   ];
 }
 
-/** Keep unread eligibility identical to the dashboard, including non-inline feedback. */
+/**
+ * Every thread of a PR's conversation: its inline threads, then each general comment, then each
+ * review summary.
+ *
+ * A message counts toward unread only when the inbox would count it; see `relevantComments`.
+ */
 export function buildDiscussionThreads(
   conversation: Conversation | undefined,
   inline: LineThread[],

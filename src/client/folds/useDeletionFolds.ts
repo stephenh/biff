@@ -6,10 +6,10 @@ import { installDeletionHover } from "./deletionHover";
 import { useStableCallback } from "../ui/reactHooks";
 
 /**
- * Share controlled deletion folds between the main and frozen native reading windows.
+ * Which deletion folds are open, shared by the main reading pane and the frozen reference pane.
  *
- * Expansion changes the native layout, but movement within one block must retain
- * the resolver's identity so each cursor step does not rebuild the rendered window.
+ * Opening a fold changes Pierre's layout. Moving the cursor within one fold keeps the resolver
+ * function the same, because a new one would make Pierre rebuild the rendered rows.
  */
 export function useDeletionFolds(
   file: FileDiffMetadata,

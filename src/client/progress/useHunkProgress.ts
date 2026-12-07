@@ -58,7 +58,11 @@ export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, h
   useResourceEvents(resource.refreshQuiet, review ? "biff-progress" : undefined);
 
   const reviewed = useMemo(() => {
-    /** Carry unique approvals across line shifts while respecting duplicate coordinates. */
+    /**
+     * Whether a hunk is approved: an auto-reviewed file, or a saved approval that matches it.
+     *
+     * See `matchesHunk`.
+     */
     function isReviewed(unit: HunkIdentity) {
       return (
         isAutoReviewedFile(unit.path) || (saved ?? []).some((record) => matchesHunk(record, unit))
@@ -75,7 +79,10 @@ export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, h
     return true;
   }
 
-  /** Exact fingerprints ignore context and coordinates but preserve whitespace and edit direction. */
+  /**
+   * Approve every hunk in the file with the same hash as `hunk`, wherever it moved, and return
+   * them.
+   */
   function saveMatching(hunk: RenderedHunk): RenderedHunk[] {
     const matching = hunks.filter(
       (candidate) => candidate.path === hunk.path && candidate.hash === hunk.hash,

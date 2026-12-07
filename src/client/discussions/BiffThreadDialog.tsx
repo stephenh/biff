@@ -88,8 +88,8 @@ export function BiffThreadDialog(props: {
           if (action === "publish") await props.publication?.onPublish();
           else {
             await props.onSave(text, submissionId);
-            // A failed reply acknowledges nothing; a successful reply reads only its displayed snapshot.
-            // Keeping receipts separate from the reply means a receipt retry cannot post it twice.
+            // A failed reply marks nothing read; a saved one marks the displayed messages read.
+            // Marking them read is a separate save, so retrying it can't post the reply twice.
             if (thread) props.reads.markRead(thread);
             setBody("");
             try {
@@ -272,7 +272,11 @@ export function ThreadPublication(props: { thread: ReviewThread }) {
   );
 }
 
-/** Publication is a receipt for this exact message, not a property inherited from its thread. */
+/**
+ * Whether this message is on GitHub, with a link when it is.
+ *
+ * Each message has its own state, apart from its thread.
+ */
 function MessagePublication(props: { message: ReviewMessage }) {
   return props.message.published ? (
     <>

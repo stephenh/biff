@@ -43,7 +43,8 @@ interface FrozenDiffProps {
 }
 
 /**
- * Keep a scrollable reference without installing a second reviewer or global shortcuts.
+ * A second, read-only reading pane pinned to one line, with no progress, comments or global
+ * shortcuts of its own.
  *
  * The prepared file and source cache are shared; scroll, folds and the frozen coordinate are local.
  */
@@ -134,7 +135,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
     }
   });
 
-  /** Keep an old-side pin readable even when deleted blocks normally collapse. */
+  /** Mark the pinned line's row, which stays readable even when it sits in a collapsed deletion. */
   function syncFrozenLine(node: HTMLElement) {
     for (const previous of node.shadowRoot?.querySelectorAll("[data-biff-pinned]") ?? [])
       previous.removeAttribute("data-biff-pinned");
@@ -142,7 +143,10 @@ export function FrozenDiff(props: FrozenDiffProps) {
     row?.setAttribute("data-biff-pinned", "");
   }
 
-  /** Retain the reader's current reference position, not the original pin, on resize. */
+  /**
+   * Remember the first visible row and its position, so a resize keeps the reader where they
+   * scrolled, not on the pin.
+   */
   function preserveScroll() {
     if (pending.current || !viewport.current) return;
     const row = firstVisibleRow();

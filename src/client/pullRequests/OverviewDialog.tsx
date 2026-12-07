@@ -1,7 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ModalHeader } from "../ui/ModalHeader";
 
-/** Keep PR overview focus inside a native modal and return to its inbox row on dismissal. */
+/**
+ * The PR overview's native modal dialog.
+ *
+ * Closing it returns focus to the inbox row that opened it.
+ */
 export function OverviewDialog(props: {
   title: string;
   /** The keys of the work inside the dialog, which its header shows in Activity. */

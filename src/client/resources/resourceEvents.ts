@@ -6,7 +6,10 @@ import { trpc } from "./trpc";
 
 const sender = crypto.randomUUID();
 
-/** Route focus, polling, and cross-tab invalidation through the resource's existing refresh path. */
+/**
+ * Call `refresh` while the tab is visible. It runs when the tab gets focus or becomes visible,
+ * every `interval` ms, and when any tab announces a change on `channel`.
+ */
 export function useResourceEvents(
   refresh: () => void,
   channel: string | undefined,
@@ -54,7 +57,11 @@ export function notifyResource(channel: string) {
 function subscribeVisible(connect: () => () => void): () => void {
   let close: (() => void) | undefined;
 
-  /** Follow visibility rather than focus so side-by-side reviews stay live. */
+  /**
+   * Connect while the tab is visible, focused or not, so side-by-side windows stay live.
+   *
+   * Disconnect when it hides.
+   */
   function syncVisibility() {
     if (document.visibilityState === "visible") close ??= connect();
     else {

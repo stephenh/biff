@@ -9,7 +9,11 @@ import rehypeSanitize from "rehype-sanitize";
 const components: Components = { img: Screenshot, a: MarkdownLink };
 const previewComponents: Components = { ...components, a: PreviewLink };
 
-/** Share GitHub-style rendering across descriptions and discussion, keeping raw HTML sanitized. */
+/**
+ * Render GitHub-flavored Markdown, for PR descriptions and comments.
+ *
+ * Raw HTML in it is sanitized.
+ */
 export function Markdown(props: { body: string; preview?: boolean; className?: string }) {
   return (
     <div className={`markdown-text markdown-body ${props.className ?? ""}`}>
@@ -40,7 +44,7 @@ function Screenshot(props: ComponentProps<"img">) {
   );
 }
 
-/** Keep navigation from a discussion separate from the current review. */
+/** A link in rendered Markdown, which opens in a new tab so the review stays open. */
 function MarkdownLink(props: ComponentProps<"a">) {
   return (
     <a href={props.href} title={props.title} target="_blank" rel="noopener noreferrer">

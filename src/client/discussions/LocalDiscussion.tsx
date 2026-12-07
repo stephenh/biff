@@ -26,7 +26,7 @@ interface Snapshot {
 export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
 
 /**
- * Share durable Biff threads between bookmark and PR views.
+ * Load and change a review's Biff threads, which a local review and its PR share.
  *
  * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
  * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `BiffThreadComposer` render what this
@@ -380,7 +380,10 @@ export function BiffThreadComposer(props: { local: LocalDiscussion }) {
   );
 }
 
-/** Never reattach old coordinates to a different base/head pair. */
+/**
+ * Whether the thread is outdated: it isn't attached to this snapshot's head and base, so its old
+ * lines can't be shown here.
+ */
 function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
   const attachment = thread.attachment;
   return attachment
@@ -403,7 +406,12 @@ function localAuthor(
   return `${messageAuthor(message, viewer)} · ${status}`;
 }
 
-/** Linking a review changes its canonical owner; revisions are ordered only within that owner. */
+/**
+ * The newer of two discussions, by version, when both belong to the same review.
+ *
+ * Linking a local review to its PR can move the discussion to another review. Versions start over
+ * there, so a discussion from a different review always replaces the current one.
+ */
 function latestDiscussion(current: Discussion | undefined, incoming: Discussion): Discussion {
   return current?.identity?.id === incoming.identity?.id
     ? latestVersion(current, incoming)

@@ -13,7 +13,7 @@ export const SymbolNavigationContext = createContext<
 >(undefined);
 
 /**
- * Share symbol interactions across current and frozen panes.
+ * Symbol navigation for a reading pane; the main pane and the frozen reference pane each use it.
  *
  * Track the last rendered root even before the index arrives; receiving symbols must
  * not require rebuilding Pierre's diff or waiting for another scroll/render event.

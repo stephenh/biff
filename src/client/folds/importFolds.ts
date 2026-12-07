@@ -9,7 +9,7 @@ interface CachedGroups {
 }
 const cache = new WeakMap<FileDiffMetadata, CachedGroups>();
 
-/** Classify once per metadata/source version, including native full-source hydration. */
+/** The file's import groups, computed once for each version of its hunks and its full source. */
 export function importGroups(
   file: FileDiffMetadata,
   contents?: FileDiffLoadedFiles,
@@ -21,7 +21,7 @@ export function importGroups(
   return groups;
 }
 
-/** Source coordinates keep expansion stable when hydration changes unified row indexes. */
+/** A group's ID: its first source line, which stays put when full source adds rows above it. */
 export function importGroupId(group: ImportGroup): string {
   return group.keys[0];
 }

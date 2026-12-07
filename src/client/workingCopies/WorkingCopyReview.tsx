@@ -147,7 +147,11 @@ function WorkingCopyReviewTitle(props: { id: string; revision: string; data?: Lo
   const data = props.data;
   const revision = props.revision;
 
-  /** Keep the review range when inspecting an individual commit. */
+  /**
+   * Open the bookmark with another range of commits, such as one commit.
+   *
+   * The review stays the same.
+   */
   function selectRange(bookmark: string, changes = "all") {
     const query = new URLSearchParams({ bookmark, changes });
     // Keep descendant commits selectable when changing the base or commit of an inferred range.

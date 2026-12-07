@@ -12,7 +12,10 @@ let nextHighlight = 0;
 let modifierHeld = false;
 let controllers = 0;
 
-/** Separate snapshot sides even for identically spelled names. */
+/**
+ * The declarations by side and name, such as `RIGHT:parse`, so a name on the old side never finds
+ * the new side's.
+ */
 export function symbolLookup(symbols: ReviewSymbol[]): SymbolLookup {
   const lookup: SymbolLookup = new Map();
   for (const symbol of symbols) {
@@ -96,7 +99,11 @@ export function installDiffSymbols(
     }
   }
 
-  /** Preserve hit-testing coordinates after dispatch, when the browser clears composedPath(). */
+  /**
+   * Remember the pointer's position and path.
+   *
+   * The browser clears `composedPath()` once the event ends.
+   */
   function hover(event: MouseEvent) {
     const path = event.composedPath();
     pointer = {
@@ -138,7 +145,11 @@ export function installDiffSymbols(
     clearHover();
   }
 
-  /** Expose prepared ranges immediately, and never rescan on key repeat. */
+  /**
+   * Show or hide the clickable names when Ctrl or ⌘ goes down or up.
+   *
+   * A held key's repeats change nothing.
+   */
   function modifier(event: KeyboardEvent) {
     const next = (event.ctrlKey || event.metaKey) && !event.altKey;
     modifierHeld = next;
@@ -174,7 +185,7 @@ export function installDiffSymbols(
     clearHover();
   }
 
-  /** Keep batches short and discard detached row ranges after virtualization replaces the window. */
+  /** Schedule a scan of the mounted rows for names, unless one is already scheduled. */
   function prepare() {
     if (disposed || pending) return;
     pending = true;

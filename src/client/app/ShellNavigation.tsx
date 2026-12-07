@@ -10,7 +10,7 @@ export const NavigationTarget = createContext<
   ((target: HTMLDivElement | null) => void) | undefined
 >(undefined);
 
-/** Keep the brand's size and position identical on dashboards and reviews. */
+/** The Biff logo, linking to the working copies; the same size and place on every page. */
 export function BiffBrand(props: { tagline?: boolean }) {
   return (
     <Link className="brand" href="/workspaces">
@@ -19,12 +19,18 @@ export function BiffBrand(props: { tagline?: boolean }) {
   );
 }
 
-/** Reserve space in the review toolbar instead of spending a row on global navigation. */
+/**
+ * The slot in a review's toolbar where `ShellNavigation` renders, so global links take no row of
+ * their own.
+ */
 export function ReviewNavigation() {
   return <div className="review-navigation" ref={useContext(NavigationTarget)} />;
 }
 
-/** Keep the shell controls available on dashboards and in the active review toolbar. */
+/**
+ * The global links and settings, rendered into the review toolbar's slot when a review provides
+ * one.
+ */
 export function ShellNavigation(props: {
   target: HTMLDivElement | null;
   reading: ReturnType<typeof useReadingSettings>;
@@ -121,7 +127,7 @@ function BiffMenu() {
   );
 }
 
-/** Share destinations and current-page semantics between full and compact navigation. */
+/** The global links, with the current page marked, for both the full and the compact navigation. */
 function NavigationLinks() {
   const [location] = useLocation();
   return (

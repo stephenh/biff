@@ -36,7 +36,7 @@ export interface CommentSelection {
   /** File comments owns the dialog when navigating into a thread from its list. */
   embedded?: boolean;
   reviewWide?: boolean;
-  /** Let the owning comments browser select the next thread after submission. */
+  /** Called after a reply saves, so the comments browser can select the next thread. */
   onSubmitted?: () => void;
 }
 
@@ -206,7 +206,7 @@ function sameLine(left: ReviewLine, right: ReviewLine): boolean {
   return left.path === right.path && left.line === right.line && left.side === right.side;
 }
 
-/** Keep the opening sentence recognizable without turning a comment strip into another code row. */
+/** A comment's first sentence, cut short, for the one-line preview strip below its code. */
 function commentExcerpt(body: string): string {
   const text = body.trim().replace(/\s+/g, " ");
   const sentence =

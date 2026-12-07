@@ -242,7 +242,10 @@ export function PullRequestOverview(props: {
   );
 }
 
-/** Recover the same publication after a lost response, including after a browser or service restart. */
+/**
+ * The submission ID for this review content, kept in localStorage. Submitting the same words again
+ * reuses it, even after a restart, so the review can't post twice.
+ */
 async function submissionId(
   alias: string,
   event: ReviewSubmission["event"],

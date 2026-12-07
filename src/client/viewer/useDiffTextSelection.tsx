@@ -5,9 +5,10 @@ import { installDiffTextSelection } from "./diffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
 
 /**
- * Share selection lifecycle and truthful clipboard feedback across reading panes.
+ * Text selection and copying for a reading pane, with copy failures shown in Activity.
  *
- * Keep one controller per shadow root and update its metadata after hydration. A pane inside a
+ * Each shadow root gets one controller, which learns the file's new rows when full source fills
+ * them in. A pane inside a
  * dialog passes `activityKey` so its header can claim a failed copy.
  */
 export function useDiffTextSelection(activityKey?: string) {

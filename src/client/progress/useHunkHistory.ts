@@ -7,7 +7,8 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 
 /**
- * Retain encountered identities without coupling cursor movement to saves or review completion.
+ * The file's earlier hunk versions, and a function to record a hunk as seen when the cursor reaches
+ * it.
  *
  * Encounter saves, and Retry for a failed one, outlive the viewer that sent them.
  */
@@ -33,7 +34,11 @@ export function useHunkHistory(
 
   useEffect(() => {
     if (!alias) return;
-    /** Publication retains the submitted inventory without moving the reading cursor. */
+    /**
+     * Reload history after the reader submits a review of this PR.
+     *
+     * The cursor stays where it is.
+     */
     function refreshHistory(event: Event) {
       if ((event as CustomEvent<string>).detail === alias) resource.refresh();
     }

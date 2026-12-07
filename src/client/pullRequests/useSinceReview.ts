@@ -38,7 +38,11 @@ export function useSinceReview(
 
   useEffect(() => {
     if (!pr) return;
-    /** Submission receipts refresh history without moving the reader's current position. */
+    /**
+     * Reload the labels after the reader submits a review of this PR.
+     *
+     * The cursor stays where it is.
+     */
     function refreshHistory(event: Event) {
       if ((event as CustomEvent<string>).detail === alias) sinceReview.refresh();
     }

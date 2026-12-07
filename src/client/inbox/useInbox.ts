@@ -47,7 +47,11 @@ export function useInbox(tab: InboxTab, archived = false) {
     let cancelled = false;
     const controller = new AbortController();
 
-    /** Keep visible rows during refreshes and reject responses from obsolete requests or tabs. */
+    /**
+     * Load the tab's list, keeping the shown rows meanwhile.
+     *
+     * An answer to an older request is dropped.
+     */
     async function load(force = false) {
       const current = ++sequence.current;
       try {

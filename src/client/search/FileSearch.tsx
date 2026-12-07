@@ -181,7 +181,11 @@ export function useFileSearch(file: FileDiffMetadata, container: () => HTMLEleme
     [],
   );
 
-  /** Seed slash-search from selected code without changing the cross-file query. */
+  /**
+   * Open search in this file, starting from the selected code when there is some.
+   *
+   * The cross-file query is unchanged.
+   */
   function start() {
     const root = container()?.shadowRoot;
     const selection = window.getSelection();

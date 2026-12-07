@@ -2,7 +2,11 @@ import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/types";
 import { findDiffLine } from "./diffViewport";
 
-/** Supply navigation intent; Pierre owns mounting and atomic scroll correction. */
+/**
+ * The row the cursor is on, for Pierre to keep in place when it rebuilds rows.
+ *
+ * Pierre does the scrolling.
+ */
 export function readLineAnchor(
   root: ShadowRoot | null | undefined,
   file: FileDiffMetadata,
@@ -21,8 +25,8 @@ export function readLineAnchor(
 /**
  * Keep selection still while Biff synchronously changes comment-preview heights.
  *
- * Unlike fold projection, these decorations are applied outside Pierre's render.
- * Row identity is safe here: no source hydration occurs between capture and restore.
+ * Unlike folds, these previews change outside Pierre's render. Holding on to the row element is
+ * safe here, because nothing re-renders rows between capture and restore.
  */
 export function captureLineAnchor(
   root: ShadowRoot | null | undefined,

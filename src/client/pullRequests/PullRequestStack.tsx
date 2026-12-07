@@ -158,7 +158,10 @@ function StackProgress(props: { progress?: { reviewed: number; total: number } }
   );
 }
 
-/** Reuse the current title's live status; load other summaries only while the stack is open. */
+/**
+ * One stack entry's status: the current PR reuses the page's status, and others load theirs while
+ * the stack is open.
+ */
 function StackStatus(props: {
   repository: string;
   number: number;

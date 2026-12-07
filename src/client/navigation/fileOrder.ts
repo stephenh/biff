@@ -4,7 +4,7 @@ export interface FileEntry<T> {
 }
 
 /**
- * Keep source files in patch order, placing their companions immediately afterward.
+ * The files in patch order, with each source file's companions, such as its test, right after it.
  *
  * Match the complete directory and basename so unrelated Foo files stay separate.
  * A companion without its source in the diff remains an ordinary top-level file.
@@ -45,7 +45,9 @@ function companionStem(name: string): string | undefined {
   return match?.[1];
 }
 
-/** Keep tests first, then stories, then the associated GraphQL document. */
+/**
+ * A companion's place after its source file: tests first, then stories, then the GraphQL document.
+ */
 function companionRank(name: string): number {
   return name.endsWith(".graphql") ? 2 : /\.stories\./.test(name) ? 1 : 0;
 }

@@ -17,7 +17,11 @@ interface SearchOverlayProps {
   onClose: () => void;
 }
 
-/** Keep cross-file search over the review, without moving the reading surface. */
+/**
+ * Search across every file of the review in an overlay.
+ *
+ * The reading pane moves only when a result is chosen.
+ */
 export function SearchOverlay(props: SearchOverlayProps) {
   const [sources, setSources] = useState(new Map<FileDiffMetadata, FileDiffLoadedFiles>());
   const [loading, setLoading] = useState(Boolean(props.loadContents));
@@ -90,7 +94,11 @@ export function SearchOverlay(props: SearchOverlayProps) {
     setFailures(0);
     let stopped = false;
     let cursor = 0;
-    /** Bound source requests so large reviews do not flood the backend. */
+    /**
+     * Load the next file's source until none are left.
+     *
+     * A few of these run at once, so a large review doesn't flood the server.
+     */
     async function worker() {
       while (!stopped && cursor < props.files.length) {
         const file = props.files[cursor++];
@@ -256,7 +264,9 @@ function resultKey(path: string, line?: SearchLine): string {
   return JSON.stringify([path, line?.side, line?.line]);
 }
 
-/** Keep long-line matches inside the visible snippet. */
+/**
+ * The line from up to 40 characters before the match, so a match far into a long line still shows.
+ */
 function snippet(text: string, needle: string): string {
   const start = Math.max(0, text.toLowerCase().indexOf(needle) - 40);
   return `${start ? "…" : ""}${text.slice(start).trimEnd()}`;

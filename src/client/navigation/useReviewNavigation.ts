@@ -105,7 +105,10 @@ export function useReviewNavigation(options: NavigationOptions) {
     if (!options.searchOpen) remember({ path: options.path, line });
   }
 
-  /** Keep the last rendered source coordinate without touching the URL or Forward. */
+  /**
+   * Remember the cursor's line for this history entry, without changing the URL or the Forward
+   * history.
+   */
   function remember(target: ReviewNavigationTarget) {
     if (!inScope(options) || entryId.current !== readEntryId() || !entryId.current) return;
     positions.set(entryId.current, { scope, target });
@@ -145,7 +148,11 @@ export function useReviewNavigation(options: NavigationOptions) {
     }
   }
 
-  /** Own writes move the viewer directly; their URL events must not restore it twice. */
+  /**
+   * Write the file and line to the URL.
+   *
+   * The viewer already moved, so this URL change must not move it again.
+   */
   function write(target: ReviewNavigationTarget, replace: boolean) {
     const fileIndex = options.files.findIndex((file) => file.name === target.path);
     if (fileIndex < 0) return;
@@ -170,7 +177,10 @@ export function useReviewNavigation(options: NavigationOptions) {
   return { showed, jump };
 }
 
-/** Limit an old, still-mounted viewer to its own review and comparison. */
+/**
+ * Whether the URL still names this viewer's review and comparison, so an old viewer still mounted
+ * leaves history alone.
+ */
 function inScope(options: Pick<NavigationOptions, "opening">): boolean {
   return (
     Boolean(options.opening.base) &&
@@ -243,7 +253,7 @@ function readReviewPosition(
   }
 }
 
-/** Keep tab-local source coordinates independent of commit hashes and hunk identities. */
+/** Save the cursor's line for this review in sessionStorage, so this tab reopens it there. */
 function saveReviewPosition(scope: string, line: ReviewLine) {
   try {
     sessionStorage.setItem(`biff:position:${scope}`, JSON.stringify(line));

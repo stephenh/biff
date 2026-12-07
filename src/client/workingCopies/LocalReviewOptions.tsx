@@ -87,7 +87,7 @@ export function LinkedLocalReview(props: { pr: PullRequestRef }) {
   );
 }
 
-/** Keep secondary review actions out of the toolbar until requested. */
+/** A menu that holds the review's less common actions, closed until the reader opens it. */
 function ReviewOptions(props: { children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {

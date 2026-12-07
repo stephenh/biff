@@ -61,7 +61,11 @@ export function useDiffSources(options: {
     );
     let cursor = 0;
 
-    /** Share in-flight requests and cache entries with foreground navigation. */
+    /**
+     * Load the next candidate's source until none are left.
+     *
+     * Opening a file reuses a load already started.
+     */
     async function prefetch() {
       while (!stopped && cursor < candidates.length) {
         const candidate = candidates[cursor++];
@@ -79,7 +83,11 @@ export function useDiffSources(options: {
     };
   }, [files, Boolean(load)]);
 
-  /** Share full-source requests between syntax highlighting, import recognition and context expansion. */
+  /**
+   * Load a file's full source once.
+   *
+   * Syntax highlighting, import folds and context expansion share the request.
+   */
   function fetchSource(diff: FileDiffMetadata): Promise<FileDiffLoadedFiles> {
     const existing = requests.current.get(diff);
     if (existing) return existing;
@@ -105,7 +113,7 @@ export function useDiffSources(options: {
     return request;
   }
 
-  /** Keep a reconciled file's imports complete even if its browser source request failed. */
+  /** Load the open file's full source again after it failed; the reader's Retry calls this. */
   async function retry() {
     failures.current.delete(file);
     setVersion((version) => version + 1);

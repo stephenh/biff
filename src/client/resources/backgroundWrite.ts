@@ -60,7 +60,10 @@ export interface WriteEntry {
   retry(): void;
 }
 
-/** Keep write entries alive across modal dismissal and SPA navigation. */
+/**
+ * Every background write's Activity entry, kept at module level so it outlives the dialog or page
+ * that started it.
+ */
 class WriteEntries {
   private entries = new Map<string, WriteEntry>();
   private listeners = new Set<() => void>();
@@ -94,7 +97,7 @@ class WriteEntries {
     this.notify();
   }
 
-  /** Publish a stable snapshot when entries change. */
+  /** Copy the entries into a new snapshot, then tell the listeners. */
   private notify() {
     this.snapshot = [...this.entries.values()];
     this.listeners.forEach((listener) => listener());

@@ -639,7 +639,7 @@ export function Viewer(props: ViewerProps) {
     else setError("Open this thread from the discussion panel.");
   }
 
-  /** Follow-up traversal wraps across the entire review in file/line order. */
+  /** Go to the next or previous follow-up, in file and line order, wrapping around the review. */
   function moveFollowUp(direction: 1 | -1) {
     const target = followUpStep(latestNav.current, structure, direction);
     if (target) showFollowUp(target.item);
@@ -694,7 +694,7 @@ export function Viewer(props: ViewerProps) {
     update((current) => openFile(current, structure, fileIndex));
   }
 
-  /** Explicit file choices are jumps; reading across hunks still uses selectFile directly. */
+  /** Open a file the reader chose, and record the move in browser history so Back returns. */
   function jumpToFile(fileIndex: number) {
     navigation.jump(fileTarget(structure, fileIndex), here(latestNav.current, structure));
     selectFile(fileIndex);
@@ -918,7 +918,7 @@ export function Viewer(props: ViewerProps) {
     selectLine(rowLineIndex(target), "follow");
   }
 
-  /** Share the navigation cursor between mouse selection and keyboard movement. */
+  /** Move the cursor to a clicked row; the same cursor that keyboard movement uses. */
   function selectLine(row: number, mode: ScrollMode) {
     if (mode === "none") cursorScroll.cancel();
     update((current) => selectRow(current, structure, row, mode));
