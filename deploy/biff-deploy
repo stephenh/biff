@@ -9,7 +9,8 @@
 # Releases live in ~/.local/share/biff/releases/<sha>, built from `git archive`, so nothing in the
 # working copy (uncommitted edits, branch builds, dist/) can reach the live service. The service runs
 # ~/.local/share/biff/current, a symlink this script switches only after the release builds. If the
-# restarted service fails its health check, the previous release is restored.
+# restarted service fails its health check, the previous release is restored, unless the new release
+# already migrated the database past what the previous release understands.
 set -euo pipefail
 
 repo=${BIFF_REPO:-$HOME/other/biff}
@@ -42,7 +43,9 @@ fi
 
 # Back up the database only when this release changes migrations; it is large. Migrations moved from
 # server/ to src/server/database/, so check both paths: a deploy can cross the move.
+migrating=false
 if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$(cat "$previous/.built")" "$sha" -- server/migrations.ts src/server/database/migrations.ts; then
+  migrating=true
   backup=$data/backups/$(date +%Y%m%d-%H%M%S)-before-deploy-$short
   mkdir -p "$backup"
   echo "Migrations changed; backing up the database to $backup"
@@ -50,24 +53,50 @@ if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$
 fi
 
 switch() { ln -sfn "$1" "$current.next" && mv -T "$current.next" "$current"; }
+
+# Wait up to $1 seconds for the daemon to answer. Migrations run before it listens, and rewriting
+# every saved snapshot can take minutes: migration 53 rewrote about 1 GB of snapshot JSON.
 healthy() {
-  for _ in $(seq 30); do
+  for i in $(seq "$1"); do
     curl -fsS "http://127.0.0.1:$port/api/health" 2>/dev/null | grep -q '"name":"biff"' && return 0
+    ((i % 30 == 0)) && echo "Still waiting for Biff after ${i}s..." >&2
     sleep 1
   done
   return 1
 }
 
+# The newest migration version a release knows, from either migrations path; 0 if it has none.
+release_migration() {
+  cat "$1/server/migrations.ts" "$1/src/server/database/migrations.ts" 2>/dev/null \
+    | grep -oE 'version: [0-9]+' | awk '{print $2}' | sort -n | tail -1 || true
+}
+
 switch "$release"
 systemctl --user restart biff.service
-if healthy; then
+# A release that migrates gets ten minutes to start; one that doesn't gets thirty seconds.
+if healthy "$($migrating && echo 600 || echo 30)"; then
   echo "Live: $short"
 else
   echo "Health check failed for $short." >&2
+
+  # Old code can't run on a newer schema: rolling back after a migration only breaks every write
+  # that touches a renamed column. Leave the new release running, and say how to undo it by hand.
+  database=$(sqlite3 "$data/inbox.sqlite" "SELECT COALESCE(MAX(version), 0) FROM schema_migrations" 2>/dev/null || echo 0)
+  known=0
+  [[ -n $previous ]] && known=$(release_migration "$previous")
+  if [[ -n $previous && ${database:-0} -gt ${known:-0} ]]; then
+    echo "Not rolling back: the database is at migration $database, and $(basename "$previous") only knows ${known:-0}." >&2
+    echo "Check: journalctl --user -u biff.service" >&2
+    if [[ -n ${backup:-} ]]; then
+      echo "To undo by hand: stop biff.service, restore $backup/inbox.sqlite, then biff-deploy $(basename "$previous")." >&2
+    fi
+    exit 1
+  fi
+
   if [[ -n $previous ]]; then
     switch "$previous"
     systemctl --user restart biff.service
-    healthy && echo "Rolled back to $(basename "$previous")." >&2
+    healthy 30 && echo "Rolled back to $(basename "$previous")." >&2
   fi
   exit 1
 fi

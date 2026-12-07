@@ -101,8 +101,9 @@ A deploy:
 1. Resolves the revision to a commit and builds it once in `releases/<sha>` (`bun install --frozen-lockfile`, then `bun run build`). A failed build leaves the live release untouched.
 2. Backs up the database with SQLite's online `.backup` when the release changes `src/server/database/migrations.ts` (`server/migrations.ts` before the folder move). Ordinary deploys skip this, because the database is large.
 3. Switches `current` atomically and restarts the service.
-4. Waits up to 30 seconds for `/api/health`. If it never answers, `current` goes back to the previous release and the service restarts on it.
-5. Keeps the three newest releases, never deleting the live or previous one.
+4. Waits for `/api/health`: up to ten minutes when the release changes migrations, because the daemon migrates before it listens and rewriting saved snapshots can take minutes; otherwise 30 seconds.
+5. If it never answers, `current` goes back to the previous release and the service restarts on it. The one exception: when the database is already at a migration the previous release doesn't know, old code can't run on it. The script then leaves the new release in place and prints how to undo it by hand: stop the service, restore that deploy's backup, then deploy the previous release.
+6. Keeps the three newest releases, never deleting the live or previous one.
 
 To roll back by hand, deploy the earlier commit (`biff-deploy <sha>`); a retained release is reused without rebuilding. Migrations only move forward, so after a deploy that changed them, roll back the database from that deploy's backup too.
 
