@@ -192,6 +192,42 @@ describe("publication", () => {
     expect(writes).toEqual(1);
   });
 
+  test("a gateway error after GitHub accepted the review recovers its receipt", async () => {
+    // Given GitHub accepts the review, then its gateway answers with a 502
+    const submit = github.submitReview.bind(github);
+    github.submitReview = async (...args) => {
+      await submit(...args);
+      throw new Error("gh: HTTP 502");
+    };
+    // When the review is submitted
+    const receipt = await services.publication.submitReview(
+      "example/project",
+      "12",
+      review("Keep my review."),
+      "11111111-1111-4111-8111-111111111111",
+    );
+    // Then Biff returns the review GitHub holds
+    expect(receipt.id).toEqual(remote.published.reviews[0].id);
+  });
+
+  test("a timed-out write with no receipt reports the review as unconfirmed", async () => {
+    // Given gh times out before GitHub's answer arrives, and GitHub holds no review yet
+    github.submitReview = async () => {
+      throw new Error("gh timed out after 60 seconds");
+    };
+    // When the review is submitted
+    const result = services.publication.submitReview(
+      "example/project",
+      "12",
+      review("Keep my review."),
+      "11111111-1111-4111-8111-111111111111",
+    );
+    // Then the error says the outcome is unknown and that Retry checks GitHub first
+    await expect(result).rejects.toThrow(
+      "Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
+    );
+  });
+
   /** Let GitHub accept the next reply, then drop the connection before it answers. */
   function loseNextReply() {
     const post = github.postComment.bind(github);

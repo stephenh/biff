@@ -6,7 +6,7 @@ import type {
   InlinePendingComment,
   ThreadResolution,
 } from "../github/githubClient";
-import { isConnectionError } from "../github/ghCommand";
+import { writeOutcomeUnknown } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
 import { findOrCreateReview } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
@@ -149,7 +149,12 @@ export class Publication {
     return this.github.findSubmittedReview(repo, number, requestId, submission);
   }
 
-  /** Recover an interrupted write by its receipt, never by blindly sending the review again. */
+  /**
+   * Recover an interrupted write by its receipt, never by blindly sending the review again.
+   *
+   * When the write fails in a way that GitHub may still have accepted, and no receipt turns up,
+   * the error says the outcome is unknown. Retry then checks for the receipt before submitting.
+   */
   private async publishReview(
     repo: string,
     number: string,
@@ -161,7 +166,7 @@ export class Publication {
       if (receipt) return receipt;
       return await this.github.submitReview(repo, number, submission, requestId);
     } catch (cause) {
-      if (!isConnectionError(cause)) throw cause;
+      if (!writeOutcomeUnknown(cause)) throw cause;
       try {
         const receipt = await this.github.findSubmittedReview(repo, number, requestId, submission);
         if (receipt) return receipt;
@@ -169,7 +174,7 @@ export class Publication {
         /* No receipt means unconfirmed, not rejected or safe to resend automatically. */
       }
       throw new Error(
-        "GitHub connection was interrupted. Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
+        "GitHub didn't confirm whether it accepted your review. Your review is saved in Biff, but publication is unconfirmed. Retry will check GitHub before resubmitting.",
       );
     }
   }
