@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import type { FileDiffContentsLoader } from "@pierre/diffs";
@@ -27,10 +27,15 @@ import {
 } from "../discussions/LocalDiscussion";
 import { useCommentReads } from "../discussions/useCommentReads";
 import { ActiveTime } from "../progress/ActiveTime";
-import { backgroundWrite, writeEntries } from "../resources/backgroundWrite";
+import { backgroundWrite } from "../resources/backgroundWrite";
 import { resolveConversationThread } from "../discussions/githubCommentThreads";
 import { useConversation } from "../discussions/useConversation";
-import { useActivity } from "../resources/activity";
+import {
+  activities,
+  hasUnsavedWrites,
+  useActivity,
+  useActivityEntries,
+} from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
@@ -508,11 +513,7 @@ function PullRequestContent(props: {
  * unsent text.
  */
 function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
-  const saves = useSyncExternalStore(
-    (listener) => writeEntries.subscribe(listener),
-    () => writeEntries.getSnapshot(),
-  );
-  const unsaved = saves.some((entry) => entry.status !== "saved");
+  const unsaved = hasUnsavedWrites(useActivityEntries());
   const message = unsaved
     ? "Finish saving or retry failed saves before reloading. Your saved comments are kept."
     : props.unsent
@@ -524,8 +525,7 @@ function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
    * nothing typed is lost.
    */
   function reloadReview() {
-    if (writeEntries.getSnapshot().some((entry) => entry.status !== "saved") || props.unsent)
-      return;
+    if (hasUnsavedWrites(activities.getSnapshot()) || props.unsent) return;
     window.location.reload();
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { backgroundWrite, writeEntries } from "../../../src/client/resources/backgroundWrite";
+import { backgroundWrite } from "../../../src/client/resources/backgroundWrite";
+import { activities } from "../../../src/client/resources/activity";
 
 describe("backgroundWrite", () => {
   it("shows a write as saving before it completes", async () => {
@@ -50,7 +51,7 @@ describe("backgroundWrite", () => {
     });
     await Promise.resolve();
     // When the reader clicks Retry
-    entry("retried")!.retry();
+    entry("retried")!.retry!();
     await Promise.resolve();
     // Then the second attempt succeeds
     expect(entry("retried")?.status).toEqual("saved");
@@ -74,7 +75,7 @@ describe("backgroundWrite", () => {
     });
     await Promise.resolve();
     // Then one saved entry remains
-    expect(writeEntries.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject([
+    expect(activities.getSnapshot().filter((save) => save.id === "resubmitted")).toMatchObject([
       { status: "saved" },
     ]);
   });
@@ -82,7 +83,7 @@ describe("backgroundWrite", () => {
 
 /** The Activity entry with this ID. */
 function entry(id: string) {
-  return writeEntries.getSnapshot().find((save) => save.id === id);
+  return activities.getSnapshot().find((save) => save.id === id);
 }
 
 /** A write the server rejects. */

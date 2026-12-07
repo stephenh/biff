@@ -5,6 +5,7 @@ import { useResource, resourceLabel } from "../resources/resource";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
+import { onReviewEvent } from "../resources/resourceEvents";
 
 /**
  * The file's earlier hunk versions, and a function to record a hunk as seen when the cursor reaches
@@ -34,19 +35,14 @@ export function useHunkHistory(
 
   useEffect(() => {
     if (!alias) return;
-    /**
-     * Reload history after the reader submits a review of this PR.
-     *
-     * The cursor stays where it is.
-     */
-    function refreshHistory(event: Event) {
-      if ((event as CustomEvent<string>).detail === alias) resource.refresh();
-    }
-    window.addEventListener("biff-review-submitted", refreshHistory);
+    // Reload history after the reader submits a review of this PR. The cursor stays where it is.
+    const stopSubmissions = onReviewEvent("review-submitted", (submitted) => {
+      if (submitted === alias) resource.refresh();
+    });
     const timer = window.setInterval(resource.refreshQuiet, 5000);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("biff-review-submitted", refreshHistory);
+      stopSubmissions();
     };
   }, [alias, resource.refresh, resource.refreshQuiet]);
 

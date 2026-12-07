@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { PendingReview, PendingReviewState } from "../discussions/usePendingReview";
@@ -8,10 +8,11 @@ import { trpc } from "../resources/trpc";
 import { MentionTextarea } from "../ui/MentionTextarea";
 import { OverviewDialog } from "./OverviewDialog";
 import { Markdown } from "../ui/Markdown";
-import { backgroundWrite, writeEntries } from "../resources/backgroundWrite";
+import { backgroundWrite } from "../resources/backgroundWrite";
 import { ReReviewNotice } from "./PullRequestStatusIndicators";
-import { useActivity } from "../resources/activity";
+import { useActivity, useActivityEntries } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
+import { announceReviewEvent } from "../resources/resourceEvents";
 
 /** The PR overview and review submission stay separate from browsing comment threads. */
 export function PullRequestOverview(props: {
@@ -33,14 +34,13 @@ export function PullRequestOverview(props: {
   const submitting = useRef(false);
   const alias = reviewAlias(props.pr);
   const submissionKey = activityKeys.githubReview(alias);
-  const writes = useSyncExternalStore(
-    (listener) => writeEntries.subscribe(listener),
-    () => writeEntries.getSnapshot(),
-  );
+  const entries = useActivityEntries();
   const busy =
     starting ||
     locked ||
-    writes.some((entry) => entry.activityKey === submissionKey && entry.status === "saving");
+    entries.some(
+      (entry) => entry.write && entry.activityKey === submissionKey && entry.status === "saving",
+    );
   const stale = !props.pendingReview.loaded;
   const included = content.comments.filter((comment) => !comment.needsReanchoring);
 
@@ -81,7 +81,7 @@ export function PullRequestOverview(props: {
               /* Publication is acknowledged even if browser cleanup fails. */
             }
             props.onSubmitted?.();
-            window.dispatchEvent(new CustomEvent("biff-review-submitted", { detail: alias }));
+            announceReviewEvent("review-submitted", alias);
           }),
       });
       props.onClose();

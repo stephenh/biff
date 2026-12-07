@@ -1,6 +1,11 @@
-import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { activities, useActivityClaim, type ActivityEntry } from "./activity";
-import { writeEntries } from "./backgroundWrite";
+import { useEffect, useId, useState, type CSSProperties } from "react";
+import {
+  activities,
+  hasUnsavedWrites,
+  useActivityClaim,
+  useActivityEntries,
+  type ActivityEntry,
+} from "./activity";
 import { ModalHeader } from "../ui/ModalHeader";
 
 /**
@@ -18,32 +23,20 @@ export function ActivityIndicator(props: {
   const id = useId();
   const [open, setOpen] = useState(false);
   const claim = useActivityClaim(props.activityKeys ?? [], !props.global && props.open !== false);
-  useSyncExternalStore(
-    (listener) => activities.subscribe(listener),
-    () => activities.getSnapshot(),
-  );
-  const saves = useSyncExternalStore(
-    (listener) => writeEntries.subscribe(listener),
-    () => writeEntries.getSnapshot(),
-  );
+  const all = useActivityEntries();
 
-  // Reads that share a key show as one entry, preferring a failure.
+  // Reads that share a key show as one entry, preferring a failure. Each write keeps its own.
   const reads = new Map<string, ActivityEntry>();
-  for (const entry of activities.all())
-    if (!reads.get(entry.activityKey)?.error || entry.error) reads.set(entry.activityKey, entry);
-  const entries = [
-    ...[...reads.values()].map((entry) => ({
-      ...entry,
-      status: entry.error ? "error" : entry.kind,
-    })),
-    ...saves.map((entry) => ({ ...entry, kind: "saving" as const })),
-  ].filter(
+  for (const entry of all)
+    if (!entry.write && (!reads.get(entry.activityKey)?.error || entry.error))
+      reads.set(entry.activityKey, entry);
+  const entries = [...reads.values(), ...all.filter((entry) => entry.write)].filter(
     (entry) => activities.claimant(entry.activityKey) === (props.global ? undefined : claim),
   );
   const failures = entries.filter((entry) => entry.status === "error");
   const pending = entries.filter((entry) => entry.status !== "error" && entry.status !== "saved");
   const saved = entries.some((entry) => entry.status === "saved");
-  const writing = pending.some((entry) => entry.kind !== "loading");
+  const writing = pending.some((entry) => entry.status !== "loading");
   const busy = pending.length > 0;
   const [spinning, setSpinning] = useState(false);
   const state = failures.length
@@ -74,17 +67,17 @@ export function ActivityIndicator(props: {
 
   // Only the page's indicator expires saved entries and warns about unsaved work on reload.
   // Closing a modal must never stop either, even while the modal shows the entries.
-  const nextExpiry = saves
+  const nextExpiry = all
     .filter((entry) => entry.status === "saved")
     .reduce<number | undefined>(
       (expiry, entry) => Math.min(expiry ?? Infinity, entry.savedAt! + 2500),
       undefined,
     );
-  const unsaved = saves.some((entry) => entry.status !== "saved");
+  const unsaved = hasUnsavedWrites(all);
   useEffect(() => {
     if (!props.global || nextExpiry === undefined) return;
     const timer = window.setTimeout(
-      () => writeEntries.clearSaved(Date.now() - 2500),
+      () => activities.clearSaved(Date.now() - 2500),
       Math.max(0, nextExpiry - Date.now()),
     );
     return () => window.clearTimeout(timer);
@@ -92,7 +85,7 @@ export function ActivityIndicator(props: {
   useEffect(() => {
     if (!props.global || !unsaved) return;
     function warn(event: BeforeUnloadEvent) {
-      if (!writeEntries.getSnapshot().some((entry) => entry.status !== "saved")) return;
+      if (!hasUnsavedWrites(activities.getSnapshot())) return;
       event.preventDefault();
       event.returnValue = "";
     }
@@ -172,9 +165,9 @@ export function ActivityIndicator(props: {
                   {entry.error ||
                     (entry.status === "saved"
                       ? "Saved"
-                      : entry.kind === "saving"
-                        ? "Saving…"
-                        : "Loading…")}
+                      : entry.status === "loading"
+                        ? "Loading…"
+                        : "Saving…")}
                 </span>
               </div>
               {entry.status === "error" && entry.retry && (

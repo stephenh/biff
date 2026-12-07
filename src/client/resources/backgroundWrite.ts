@@ -1,4 +1,6 @@
 import { errorMessage } from "../../shared/errors";
+import { activities } from "./activity";
+
 /** One write a feature sends without making the reader wait for it. */
 export interface BackgroundWrite {
   /**
@@ -32,15 +34,16 @@ export function backgroundWrite(write: BackgroundWrite): void {
       id,
       activityKey: write.activityKey,
       label: write.label,
+      write: true,
       retry: () => void attempt(),
     };
-    writeEntries.update({ ...entry, status: "saving" });
+    activities.update({ ...entry, status: "saving" });
     try {
       await write.send();
-      writeEntries.update({ ...entry, status: "saved", savedAt: Date.now() });
+      activities.update({ ...entry, status: "saved", savedAt: Date.now() });
     } catch (cause) {
       write.failed?.();
-      writeEntries.update({
+      activities.update({
         ...entry,
         status: "error",
         error: errorMessage(cause),
@@ -48,61 +51,3 @@ export function backgroundWrite(write: BackgroundWrite): void {
     }
   }
 }
-
-/** One write's entry in Activity. */
-export interface WriteEntry {
-  id: string;
-  activityKey: string;
-  label: string;
-  status: "saving" | "saved" | "error";
-  error?: string;
-  savedAt?: number;
-  retry(): void;
-}
-
-/**
- * Every background write's Activity entry, kept at module level so it outlives the dialog or page
- * that started it.
- */
-class WriteEntries {
-  private entries = new Map<string, WriteEntry>();
-  private listeners = new Set<() => void>();
-  private snapshot: WriteEntry[] = [];
-
-  /** Subscribe without tying background work to the view that started it. */
-  subscribe(listener: () => void) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
-  /** React requires a stable snapshot until an entry changes. */
-  getSnapshot() {
-    return this.snapshot;
-  }
-
-  /** Replace only this entity's entry; other saves and failures remain visible. */
-  update(entry: WriteEntry) {
-    this.entries.set(entry.id, entry);
-    this.notify();
-  }
-
-  /** Successful feedback expires; errors remain until a new attempt succeeds. */
-  clearSaved(before: number) {
-    for (const entry of this.entries.values()) {
-      if (entry.status === "saved" && entry.savedAt! <= before) this.entries.delete(entry.id);
-    }
-    if (this.entries.size === this.snapshot.length) return;
-    this.notify();
-  }
-
-  /** Copy the entries into a new snapshot, then tell the listeners. */
-  private notify() {
-    this.snapshot = [...this.entries.values()];
-    this.listeners.forEach((listener) => listener());
-  }
-}
-
-/** Every background write's entry, for Activity and the unsaved-work warning. */
-export const writeEntries = new WriteEntries();
