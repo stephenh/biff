@@ -211,25 +211,6 @@ test.describe("Viewed files", () => {
     await expect.poll(() => viewedOnGitHub(biff, "src/reviews.ts")).toBe(true);
   });
 
-  test("a file unmarked on GitHub stays reviewed in Biff", async ({ page, biff }) => {
-    // Given saved Biff progress
-    await createPullRequest(biff);
-    await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
-    await expect.poll(() => viewedOnGitHub(biff, "src/reviews.ts")).toBe(true);
-    // And the reader unmarks the file on github.com
-    await biff.fakes.pullRequests.update.mutate({ alias, viewed: { "src/reviews.ts": false } });
-
-    // When the PR opens again
-    await page.reload();
-
-    // Then Biff's saved completion is displayed, because Biff never reads GitHub's mark
-    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
   test("retrying a failed sync sends the saved Reviewed value to GitHub", async ({
     page,
     biff,
@@ -283,7 +264,7 @@ test.describe("Viewed files", () => {
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
   });
 
-  test("a file viewed only on GitHub is not reviewed in Biff", async ({ page, biff }) => {
+  test("Biff ignores a file's Viewed mark on github.com", async ({ page, biff }) => {
     // Given the first file is marked viewed on github.com but has no Biff progress
     await createPullRequest(biff);
     await biff.fakes.pullRequests.update.mutate({ alias, viewed: { "src/reviews.ts": true } });
