@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import type { WorkingCopyProvider } from "../../../src/server/workingCopies/workingCopyProvider";
-import type { LocalSnapshot, WorkingCopy } from "../../../src/shared/types";
+import type { LocalSnapshot, WorkingCopy } from "../../../src/shared/workingCopies/workingCopies";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 
 describe("workingCopyProvider", () => {

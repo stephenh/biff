@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { PullRequestStatus } from "../../shared/types";
+import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { InboxPR } from "../../shared/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";

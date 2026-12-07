@@ -1,6 +1,6 @@
-import type { LocalSnapshot } from "./types";
+import type { LocalSnapshot } from "./workingCopies/workingCopies";
 import type { ReviewThread } from "./discussions/discussion";
-import type { ReviewId } from "./types";
+import type { ReviewId } from "./reviews/reviews";
 
 /** An agent session as `biff review` prints it and the browser follows it. */
 export interface AgentSession {

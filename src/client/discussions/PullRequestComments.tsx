@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import type { PendingComment, PullRequest } from "../../shared/types";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import type { CodeLocation } from "../navigation/navigation";

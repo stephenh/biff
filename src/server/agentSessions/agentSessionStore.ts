@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 export interface SessionRow {
   id: string;

@@ -1,12 +1,12 @@
 import type { InboxPR } from "../../shared/inbox/inbox";
-import type { PullRequest, PullRequestStatus } from "../../shared/types";
+import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { useResource, resourceLabel } from "../resources/resource";
 import { OverviewDialog } from "../pullRequests/OverviewDialog";
 import { PullRequestOverview } from "../pullRequests/PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
-import { usePendingReview } from "../discussions/pendingReview";
+import { usePendingReview } from "../discussions/usePendingReview";
 import { useConversation } from "../discussions/useConversation";
 import { useLocalDiscussion } from "../discussions/LocalDiscussion";
 import { FileComments } from "../discussions/FileComments";

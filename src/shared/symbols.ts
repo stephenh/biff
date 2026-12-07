@@ -1,4 +1,4 @@
-import type { ReviewLine } from "./types";
+import type { ReviewLine } from "./discussions/discussion";
 
 export interface ReviewSymbol extends ReviewLine {
   name: string;

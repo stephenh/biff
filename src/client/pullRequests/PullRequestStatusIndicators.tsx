@@ -1,4 +1,4 @@
-import type { PullRequestStatus } from "../../shared/types";
+import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import { FailedChecks } from "./FailedChecks";
 import { newChangesLabel } from "../../shared/inbox/pullRequestStatus";
 

@@ -1,4 +1,5 @@
-import type { Conversation, PendingComment } from "../../shared/types";
+import type { Conversation } from "../../shared/discussions/githubComments";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
 import {
   commentReadKey,
   conversationActivity,

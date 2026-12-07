@@ -1,6 +1,6 @@
 import { useMemo, useState, type RefObject } from "react";
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { importGroupId, importGroups } from "./importFolds";
 
 /**

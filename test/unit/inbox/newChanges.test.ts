@@ -9,7 +9,11 @@ import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
 import { acknowledgeNewChanges, newChangesStatus } from "../../../src/server/inbox/newChanges";
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
-import type { GitHubComment, PullRequestDiff, PullRequestSummary } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
+import type {
+  PullRequestDiff,
+  PullRequestSummary,
+} from "../../../src/shared/pullRequests/pullRequests";
 import { createApi } from "../../../src/server/daemon/api";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";

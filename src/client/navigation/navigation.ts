@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { firstHunkLine } from "../../shared/diffs/hunkIdentity";
 
 export interface CodeLocation extends ReviewLine {

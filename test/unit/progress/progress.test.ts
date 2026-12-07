@@ -1,6 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
+import { hunkApprovals, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { isAutoReviewedFile } from "../../../src/shared/progress/hunkProgress";
@@ -76,8 +75,18 @@ describe("progress", () => {
       const [second] = await identifyHunks(parsePatch(patch(1).replaceAll("file.ts", "second.ts")));
       // When two tabs save concurrently and the server restarts
       await Promise.all([
-        updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), first, true, "head"),
-        updateHunkApproval(storage, reviewIdFor(storage, "repo/1"), second, true, "head"),
+        updateHunkApprovals(
+          storage,
+          reviewIdFor(storage, "repo/1"),
+          [{ identity: first, reviewed: true }],
+          "head",
+        ),
+        updateHunkApprovals(
+          storage,
+          reviewIdFor(storage, "repo/1"),
+          [{ identity: second, reviewed: true }],
+          "head",
+        ),
       ]);
       await storage.close();
       storage = new Storage(`${directory}/biff.sqlite`);

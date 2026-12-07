@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "wouter";
-import type { PullRequestStatus, StackPosition } from "../../shared/types";
+import type { PullRequestStatus, StackPosition } from "../../shared/pullRequests/pullRequests";
 import { ModalHeader } from "../ui/ModalHeader";
 import { ProgressRing } from "../ui/ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";

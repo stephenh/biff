@@ -1,10 +1,10 @@
+import { updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import {
@@ -15,7 +15,7 @@ import {
 import { insertUserStateIfMissing } from "../../../src/server/inbox/inboxStore";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import type { PullRequestDiff } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 
@@ -154,7 +154,12 @@ describe("sinceReview", () => {
       (unit) => unit.present,
     )!;
     // When it is checked
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, secondHead);
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: hunk, reviewed: true }],
+      secondHead,
+    );
     // Then it remains new
     expect(
       readSinceReview(storage.db, reviewIdFor(storage, scope), "me").hunks.find(

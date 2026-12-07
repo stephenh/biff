@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { fileSearchMatches, paintFileSearch, type FileSearchMatch } from "./fileSearchMatches";
 import { ShortcutStrip } from "../app/shortcuts";
 import { useActivity } from "../resources/activity";

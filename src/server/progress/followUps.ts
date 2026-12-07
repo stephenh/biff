@@ -11,7 +11,7 @@ import {
 import { queryOlderThanReconciledHead } from "../reviews/reviewStore";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   isCurrentHunkGeneration,
   invalidateHunkGenerations,

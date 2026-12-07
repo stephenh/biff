@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
 import type { PullEvent } from "../../shared/inbox/inbox";
-import type { CommentAttachment, Conversation, GitHubComment } from "../../shared/types";
+import type {
+  CommentAttachment,
+  Conversation,
+  GitHubComment,
+} from "../../shared/discussions/githubComments";
 import type { Storage } from "../database/storage";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { commentReadsByAlias } from "../discussions/commentReads";

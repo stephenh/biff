@@ -1,5 +1,9 @@
 import type { Storage } from "../database/storage";
-import type { GitWorkingTree, LocalSnapshot, WorkingCopy } from "../../shared/types";
+import type {
+  GitWorkingTree,
+  LocalSnapshot,
+  WorkingCopy,
+} from "../../shared/workingCopies/workingCopies";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkingCopyProvider } from "./localWorkingCopyProvider";
 import type { WorkingCopyProvider } from "./workingCopyProvider";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { GitHubComment } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "../navigation/navigation";
 import { useActivity } from "../resources/activity";

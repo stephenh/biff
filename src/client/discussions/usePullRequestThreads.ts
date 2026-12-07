@@ -1,5 +1,7 @@
 import { useMemo } from "react";
-import type { PendingComment, PullRequest, ReviewLine } from "../../shared/types";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { PullRequest } from "../../shared/pullRequests/pullRequests";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import type { useConversation } from "./useConversation";

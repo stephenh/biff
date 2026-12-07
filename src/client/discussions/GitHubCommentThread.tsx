@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
-import { useDiscussionDraft } from "./discussionDraft";
+import { useDiscussionDraft } from "./useDiscussionDraft";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useConversation } from "./useConversation";

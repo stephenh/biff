@@ -1,5 +1,6 @@
 import { type } from "arktype";
-import type { GitHubComment, PendingReview, ReviewSubmission } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { PendingReview, ReviewSubmission } from "../../shared/discussions/pendingReview";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
 import { insertUserStateIfMissing } from "../inbox/inboxStore";

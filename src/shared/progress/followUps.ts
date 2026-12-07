@@ -1,5 +1,5 @@
 import type { HunkIdentity } from "../diffs/hunkIdentity";
-import type { ReviewLine } from "../types";
+import type { ReviewLine } from "../discussions/discussion";
 
 export interface HunkFollowUp extends HunkIdentity {
   type: "hunk";

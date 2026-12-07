@@ -13,7 +13,7 @@ import {
   saveCommentReceipt,
   saveReviewReceipt,
 } from "../../../src/server/pullRequests/conversationImport";
-import type { GitHubComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 
 describe("conversationImport", () => {
   let storage: Storage;

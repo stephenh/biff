@@ -1,5 +1,6 @@
 import type { Storage } from "../database/storage";
-import type { PendingReview, ReviewId } from "../../shared/types";
+import type { PendingReview } from "../../shared/discussions/pendingReview";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";

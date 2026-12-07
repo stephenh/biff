@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import type { MentionUser } from "../../../src/shared/types";
+import type { MentionUser } from "../../../src/shared/pullRequests/pullRequests";
 import { RepositoryUsers } from "../../../src/server/pullRequests/repositoryUsers";
 import { Storage } from "../../../src/server/database/storage";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";

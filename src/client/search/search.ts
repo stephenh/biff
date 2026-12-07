@@ -1,5 +1,5 @@
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 
 export interface SearchLine extends ReviewLine {
   text: string;

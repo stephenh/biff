@@ -2,9 +2,8 @@ import { prStack } from "../../../src/server/pullRequests/prStack";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import { recordLatestHunks } from "../../../src/server/progress/logicalHunks";
+import { recordLatestHunks, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
 import type { HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
@@ -62,14 +61,18 @@ describe("prStackProgress", () => {
       base,
     );
     // And an old approval that is no longer present in the PR
-    await updateHunkApproval(
+    await updateHunkApprovals(
       storage,
       reviewIdFor(storage, scope),
-      { ...hunk, hash: "removed" },
-      true,
+      [{ identity: { ...hunk, hash: "removed" }, reviewed: true }],
       "old-head",
     );
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: hunk, reviewed: true }],
+      head,
+    );
 
     // When the stack is loaded with a differently cased repository name
     const result = await prStack(storage.db, github, "Example/Project", 10);

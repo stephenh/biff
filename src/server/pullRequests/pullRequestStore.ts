@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
 import type { PullEvent } from "../../shared/inbox/inbox";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type {
-  GitHubComment,
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
-} from "../../shared/types";
+} from "../../shared/pullRequests/pullRequests";
 import { prAlias } from "../../shared/reviewAlias";
 import { insertRepository } from "./repositoryUserStore";
 

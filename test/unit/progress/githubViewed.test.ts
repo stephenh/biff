@@ -6,7 +6,7 @@ import { stopServices, type Services } from "../../../src/server/daemon/services
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
-import type { PullRequestDiff } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { reviewIdFor } from "../../support/reviewIds";
 import { testServices } from "../../support/testServices";

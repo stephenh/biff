@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { isImportOnly, matchesHunk, type RenderedHunk } from "../../shared/diffs/hunkIdentity";
 import type { ImportGroup } from "../../shared/diffs/importGroups";
 import { followUpKey, type FollowUp } from "../../shared/progress/followUps";

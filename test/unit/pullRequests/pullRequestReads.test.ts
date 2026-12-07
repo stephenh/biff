@@ -9,7 +9,8 @@ import { readConversation } from "../../../src/server/pullRequests/conversation"
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { startReviewReconciliation } from "../../../src/server/reviews/reconciliationJobs";
-import type { Conversation, PullRequest, PullRequestStatus } from "../../../src/shared/types";
+import type { Conversation } from "../../../src/shared/discussions/githubComments";
+import type { PullRequest, PullRequestStatus } from "../../../src/shared/pullRequests/pullRequests";
 import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";

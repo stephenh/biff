@@ -5,7 +5,7 @@ import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logical
 import { identifyPatchUnits, isImportOnly } from "../../shared/diffs/hunkIdentity";
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
 import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
-import type { PullRequestDiff } from "../../shared/types";
+import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reconciliationJobs";

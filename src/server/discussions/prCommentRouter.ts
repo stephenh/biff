@@ -4,9 +4,8 @@ import type {
   CommentAttachment,
   Conversation,
   GitHubComment,
-  PendingComment,
-  ReviewSubmission,
-} from "../../shared/types";
+} from "../../shared/discussions/githubComments";
+import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
 import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";

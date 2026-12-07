@@ -1,10 +1,10 @@
 import { readDiscussion, subscribeDiscussion } from "../discussions/discussionThreads";
 import { commitReview } from "../reviews/reviews";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
 import { deleteUnreferencedSnapshots } from "../reviews/reviewSnapshotStore";
 import type { Storage } from "../database/storage";
-import type { LocalSnapshot } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../shared/discussions/discussion";
 import type { AgentSession } from "../../shared/agentSession";
 import { reviewAlias } from "../../shared/reviewAlias";

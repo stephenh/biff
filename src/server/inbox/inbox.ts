@@ -17,7 +17,8 @@ import type {
   PullRequestRead,
   TrackedPullRequest,
 } from "../../shared/inbox/inbox";
-import type { GitHubComment, PullRequestSummary } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import {
   commentReadKey,
   conversationActivity,

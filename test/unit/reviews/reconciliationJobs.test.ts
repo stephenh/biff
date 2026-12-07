@@ -9,12 +9,11 @@ import {
   startReviewReconciliation,
   waitForReviewState,
 } from "../../../src/server/reviews/reconciliationJobs";
-import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
+import { hunkApprovals, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
-import type { PullRequestDiff } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 
@@ -72,7 +71,12 @@ describe("reconciliationJobs", () => {
       const hunk = (await identifyHunks(splitSemanticChanges(parsePatch(review.patch))))
         .filter((entry) => entry.path === "first.ts")
         .at(-1)!;
-      await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);
+      await updateHunkApprovals(
+        storage,
+        reviewIdFor(storage, scope),
+        [{ identity: hunk, reviewed: true }],
+        head,
+      );
       release.resolve();
       await settleReviewReconciliations(storage);
       expect(

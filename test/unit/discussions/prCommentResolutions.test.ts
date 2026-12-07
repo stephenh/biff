@@ -5,7 +5,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
-import type { GitHubComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { createCaller } from "../../../src/server/trpc/router";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";

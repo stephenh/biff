@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**
  * The review's read receipts, in the order the reader read them.

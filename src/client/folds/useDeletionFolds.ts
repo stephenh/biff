@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { deletionFolds, revealedDeletions, type FoldedRange } from "./deletionFolds";
 import { installDeletionHover } from "./deletionHover";
 import { useStableCallback } from "../ui/reactHooks";

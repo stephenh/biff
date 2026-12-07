@@ -8,7 +8,7 @@ import type {
   LocalSnapshot,
   Revision,
   WorkingCopy,
-} from "../../shared/types";
+} from "../../shared/workingCopies/workingCopies";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import type { WorkingCopyProvider } from "./workingCopyProvider";
 

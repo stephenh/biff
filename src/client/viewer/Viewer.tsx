@@ -60,7 +60,7 @@ import {
   type ScrollMode,
   type ViewerNavigation,
 } from "../navigation/viewerNavigation";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import {
   syncLineComments,
   type CommentSelection,

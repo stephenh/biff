@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SinceReview } from "../../shared/progress/sinceReview";
 import { queryReconciledCursors, queryReviewPr } from "../reviews/reviewStore";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   queryLatestSubmittedReview,
   queryReviewByGitHubId,

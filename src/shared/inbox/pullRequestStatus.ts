@@ -1,4 +1,4 @@
-import type { PullRequestStatus } from "../types";
+import type { PullRequestStatus } from "../pullRequests/pullRequests";
 
 /** Whether the viewer approved, requested changes, or is asked to review again after approving. */
 export function viewerReviewStatus(status: PullRequestStatus, viewer: string) {

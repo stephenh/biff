@@ -3,7 +3,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";
-import type { LocalSnapshot } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import { testServices } from "../../support/testServices";
 
 describe("services", () => {

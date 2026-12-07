@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewMessage, ReviewThread, Discussion } from "../../shared/discussions/discussion";
-import type { CommentHunkAnchor } from "../../shared/types";
+import type {
+  ReviewMessage,
+  ReviewThread,
+  Discussion,
+  CommentHunkAnchor,
+} from "../../shared/discussions/discussion";
 import { upsertLogicalHunk, queryHunkById } from "../progress/hunkStore";
 import { perStorage, type Storage } from "../database/storage";
 import { isDeepStrictEqual } from "node:util";
@@ -11,7 +15,7 @@ import {
   queryReviewByAlias,
   type StoredReview,
 } from "../reviews/reviewStore";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import { insertCommentReads, queryCommentReads, deleteCommentRead } from "./commentReadStore";
 import {
   queryAnchoredThreadRows,

@@ -21,16 +21,15 @@ import type {
 import { parsePrAlias, prAlias } from "../../src/shared/reviewAlias";
 import type {
   Commit,
-  Conversation,
-  GitHubComment,
   FailedCheck,
   MentionUser,
   PullRequest,
   PullRequestDiff,
   PullRequestStatus,
   PullRequestSummary,
-  ReviewSubmission,
-} from "../../src/shared/types";
+} from "../../src/shared/pullRequests/pullRequests";
+import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
+import type { ReviewSubmission } from "../../src/shared/discussions/pendingReview";
 
 /** A `ThreadSync` for inbox tests, whose refreshes do nothing. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
