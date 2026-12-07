@@ -33,12 +33,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 - Logs lack the review or PR that a background job was working on. A failed write in Activity keeps its Retry closure until a retry succeeds.
 
-## Possible bugs
-
-Found while documenting dense code. Each one needs a failing test before a fix.
-
-- **Merging reviews replaces the local pending review:** `storeMergedPendingReview` (`src/server/discussions/pendingReviewStore.ts`) copies the PR review's pending review over the local review's when both have one. Decide which should win, or keep both.
-
 ## Done
 
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
