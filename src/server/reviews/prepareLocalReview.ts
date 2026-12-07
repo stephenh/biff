@@ -8,7 +8,6 @@ import {
   parsePatchHunks,
   recordLatestHunks,
 } from "../progress/logicalHunks";
-import { acceptSnapshot } from "./reviewSnapshots";
 import { parsePrAlias } from "../../shared/reviewAlias";
 
 /** Attach the shared logical review and PR comparison to a local or agent snapshot. */
@@ -55,5 +54,5 @@ export async function prepareLocalReview(
     );
   }
   // Hunks are recorded before the review loads, so unlike a PR there is no background job to wait for.
-  return acceptSnapshot(storage.db, { ...snapshot, identity, reviewKey: identity.id });
+  return { ...snapshot, identity, reviewKey: identity.id };
 }

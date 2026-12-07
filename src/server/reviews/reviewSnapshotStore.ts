@@ -33,23 +33,6 @@ export function querySnapshotJson(db: Database, id: string): string | undefined 
   );
 }
 
-/** The JSON of a working copy's snapshot whose selected commit is `version`, such as a `worktree:` token. */
-export function querySnapshotJsonByVersion(
-  db: Database,
-  workingCopy: string,
-  version: string,
-): string | undefined {
-  return (
-    db
-      .query<
-        { snapshot_json: string },
-        [string, string]
-      >(`SELECT snapshot_json FROM review_snapshots
-        WHERE working_copy_id=? AND json_extract(snapshot_json,'$.selected.commit_id')=? LIMIT 1`)
-      .get(workingCopy, version)?.snapshot_json ?? undefined
-  );
-}
-
 /**
  * Delete snapshots captured before `before`, except those an agent session references.
  *

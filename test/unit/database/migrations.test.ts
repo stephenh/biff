@@ -71,6 +71,7 @@ describe("migrations", () => {
       { version: 52 },
       { version: 53 },
       { version: 54 },
+      { version: 55 },
     ]);
   });
 
@@ -165,6 +166,7 @@ describe("migrations", () => {
       { version: 52 },
       { version: 53 },
       { version: 54 },
+      { version: 55 },
       { version: 999 },
     ]);
   });
@@ -911,6 +913,45 @@ describe("migrations", () => {
 
       // Then only the referenced snapshot remains
       expect(db.query("SELECT id FROM review_snapshots").all()).toEqual([{ id: "referenced" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the Git working-tree upgrade copies an agent session's file stamps", () => {
+    // Given a version-54 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 55),
+      );
+      // And a registered Git working copy
+      db.exec("INSERT INTO working_copies (id,name,path) VALUES ('ws1','Project','/project')");
+      // And an agent session whose snapshot shows its live working tree
+      const workingTree = { branch: "main", index: null, files: {} };
+      db.query(
+        `INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json)
+          VALUES ('snapshot','a','ws1','2026-12-06T00:00:00Z',?)`,
+      ).run(JSON.stringify({ selected: { commit_id: "worktree:abc" }, workingTree }));
+      db.exec(`INSERT INTO agent_sessions (id,working_copy_id,agent_session,snapshot_id,review_id,
+          finished_human_change_version,acknowledged,updated_at,finished)
+          VALUES ('session','ws1','conversation','snapshot','review',0,0,'2026-12-06T00:00:00Z',0)`);
+
+      // When the Git working-tree migration runs
+      migrate(db);
+
+      // Then the session's stamps are saved under its `worktree:` version
+      expect(
+        db.query("SELECT working_copy_id,version,working_tree_json FROM git_working_trees").all(),
+      ).toEqual([
+        {
+          working_copy_id: "ws1",
+          version: "worktree:abc",
+          working_tree_json: JSON.stringify(workingTree),
+        },
+      ]);
     } finally {
       db.close();
     }
