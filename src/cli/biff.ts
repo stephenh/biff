@@ -74,8 +74,8 @@ async function ensureDaemon() {
 async function runningVersion(): Promise<number | undefined> {
   try {
     const response = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(500) });
-    const body = (await response.json()) as { name?: string; version?: number };
-    return response.ok && body.name === "biff" ? (body.version ?? 1) : undefined;
+    const body = (await response.json()) as { name?: string; version: number };
+    return response.ok && body.name === "biff" ? body.version : undefined;
   } catch {
     return undefined;
   }

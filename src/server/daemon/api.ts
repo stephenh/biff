@@ -6,7 +6,7 @@ import { handleTrpc } from "../trpc/router";
  * Route local and explicitly configured public API requests; browser paths use the SPA.
  *
  * The browser, the `biff` CLI, and the OpenCode plugin call typed tRPC procedures under `/api/trpc`.
- * Only two plain HTTP routes are left: `/api/health`, which the CLI probes before it knows a Biff
+ * There are two plain HTTP routes: `/api/health`, which the CLI probes before it knows a Biff
  * is listening, and `/api/github/attachment/*`, which `<img>` tags in rendered Markdown load.
  *
  * The public origin is deployment configuration, never a value inferred from request headers.

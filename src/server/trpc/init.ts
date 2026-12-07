@@ -3,7 +3,7 @@ import type { Services } from "../daemon/services";
 import type { ReviewId } from "../../shared/types";
 import { queryReviewById } from "../reviews/reviewStore";
 
-/** Each call sees the same services as the hand-written routes. */
+/** What every procedure call sees: the daemon's services. */
 export interface ApiContext {
   services: Services;
 }
@@ -36,7 +36,7 @@ const t = initTRPC.context<ApiContext>().create({
  * Domain code rejects requests by throwing plain Errors, such as "Invalid active time range".
  *
  * tRPC would report those as 500s. Report them as 400s with their message instead, as the
- * hand-written routes always did, so a status code never depends on which router served it.
+ * plain HTTP routes in `api.ts` do, so a rejected request is always a 400.
  */
 const domainErrors = t.middleware(async (options) => {
   const result = await options.next();

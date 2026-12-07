@@ -75,7 +75,7 @@ export const PendingCommentInput = type({
   "id?": /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,
   "commitId?": CommitSha,
   "baseCommitId?": CommitSha,
-  // Only `true` matters; `false` behaves as absent, as the old hand validation did.
+  // Only `true` matters; `false` behaves as absent.
   "reanchor?": "boolean",
 });
 

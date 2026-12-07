@@ -1,22 +1,8 @@
-import type { Database } from "bun:sqlite";
-import { parsePatchFiles } from "@pierre/diffs";
-import {
-  identifyHunks,
-  identifyMetadata,
-  matchesHunk,
-  type HunkIdentity,
-} from "../../shared/diffs/hunkIdentity";
-import { captureHunkTexts, hunkLineCounts } from "../../shared/diffs/hunkText";
+import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import { hunkLineCounts } from "../../shared/diffs/hunkText";
 import type { Comparison } from "../../shared/progress/hunkHistory";
-import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import type { ReviewId } from "../../shared/types";
-import {
-  queryHunksWithContent,
-  queryObservedHunks,
-  storeHunkObservation,
-  updateSeenAt,
-  type ObservedHunk,
-} from "./hunkStore";
+import { queryObservedHunks, updateSeenAt, type ObservedHunk } from "./hunkStore";
 import type { Storage } from "../database/storage";
 
 /** Admit delayed focus saves only for identities in a server-observed comparison. */
@@ -40,35 +26,6 @@ export function seeHunk(
       return { seenAt };
     })(),
   );
-}
-
-/**
- * Recover text from a known comparison without treating backfill time as appearance time.
- *
- * A submitted review supplies historical observation evidence. Rows not in that
- * exact patch are left alone; neither flags nor current source presence advance.
- */
-export async function backfillHunkHistory(
-  db: Database,
-  reviewId: ReviewId,
-  patch: string,
-  head: string,
-  base: string,
-  submittedAt: string | null,
-): Promise<void> {
-  const files = splitSemanticChanges(
-    parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files),
-  );
-  const hunks = await identifyHunks(files);
-  const metadata = await identifyMetadata(files, head);
-  const texts = captureHunkTexts(files, hunks, metadata);
-  db.transaction(() => {
-    for (const [unit, text] of texts) {
-      const candidates = queryHunksWithContent(db, reviewId, unit.path, unit.hash);
-      const row = candidates.find((candidate) => matchesHunk(candidate.identity, unit));
-      if (row) storeHunkObservation(db, row.id, head, base, text, submittedAt);
-    }
-  })();
 }
 
 /** Match duplicate hunks by added or deleted line coordinates, not the side with no changed lines. */

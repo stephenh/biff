@@ -52,7 +52,7 @@ export function HistoricalDiff(props: {
   const statusActivityKey = useActivity({
     label: "Load historical hunks",
     loading: history.loading,
-    error: history.error ?? history.data?.backfillError,
+    error: history.error,
     retry: history.refresh,
   });
   // Each group copies its own selection, so the header claims one copy key per group.
