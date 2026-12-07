@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
+import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
 interface Entry {
   body: string;
@@ -52,35 +53,32 @@ function subscribe(listener: () => void) {
 function readDraft(alias: string): DiscussionDraft {
   const existing = drafts.get(alias);
   if (existing) return existing;
-  let draft: DiscussionDraft = { bodies: {} };
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(`biff:discussion:${alias}`) ?? "null",
-    ) as DiscussionDraft | null;
-    if (
-      saved?.bodies &&
-      Object.values(saved.bodies).every((entry) => entry && typeof entry.body === "string")
-    )
-      draft = saved;
-  } catch {
-    /* Invalid stored drafts must not prevent reading discussion. */
-  }
+  // Invalid stored drafts must not prevent reading the discussion.
+  const draft = readJson(`biff:discussion:${alias}`, isDraft) ?? { bodies: {} };
   drafts.set(alias, draft);
   return draft;
 }
 
 /** Save the drafts to localStorage, keep them in memory, then tell mounted hooks they changed. */
 function saveDraft(alias: string, draft: DiscussionDraft) {
-  try {
-    localStorage.setItem(`biff:discussion:${alias}`, JSON.stringify(draft));
-    draft = { ...draft, error: undefined };
-  } catch {
-    draft = {
-      ...draft,
-      error:
-        "Draft retained in this tab, but browser storage failed. Avoid reloading before publishing.",
-    };
-  }
+  draft = writeJson(`biff:discussion:${alias}`, draft)
+    ? { ...draft, error: undefined }
+    : {
+        ...draft,
+        error:
+          "Draft retained in this tab, but browser storage failed. Avoid reloading before publishing.",
+      };
   drafts.set(alias, draft);
   listeners.forEach((listener) => listener());
+}
+
+/** Whether a saved value holds a draft body for each thread. */
+function isDraft(value: unknown): value is DiscussionDraft {
+  return (
+    isJsonObject(value) &&
+    isJsonObject(value.bodies) &&
+    Object.values(value.bodies).every(
+      (entry) => isJsonObject(entry) && typeof entry.body === "string",
+    )
+  );
 }

@@ -3,6 +3,7 @@ import type { ReviewLine } from "../../shared/discussions/discussion";
 import { reviewFileRoute } from "./fileRoute";
 import type { ReviewNavigationTarget } from "./viewerNavigation";
 import { useStableCallback } from "../ui/reactHooks";
+import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
 /** Where a review opens, read once from its URL, its browser entry and this tab's saved cursor. */
 export interface ReviewOpening {
@@ -232,32 +233,21 @@ function readReviewPosition(
   path: string | undefined,
 ): ReviewLine | undefined {
   if (!scope || !path) return;
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(`biff:position:${scope}`) ?? "null");
-    if (
-      !saved ||
-      typeof saved !== "object" ||
-      !("path" in saved) ||
-      saved.path !== path ||
-      !("line" in saved) ||
-      typeof saved.line !== "number" ||
-      !Number.isSafeInteger(saved.line) ||
-      saved.line < 1 ||
-      !("side" in saved) ||
-      (saved.side !== "LEFT" && saved.side !== "RIGHT")
-    )
-      return;
-    return { path, line: saved.line, side: saved.side };
-  } catch {
-    /* Browser storage is optional for the reading cursor. */
-  }
+  // Browser storage is optional for the reading cursor.
+  const saved = readJson(`biff:position:${scope}`, isJsonObject, "session");
+  if (
+    saved?.path !== path ||
+    typeof saved.line !== "number" ||
+    !Number.isSafeInteger(saved.line) ||
+    saved.line < 1 ||
+    (saved.side !== "LEFT" && saved.side !== "RIGHT")
+  )
+    return;
+  return { path, line: saved.line, side: saved.side };
 }
 
 /** Save the cursor's line for this review in sessionStorage, so this tab reopens it there. */
 function saveReviewPosition(scope: string, line: ReviewLine) {
-  try {
-    sessionStorage.setItem(`biff:position:${scope}`, JSON.stringify(line));
-  } catch {
-    /* Browser storage is optional for the reading cursor. */
-  }
+  // Browser storage is optional for the reading cursor.
+  writeJson(`biff:position:${scope}`, line, "session");
 }

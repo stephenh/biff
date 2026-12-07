@@ -11,6 +11,7 @@ import { CommentHeader } from "./CommentHeader";
 import { CommentMessages } from "./CommentMessages";
 import { EditableComment } from "./EditableComment";
 import { FollowUpButton } from "../progress/FollowUpButton";
+import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
 /**
  * Show one Biff thread with a reply composer, for local reviews, PR views, and agent sessions.
@@ -231,21 +232,11 @@ export function BiffThreadDialog(props: {
  */
 function submissionFor(draftKey: string, body: string): string {
   const key = `${draftKey}:submission`;
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null") as {
-      id: string;
-      body: string;
-    } | null;
-    if (saved?.body === body) return saved.id;
-  } catch {
-    /* Without storage, the ID still lasts for this click and its Retry. */
-  }
+  const saved = readJson(key, isSubmission);
+  if (saved?.body === body) return saved.id;
   const id = crypto.randomUUID();
-  try {
-    localStorage.setItem(key, JSON.stringify({ id, body }));
-  } catch {
-    /* As above. */
-  }
+  // Without storage, the ID still lasts for this click and its Retry.
+  writeJson(key, { id, body });
   return id;
 }
 
@@ -374,4 +365,9 @@ function readKey(message: ReviewMessage, viewer: string | undefined): string {
   return otherLogin(message, viewer) && message.published
     ? `github:${message.published.id}`
     : `local:${message.id}`;
+}
+
+/** Whether a saved value is a submission ID with the text it was made for. */
+function isSubmission(value: unknown): value is { id: string; body: string } {
+  return isJsonObject(value) && typeof value.id === "string" && typeof value.body === "string";
 }
