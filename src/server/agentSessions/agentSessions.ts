@@ -122,7 +122,8 @@ export class AgentSessions {
   /**
    * Wait until `ready` holds or the session finishes, answering within about 25 seconds regardless.
    *
-   * Waiting never acknowledges feedback; only `acknowledge` does.
+   * When `signal` aborts, such as when the daemon stops, it answers at once with the session it
+   * last read, as it does at the deadline. Waiting never acknowledges feedback; only `acknowledge` does.
    */
   async wait(
     id: string,
@@ -140,10 +141,12 @@ export class AgentSessions {
       const timer = setTimeout(wake, Math.max(0, deadline - Date.now()));
       signal.addEventListener("abort", wake, { once: true });
       try {
-        signal.throwIfAborted();
         const session = await this.get(id);
-        if (session.finished || ready(session) || Date.now() >= deadline) return session;
+        if (session.finished || ready(session) || Date.now() >= deadline || signal.aborted)
+          return session;
         await changed;
+        // Answer without reading again, because a stopping daemon may be closing the database.
+        if (signal.aborted) return session;
       } finally {
         clearTimeout(timer);
         this.listeners.delete(wake);

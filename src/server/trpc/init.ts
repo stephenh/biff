@@ -75,6 +75,17 @@ const reviewMerges = t.middleware(async (options) => {
   return result;
 });
 
+/**
+ * The request's abort signal, which also aborts when the daemon stops.
+ *
+ * Live streams and long polls listen to it, so a stopping daemon ends their responses cleanly
+ * instead of dropping the connections when the process exits.
+ */
+export function stopSignal(options: { signal: AbortSignal | undefined; ctx: ApiContext }) {
+  const stopping = options.ctx.services.stopping.signal;
+  return options.signal ? AbortSignal.any([options.signal, stopping]) : stopping;
+}
+
 export const router = t.router;
 export const procedure = t.procedure.use(domainErrors).use(reviewMerges);
 export const createCallerFactory = t.createCallerFactory;

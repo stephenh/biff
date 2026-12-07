@@ -25,6 +25,8 @@ export interface Services {
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
+  /** Aborts when the daemon stops, which closes live streams and answers long polls. */
+  stopping: AbortController;
 }
 
 /** How long shutdown waits for admitted work before it closes the database anyway. */
@@ -58,6 +60,7 @@ export function createServices(
     prReads: new PullRequestReads(storage, github, threadSync),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github, threadSync),
+    stopping: new AbortController(),
   };
 }
 
@@ -67,14 +70,21 @@ export function startServices(services: Services): void {
 }
 
 /**
- * Stop polling, let admitted work finish, then close the database.
+ * Close live streams, stop polling, let admitted work finish, then close the database.
  *
- * Background work can wait on GitHub for up to a minute. Shutdown stops waiting after ten seconds,
- * so a restart cannot hang on a slow request. `Storage.close` still waits for admitted local writes.
+ * `responses` is the HTTP server's stop, which settles once its open responses finish. Closing
+ * live streams and answering long polls first lets it settle. Background work can wait on GitHub
+ * for up to a minute. Shutdown stops waiting after ten seconds, so a restart cannot hang on a
+ * slow request. `Storage.close` still waits for admitted local writes.
  */
-export async function stopServices(services: Services): Promise<void> {
+export async function stopServices(
+  services: Services,
+  responses: Promise<unknown> = Promise.resolve(),
+): Promise<void> {
+  services.stopping.abort();
   // A failed refresh has already reported itself; it must not stop the database from closing.
   const drained = Promise.allSettled([
+    responses,
     services.inbox.stop(),
     services.prReads.drain(),
     settleReviewReconciliations(services.storage),
