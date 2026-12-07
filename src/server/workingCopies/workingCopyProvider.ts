@@ -1,4 +1,8 @@
-import type { GitWorkingTree, LocalSnapshot, WorkingCopy } from "../../shared/types";
+import type {
+  GitWorkingTree,
+  LocalSnapshot,
+  WorkingCopy,
+} from "../../shared/workingCopies/workingCopies";
 
 export interface SnapshotContents {
   oldFile: { name: string; contents: string };

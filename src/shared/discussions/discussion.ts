@@ -1,5 +1,5 @@
-import type { ReviewIdentity } from "../progress/hunkProgress";
-import type { CommentHunkAnchor, ReviewLine } from "../types";
+import type { ReviewIdentity } from "../reviews/reviews";
+import type { HunkIdentity } from "../diffs/hunkIdentity";
 
 export interface Discussion {
   /** Absent until the review exists: reading a discussion never creates its review. */
@@ -49,4 +49,15 @@ export interface ReviewThread {
   /** The discussion version of the reader's last change to this thread. */
   humanChangeVersion: number;
   messages: ReviewMessage[];
+}
+export interface ReviewLine {
+  path: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+}
+export interface CommentHunkAnchor {
+  hunk: HunkIdentity;
+  offset: number;
+  text: string;
+  lineCount?: number;
 }

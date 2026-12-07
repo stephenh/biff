@@ -1,5 +1,5 @@
 import type { Storage } from "../database/storage";
-import type { MentionUser } from "../../shared/types";
+import type { MentionUser } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import { queryPullRequestRow } from "./pullRequestStore";
 import { prAlias } from "../../shared/reviewAlias";

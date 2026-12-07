@@ -1,10 +1,10 @@
 import type {
   CachedRead,
-  Conversation,
   PullRequest,
   PullRequestStatus,
   RefreshState,
-} from "../../shared/types";
+} from "../../shared/pullRequests/pullRequests";
+import type { Conversation } from "../../shared/discussions/githubComments";
 import type { GitHubClient } from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";

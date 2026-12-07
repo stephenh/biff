@@ -2,7 +2,7 @@ import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { isTyping } from "../app/shortcuts";
-import type { GitHubComment } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
 
 /**
  * A thread's messages, which the reader selects one at a time; opening the thread marks nothing

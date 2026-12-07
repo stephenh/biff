@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /** A review's pending summary, the browser's edit version, and the commit it was written against. */
 export interface PendingReviewRow {

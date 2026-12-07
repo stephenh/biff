@@ -3,7 +3,11 @@ import type {
   SnapshotContents,
   WorkingCopyProvider,
 } from "../../src/server/workingCopies/workingCopyProvider";
-import type { LocalSnapshot, Revision, WorkingCopy } from "../../src/shared/types";
+import type {
+  LocalSnapshot,
+  Revision,
+  WorkingCopy,
+} from "../../src/shared/workingCopies/workingCopies";
 
 /** One file's text before and after the change; a missing side means the file was added or deleted. */
 export interface FileChange {

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { StackPosition } from "../../shared/types";
+import type { StackPosition } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import { queryPrHunkProgress } from "../progress/hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";

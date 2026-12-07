@@ -17,7 +17,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import type { LocalSnapshot } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";

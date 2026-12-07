@@ -9,9 +9,9 @@ import {
   hunkApprovals,
   parsePatchHunks,
   recordLatestHunks,
+  updateHunkApprovals,
 } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
@@ -86,7 +86,12 @@ describe("logicalHunks", () => {
     const before = await readDiscussion(storage, scope);
 
     // When the approval is cleared
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, false, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: hunk, reviewed: false }],
+      "head",
+    );
 
     // Then only approval state is removed
     expect(await hunkApprovals(storage, reviewIdFor(storage, scope))).toEqual([]);
@@ -133,7 +138,12 @@ describe("logicalHunks", () => {
     const mode = patch.replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts");
     const [metadata] = await identifyMetadata(parsePatch(mode), "head");
     await recordPatch(storage, scope, mode, "head", "pr");
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), metadata, true, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: metadata, reviewed: true }],
+      "head",
+    );
     const before = await hunkApprovals(storage, reviewIdFor(storage, scope));
 
     // When the text changes but the mode change is unchanged
@@ -148,7 +158,12 @@ describe("logicalHunks", () => {
 
   test("a duplicate occurrence cannot inherit another occurrence's approval", async () => {
     // Given a formerly unique edit approved at line one
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, "old");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: hunk, reviewed: true }],
+      "old",
+    );
 
     // When the new comparison contains the same edit twice
     await recordPatch(
@@ -186,7 +201,12 @@ describe("logicalHunks", () => {
       oldLine: 0,
       newLine: 0,
     };
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), metadata, true, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: metadata, reviewed: true }],
+      "head",
+    );
     storage.db.exec(
       "UPDATE logical_hunks SET reviewed_at='2026-01-01T00:00:00Z' WHERE reviewed_at IS NOT NULL",
     );
@@ -212,7 +232,12 @@ describe("logicalHunks", () => {
 
   test("a disappearing duplicate leaves one current unit without borrowing its sibling's approval", async () => {
     // Given an approved first occurrence followed by a second identical occurrence
-    await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, "old");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, scope),
+      [{ identity: hunk, reviewed: true }],
+      "old",
+    );
     await recordPatch(
       storage,
       scope,

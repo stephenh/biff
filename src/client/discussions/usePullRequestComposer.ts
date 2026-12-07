@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import type { PullRequest } from "../../shared/types";
+import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { LocalDiscussion } from "./LocalDiscussion";
-import type { PendingReviewState } from "./pendingReview";
+import type { PendingReviewState } from "./usePendingReview";
 import type { useConversation } from "./useConversation";
 import { trpc } from "../resources/trpc";
 

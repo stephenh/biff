@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from "react";
-import type { PendingReview } from "../../shared/types";
+import type { PendingReview } from "../../shared/discussions/pendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
@@ -8,7 +8,7 @@ import { backgroundWrite } from "../resources/backgroundWrite";
 import { subscribeDiscussion } from "../resources/resourceEvents";
 import { errorMessage } from "../../shared/errors";
 
-export type { PendingReview } from "../../shared/types";
+export type { PendingReview } from "../../shared/discussions/pendingReview";
 export type PendingReviewState = ReturnType<typeof usePendingReview>;
 interface Snapshot {
   content: PendingReview;

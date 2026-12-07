@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import type { GitWorkingTree, LocalSnapshot, Revision, WorkingCopy } from "../../shared/types";
+import type {
+  GitWorkingTree,
+  LocalSnapshot,
+  Revision,
+  WorkingCopy,
+} from "../../shared/workingCopies/workingCopies";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { parsePatchFiles } from "@pierre/diffs";
 import type { WorkingCopyProvider } from "./workingCopyProvider";

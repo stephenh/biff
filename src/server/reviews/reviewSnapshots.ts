@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import type { LocalSnapshot } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { insertSnapshot, querySnapshotIdByDigest, querySnapshotJson } from "./reviewSnapshotStore";
 
 /**

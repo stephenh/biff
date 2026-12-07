@@ -15,7 +15,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { runCommand } from "../../../src/server/daemon/commands";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../../src/server/database/storage";
-import type { LocalSnapshot } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { createCaller } from "../../../src/server/trpc/router";

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import type { WorkingCopy } from "../../shared/types";
+import type { WorkingCopy } from "../../shared/workingCopies/workingCopies";
 import { useResource } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { ModalHeader } from "../ui/ModalHeader";
 import { messageShortcuts } from "../app/shortcutDefinitions";
 

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { Conversation, GitHubComment } from "../../shared/types";
+import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
 import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
 import {
   publicationMarkerIds,

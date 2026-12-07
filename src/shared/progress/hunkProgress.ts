@@ -5,12 +5,6 @@ export interface ReviewedHunk extends HunkIdentity {
   head: string;
   reviewedAt: string;
 }
-export interface ReviewIdentity {
-  id: string;
-  pr?: string;
-  local?: { workingCopy: string; bookmark: string };
-  closed: boolean;
-}
 
 /** Empty/excluded files need no approval; non-text changes are explicit review units. */
 export function fileReviewed(

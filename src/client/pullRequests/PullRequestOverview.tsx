@@ -1,6 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import type { PullRequest, PullRequestStatus, ReviewSubmission } from "../../shared/types";
-import type { PendingReview, PendingReviewState } from "../discussions/pendingReview";
+import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
+import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
+import type { PendingReview, PendingReviewState } from "../discussions/usePendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";

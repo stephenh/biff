@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewSymbol } from "../../shared/symbols";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /** One file's index: the review, the comparison it belongs to, both paths and the indexer's version. */
 export interface SymbolIndexKey {

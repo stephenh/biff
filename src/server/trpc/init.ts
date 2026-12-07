@@ -1,6 +1,6 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { Services } from "../daemon/services";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import { queryReviewById } from "../reviews/reviewStore";
 
 /** What every procedure call sees: the daemon's services. */

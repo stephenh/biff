@@ -1,5 +1,5 @@
 import type { Storage } from "../database/storage";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   updateReconciledHeadsCleared,
   deleteReview,

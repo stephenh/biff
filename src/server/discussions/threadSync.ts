@@ -13,15 +13,10 @@ import {
   followComment,
   type CommentHunks,
 } from "../../shared/discussions/commentHunks";
-import type {
-  CommentAttachment,
-  GitHubComment,
-  PendingComment,
-  PullRequestDiff,
-  PendingReview,
-  ReviewLine,
-} from "../../shared/types";
-import type { ReviewThread } from "../../shared/discussions/discussion";
+import type { CommentAttachment, GitHubComment } from "../../shared/discussions/githubComments";
+import type { PendingComment, PendingReview } from "../../shared/discussions/pendingReview";
+import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
+import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";

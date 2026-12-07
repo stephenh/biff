@@ -4,8 +4,8 @@ import { findOrCreateLocalReview } from "../reviews/reviews";
 import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "../trpc/init";
-import type { LocalSnapshot, WorkingCopy } from "../../shared/types";
-import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
+import type { LocalSnapshot, WorkingCopy } from "../../shared/workingCopies/workingCopies";
+import type { ReviewIdentity } from "../../shared/reviews/reviews";
 
 /** A filesystem path the reader typed, such as `~/homebound/graphql-service`. */
 const Path = type("string.nonblank").and("string <= 4096");

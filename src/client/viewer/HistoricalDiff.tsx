@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffOptions } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { useResource, resourceLabel } from "../resources/resource";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";

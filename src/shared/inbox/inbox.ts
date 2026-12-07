@@ -1,4 +1,8 @@
-import type { PullRequest, PullRequestStatus, PullRequestSummary } from "../types";
+import type {
+  PullRequest,
+  PullRequestStatus,
+  PullRequestSummary,
+} from "../pullRequests/pullRequests";
 
 /** Which inbox tab: My PRs ("authored") or Needs Review ("requested"). */
 export type InboxTab = "authored" | "requested";

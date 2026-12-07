@@ -4,7 +4,7 @@ import { stopServices, type Services } from "../../../src/server/daemon/services
 import { Storage } from "../../../src/server/database/storage";
 import type { Publication } from "../../../src/server/discussions/publication";
 import { createCaller } from "../../../src/server/trpc/router";
-import type { ReviewSubmission } from "../../../src/shared/types";
+import type { ReviewSubmission } from "../../../src/shared/discussions/pendingReview";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 import { FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";

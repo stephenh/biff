@@ -1,16 +1,14 @@
 import type {
   Commit,
-  Conversation,
-  GitHubComment,
-  PendingComment,
   FailedCheck,
   PullRequestDiff,
   MentionUser,
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
-  ReviewSubmission,
-} from "../../shared/types";
+} from "../../shared/pullRequests/pullRequests";
+import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
+import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import type { StackPullRequest } from "../pullRequests/prStack";

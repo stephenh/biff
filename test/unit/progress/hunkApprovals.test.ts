@@ -1,6 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { updateHunkApprovals, hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
@@ -30,7 +29,12 @@ describe("hunkApprovals", () => {
     // Given a persisted hunk approval
     const [hunk] = await identifyHunks(parsePatch(patch));
     storage = new Storage(`${directory}/state.sqlite`);
-    await updateHunkApproval(storage, reviewIdFor(storage, "review"), hunk, true, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, "review"),
+      [{ identity: hunk, reviewed: true }],
+      "head",
+    );
     storage.db.exec("UPDATE logical_hunks SET reviewed_at='2026-01-01T00:00:00Z'");
 
     // When the daemon restarts
@@ -59,11 +63,10 @@ describe("hunkApprovals", () => {
     );
 
     // When one hunk is cleared
-    const records = await updateHunkApproval(
+    const records = await updateHunkApprovals(
       storage,
       reviewIdFor(storage, "review"),
-      hunks[0],
-      false,
+      [{ identity: hunks[0], reviewed: false }],
       "head",
     );
 
@@ -136,7 +139,12 @@ describe("hunkApprovals", () => {
     );
 
     // When the first occurrence is unreviewed
-    await updateHunkApproval(storage, reviewIdFor(storage, "review"), hunks[0], false, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, "review"),
+      [{ identity: hunks[0], reviewed: false }],
+      "head",
+    );
 
     // Then only the second occurrence retains approval
     expect(
@@ -158,7 +166,12 @@ describe("hunkApprovals", () => {
     );
 
     // When the hunk is cleared and the database reopens
-    await updateHunkApproval(storage, reviewIdFor(storage, "review"), hunk, false, "head");
+    await updateHunkApprovals(
+      storage,
+      reviewIdFor(storage, "review"),
+      [{ identity: hunk, reviewed: false }],
+      "head",
+    );
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
 

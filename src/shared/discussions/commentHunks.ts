@@ -7,7 +7,7 @@ import {
 } from "../diffs/hunkIdentity";
 import { hideWhitespace } from "../diffs/hideWhitespace";
 import { splitSemanticChanges } from "../diffs/semanticChanges";
-import type { PendingComment } from "../types";
+import type { PendingComment } from "./pendingReview";
 
 export interface CommentHunks {
   files: FileDiffMetadata[];

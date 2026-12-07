@@ -1,4 +1,5 @@
-import type { GitHubComment, ReviewSubmission } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { Storage } from "../database/storage";
 import type {
   CommentKind,

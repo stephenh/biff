@@ -8,7 +8,8 @@ import {
   findOrCreateLocalReview,
   recordPullRequest,
 } from "../../../src/server/reviews/reviews";
-import type { LocalSnapshot, ReviewId } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
+import type { ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";

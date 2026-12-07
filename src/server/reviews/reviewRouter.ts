@@ -17,7 +17,7 @@ import {
 } from "./reconciliationJobs";
 import { markCommentsRead } from "../discussions/commentReads";
 import { findOrCreateReview } from "./reviews";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId, ReviewIdentity } from "../../shared/reviews/reviews";
 import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";
@@ -39,7 +39,7 @@ import {
 } from "../trpc/schemas";
 import type { ApiContext } from "../trpc/init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/progress/activeTime";
-import type { ReviewIdentity, ReviewedHunk } from "../../shared/progress/hunkProgress";
+import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
 import { reviewAlias } from "../../shared/reviewAlias";
 
 /** One file's approval changes; a whole-file action sends each of its units. */

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ActiveTimeSegment } from "../../shared/progress/activeTime";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**
  * Save browser-measured reading segments for a review.

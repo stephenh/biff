@@ -1,5 +1,5 @@
 import { perStorage, type Storage } from "../database/storage";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**
  * A number Biff takes before it reads a review's diff, which marks that read as the latest one.

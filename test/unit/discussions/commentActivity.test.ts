@@ -12,7 +12,7 @@ import {
 } from "../../../src/shared/discussions/commentActivity";
 import { autoReadComments } from "../../../src/server/discussions/commentReads";
 import { Storage } from "../../../src/server/database/storage";
-import type { Conversation } from "../../../src/shared/types";
+import type { Conversation } from "../../../src/shared/discussions/githubComments";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";

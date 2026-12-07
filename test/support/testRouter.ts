@@ -1,5 +1,5 @@
 import { initTRPC } from "@trpc/server";
-import type { Conversation, GitHubComment } from "../../src/shared/types";
+import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
 import type { Services } from "../../src/server/daemon/services";
 import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
 import type { AgentSession } from "../../src/shared/agentSession";

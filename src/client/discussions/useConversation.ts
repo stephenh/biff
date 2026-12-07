@@ -1,4 +1,4 @@
-import type { Conversation, GitHubComment } from "../../shared/types";
+import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
 import { useResource, resourceLabel } from "../resources/resource";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";

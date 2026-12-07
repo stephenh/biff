@@ -8,7 +8,7 @@ import type {
 } from "../../shared/progress/hunkHistory";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { HunkText } from "../../shared/diffs/hunkText";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import { queryReconciledCursors } from "../reviews/reviewStore";
 import { updateAnchorsToHunk } from "../discussions/anchorStore";
 

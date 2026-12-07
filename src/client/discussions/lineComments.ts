@@ -1,5 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { GitHubComment, ReviewLine } from "../../shared/types";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { lineLocation } from "../navigation/navigation";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { captureLineAnchor } from "../viewer/lineAnchor";

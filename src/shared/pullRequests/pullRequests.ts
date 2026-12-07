@@ -1,0 +1,106 @@
+/**
+ * A PR as GitHub's GraphQL API names its fields, such as `isDraft` and `repository.nameWithOwner`.
+ *
+ * The inbox finds PRs with one GraphQL search, which returns this shape, and `prs` saves it as the
+ * PR's summary. Inbox rows extend it. See `PullRequest` for why a second shape exists.
+ */
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  url: string;
+  repository: { nameWithOwner: string };
+  author: { login: string };
+  isDraft: boolean;
+  updatedAt: string;
+  createdAt?: string;
+}
+/**
+ * A PR's overview, as GitHub's REST API `pulls/<number>` returns it, such as `draft` and `html_url`.
+ *
+ * Biff reads this endpoint for a PR page and before writes, because it has the head and base SHAs
+ * and refs. The inbox's GraphQL search converts its results to this shape too (`pullRequestRead`),
+ * so the saved overview in `prs.overview_json` always has one shape.
+ *
+ * The two types mirror GitHub's two APIs. The inbox needs GraphQL, which finds a tab's PRs and
+ * their statuses in one search, and the reads of a single PR use REST.
+ */
+export interface PullRequest {
+  updated_at?: string;
+  created_at?: string;
+  changed_files?: number;
+  number: number;
+  title: string;
+  body: string;
+  html_url: string;
+  state: string;
+  draft: boolean;
+  user: { login: string };
+  head: { sha: string; ref: string };
+  base: { sha: string; ref: string };
+}
+export interface Commit {
+  sha: string;
+  commit: { message: string; author: { name: string; date: string } };
+}
+export interface PullRequestDiff {
+  reconciliation?: boolean;
+  pr: PullRequest;
+  commits: Commit[];
+  patch: string;
+  commit: string;
+}
+/** A PR's review and CI status for its current head, as Biff saved it from GitHub. */
+export interface PullRequestStatus {
+  head: string;
+  reviewDecision: string;
+  /**
+   * Each reviewer whose latest decision approves, from Biff's saved reviews.
+   *
+   * GitHub's status read leaves it out; `queryPullRequestStatus` adds it.
+   */
+  approvers?: string[];
+  changeRequesters?: string[];
+  checks: string;
+  reviewRequested?: boolean;
+  /** When GitHub last requested the viewer's review, in epoch ms, while that request is outstanding. */
+  reviewRequestedAt?: number;
+  viewerHasApproved?: boolean;
+  viewerRequestedChanges?: boolean;
+  viewerReReviewRequested?: boolean;
+  viewerNewChanges?: boolean;
+  newChangesVersion?: number;
+  previousReviewState?: string;
+}
+export interface FailedCheck {
+  name: string;
+  url: string;
+}
+export interface StackPosition {
+  position: number;
+  total: number;
+  pulls: { number: number; title: string; progress?: { reviewed: number; total: number } }[];
+}
+export interface MentionUser {
+  login: string;
+  name: string | null;
+}
+/**
+ * A PR resource's refresh state: when its saved copy was last refreshed, whether a refresh is
+ * running, and the last refresh error.
+ *
+ * A read with no `data` is still loading; it never means the PR or its discussion is empty.
+ */
+export interface RefreshState {
+  updatedAt: number | null;
+  refreshing: boolean;
+  error?: string;
+}
+/**
+ * A PR's saved data and its refresh state.
+ *
+ * `data` is missing until Biff first saves it from GitHub.
+ */
+export interface CachedRead<T> {
+  data?: T;
+  sync: RefreshState;
+}

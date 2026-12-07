@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { CommentHunkAnchor, ReviewId } from "../../shared/types";
+import type { ReviewThread, CommentHunkAnchor } from "../../shared/discussions/discussion";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import type { ThreadFollowUp } from "../../shared/progress/followUps";
 
 /** One anchor a thread was placed at. A thread keeps every anchor; the latest is current. */

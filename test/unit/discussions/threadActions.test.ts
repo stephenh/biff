@@ -4,7 +4,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { GitHubThread } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
-import type { GitHubComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 

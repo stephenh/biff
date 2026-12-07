@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction 
 import { useActivity } from "./activity";
 import { activityKeys } from "./activityKeys";
 import { backgroundWrite } from "./backgroundWrite";
-import type { CachedRead, RefreshState } from "../../shared/types";
+import type { CachedRead, RefreshState } from "../../shared/pullRequests/pullRequests";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { errorMessage } from "../../shared/errors";
 

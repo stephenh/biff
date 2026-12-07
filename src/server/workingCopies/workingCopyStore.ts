@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { WorkingCopy } from "../../shared/types";
+import type { WorkingCopy } from "../../shared/workingCopies/workingCopies";
 
 /** Every registered working copy, by name. */
 export function queryWorkingCopies(db: Database): WorkingCopy[] {

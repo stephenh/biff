@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
-import type { LocalSnapshot, Revision } from "../../shared/types";
+import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
 import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
 import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";

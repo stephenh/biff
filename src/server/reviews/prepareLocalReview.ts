@@ -1,7 +1,7 @@
 import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
-import type { LocalSnapshot } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { findOrCreateLocalReview, closeReview } from "./reviews";
 import { parsePatchHunks, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";

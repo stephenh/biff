@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Storage } from "../database/storage";
-import type { LocalSnapshot, ReviewId } from "../../shared/types";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   insertReviewIfMissing,
   queryReviewByAlias,

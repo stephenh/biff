@@ -6,7 +6,7 @@ import {
   queryReviewPr,
   updateReconciledHead,
 } from "../reviews/reviewStore";
-import type { ReviewId } from "../../shared/types";
+import type { ReviewId } from "../../shared/reviews/reviews";
 import { isCurrentHunkGeneration, type HunkGeneration } from "./hunkGenerations";
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { updateReviewableChanges } from "../inbox/inboxStore";

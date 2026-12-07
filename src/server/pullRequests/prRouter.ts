@@ -19,14 +19,14 @@ import { procedure, router } from "../trpc/init";
 import { findAliasReviewId, PullRequestRef } from "../trpc/refs";
 import type {
   CachedRead,
-  Conversation,
   FailedCheck,
   PullRequestDiff,
   MentionUser,
   PullRequest,
   PullRequestStatus,
   StackPosition,
-} from "../../shared/types";
+} from "../../shared/pullRequests/pullRequests";
+import type { Conversation } from "../../shared/discussions/githubComments";
 import type { SinceReview } from "../../shared/progress/sinceReview";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 

@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import type { FileDiffContentsLoader } from "@pierre/diffs";
-import type { PullRequestDiff, PullRequestStatus, StackPosition } from "../../shared/types";
+import type {
+  PullRequestDiff,
+  PullRequestStatus,
+  StackPosition,
+} from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { useResource, resourceLabel } from "../resources/resource";
@@ -11,7 +15,7 @@ import { Viewer } from "../viewer/Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
 import { GitHubCommentThread } from "../discussions/GitHubCommentThread";
-import { usePendingReview } from "../discussions/pendingReview";
+import { usePendingReview } from "../discussions/usePendingReview";
 import { CommentOverlay } from "../discussions/CommentOverlay";
 import type { CommentSelection, LineThread } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";

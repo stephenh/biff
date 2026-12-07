@@ -13,7 +13,7 @@ import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { insertUserStateIfMissing } from "../../../src/server/inbox/inboxStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import type { PullRequestDiff } from "../../../src/shared/types";
+import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";

@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { identifyHunks, type HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
-import type { LocalSnapshot } from "../../../src/shared/types";
+import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";

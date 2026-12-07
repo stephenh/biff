@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ReviewIdentity } from "../../shared/progress/hunkProgress";
-import type { LocalSnapshot } from "../../shared/types";
+import type { ReviewIdentity } from "../../shared/reviews/reviews";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
