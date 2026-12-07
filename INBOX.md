@@ -36,7 +36,9 @@ Todo is the default. Status is primary; author is secondary.
   rebases, import-only changes, and auto-reviewed changes do not.
 - Approval, dismissal/deletion of the handoff review, or merge/closure also take it out of Waiting.
 - Unread replies and follow-up flags can independently include a Waiting PR in
-  Todo without ending the handoff. Reading replies does not end Waiting.
+  Todo without ending the handoff. Reading replies does not end Waiting. The
+  row's Waiting badge then names the cause, as in "Waiting on author · reviewed
+  2d ago · 1 unread thread".
 - Snooze and Archive hide Waiting without discarding the handoff. Restore or
   unsnooze can show it again if no intervening event ended the cycle.
 - The row shows when I submitted the handoff review, not the PR's last update time.
