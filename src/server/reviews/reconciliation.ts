@@ -9,7 +9,7 @@ export interface HunkReconciliation {
 /** All domain operations on a database share the same fetch generations. */
 const versionsFor = perStorage(() => new Map<string, number>());
 
-/** Capture a generation before asynchronous comparison or remote-flag reads. */
+/** Capture a generation before reading a comparison, so a later flag or merge can reject its result. */
 export function beginReconciliation(
   storage: Storage,
   review: ReviewId,

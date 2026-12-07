@@ -38,7 +38,7 @@ export const activityKeys = {
   },
   /** Marking a review's comments read. */
   commentReads(alias: string) {
-    return `${alias}/comment-reads`;
+    return `comment-reads:${alias}`;
   },
   /** Loading a review's follow-ups and saving their flags. */
   followUps(alias: string) {
@@ -65,7 +65,7 @@ export const activityKeys = {
   ) {
     return `symbols:${alias}:${head}:${base}:${single}`;
   },
-  /** Refreshing one inbox tab, such as `inbox:needs-review`. */
+  /** Refreshing one inbox tab, such as `inbox:requested`. */
   inbox(tab: string) {
     return `inbox:${tab}`;
   },
@@ -75,7 +75,7 @@ export const activityKeys = {
   },
   /** Archiving, snoozing, restoring, or undoing one of those in the inbox. */
   inboxTriage() {
-    return "inbox-personal";
+    return "inbox-triage";
   },
   /** Acknowledging a PR's new changes, from the inbox or the PR's overview. */
   newChanges() {

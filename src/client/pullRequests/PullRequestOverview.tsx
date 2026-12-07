@@ -12,7 +12,7 @@ import { ReReviewNotice } from "./PullRequestStatusIndicators";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 
-/** PR metadata and review submission stay separate from browsing comment threads. */
+/** The PR overview and review submission stay separate from browsing comment threads. */
 export function PullRequestOverview(props: {
   pr: PullRequestRef;
   pullRequest: PullRequest;

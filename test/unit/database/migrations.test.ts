@@ -72,6 +72,7 @@ describe("migrations", () => {
       { version: 53 },
       { version: 54 },
       { version: 55 },
+      { version: 56 },
     ]);
   });
 
@@ -167,6 +168,7 @@ describe("migrations", () => {
       { version: 53 },
       { version: 54 },
       { version: 55 },
+      { version: 56 },
       { version: 999 },
     ]);
   });
@@ -951,6 +953,32 @@ describe("migrations", () => {
           version: "worktree:abc",
           working_tree_json: JSON.stringify(workingTree),
         },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the overview upgrade keeps a PR's saved overview under its new name", () => {
+    // Given a version-55 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 56),
+      );
+      // And a PR whose overview Biff saved
+      db.exec(`INSERT INTO repositories (id) VALUES ('acme/app');
+        INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,metadata_json,metadata_refreshed_at_ms)
+        VALUES ('acme/app/12',12,'Saved','','acme/app','author',0,'','{"title":"Saved"}',1000)`);
+
+      // When the overview migration runs
+      migrate(db);
+
+      // Then the saved overview and its refresh time keep their values
+      expect(db.query("SELECT overview_json,overview_refreshed_at_ms FROM prs").all()).toEqual([
+        { overview_json: '{"title":"Saved"}', overview_refreshed_at_ms: 1000 },
       ]);
     } finally {
       db.close();

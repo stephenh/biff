@@ -14,7 +14,7 @@ import {
   queryHasPullRequest,
   queryPullRequestRow,
   queryPullRequestStatus,
-  storeMetadata,
+  storeOverview,
   updateRefreshError,
   updateRefreshSuccess,
   updateStatus,
@@ -32,7 +32,7 @@ import { errorMessage } from "../../shared/errors";
 
 /** Each cached PR read and the type it serves. */
 export interface CachedPrReads {
-  metadata: PullRequest;
+  overview: PullRequest;
   status: PullRequestStatus;
   conversation: Conversation;
 }
@@ -66,15 +66,12 @@ export class PullRequestReads {
     const sameViewer =
       (resource === "status" ? row?.status_viewer : row?.conversation_viewer)?.toLowerCase() ===
       viewer.toLowerCase();
+    // The overview is the same for every viewer; status and the conversation are the viewer's.
     const updatedAt =
-      resource === "metadata"
-        ? row?.metadata_refreshed_at_ms
-        : sameViewer
-          ? row?.[`${resource}_refreshed_at_ms`]
-          : undefined;
+      resource === "overview" || sameViewer ? row?.[`${resource}_refreshed_at_ms`] : undefined;
     let data: Snapshot | undefined;
-    if (resource === "metadata" && row?.metadata_json)
-      data = JSON.parse(row.metadata_json) as PullRequest;
+    if (resource === "overview" && row?.overview_json)
+      data = JSON.parse(row.overview_json) as PullRequest;
     if (resource === "status" && sameViewer) {
       const status = queryPullRequestStatus(this.storage.db, alias, viewer);
       if (status)
@@ -136,15 +133,15 @@ export class PullRequestReads {
     const db = this.storage.db;
     const startedAt = Date.now();
     const viewer = await this.github.viewer();
-    const [metadata, status, discussion] = await Promise.allSettled([
+    const [overview, status, discussion] = await Promise.allSettled([
       this.github.pullRequest(repo, number),
       this.github.status(repo, number),
       this.github.conversation(repo, number),
     ]);
     const saved = await this.storage.serialize("review", async () => {
       const now = this.now();
-      if (metadata.status === "fulfilled")
-        db.transaction(() => storeMetadata(db, repo, metadata.value, now))();
+      if (overview.status === "fulfilled")
+        db.transaction(() => storeOverview(db, repo, overview.value, now))();
       // An invalid URL need not allocate a fake PR; the overview is what first saves the PR.
       if (!queryHasPullRequest(db, alias)) return false;
       if (status.status === "fulfilled")
@@ -176,7 +173,7 @@ export class PullRequestReads {
           startedAt,
         );
     }
-    for (const result of [metadata, status, discussion])
+    for (const result of [overview, status, discussion])
       if (result.status === "rejected") throw result.reason;
   }
 }

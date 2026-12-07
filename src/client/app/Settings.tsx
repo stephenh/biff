@@ -118,7 +118,11 @@ export function Settings(props: SettingsState & { trigger?: boolean }) {
   );
 }
 
-/** Restore validated preferences, including the existing font selection. */
+/**
+ * The saved font, text size and deleted-lines setting.
+ *
+ * A missing or invalid value falls back to its default, such as a font Biff no longer offers.
+ */
 function readSettings(): ReadingSettings {
   let { font, size, collapseDeleted } = readingDefaults;
   try {

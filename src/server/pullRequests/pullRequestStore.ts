@@ -20,8 +20,8 @@ export interface PullRequestRow {
   is_draft: number;
   updated_at: string;
   created_at: string | null;
-  metadata_json: string | null;
-  metadata_refreshed_at_ms: number | null;
+  overview_json: string | null;
+  overview_refreshed_at_ms: number | null;
   status_refreshed_at_ms: number | null;
   conversation_refreshed_at_ms: number | null;
   conversation_pr_updated_at: string | null;
@@ -73,11 +73,11 @@ export function storeSummary(db: Database, pr: PullRequestSummary): void {
 }
 
 /**
- * Save the PR's REST metadata, leaving its conversation, read receipts and inbox state alone.
+ * Save the PR's overview (its REST read), leaving its conversation, read receipts and inbox state alone.
  *
- * It stores the summary as `storeSummary` does, then updates the PR's metadata and refresh time.
+ * It stores the summary as `storeSummary` does, then updates the PR's overview and its refresh time.
  */
-export function storeMetadata(db: Database, repo: string, pr: PullRequest, at = Date.now()): void {
+export function storeOverview(db: Database, repo: string, pr: PullRequest, at = Date.now()): void {
   const id = prAlias(repo, pr.number);
   const saved = queryPullRequestRow(db, id);
   storeSummary(db, {
@@ -90,7 +90,7 @@ export function storeMetadata(db: Database, repo: string, pr: PullRequest, at = 
     updatedAt: pr.updated_at ?? saved?.updated_at ?? new Date(at).toISOString(),
     createdAt: pr.created_at ?? saved?.created_at ?? undefined,
   });
-  db.query("UPDATE prs SET metadata_json=?,metadata_refreshed_at_ms=? WHERE id=?").run(
+  db.query("UPDATE prs SET overview_json=?,overview_refreshed_at_ms=? WHERE id=?").run(
     JSON.stringify(pr),
     at,
     id,

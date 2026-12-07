@@ -49,6 +49,7 @@ export const schemaMigrations: Migration[] = [
   { version: 53, apply: humanChangeVersions },
   { version: 54, apply: unreferencedSnapshots },
   { version: 55, apply: gitWorkingTrees },
+  { version: 56, apply: pullRequestOverviews },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -787,4 +788,10 @@ function renameKey(
   return Object.fromEntries(
     Object.entries(object).map((entry) => [entry[0] === from ? to : entry[0], entry[1]]),
   );
+}
+
+/** Call a PR's title, description and branches its overview, as the procedure and the docs do. */
+function pullRequestOverviews(db: Database): void {
+  db.exec(`ALTER TABLE prs RENAME COLUMN metadata_json TO overview_json;
+    ALTER TABLE prs RENAME COLUMN metadata_refreshed_at_ms TO overview_refreshed_at_ms;`);
 }

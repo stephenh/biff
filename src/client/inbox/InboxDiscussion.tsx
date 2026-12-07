@@ -13,7 +13,7 @@ import { FileComments } from "../discussions/FileComments";
 import { useLocation } from "wouter";
 import { trpc } from "../resources/trpc";
 
-/** Load PR metadata without fetching or mounting the diff viewer behind the inbox. */
+/** Load the PR overview without fetching or mounting the diff viewer behind the inbox. */
 export function InboxDiscussion(props: {
   item: InboxPR;
   view: "overview" | "comments";
@@ -23,13 +23,13 @@ export function InboxDiscussion(props: {
 }) {
   const pr = { repo: props.item.repository.nameWithOwner, number: props.item.number };
   const alias = reviewAlias(pr);
-  const metadata = useResource<PullRequest>({
-    key: `${alias}/metadata`,
+  const overview = useResource<PullRequest>({
+    key: `${alias}/overview`,
     label: resourceLabel("Load PR overview", pr),
-    cached: (signal, refresh) => trpc.pr.metadata.query({ pr, refresh }, { signal }),
+    cached: (signal, refresh) => trpc.pr.overview.query({ pr, refresh }, { signal }),
   });
 
-  if (!metadata.data) {
+  if (!overview.data) {
     if (props.view === "comments")
       return (
         <FileComments
@@ -37,11 +37,11 @@ export function InboxDiscussion(props: {
           path=""
           threads={[]}
           unreadOnly={props.unreadOnly}
-          activityKey={metadata.activityKey}
+          activityKey={overview.activityKey}
           reviewOnly
-          loading={metadata.loading}
-          error={metadata.error}
-          onRetry={metadata.refresh}
+          loading={overview.loading}
+          error={overview.error}
+          onRetry={overview.refresh}
           context={<strong>{props.item.title}</strong>}
           onReply={() => {}}
           onClose={props.onClose}
@@ -50,11 +50,11 @@ export function InboxDiscussion(props: {
     return (
       <OverviewDialog
         title={props.item.title}
-        activityKeys={[metadata.activityKey]}
+        activityKeys={[overview.activityKey]}
         onClose={props.onClose}
       >
         <p className="muted">
-          {metadata.error
+          {overview.error
             ? "Overview unavailable. Open Activity to retry."
             : "Loading PR overview…"}
         </p>
@@ -65,7 +65,7 @@ export function InboxDiscussion(props: {
   return props.view === "overview" ? (
     <InboxOverview
       pr={pr}
-      pullRequest={metadata.data}
+      pullRequest={overview.data}
       status={props.item.status}
       onMarkReviewed={props.onMarkReviewed}
       onClose={props.onClose}
@@ -73,7 +73,7 @@ export function InboxDiscussion(props: {
   ) : (
     <InboxComments
       pr={pr}
-      pullRequest={metadata.data}
+      pullRequest={overview.data}
       unreadOnly={props.unreadOnly}
       onClose={props.onClose}
     />

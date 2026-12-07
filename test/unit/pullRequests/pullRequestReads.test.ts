@@ -83,7 +83,7 @@ describe("pullRequestReads", () => {
   it("cold reads have no data", async () => {
     // Given an unknown PR
     // When its overview is requested
-    const response = await reads.read("example/repo", "1", "metadata");
+    const response = await reads.read("example/repo", "1", "overview");
     // Then clients can distinguish initial preparation from a complete snapshot
     expect(response.data).toBeUndefined();
   });
@@ -123,7 +123,7 @@ describe("pullRequestReads", () => {
     try {
       // When multiple tabs request different projections of the same PR
       await Promise.all([
-        reads.read("Example/Repo", "1", "metadata"),
+        reads.read("Example/Repo", "1", "overview"),
         reads.read("example/repo", "1", "status"),
         reads.read("example/repo", "1", "conversation", true),
       ]);
@@ -144,7 +144,7 @@ describe("pullRequestReads", () => {
     };
     // When the browser polls all resources
     await Promise.all([
-      reads.read("example/repo", "1", "metadata"),
+      reads.read("example/repo", "1", "overview"),
       reads.read("example/repo", "1", "status"),
       reads.read("example/repo", "1", "conversation"),
     ]);
@@ -207,13 +207,13 @@ describe("pullRequestReads", () => {
   });
 
   it("a failed status read does not withhold a successfully fetched overview", async () => {
-    // Given GitHub status is unavailable but overview metadata is accessible
+    // Given GitHub status is unavailable but the overview is readable
     source.status = async () => {
       throw new Error("Status unavailable");
     };
     // When the background refresh finishes
     await reads.refresh("example/repo", "1");
-    const response = await reads.read("example/repo", "1", "metadata");
+    const response = await reads.read("example/repo", "1", "overview");
     // Then overview content is available with the independent refresh failure
     expect(response).toMatchObject({
       data: { title: "A saved PR", body: "PR description" },

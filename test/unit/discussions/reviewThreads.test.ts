@@ -301,15 +301,15 @@ describe("reviewThreads", () => {
     // Given a saved draft and a response lost after GitHub accepts the review
     const sent = await threadSync.savePendingReview("example/project", "12", draft());
     const api = createApi(services);
-    const requestId = "22222222-2222-4222-8222-222222222222";
+    const submissionId = "22222222-2222-4222-8222-222222222222";
     loseWriteResponse = true;
-    await submitReview(api, sent, requestId).catch(() => undefined);
+    await submitReview(api, sent, submissionId).catch(() => undefined);
     // And the original hunk no longer matches
     remote.activity.head = second;
     setPatch(second, patch(40).replace("new first", "changed first"));
 
     // When the same submission is retried
-    await submitReview(api, sent, requestId);
+    await submitReview(api, sent, submissionId);
 
     // Then remote success is recovered without another publication
     expect(remote.published.reviews.length).toEqual(1);
@@ -319,14 +319,14 @@ describe("reviewThreads", () => {
     // Given a durable line comment and a lost publication response
     const sent = await threadSync.savePendingReview("example/project", "12", draft());
     const api = createApi(services);
-    const requestId = "22222222-2222-4222-8222-222222222222";
+    const submissionId = "22222222-2222-4222-8222-222222222222";
     const body = { commitId: first, comment: sent.comments[0] };
     loseWriteResponse = true;
     await apiClient(api, "http://127.0.0.1")
       .pr.postInlineComment.mutate({
         pr: { repo: "example/project", number: 12 },
         ...body,
-        submissionId: requestId,
+        submissionId: submissionId,
       })
       .catch(() => undefined);
     // And the hunk subsequently changes
@@ -337,7 +337,7 @@ describe("reviewThreads", () => {
     await apiClient(api, "http://127.0.0.1").pr.postInlineComment.mutate({
       pr: { repo: "example/project", number: 12 },
       ...body,
-      submissionId: requestId,
+      submissionId: submissionId,
     });
 
     // Then the existing GitHub message is recovered rather than reposted

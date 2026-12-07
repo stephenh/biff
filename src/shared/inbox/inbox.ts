@@ -7,7 +7,7 @@ export interface PullRequestRead {
   pr: PullRequestSummary;
   status: PullRequestStatus;
   /** Missing only when GitHub omits a field the overview needs, such as a deleted base's SHA. */
-  metadata?: PullRequest;
+  overview?: PullRequest;
 }
 export interface TrackedPullRequest extends PullRequestRead {
   state: "OPEN" | "CLOSED" | "MERGED";

@@ -136,12 +136,12 @@ export function usePullRequestComposer(options: {
       thread?.pendingCommentIndex === undefined
         ? undefined
         : pendingReview.content.comments[thread.pendingCommentIndex];
-    const requestId = submissionFor(key, entry, text);
+    const submissionId = submissionFor(key, entry, text);
     const reviewComment = {
       ...savedComment,
       ...line,
       body: text,
-      id: savedComment?.id ?? requestId,
+      id: savedComment?.id ?? submissionId,
       commitId: head,
       baseCommitId: base,
     };
@@ -153,7 +153,7 @@ export function usePullRequestComposer(options: {
     }));
     const selection = active;
     backgroundWrite({
-      id: `${activityKeys.githubComments(alias)}:${requestId}`,
+      id: `${activityKeys.githubComments(alias)}:${submissionId}`,
       activityKey: activityKeys.githubComments(alias),
       label: `Comment ${line.path}:${line.line}`,
       send: async () => {
@@ -164,7 +164,7 @@ export function usePullRequestComposer(options: {
             pr,
             commitId: head,
             comment: reviewComment,
-            submissionId: requestId,
+            submissionId,
           });
           options.conversation.addComment("inline", result);
           pendingReview.acknowledge({ body: "", comments: [reviewComment] });

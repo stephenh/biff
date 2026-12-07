@@ -79,7 +79,7 @@ const pullRequestFields = `number title url repository { nameWithOwner } author 
  * Everything Biff reads from and writes to GitHub. It returns what GitHub said; callers save it.
  *
  * `GhClient` implements it with the `gh` command; tests use the stateful `FakeGitHub`. Writes
- * never retry. A `requestId` adds a hidden marker so a retry finds what GitHub already accepted.
+ * never retry. A `submissionId` adds a hidden marker so a retry finds what GitHub already accepted.
  */
 export interface GitHubClient {
   // Identity and lookups
@@ -119,31 +119,31 @@ export interface GitHubClient {
     repo: string,
     number: string,
     body: string,
-    options?: { replyTo?: number; requestId?: string },
+    options?: { replyTo?: number; submissionId?: string },
   ): Promise<GitHubComment>;
   postInlineComment(
     repo: string,
     number: string,
     commitId: string,
     comment: InlinePendingComment,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment>;
   findPublishedComment(
     repo: string,
     number: string,
     kind: CommentKind,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment | undefined>;
   submitReview(
     repo: string,
     number: string,
     submission: ReviewSubmission,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment>;
   findSubmittedReview(
     repo: string,
     number: string,
-    requestId: string,
+    submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined>;
   editOwnComment(
@@ -679,17 +679,17 @@ export class GhClient implements GitHubClient {
   /**
    * Submit a review against the exact head the person reviewed, once and without retries.
    *
-   * A `requestId` adds hidden markers to the review and to each comment with an ID, so
+   * A `submissionId` adds hidden markers to the review and to each comment with an ID, so
    * `findSubmittedReview` can find them after a lost response.
    */
   async submitReview(
     repo: string,
     number: string,
     submission: ReviewSubmission,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
-    if (requestId === undefined) return this.writeReview(repo, number, submission);
-    const marker = publicationMarker(requestId, requestId);
+    if (submissionId === undefined) return this.writeReview(repo, number, submission);
+    const marker = publicationMarker(submissionId, submissionId);
     return this.writeReview(
       repo,
       number,
@@ -706,11 +706,11 @@ export class GhClient implements GitHubClient {
   async findSubmittedReview(
     repo: string,
     number: string,
-    requestId: string,
+    submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined> {
     const reviews = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/reviews`);
-    const exact = findByMarker(reviews, publicationMarker(requestId, requestId));
+    const exact = findByMarker(reviews, publicationMarker(submissionId, submissionId));
     if (exact || !submission?.comments.length || submission.comments.some((comment) => !comment.id))
       return exact;
     const comments = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
@@ -776,16 +776,16 @@ export class GhClient implements GitHubClient {
   /**
    * Post a general PR comment, or reply to an existing inline thread, once and without retries.
    *
-   * A `requestId` adds its hidden marker, so `findPublishedComment` can find it after a lost response.
+   * A `submissionId` adds its hidden marker, so `findPublishedComment` can find it after a lost response.
    */
   async postComment(
     repo: string,
     number: string,
     body: string,
-    options: { replyTo?: number; requestId?: string } = {},
+    options: { replyTo?: number; submissionId?: string } = {},
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
-    const text = withMarker(body, options.requestId);
+    const text = withMarker(body, options.submissionId);
     return options.replyTo !== undefined
       ? this.gh.write(`${endpoint}/comments/${options.replyTo}/replies`, { body: text })
       : this.gh.write(`${repoEndpoint(repo)}/issues/${number}/comments`, { body: text });
@@ -794,14 +794,14 @@ export class GhClient implements GitHubClient {
   /**
    * Publish one line comment against the exact head shown in the diff, once and without retries.
    *
-   * A `requestId` adds its hidden marker, as in `postComment`.
+   * A `submissionId` adds its hidden marker, as in `postComment`.
    */
   async postInlineComment(
     repo: string,
     number: string,
     commitId: string,
     comment: InlinePendingComment,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
     const pr = await this.gh.get<PullRequest>(endpoint);
@@ -817,12 +817,12 @@ export class GhClient implements GitHubClient {
       ...(comment.start_line
         ? { start_line: comment.start_line, start_side: comment.start_side }
         : {}),
-      body: withMarker(comment.body, requestId),
+      body: withMarker(comment.body, submissionId),
     });
   }
 
   /**
-   * The comment GitHub already accepted for `requestId`, found by its hidden marker.
+   * The comment GitHub already accepted for `submissionId`, found by its hidden marker.
    *
    * Looking up the marker recovers a lost response, even across server restarts.
    */
@@ -830,7 +830,7 @@ export class GhClient implements GitHubClient {
     repo: string,
     number: string,
     kind: CommentKind,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment | undefined> {
     const endpoint =
       kind === "inline"
@@ -838,7 +838,7 @@ export class GhClient implements GitHubClient {
         : `${repoEndpoint(repo)}/issues/${number}/comments`;
     return findByMarker(
       await this.gh.pages<GitHubComment>(endpoint),
-      publicationMarker(requestId, requestId),
+      publicationMarker(submissionId, submissionId),
     );
   }
 
@@ -1016,9 +1016,11 @@ function hasMarker(comment: GitHubComment, marker: string): boolean {
   return Boolean(comment.body?.trimEnd().endsWith(marker));
 }
 
-/** `body` with the hidden marker for `requestId` appended, or `body` alone without one. */
-function withMarker(body: string, requestId: string | undefined): string {
-  return requestId === undefined ? body : `${body}\n\n${publicationMarker(requestId, requestId)}`;
+/** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */
+function withMarker(body: string, submissionId: string | undefined): string {
+  return submissionId === undefined
+    ? body
+    : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
 }
 
 /** Hide publication receipts from discussion text while leaving GitHub's stored body intact for recovery. */
@@ -1084,7 +1086,7 @@ function pullRequestRead(
     pr.baseRefOid &&
     pr.state
       ? {
-          metadata: {
+          overview: {
             number: pr.number,
             title: pr.title,
             body: pr.body,

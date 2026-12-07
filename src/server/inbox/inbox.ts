@@ -34,7 +34,7 @@ import {
   queryPullRequestRow,
   queryPullRequestStatus,
   updateConversationImport,
-  storeMetadata,
+  storeOverview,
   updateRefreshError,
   updateStatus,
   storeSummary,
@@ -404,7 +404,7 @@ export class Inbox {
       repo,
       number,
       undefined,
-      read.metadata && { head: read.status.head, base: read.metadata.base.sha },
+      read.overview && { head: read.status.head, base: read.overview.base.sha },
     );
 
     // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
@@ -594,8 +594,8 @@ export class Inbox {
   private saveRead(read: PullRequestRead) {
     const id = prId(read.pr);
     storeSummary(this.db, read.pr);
-    if (read.metadata)
-      storeMetadata(this.db, read.pr.repository.nameWithOwner, read.metadata, this.now());
+    if (read.overview)
+      storeOverview(this.db, read.pr.repository.nameWithOwner, read.overview, this.now());
     updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (
       queryViewerRequestedAt(this.db, id, this.viewer) !== undefined &&

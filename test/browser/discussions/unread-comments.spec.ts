@@ -362,7 +362,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await unreadBadge(page).click();
-    // While PR metadata loads, a placeholder list shows; the real list then mounts with its own Unread filter.
+    // While the PR overview loads, a placeholder list shows; the real list then mounts with its own Unread filter.
     await page.locator(".file-comment-thread").first().waitFor();
 
     // And the now-read thread is inspected in the full list
@@ -842,7 +842,7 @@ test.describe("Unread comment inbox", () => {
     await openMyPullRequest(biff);
     await createFeedback(biff);
     await syncInbox(biff);
-    await holdRequests(page, "pr.metadata");
+    await holdRequests(page, "pr.overview");
     await page.goto("/prs");
 
     // When its unread badge is opened

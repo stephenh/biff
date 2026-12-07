@@ -43,14 +43,14 @@ export class Publication {
     number: string,
     body: string,
     replyTo?: number,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
     const comment = await this.publishComment(
       repo,
       number,
       replyTo === undefined ? "general" : "inline",
-      requestId,
-      () => this.github.postComment(repo, number, body, { replyTo, requestId }),
+      submissionId,
+      () => this.github.postComment(repo, number, body, { replyTo, submissionId }),
     );
     // An inline reply's receipt goes on its existing local message, which ThreadSync or the thread
     // publisher saves. Saving a second message here would race that save for the unique GitHub ID.
@@ -69,10 +69,10 @@ export class Publication {
     number: string,
     commitId: string,
     comment: InlinePendingComment,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
-    return this.publishComment(repo, number, "inline", requestId, () =>
-      this.github.postInlineComment(repo, number, commitId, comment, requestId),
+    return this.publishComment(repo, number, "inline", submissionId, () =>
+      this.github.postInlineComment(repo, number, commitId, comment, submissionId),
     );
   }
 
@@ -80,33 +80,33 @@ export class Publication {
   async submittedComment(
     repo: string,
     number: string,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment | undefined> {
-    const pending = this.commentWrites.get(`${prAlias(repo, number)}:${requestId}`);
+    const pending = this.commentWrites.get(`${prAlias(repo, number)}:${submissionId}`);
     if (pending) return pending;
-    return this.github.findPublishedComment(repo, number, "inline", requestId);
+    return this.github.findPublishedComment(repo, number, "inline", submissionId);
   }
 
   /**
-   * Post a comment at most once per `requestId`, since an earlier post may have reached GitHub.
+   * Post a comment at most once per `submissionId`, since an earlier post may have reached GitHub.
    *
    * A retry joins a post still in flight, or finds GitHub's comment by its hidden marker, even
-   * after a restart. Without a `requestId`, `post` runs once.
+   * after a restart. Without a `submissionId`, `post` runs once.
    */
   private publishComment(
     repo: string,
     number: string,
     kind: CommentKind,
-    requestId: string | undefined,
+    submissionId: string | undefined,
     post: () => Promise<GitHubComment>,
   ): Promise<GitHubComment> {
-    if (requestId === undefined) return post();
-    const key = `${prAlias(repo, number)}:${requestId}`;
+    if (submissionId === undefined) return post();
+    const key = `${prAlias(repo, number)}:${submissionId}`;
     const pending = this.commentWrites.get(key);
     if (pending) return pending;
 
     const task = this.github
-      .findPublishedComment(repo, number, kind, requestId)
+      .findPublishedComment(repo, number, kind, submissionId)
       .then((published) => published ?? post());
     this.commentWrites.set(key, task);
     void task.catch(() => this.commentWrites.delete(key));
@@ -118,13 +118,13 @@ export class Publication {
     repo: string,
     number: string,
     submission: ReviewSubmission,
-    requestId?: string,
+    submissionId?: string,
   ): Promise<GitHubComment> {
-    if (requestId !== undefined) {
-      const key = `${prAlias(repo, number)}:${requestId}`;
+    if (submissionId !== undefined) {
+      const key = `${prAlias(repo, number)}:${submissionId}`;
       const existing = this.reviewWrites.get(key);
       if (existing) return existing;
-      const task = this.publishReview(repo, number, submission, requestId);
+      const task = this.publishReview(repo, number, submission, submissionId);
       this.reviewWrites.set(key, task);
       void task.catch(() => this.reviewWrites.delete(key));
       return task;
@@ -133,7 +133,7 @@ export class Publication {
   }
 
   /**
-   * The review GitHub already accepted for `requestId`, if any.
+   * The review GitHub already accepted for `submissionId`, if any.
    *
    * Callers check it before validating anchors, because a published review's hunks may have
    * changed since.
@@ -141,12 +141,12 @@ export class Publication {
   async submittedReview(
     repo: string,
     number: string,
-    requestId: string,
+    submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined> {
-    const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${requestId}`);
+    const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${submissionId}`);
     if (pending) return pending;
-    return this.github.findSubmittedReview(repo, number, requestId, submission);
+    return this.github.findSubmittedReview(repo, number, submissionId, submission);
   }
 
   /**
@@ -159,16 +159,21 @@ export class Publication {
     repo: string,
     number: string,
     submission: ReviewSubmission,
-    requestId: string,
+    submissionId: string,
   ): Promise<GitHubComment> {
     try {
-      const receipt = await this.github.findSubmittedReview(repo, number, requestId, submission);
+      const receipt = await this.github.findSubmittedReview(repo, number, submissionId, submission);
       if (receipt) return receipt;
-      return await this.github.submitReview(repo, number, submission, requestId);
+      return await this.github.submitReview(repo, number, submission, submissionId);
     } catch (cause) {
       if (!writeOutcomeUnknown(cause)) throw cause;
       try {
-        const receipt = await this.github.findSubmittedReview(repo, number, requestId, submission);
+        const receipt = await this.github.findSubmittedReview(
+          repo,
+          number,
+          submissionId,
+          submission,
+        );
         if (receipt) return receipt;
       } catch {
         /* No receipt means unconfirmed, not rejected or safe to resend automatically. */

@@ -138,13 +138,13 @@ export const prRouter = router({
     ),
 
   /** Title, description, and branches from SQLite, refreshed from GitHub in the background. */
-  metadata: procedure
+  overview: procedure
     .input(CachedPullRequestRead)
     .query((options): Promise<CachedRead<PullRequest>> =>
       options.ctx.services.prReads.read(
         options.input.pr.repo,
         String(options.input.pr.number),
-        "metadata",
+        "overview",
         options.input.refresh === true,
       ),
     ),
