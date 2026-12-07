@@ -34,14 +34,17 @@ export function captureSinceReview(
 
 /** A newer external submission must not relabel membership from an older review. */
 export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: string): void {
-  const latest = queryLatestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
+  const pr = queryReviewPr(db, reviewId);
+  // A review not linked to a PR has no submitted review, so it has no since-review labels.
+  const latest = pr ? queryLatestSubmittedReview(db, pr, viewer) : undefined;
   if (!latest?.comparison_base_sha || !latest.commit_sha) updateSinceReviewCleared(db, reviewId);
 }
 
 /** Read membership only for the authenticated reader and the current complete comparison. */
 export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string): SinceReview {
   invalidateSinceReview(db, reviewId, viewer);
-  const latest = queryLatestSubmittedReview(db, queryReviewPr(db, reviewId) ?? "", viewer);
+  const pr = queryReviewPr(db, reviewId);
+  const latest = pr ? queryLatestSubmittedReview(db, pr, viewer) : undefined;
   const current = queryReconciledCursors(db, reviewId);
   const review =
     latest?.comparison_base_sha && latest.commit_sha
@@ -81,7 +84,8 @@ export function recordSinceReview(
   base: string,
   units: HunkIdentity[],
 ): void {
-  const pr = queryReviewPr(db, reviewId) ?? "";
+  const pr = queryReviewPr(db, reviewId);
+  if (!pr) return;
   const row = queryReviewByGitHubId(db, pr, githubId);
   if (!row || row.comparison_base_sha || row.commit_sha !== head) return;
   updateReviewBase(db, row.id, base);

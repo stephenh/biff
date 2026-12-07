@@ -1,7 +1,7 @@
 # Database schema
 
 - Give new tables a synthetic primary key. Keep domain identities in unique constraints and reference the synthetic key from new foreign keys.
-- Each table has one owning module, listed in `test/unit/architecture.test.ts`. Only the owner writes the table, and SQL lives only in owners and `src/server/database/`. Its allowlists are empty; don't add entries.
+- Each table has one owning module, listed in `test/unit/architecture.test.ts`. Only the owner writes the table, and SQL lives only in owners and `src/server/database/`. It has no allowlist: move code to the owner instead of excusing it.
 - Name each function a `*Store.ts` module exports for the SQL it runs. `query…` only reads. `insert…` only inserts, and `insert…IfMissing` finds or inserts. `update…`, `upsert…` and `delete…` each do one kind of write. `store…` does more than one kind, and its JSDoc lists the writes. A store exports only SQL: a pure helper belongs in the module that owns its concept, and a use case belongs in its feature module. `test/unit/architecture.test.ts` checks the prefixes.
 - Name integer timestamp columns with their unit, such as `started_at_ms` for epoch milliseconds. A bare `_at` is ambiguous: older integer columns such as `updated_at` hold milliseconds, while text columns such as `reviewed_at` hold ISO strings.
 - A migration that rewrites a large table processes it in batches, such as 100 IDs per pass, rather than loading it whole with `.all()`. Migration 53 loaded 1 GB of snapshot JSON at once and ran past the deploy's health check.

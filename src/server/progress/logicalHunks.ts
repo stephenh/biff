@@ -116,8 +116,9 @@ export function recordLatestHunks(
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
       const db = storage.db;
-      // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as `owner/name/12`.
-      const pr = queryReviewPr(db, reviewId) ?? "";
+      // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as
+      // `owner/name/12`. A local comparison, or a review not linked to a PR, has none.
+      const pr = source === "pr" ? queryReviewPr(db, reviewId) : undefined;
       if (!currentReconciliation(storage, reviewId, source, token)) return false;
       // The PR reconciliation before this one, read before it is overwritten below.
       const previous = queryReconciledCursors(db, reviewId);
@@ -125,14 +126,12 @@ export function recordLatestHunks(
       // The reviewable units at the previous PR head. A reviewable unit outside this
       // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = queryReviewableHunkIds(db, reviewId, previous?.prHead ?? null);
-      const viewer = queryChangesViewer(db, pr);
-      if (source === "pr" && viewer) invalidateSinceReview(db, reviewId, viewer);
+      const viewer = pr && queryChangesViewer(db, pr);
+      if (viewer) invalidateSinceReview(db, reviewId, viewer);
       // Truthy when the viewer has submitted a review with a known base. Then hunks
       // seen for the first time are marked as new since that review.
       const hasSubmittedReview =
-        source === "pr" &&
-        viewer &&
-        queryLatestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
+        pr && viewer && queryLatestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
       // Completion must include units nobody has interacted with yet.
       const present = new Set<string>();
       let newReviewableChanges = false;
@@ -157,12 +156,12 @@ export function recordLatestHunks(
       updateReconciledHead(db, reviewId, source, head, base);
       // Only complete, classified PR comparisons can create attention. A first inventory is not a change.
       // All five must hold:
-      // - the diff is the PR's, not a local one;
+      // - the diff is a PR's, not a local one, and the review is linked to that PR;
       // - it has a base, which only the classified comparison in `recordPrHunks` passes;
       // - the previous PR run also had a base, so this is not the first inventory;
       // - the PR was open before this run;
       // - a reviewable unit appeared that the previous PR head did not have.
-      if (source === "pr" && base && previous?.prBase && !wasClosed && newReviewableChanges) {
+      if (pr && base && previous?.prBase && !wasClosed && newReviewableChanges) {
         updateReviewableChanges(db, pr);
       }
       return true;
