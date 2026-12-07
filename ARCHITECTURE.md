@@ -84,7 +84,7 @@ Domain code rejects a request by throwing a plain `Error`. The `domainErrors` mi
 
 **Linking a local review to its PR.** `pr.openDiff` records a PR's commits and head with `recordPullRequest`, and a local snapshot goes through `findOrCreateLocalReview`. Both call `linkReviews` in the same transaction. `queryLinkCandidates` pairs an open PR review with an open local review whose recorded bookmark tip is one of the PR's heads. Only one-to-one pairs merge. `mergeReviews` (`reviews/reviewMerge.ts`) moves every table's rows through their owning stores, repoints the PR's alias, and deletes the PR's review, so the link is permanent. If that happens after a procedure looked up the old ID, the `reviewMerges` middleware answers CONFLICT with "Reload to continue". A reload then finds the merged review.
 
-**Reconciliation.** `pr.openDiff` fetches the diff from GitHub every time. For the full diff, it starts a background job for that head and base (`reviews/reviewReconciliation.ts`); opening the same comparison again reuses the job. The job first moves thread attachments (`ThreadSync`), then classifies hunks and records them (`recordPrHunks`). Reads of approvals, follow-ups, the pending review and a PR's Biff threads wait for the attachments, not for classification.
+**Reconciliation.** `pr.openDiff` fetches the diff from GitHub every time. For the full diff, it starts a background job for that head and base (`reviews/reconciliationJobs.ts`); opening the same comparison again reuses the job. The job first moves thread attachments (`ThreadSync`), then classifies hunks and records them (`recordPrHunks`). Reads of approvals, follow-ups, the pending review and a PR's Biff threads wait for the attachments, not for classification.
 
 ## 5. GitHub data flow
 

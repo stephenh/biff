@@ -2,11 +2,8 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import {
-  beginHunkReconciliation,
-  hunkApprovals,
-  updateHunkApprovals,
-} from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
@@ -120,7 +117,7 @@ describe("newChanges", () => {
       id,
       "me",
       current,
-      beginHunkReconciliation(storage, reviewIdFor(storage, id), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, id), "pr"),
     );
   }
 

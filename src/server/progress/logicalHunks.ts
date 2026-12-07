@@ -7,11 +7,7 @@ import {
   updateReconciledHead,
 } from "../reviews/reviewStore";
 import type { ReviewId } from "../../shared/types";
-import {
-  beginReconciliation,
-  currentReconciliation,
-  type HunkReconciliation,
-} from "../reviews/reconciliation";
+import { isCurrentHunkGeneration, type HunkGeneration } from "./hunkGenerations";
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { updateReviewableChanges } from "../inbox/inboxStore";
 import { invalidateSinceReview } from "./sinceReview";
@@ -62,15 +58,6 @@ export function updateHunkApprovals(
   );
 }
 
-/** Start a comparison for one source, before fetching its diff; see `beginReconciliation`. */
-export function beginHunkReconciliation(
-  storage: Storage,
-  reviewId: ReviewId,
-  source: "local" | "pr",
-): HunkReconciliation {
-  return beginReconciliation(storage, reviewId, source);
-}
-
 /** One hunk in the latest diff, with its text and, for classified PR diffs, whether it counts toward progress. */
 export type LatestHunk = HunkIdentity & { reviewable?: boolean; text?: HunkText };
 
@@ -103,7 +90,7 @@ export function recordLatestHunks(
   hunks: LatestHunk[],
   head: string,
   source: "local" | "pr",
-  token: HunkReconciliation,
+  token: HunkGeneration,
   base?: string,
   viewer?: string,
 ): Promise<boolean> {
@@ -113,7 +100,7 @@ export function recordLatestHunks(
       // PR-side reader state (`pr_user_state`, submitted reviews) is keyed by the PR, such as
       // `owner/name/12`. A local comparison, or a review not linked to a PR, has none.
       const pr = source === "pr" ? queryReviewPr(db, reviewId) : undefined;
-      if (!currentReconciliation(storage, reviewId, source, token)) return false;
+      if (!isCurrentHunkGeneration(storage, reviewId, source, token)) return false;
       // The PR reconciliation before this one, read before it is overwritten below.
       const previous = queryReconciledCursors(db, reviewId);
       const wasClosed = queryReviewById(db, reviewId)?.closed;

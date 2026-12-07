@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
 import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
-import { beginHunkReconciliation } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
@@ -87,7 +87,7 @@ describe("sinceReview", () => {
       scope,
       "me",
       current,
-      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
     );
   }
 

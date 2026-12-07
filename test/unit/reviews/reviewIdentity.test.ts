@@ -8,7 +8,7 @@ import {
 import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
 import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { reviewReconciliation } from "../../../src/server/reviews/reviewReconciliation";
+import { reviewReconciliation } from "../../../src/server/reviews/reconciliationJobs";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createApi } from "../../../src/server/daemon/api";

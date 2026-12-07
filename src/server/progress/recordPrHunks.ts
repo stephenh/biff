@@ -1,4 +1,4 @@
-import type { HunkReconciliation } from "../reviews/reconciliation";
+import type { HunkGeneration } from "./hunkGenerations";
 import type { Storage } from "../database/storage";
 import { forEachLimited } from "../daemon/commands";
 import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logicalHunks";
@@ -8,7 +8,7 @@ import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
 import type { PullRequestDiff } from "../../shared/types";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
-import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
+import type { ReconciliationReporter } from "../reviews/reconciliationJobs";
 import { queryNeedsHunkHistory } from "./hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
@@ -26,7 +26,7 @@ export async function recordPrHunks(
   pr: string,
   viewer: string,
   review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
-  token: HunkReconciliation,
+  token: HunkGeneration,
   reporter?: ReconciliationReporter,
 ): Promise<boolean> {
   const head = review.pr.head.sha;

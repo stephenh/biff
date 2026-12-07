@@ -1,11 +1,8 @@
 import { findOrCreateReview } from "../reviews/reviews";
 import { commentReadsByAlias } from "../discussions/commentReads";
 import { queryReviewByAlias } from "../reviews/reviewStore";
-import {
-  needsFollowUpDiff,
-  beginHunkReconciliation,
-  parsePatchHunks,
-} from "../progress/logicalHunks";
+import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
+import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads, followUps } from "../progress/followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
@@ -441,7 +438,7 @@ export class Inbox {
     const review = queryReviewByAlias(this.db, id);
     if (review && needsFollowUpDiff(this.storage, review.id, read.status.head)) {
       // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
-      const token = beginHunkReconciliation(this.storage, review.id, "pr");
+      const token = beginHunkGeneration(this.storage, review.id, "pr");
       const diff = await this.github.verifiedPrDiff(repo, number, read.status.head);
       // Follow-ups only need presence, so this skips import-only classification. It must not
       // record an unclassified comparison, or the next classified one would miss new changes.

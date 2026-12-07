@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { settleReviewReconciliations } from "../../../src/server/reviews/reviewReconciliation";
+import { settleReviewReconciliations } from "../../../src/server/reviews/reconciliationJobs";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { createCaller } from "../../../src/server/trpc/router";

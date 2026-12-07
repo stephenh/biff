@@ -2,10 +2,8 @@ import { prStack } from "../../../src/server/pullRequests/prStack";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import {
-  beginHunkReconciliation,
-  recordLatestHunks,
-} from "../../../src/server/progress/logicalHunks";
+import { recordLatestHunks } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
@@ -60,7 +58,7 @@ describe("prStackProgress", () => {
       [hunk, { ...hunk, hash: "untouched" }, { ...hunk, hash: "generated", reviewable: false }],
       head,
       "pr",
-      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
       base,
     );
     // And an old approval that is no longer present in the PR
@@ -101,7 +99,7 @@ describe("prStackProgress", () => {
       [hunk],
       "old-head",
       "pr",
-      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
       base,
     );
 
@@ -121,7 +119,7 @@ describe("prStackProgress", () => {
       [hunk],
       head,
       "pr",
-      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
       "old-base",
     );
 
@@ -141,7 +139,7 @@ describe("prStackProgress", () => {
       [],
       head,
       "pr",
-      beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
+      beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
       base,
     );
 

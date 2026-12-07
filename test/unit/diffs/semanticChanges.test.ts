@@ -1,10 +1,7 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { followUpHunk, followUps } from "../../../src/server/progress/followUps";
-import {
-  beginHunkReconciliation,
-  parsePatchHunks,
-  recordLatestHunks,
-} from "../../../src/server/progress/logicalHunks";
+import { parsePatchHunks, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { describe, expect, test } from "bun:test";
 import {
   DiffHunksRenderer,
@@ -212,11 +209,7 @@ describe("semanticChanges", () => {
       );
 
       // When the server reconciles the same patch at a new head
-      const token = beginHunkReconciliation(
-        storage,
-        reviewIdFor(storage, "example/project/12"),
-        "pr",
-      );
+      const token = beginHunkGeneration(storage, reviewIdFor(storage, "example/project/12"), "pr");
       await recordLatestHunks(
         storage,
         reviewIdFor(storage, "example/project/12"),
