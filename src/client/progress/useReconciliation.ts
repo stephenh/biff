@@ -5,6 +5,7 @@ import { activityKeys } from "../resources/activityKeys";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
+import { errorMessage } from "../../shared/errors";
 
 /**
  * Poll one review inventory; navigation changes polling speed, not the API's scope.
@@ -71,7 +72,7 @@ export function useReconciliation(
           timer = setTimeout(() => void poll(), next.files[file] === "ready" ? 2000 : 500);
       } catch (cause) {
         if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(cause));
           finished = true;
         }
       } finally {
@@ -96,7 +97,7 @@ export function useReconciliation(
       window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: alias }));
       setAttempt((value) => value + 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   }
 

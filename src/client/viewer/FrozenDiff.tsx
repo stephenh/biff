@@ -23,6 +23,7 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { readLineAnchor } from "./lineAnchor";
 import { textSelectionShortcuts } from "../app/shortcutDefinitions";
 import { rowLineIndex } from "./diffViewport";
+import { errorMessage } from "../../shared/errors";
 
 export interface FrozenLocation {
   file: FileDiffMetadata;
@@ -125,7 +126,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
       // Use the original prepared file as the cache key, not a hydrated renderer copy.
       return await props.loadContents!(file);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load unmodified lines.");
+      setError(errorMessage(cause));
       setShowUnmodified(false);
       throw cause;
     } finally {

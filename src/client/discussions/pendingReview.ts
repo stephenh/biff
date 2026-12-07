@@ -6,6 +6,7 @@ import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { subscribeDiscussion } from "../resources/resourceEvents";
+import { errorMessage } from "../../shared/errors";
 
 export type { PendingReview } from "../../shared/types";
 export type PendingReviewState = ReturnType<typeof usePendingReview>;
@@ -109,7 +110,7 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
       },
       (cause: unknown) => {
         update({
-          storageError: `Could not load the pending review: ${cause instanceof Error ? cause.message : String(cause)}. Your browser copy is kept.`,
+          storageError: `Could not load the pending review: ${errorMessage(cause)}. Your browser copy is kept.`,
         });
       },
     );

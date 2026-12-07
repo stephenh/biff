@@ -1,4 +1,5 @@
 import type { RunCommand } from "../daemon/commands";
+import { errorMessage } from "../../shared/errors";
 
 /**
  * GraphQL variables for `gh api graphql`, sent as `-f` raw strings or `-F` typed fields.
@@ -43,7 +44,7 @@ export class GhCommand {
             : undefined,
         );
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = errorMessage(cause);
         const serverFailure = /\bHTTP (500|502|503|504)\b/.test(message);
         // The first dropped connection retries at once over HTTP/1.1. That retry
         // uses up one of the three attempts. A second dropped connection fails.
@@ -174,7 +175,7 @@ export class GhCommand {
  * A transport failure doesn't say whether a write reached GitHub; an HTTP error such as 422 does.
  */
 export function isConnectionError(cause: unknown): boolean {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorMessage(cause);
   return /GitHub connection was interrupted|stream error:.*(?:CANCEL|INTERNAL_ERROR|REFUSED_STREAM)|HTTP\/2|connection reset|unexpected EOF|TLS handshake timeout|i\/o timeout|timeout awaiting response headers/i.test(
     message,
   );
@@ -187,7 +188,7 @@ export function isConnectionError(cause: unknown): boolean {
  * GitHub accepted. A 4xx such as 422 means GitHub rejected the write.
  */
 export function writeOutcomeUnknown(cause: unknown): boolean {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorMessage(cause);
   return (
     isConnectionError(cause) || /\bHTTP 5\d\d\b/.test(message) || /timed out after/.test(message)
   );

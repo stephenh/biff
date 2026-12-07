@@ -4,6 +4,7 @@ import { activityKeys } from "./activityKeys";
 import { backgroundWrite } from "./backgroundWrite";
 import type { CachedRead, RefreshState } from "../../shared/types";
 import type { ReviewRef } from "../../server/trpc/refs";
+import { errorMessage } from "../../shared/errors";
 
 interface ResourceOptions<T> {
   reconcile?(current: T | undefined, incoming: T): T;
@@ -208,7 +209,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
           setState((current) => ({
             ...current,
             key,
-            error: cause instanceof Error ? cause.message : String(cause),
+            error: errorMessage(cause),
             loading: false,
           }));
           if (cached) timer = setTimeout(() => void load(), 3000);

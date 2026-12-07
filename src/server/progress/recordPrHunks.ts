@@ -1,16 +1,14 @@
 import type { HunkReconciliation } from "../reviews/reconciliation";
 import type { Storage } from "../database/storage";
+import { forEachLimited } from "../daemon/commands";
 import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logicalHunks";
-import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, identifyMetadata, isImportOnly } from "../../shared/diffs/hunkIdentity";
+import { identifyPatchUnits, isImportOnly } from "../../shared/diffs/hunkIdentity";
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
-import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
 import type { PullRequestDiff } from "../../shared/types";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reviewReconciliation";
-import { captureHunkTexts } from "../../shared/diffs/hunkText";
 import { queryNeedsHunkHistory } from "./hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
@@ -65,24 +63,21 @@ async function classifyPrHunks(
 ): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
-  const files = splitSemanticChanges(
-    parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files),
-  );
+  const { files, hunks, metadata, texts } = await identifyPatchUnits(review.patch, head);
   if (review.pr.changed_files === undefined || files.length !== review.pr.changed_files) return;
-  const hunks = await identifyHunks(files);
-  const metadata = await identifyMetadata(files, head);
-  const texts = captureHunkTexts(files, hunks, metadata);
   const { repo } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
-  let cursor = 0;
 
   // Bound GitHub traffic while overlapping independent files. Keep results in
   // patch order so request completion order cannot change canonical hunk order.
-  const results = await Promise.allSettled(
-    Array.from({ length: Math.min(3, files.length) }, () => classifyFiles()),
-  );
-  const failure = results.find((result) => result.status === "rejected");
-  if (failure?.status === "rejected") throw failure.reason;
+  await forEachLimited(files, 3, async (file, index) => {
+    reporter?.running(file.name);
+    const contents = importSourceMayHelp(file)
+      ? await sources.contents(repo, head, base, file.name, file.prevName ?? file.name, false)
+      : undefined;
+    groupsByFile[index] = findImportGroups(file, contents);
+    reporter?.ready(file.name);
+  });
   const latest: LatestHunk[] = [];
   for (const [index, file] of files.entries()) {
     const groups = groupsByFile[index];
@@ -97,18 +92,4 @@ async function classifyPrHunks(
       latest.push({ ...unit, text: texts.get(unit), reviewable: !auto });
   }
   return latest;
-
-  /** Share a cursor so each worker starts another file as soon as it is free. */
-  async function classifyFiles() {
-    while (cursor < files.length) {
-      const index = cursor++;
-      const file = files[index];
-      reporter?.running(file.name);
-      const contents = importSourceMayHelp(file)
-        ? await sources.contents(repo, head, base, file.name, file.prevName ?? file.name, false)
-        : undefined;
-      groupsByFile[index] = findImportGroups(file, contents);
-      reporter?.ready(file.name);
-    }
-  }
 }

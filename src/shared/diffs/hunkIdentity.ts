@@ -1,5 +1,7 @@
 import type { ImportGroup } from "./importGroups";
-import type { ChangeContent, FileDiffMetadata } from "@pierre/diffs";
+import { parsePatchFiles, type ChangeContent, type FileDiffMetadata } from "@pierre/diffs";
+import { captureHunkTexts } from "./hunkText";
+import { splitSemanticChanges } from "./semanticChanges";
 
 /**
  * A review unit's content identity: one text hunk, or a file's non-text `metadata` unit.
@@ -31,6 +33,22 @@ export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean
     if (!groups.some((group) => row >= group.start && row <= group.end)) return false;
   }
   return true;
+}
+
+/**
+ * Parse a patch and identify its review units: text hunks and metadata units, with each unit's text.
+ *
+ * `files` are the patch's files after `splitSemanticChanges`, in patch order; a hunk's `fileIndex`
+ * points into them. `head` is the commit that metadata units, such as a binary change, belong to.
+ * An empty patch has no files.
+ */
+export async function identifyPatchUnits(patch: string, head: string) {
+  const files = splitSemanticChanges(
+    patch.trim() ? parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files) : [],
+  );
+  const hunks = await identifyHunks(files);
+  const metadata = await identifyMetadata(files, head);
+  return { files, hunks, metadata, texts: captureHunkTexts(files, hunks, metadata) };
 }
 
 /**

@@ -12,17 +12,11 @@ import {
   currentReconciliation,
   type HunkReconciliation,
 } from "../reviews/reconciliation";
-import { parsePatchFiles } from "@pierre/diffs";
-import {
-  identifyHunks,
-  identifyMetadata,
-  type HunkIdentity,
-} from "../../shared/diffs/hunkIdentity";
-import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
+import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { queryChangesViewer, updateReviewableChanges } from "../inbox/inboxStore";
 import { invalidateSinceReview } from "./sinceReview";
 import { queryLatestSubmittedReview } from "../pullRequests/pullRequestStore";
-import { captureHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
+import type { HunkText } from "../../shared/diffs/hunkText";
 import {
   upsertLogicalHunk,
   queryHasFlaggedHunks,
@@ -86,14 +80,10 @@ export type LatestHunk = HunkIdentity & { reviewable?: boolean; text?: HunkText 
  * Without `reviewable`, recordLatestHunks leaves pr_reviewable unchanged, so only classifyPrHunks can change PR totals.
  */
 export async function parsePatchHunks(patch: string, head: string): Promise<LatestHunk[]> {
-  const files = patch.trim()
-    ? parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files)
-    : [];
-  if (patch.trim() && !files.length) throw new Error("Could not identify hunks from this diff");
-  const semantic = splitSemanticChanges(files);
-  const hunks = await identifyHunks(semantic);
-  const metadata = await identifyMetadata(semantic, head);
-  const texts = captureHunkTexts(semantic, hunks, metadata);
+  const units = await identifyPatchUnits(patch, head);
+  if (patch.trim() && !units.files.length)
+    throw new Error("Could not identify hunks from this diff");
+  const { hunks, metadata, texts } = units;
   return [...hunks, ...metadata].map((unit) => ({ ...unit, text: texts.get(unit) }));
 }
 

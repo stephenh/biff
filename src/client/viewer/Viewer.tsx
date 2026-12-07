@@ -111,6 +111,7 @@ import { readReviewOpening, useReviewNavigation } from "../navigation/useReviewN
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
+import { errorMessage } from "../../shared/errors";
 
 /** Review pages host Find in their source toolbar; without one, the viewer shows Find in its diff toolbar. */
 export const SearchControlTarget = createContext<HTMLElement | null>(null);
@@ -1633,7 +1634,7 @@ export function Viewer(props: ViewerProps) {
       return await sources.fetchSource(diff);
     } catch (cause) {
       if (version === latestNav.current.seq) {
-        setError(cause instanceof Error ? cause.message : "Could not load unmodified lines.");
+        setError(errorMessage(cause));
         update((current) => updateReveal(current, { unmodified: false, unmodifiedPeek: false }));
       }
       throw cause;

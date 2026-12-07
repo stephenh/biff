@@ -71,6 +71,8 @@ import {
   updateUnarchived,
   type Personal,
 } from "./inboxStore";
+import { errorMessage } from "../../shared/errors";
+import { forEachLimited } from "../daemon/commands";
 
 const interval = 120_000;
 const completedInterval = 30 * 60_000;
@@ -118,15 +120,24 @@ export class Inbox {
     await this.drain();
   }
 
+  /**
+   * Whether a tab's saved list is due for a refresh.
+   *
+   * It is due when the list is missing or at least `interval` old, and the wait after its last
+   * failure has passed.
+   */
+  private isStale(tab: InboxTab): boolean {
+    const saved = queryInboxQueue(this.db, tab);
+    return (
+      (!saved || this.now() - saved.updated_at_ms >= interval) &&
+      this.now() >= (this.retryAt.get(tab) ?? 0)
+    );
+  }
+
   /** Polling and explicit refreshes share the same per-tab admission guard. */
   private wake(): void {
     for (const tab of ["authored", "requested"] as const) {
-      const saved = queryInboxQueue(this.db, tab);
-      if (
-        (!saved || this.now() - saved.updated_at_ms >= interval) &&
-        this.now() >= (this.retryAt.get(tab) ?? 0)
-      )
-        void this.refresh(tab, false, false);
+      if (this.isStale(tab)) void this.refresh(tab, false, false);
     }
   }
 
@@ -145,14 +156,8 @@ export class Inbox {
         remembered.map((tracked) => tracked.id),
       );
     // Browser reads also recover stale tabs between daemon ticks.
-    for (const other of ["authored", "requested"] as const) {
-      const snapshot = other === tab ? saved : queryInboxQueue(this.db, other);
-      if (
-        (!snapshot || this.now() - snapshot.updated_at_ms >= interval) &&
-        this.now() >= (this.retryAt.get(other) ?? 0)
-      )
-        void this.refresh(other, false, false);
-    }
+    for (const other of ["authored", "requested"] as const)
+      if (this.isStale(other)) void this.refresh(other, false, false);
     const ids = saved ? queryQueuedPrIds(this.db, saved.id) : [];
     // Keep history searchable independently of current discovery membership.
     return {
@@ -196,9 +201,9 @@ export class Inbox {
         : pending;
     if (includeArchived) this.includingArchives.add(tab);
     const task = this.fetch(tab, includeArchived, force)
-      .catch((error) => {
+      .catch((cause) => {
         this.retryAt.set(tab, this.now() + interval);
-        upsertQueueError(this.db, tab, error instanceof Error ? error.message : String(error));
+        upsertQueueError(this.db, tab, errorMessage(cause));
       })
       .finally(() => {
         this.pending.delete(tab);
@@ -246,7 +251,7 @@ export class Inbox {
         next.archivedAt = null;
         next.restoredUntil = this.now() + 7 * day;
       } else if (action.action === "snooze") {
-        next.snoozeUntil = this.now() + 86_400_000;
+        next.snoozeUntil = this.now() + day;
       } else if (action.action === "unsnooze") next.snoozeUntil = 0;
       upsertPersonal(this.db, id, next);
       return { item: this.item(id), previous: personalState(before) };
@@ -354,16 +359,9 @@ export class Inbox {
       storeQueue(this.db, tab, this.now(), queued);
     })();
     this.retryAt.delete(tab);
-    // Bound GitHub subprocesses even when a tab contains a hundred PRs.
-    // Start up to three workers that each take the next PR from a shared list until
-    // it is empty, so at most three refreshes run at once. Fewer PRs start fewer workers.
-    const remaining = [...reads];
-    await Promise.all(
-      Array.from({ length: Math.min(3, reads.length) }, async () => {
-        for (let read = remaining.shift(); read; read = remaining.shift())
-          await this.refreshDetails(read);
-      }),
-    );
+    // Bound GitHub subprocesses even when a tab contains a hundred PRs: at most three PRs
+    // refresh at once. `refreshDetails` saves its own failure, so none of them throws.
+    await forEachLimited(reads, 3, (read) => this.refreshDetails(read));
     this.archiveEligible(tab, ids);
   }
 
@@ -373,13 +371,8 @@ export class Inbox {
     const existing = this.details.get(id);
     if (existing) return existing;
     const task = this.fetchDetails(read)
-      .catch((error) => {
-        updateRefreshError(
-          this.db,
-          id,
-          error instanceof Error ? error.message : String(error),
-          this.now(),
-        );
+      .catch((cause) => {
+        updateRefreshError(this.db, id, errorMessage(cause), this.now());
       })
       .finally(() => this.details.delete(id));
     this.details.set(id, task);

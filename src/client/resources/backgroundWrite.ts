@@ -1,3 +1,4 @@
+import { errorMessage } from "../../shared/errors";
 /** One write a feature sends without making the reader wait for it. */
 export interface BackgroundWrite {
   /**
@@ -42,7 +43,7 @@ export function backgroundWrite(write: BackgroundWrite): void {
       writeEntries.update({
         ...entry,
         status: "error",
-        error: cause instanceof Error ? cause.message : String(cause),
+        error: errorMessage(cause),
       });
     }
   }

@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin";
 import { resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
+import { daemonOrigin } from "../server/daemon/daemonConfig";
 import { workingCopyRoot } from "../server/workingCopies/localWorkingCopyProvider";
 import type { AgentSession } from "../shared/agentSession";
 import { biffClient, isUnreachable } from "../cli/client";
@@ -10,10 +11,9 @@ import { forwardFeedback } from "./feedback";
 export default Plugin.define({
   id: "biff",
   async setup(ctx) {
-    const origin = `http://127.0.0.1:${process.env.BIFF_PORT || 4567}`;
     const stop = new AbortController();
     // Every call carries `stop.signal`, so unloading the plugin also ends outstanding long polls.
-    const biff = biffClient(origin).agentSessions;
+    const biff = biffClient(daemonOrigin).agentSessions;
     const watching = new Set<string>();
     const cli = resolve(import.meta.dir, "../cli/biff.ts");
     let workingCopy: string | undefined;

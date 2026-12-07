@@ -8,6 +8,7 @@ import { runCommand } from "../daemon/commands";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
 import type { Storage } from "../database/storage";
+import { errorMessage } from "../../shared/errors";
 
 export interface SymbolSource {
   alias: string;
@@ -87,8 +88,8 @@ export class SymbolIndexes {
           const job = this.queue.shift()!;
           try {
             await this.index(job);
-          } catch (error) {
-            job.result.errors.push(errorMessage(error));
+          } catch (cause) {
+            job.result.errors.push(errorMessage(cause));
           }
           job.result.state = job.result.errors.length ? "failed" : "complete";
           job.pending = false;
@@ -147,8 +148,8 @@ export class SymbolIndexes {
             );
         }
         for (const symbol of symbols) job.result.symbols.push(symbol);
-      } catch (error) {
-        job.result.errors.push(`${file.path}: ${errorMessage(error)}`);
+      } catch (cause) {
+        job.result.errors.push(`${file.path}: ${errorMessage(cause)}`);
       }
       job.result.completed++;
       // Let interactive requests run between cache reads, parsing and writes too.
@@ -162,9 +163,9 @@ export class SymbolIndexes {
       const version = await runCommand([astGrep, "--version"]);
       if (!version.startsWith("ast-grep ")) throw new Error("Unexpected ast-grep version output");
       return `biff-symbols-1:${version.trim()}`;
-    } catch (error) {
+    } catch (cause) {
       throw new Error(
-        `Could not start the bundled ast-grep. Run bun install with optional dependencies and its trusted postinstall, then Retry. ${errorMessage(error)}`,
+        `Could not start the bundled ast-grep. Run bun install with optional dependencies and its trusted postinstall, then Retry. ${errorMessage(cause)}`,
       );
     }
   }
@@ -265,9 +266,4 @@ function appendSymbol(
   });
   for (const member of item.members ?? [])
     appendSymbol(symbols, member, path, side, scope ? `${scope}.${item.name}` : item.name);
-}
-
-/** Preserve actionable dependency/source failures without turning an empty index into apparent success. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
