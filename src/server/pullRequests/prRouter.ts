@@ -168,7 +168,7 @@ export const prRouter = router({
       const storage = options.ctx.services.storage;
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
-      const viewer = await options.ctx.services.github.viewer();
+      const viewer = options.ctx.services.viewer;
       recordNewChangesViewer(storage.db, alias, viewer);
       const reviewId = await findAliasReviewId(options.ctx, alias);
       return reviewId

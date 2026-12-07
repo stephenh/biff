@@ -15,6 +15,8 @@ import type { WorkingCopyProvider } from "../workingCopies/workingCopyProvider";
 /** What every procedure can use. `createServices` builds all of it. */
 export interface Services {
   storage: Storage;
+  /** The authenticated GitHub login, read once at startup; see `createServices`. */
+  viewer: string;
   github: GitHubClient;
   fileSources: FileSources;
   threadSync: ThreadSync;
@@ -50,6 +52,7 @@ export function createServices(
   const threadSync = new ThreadSync(storage, github, fileSources);
   return {
     storage,
+    viewer,
     github,
     fileSources,
     threadSync,
@@ -57,7 +60,7 @@ export function createServices(
     repositoryUsers: new RepositoryUsers(github, storage),
     workingCopies: new WorkingCopies(storage, undefined, workingCopyProvider),
     agentSessions: new AgentSessions(storage),
-    prReads: new PullRequestReads(storage, github, threadSync),
+    prReads: new PullRequestReads(storage, viewer, github, threadSync),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github, threadSync),
     stopping: new AbortController(),

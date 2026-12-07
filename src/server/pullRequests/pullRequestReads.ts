@@ -47,7 +47,8 @@ export class PullRequestReads {
 
   constructor(
     private storage: Storage,
-    private github: Pick<GitHubClient, "viewer" | "pullRequest" | "status" | "conversation">,
+    private viewer: string,
+    private github: Pick<GitHubClient, "pullRequest" | "status" | "conversation">,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
@@ -59,7 +60,7 @@ export class PullRequestReads {
     resource: R,
     force = false,
   ): Promise<CachedRead<CachedPrReads[R]>> {
-    const viewer = await this.github.viewer();
+    const viewer = this.viewer;
     const alias = prAlias(repo, number);
     const row = queryPullRequestRow(this.storage.db, alias);
     const failure = this.failures.get(alias);
@@ -132,7 +133,7 @@ export class PullRequestReads {
     const alias = prAlias(repo, number);
     const db = this.storage.db;
     const startedAt = Date.now();
-    const viewer = await this.github.viewer();
+    const viewer = this.viewer;
     const [overview, status, discussion] = await Promise.allSettled([
       this.github.pullRequest(repo, number),
       this.github.status(repo, number),

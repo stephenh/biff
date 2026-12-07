@@ -166,7 +166,7 @@ function pr(number: number, author: string, createdAt: string): InboxPR {
     isDraft: false,
     personal: { archived: false, restoredUntil: 0, snoozeUntil: 0 },
     needsReview: true,
-    unread: false,
+    unreadThreads: 0,
     followUpCount: 0,
   };
 }

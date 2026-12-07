@@ -432,6 +432,8 @@ export class Inbox {
    */
   private async importConversation(read: PullRequestRead) {
     const id = prId(read.pr);
+    // Compared with `biff_changed_at_ms`, which Biff's writes stamp with `Date.now()`, so this
+    // uses the same clock rather than the inbox's `now`, which tests replace.
     const startedAt = Date.now();
     const conversation = await this.github.conversation(
       read.pr.repository.nameWithOwner,
@@ -511,7 +513,6 @@ export class Inbox {
       needsReview,
       unreadThreads,
       followUpCount: this.followUpCount(id),
-      unread: unreadThreads > 0,
       refreshError: row.refresh_error ?? undefined,
     };
   }
@@ -569,7 +570,7 @@ export class Inbox {
         // merged 3 days ago archives now if the viewer approved it, otherwise on day 7.
         const archive =
           tracked.state !== "OPEN" &&
-          !item.unread &&
+          item.unreadThreads === 0 &&
           item.followUpCount === 0 &&
           item.personal.restoredUntil <= this.now() &&
           Boolean(approved || oldEnough);

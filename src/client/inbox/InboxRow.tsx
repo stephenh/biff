@@ -16,7 +16,7 @@ export function InboxRow(props: {
   const archived = pr.personal.archived || Boolean(pr.autoArchivedAt);
   const snoozed = pr.personal.snoozeUntil > Date.now();
   return (
-    <article className={`pr-card ${pr.unread ? "pr-unread" : ""}`} data-pr-id={pr.id}>
+    <article className={`pr-card ${pr.unreadThreads > 0 ? "pr-unread" : ""}`} data-pr-id={pr.id}>
       <div className="pr-summary">
         <div>
           <span
@@ -38,13 +38,13 @@ export function InboxRow(props: {
             repository={pr.repository.nameWithOwner}
             number={pr.number}
           />
-          {(pr.unreadThreads ?? 0) > 0 && (
+          {pr.unreadThreads > 0 && (
             <button
               className="unread-thread-trigger"
               onClick={() => props.onDiscussion("comments", true)}
               aria-label={`${pr.unreadThreads} unread threads on PR ${pr.number}`}
             >
-              <UnreadThreadBadge count={pr.unreadThreads!} />
+              <UnreadThreadBadge count={pr.unreadThreads} />
             </button>
           )}
         </div>
