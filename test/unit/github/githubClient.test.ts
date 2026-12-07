@@ -1111,6 +1111,33 @@ describe("githubClient", () => {
     // Then the later page's PR is included
     expect(pulls.map((pr) => pr.number)).toEqual([10, 20]);
   });
+
+  test("a Viewed mark that GitHub rejects fails the push", async () => {
+    // Given GitHub answers the Viewed mutation with a GraphQL error
+    const service = new GhClient(async (args) => {
+      if (args[2] === "repos/example/project/pulls/12")
+        return JSON.stringify({ node_id: "PR_example", head: { sha: head } });
+      return JSON.stringify({ errors: [{ message: "Path not found in this PR" }] });
+    });
+    // When the file is marked viewed
+    const result = service.setFileViewed("example/project", "12", "src/viewed.ts", true, head);
+    // Then the push fails with GitHub's error
+    await expect(result).rejects.toThrow("Path not found in this PR");
+  });
+
+  test("mention suggestions retry a gateway failure", async () => {
+    // Given GitHub fails the first mention read with a gateway error
+    let reads = 0;
+    const service = new GhClient(async () => {
+      if (++reads === 1) throw new Error("gh: HTTP 502");
+      const users = [{ login: "reviewer-hb", name: "Repository Reviewer" }];
+      return JSON.stringify([{ data: { repository: { mentionableUsers: { nodes: users } } } }]);
+    });
+    // When the repository's mentionable users are read
+    const users = await service.mentionableUsers("example/project");
+    // Then the retry returns them
+    expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
+  });
 });
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */

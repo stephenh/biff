@@ -124,24 +124,18 @@ export class GhCommand {
    * Run a query with every page that gh follows through `$endCursor`.
    *
    * Every page is checked for GraphQL errors, which GitHub reports with HTTP 200.
-   * `retry: false` runs gh once and leaves its error text as is. Only `RepositoryUsers`
-   * passes it, which keeps the mention list's read as it was before this transport existed.
+   * The whole paginated read gets `read`'s retries, and `operation` names it in errors.
    */
   async graphqlPages<T>(
     query: string,
     variables: GraphqlVariables = {},
-    options: { retry?: boolean } = {},
+    operation?: string,
   ): Promise<T[]> {
-    const args = [
-      "gh",
-      "api",
-      "graphql",
-      "--paginate",
-      "--slurp",
-      ...graphqlArgs(query, variables),
-    ];
     const pages: GraphqlResult<T>[] = JSON.parse(
-      options.retry === false ? await this.run(args) : await this.read(args),
+      await this.read(
+        ["gh", "api", "graphql", "--paginate", "--slurp", ...graphqlArgs(query, variables)],
+        operation,
+      ),
     );
     return pages.map((page) => graphqlData(page)!);
   }
@@ -167,20 +161,9 @@ export class GhCommand {
     return answer ? JSON.parse(answer) : (undefined as T);
   }
 
-  /**
-   * Send a GraphQL mutation once, never retried, throwing any errors GitHub reports.
-   *
-   * `ignoreAnswer` skips reading the answer, GraphQL errors included. Only `setFileViewed`
-   * passes it, which keeps its behavior from before this transport existed. gh itself
-   * exits non-zero when the answer has errors, so this only matters in tests.
-   */
-  async mutate<T>(
-    query: string,
-    variables: GraphqlVariables = {},
-    options: { ignoreAnswer?: boolean } = {},
-  ): Promise<T | undefined> {
+  /** Send a GraphQL mutation once, never retried, throwing any errors GitHub reports. */
+  async mutate<T>(query: string, variables: GraphqlVariables = {}): Promise<T | undefined> {
     const answer = await this.run(["gh", "api", "graphql", ...graphqlArgs(query, variables)]);
-    if (options.ignoreAnswer) return undefined;
     return graphqlData(JSON.parse(answer) as GraphqlResult<T>);
   }
 }

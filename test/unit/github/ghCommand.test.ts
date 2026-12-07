@@ -128,13 +128,17 @@ describe("ghCommand", () => {
     await expect(result).rejects.toThrow("Something went wrong; Timeout");
   });
 
-  test("graphqlPages without retries runs gh once and keeps its error text", async () => {
-    // Given GitHub fails with a gateway error
-    const run = scripted([new Error("gh: HTTP 502"), JSON.stringify([{ data: {} }])]);
-    // When reading every page without retries
-    const result = new GhCommand(run.command).graphqlPages("query { nodes }", {}, { retry: false });
-    // Then gh's own error reaches the caller
-    await expect(result).rejects.toThrow(/^gh: HTTP 502$/);
+  test("graphqlPages names its operation after three failed attempts", async () => {
+    // Given GitHub fails every attempt with a gateway error
+    const run = scripted([
+      new Error("gh: HTTP 502"),
+      new Error("gh: HTTP 502"),
+      new Error("gh: HTTP 502"),
+    ]);
+    // When reading every page
+    const result = new GhCommand(run.command).graphqlPages("query { nodes }", {}, "Read nodes");
+    // Then the error names the operation
+    await expect(result).rejects.toThrow("Read nodes: gh: HTTP 502");
   });
 
   test("a write is not retried after a 5xx", async () => {

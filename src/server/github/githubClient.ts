@@ -385,10 +385,9 @@ export class GhClient implements GitHubClient {
         }
       }
     }`;
-    // The mention list has never retried; moving it onto `read`'s retries is a separate change.
     const pages = await this.gh.graphqlPages<{
       repository: { mentionableUsers: { nodes: MentionUser[] } } | null;
-    }>(query, { fields: { owner, name } }, { retry: false });
+    }>(query, { fields: { owner, name } }, "Read mention suggestions");
     if (!pages.length || pages.some((page) => !page.repository))
       throw new Error("Repository is unavailable");
     return pages.flatMap((page) => page.repository!.mentionableUsers.nodes);
@@ -415,11 +414,7 @@ export class GhClient implements GitHubClient {
     const query = `mutation($pullRequestId: ID!, $path: String!) {
       ${action}(input: { pullRequestId: $pullRequestId, path: $path }) { clientMutationId }
     }`;
-    await this.gh.mutate(
-      query,
-      { fields: { pullRequestId: pr.node_id, path } },
-      { ignoreAnswer: true },
-    );
+    await this.gh.mutate(query, { fields: { pullRequestId: pr.node_id, path } });
   }
 
   /** Read inline comments to recover publication receipts after an interrupted local save. */
