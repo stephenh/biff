@@ -44,8 +44,8 @@ export interface InboxPR extends PullRequestSummary {
   /** An active author handoff after my latest Comment or Request changes review. */
   waitingOnAuthor?: boolean;
   waitingSince?: string;
-  unreadThreads?: number;
-  unread: boolean;
+  /** How many threads have a message the reader hasn't read. */
+  unreadThreads: number;
   /** The PR's last failed refresh from GitHub, from the inbox or the PR page. */
   refreshError?: string;
   followUpCount: number;
@@ -83,7 +83,7 @@ export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now())
   if (filter === "follow-ups") return pr.followUpCount > 0;
   return Boolean(
     pr.needsReview ||
-    pr.unread ||
+    pr.unreadThreads > 0 ||
     pr.followUpCount > 0 ||
     (pr.state !== "CLOSED" && pr.state !== "MERGED" && pr.status?.viewerNewChanges),
   );

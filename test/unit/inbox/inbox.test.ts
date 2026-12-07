@@ -193,7 +193,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then commit state is not confused with unread discussion
-    expect(inbox.list("authored").prs[0]!.unread).toEqual(false);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(0);
   });
 
   test("new replies exclude the authenticated person's own comments", async () => {
@@ -225,7 +225,7 @@ describe("Inbox", () => {
     inbox.list("authored");
 
     // Then it remains unread
-    expect(inbox.list("authored").prs[0]!.unread).toEqual(true);
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(1);
   });
 
   test("undo restores an archived PR across both queues", async () => {
@@ -324,7 +324,7 @@ describe("Inbox", () => {
     await inbox.refresh("authored");
 
     // Then unrelated comments produce neither a reply badge nor unread activity
-    expect(inbox.list("authored").prs[0]).toMatchObject({ unreadThreads: 0, unread: false });
+    expect(inbox.list("authored").prs[0]).toMatchObject({ unreadThreads: 0 });
   });
 
   test("replies in other people's threads do not count without viewer participation", async () => {
@@ -557,7 +557,7 @@ describe("Inbox", () => {
 
     // Then the newly unread PR stays active beyond the ordinary seven-day window
     expect(inbox.list("requested").prs.filter((pr) => inboxMatches(pr, "todo", now))).toMatchObject(
-      [{ id, unread: true }],
+      [{ id, unreadThreads: 1 }],
     );
   });
 

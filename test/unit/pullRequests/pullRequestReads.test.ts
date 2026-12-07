@@ -31,7 +31,7 @@ describe("pullRequestReads", () => {
     storage = new Storage(":memory:");
     now = Date.now();
     source = fixture();
-    reads = new PullRequestReads(storage, source, source.threadSync, () => now);
+    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
   });
   afterEach(async () => {
     await reads.drain();
@@ -310,7 +310,7 @@ describe("pullRequestReads", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-pr-reads-");
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
-    reads = new PullRequestReads(storage, source, source.threadSync, () => now);
+    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
     try {
       await reads.refresh("example/repo", "1");
       source.conversation = async () => {
@@ -320,7 +320,7 @@ describe("pullRequestReads", () => {
       // When the server restarts
       await storage.close();
       storage = new Storage(`${directory}/state.sqlite`);
-      reads = new PullRequestReads(storage, source, source.threadSync, () => now);
+      reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
       const response = await reads.read("example/repo", "1", "conversation");
       // Then cached content and its failed-refresh status need no new remote request
       expect(response).toMatchObject({
@@ -338,8 +338,9 @@ describe("pullRequestReads", () => {
   it("another account cannot inherit cached thread permissions", async () => {
     // Given cached permissions for the original account
     await reads.refresh("example/repo", "1");
-    // And the daemon now uses another account
-    source.viewer = async () => "other";
+    // And the daemon restarts as another account
+    await reads.drain();
+    reads = new PullRequestReads(storage, "other", source, source.threadSync, () => now);
     const held = Promise.withResolvers<Conversation>();
     source.conversation = () => held.promise;
     try {
@@ -518,7 +519,6 @@ function published(body: string): Conversation {
 /** Keep the external boundary controllable while all persistence and API reads are real. */
 function fixture() {
   return {
-    viewer: async () => "me",
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",

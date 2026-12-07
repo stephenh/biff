@@ -171,9 +171,7 @@ function InboxView() {
               title="Number of PRs, youngest to oldest PR age"
             >
               {entry.login} ({authorStats(entry.prs)}){" "}
-              <UnreadThreadBadge
-                count={entry.prs.reduce((sum, pr) => sum + (pr.unreadThreads ?? 0), 0)}
-              />
+              <UnreadThreadBadge count={entry.prs.reduce((sum, pr) => sum + pr.unreadThreads, 0)} />
             </Link>
           ))}
         </nav>
