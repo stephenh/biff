@@ -30,7 +30,7 @@ export const readingDefaults = {
 };
 
 /** Main and frozen panes share the same diff appearance. */
-export const diffDisplay = {
+const diffDisplay = {
   theme: "pierre-dark",
   lineDiffType: "word-block",
 } as const;

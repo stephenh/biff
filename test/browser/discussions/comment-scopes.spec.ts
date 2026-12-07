@@ -389,7 +389,7 @@ test.describe("Comment scopes", () => {
 
     // When resolving the selected thread and closing the modal before acknowledgement
     await page.keyboard.press("r");
-    await activity(page, "Activity: Saving or syncing (1)").waitFor();
+    await activity(page, "Activity: Saving (1)").waitFor();
     await page.getByRole("button", { name: "Close file comments", exact: true }).click();
 
     // Then the toolbar immediately reflects the remaining unresolved thread

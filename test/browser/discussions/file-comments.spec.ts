@@ -537,7 +537,7 @@ test.describe("File comments", () => {
 
     // When resolve is pressed while the server is still waiting
     await page.keyboard.press("r");
-    await activity(page, "Activity: Saving or syncing (1)").waitFor();
+    await activity(page, "Activity: Saving (1)").waitFor();
 
     // Then the selected thread is already collapsed
     await expect(
@@ -1357,9 +1357,7 @@ test.describe("File comments", () => {
     await page.keyboard.press("Shift+C");
     await page.keyboard.press("r");
     const modal = page.getByRole("dialog", { name: "File comments", exact: true });
-    await modal
-      .getByRole("button", { name: "Activity: Saving or syncing (1)", exact: true })
-      .waitFor();
+    await modal.getByRole("button", { name: "Activity: Saving (1)", exact: true }).waitFor();
 
     // When the modal closes before the request completes
     await page.keyboard.press("Escape");

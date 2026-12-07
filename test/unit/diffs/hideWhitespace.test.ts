@@ -41,7 +41,7 @@ describe("hideWhitespace", () => {
     const patch = header + "@@ -1 +1 @@\n- first\n+first\n@@ -20 +20 @@\n-old\n+new\n";
 
     // When the filtered patch is mapped to a comment location
-    const file = parsePatch(patch)[0];
+    const file = parsePatch(hideWhitespace(patch))[0];
     const location = lineLocation(file, file.hunks[0].unifiedLineStart + 1);
 
     // Then the comment still targets new-file line 20

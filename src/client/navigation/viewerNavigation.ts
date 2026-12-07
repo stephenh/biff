@@ -453,10 +453,7 @@ export function nextReadableRow(
  * Hunks whose first changed row sits in a folded import group are skipped. Returns `nav` outside a
  * review, before progress loads, when every hunk is reviewed, or when the cursor is already there.
  */
-export function resumeAtFileStart(
-  nav: ViewerNavigation,
-  structure: ReviewStructure,
-): ViewerNavigation {
+function resumeAtFileStart(nav: ViewerNavigation, structure: ReviewStructure): ViewerNavigation {
   if (!structure.progressReady) return nav;
   const expanded = structure.expandedImports(structure.files[nav.fileIndex].name);
   const target = structure.hunks.find(

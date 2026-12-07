@@ -252,7 +252,7 @@ function PatchViewer(props: ViewerProps & { patch: string; source: string }) {
         <p>This revision has an empty diff. Choose another revision or refresh after editing.</p>
       </div>
     );
-  return <Viewer {...props} whitespaceHidden />;
+  return <Viewer {...props} />;
 }
 
 /**

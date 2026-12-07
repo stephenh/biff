@@ -137,7 +137,7 @@ function HistoricalGroup(props: {
   const version = props.group.versions[page];
   const parsed = useMemo(() => {
     try {
-      return { file: parsePatch(renderHunkTexts(props.path, version.hunks), true)[0] };
+      return { file: parsePatch(renderHunkTexts(props.path, version.hunks))[0] };
     } catch (cause) {
       return { error: (cause as Error).message };
     }

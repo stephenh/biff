@@ -349,7 +349,7 @@ export function messageAuthor(message: ReviewMessage, viewer: string | undefined
 }
 
 /** Whether the reader wrote a message, so it needs no reading and they may edit it. */
-export function isReaderMessage(message: ReviewMessage, viewer: string | undefined): boolean {
+function isReaderMessage(message: ReviewMessage, viewer: string | undefined): boolean {
   return message.author === "user" && !otherLogin(message, viewer);
 }
 

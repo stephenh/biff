@@ -123,7 +123,6 @@ export interface StackPosition {
   total: number;
   pulls: { number: number; title: string; progress?: { reviewed: number; total: number } }[];
 }
-export type FileViewedState = "VIEWED" | "UNVIEWED" | "DISMISSED";
 export interface MentionUser {
   login: string;
   name: string | null;

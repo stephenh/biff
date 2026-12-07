@@ -1,34 +1,24 @@
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
-import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { diffMetrics, trackDiffFile } from "./diffMetrics";
 
-/** Reject empty or malformed patches instead of showing an empty review. */
-export function parsePatch(
-  text: string,
-  whitespaceHidden = false,
-  reviewLabel?: string,
-): FileDiffMetadata[] {
+/**
+ * Parse a review's patch into files, rejecting a patch with none.
+ *
+ * The server already hides whitespace-only changes: `GhClient` filters GitHub's diffs, and jj and
+ * Git run with `--ignore-all-space`.
+ */
+export function parsePatch(text: string, reviewLabel?: string): FileDiffMetadata[] {
   const review = reviewLabel === undefined ? undefined : diffMetrics.begin(reviewLabel);
   const started = performance.now();
   let phaseStarted = started;
-  const filtered = whitespaceHidden ? text : hideWhitespace(text);
-  if (review !== undefined)
-    diffMetrics.record(review, {
-      phase: "whitespace filtering",
-      durationMs: performance.now() - phaseStarted,
-      outcome: whitespaceHidden ? "already filtered" : "filtered",
-    });
-  if (text.trim() && !filtered.trim()) throw new Error("No non-whitespace changes in this patch.");
-  phaseStarted = performance.now();
-  const files = parsePatchFiles(filtered, undefined, true).flatMap((entry) => entry.files);
+  const files = parsePatchFiles(text, undefined, true).flatMap((entry) => entry.files);
   if (review !== undefined)
     diffMetrics.record(review, {
       phase: "patch parsing",
       durationMs: performance.now() - phaseStarted,
     });
-  if (files.length === 0)
-    throw new Error("No file changes found. Open a Git-style unified .diff or .patch file.");
+  if (files.length === 0) throw new Error("No file changes found in this diff.");
   for (const file of files) {
     phaseStarted = performance.now();
     splitSemanticChanges([file]);

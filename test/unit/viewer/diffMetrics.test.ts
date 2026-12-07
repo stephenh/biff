@@ -90,8 +90,8 @@ describe("diffMetrics", () => {
       "const oldName = 1;\n",
       "const newName = 1;\n",
     );
-    const [file] = parsePatch(patch, false, "First review");
-    parsePatch(patch, false, "Second review");
+    const [file] = parsePatch(patch, "First review");
+    parsePatch(patch, "Second review");
 
     // When the first file finishes a background operation
     recordFileTiming(file, { phase: "source fetch", durationMs: 15 });
@@ -115,14 +115,13 @@ describe("diffMetrics", () => {
     );
 
     // When the viewer prepares it with diagnostics enabled
-    parsePatch(patch, false, "Preparation test");
+    parsePatch(patch, "Preparation test");
 
     // Then the review captures preparation phases without storing source text
     expect(diffMetrics.snapshot().at(-1)).toMatchObject({
       label: "Preparation test",
       fileCount: 1,
       samples: [
-        { phase: "whitespace filtering", durationMs: expect.any(Number) },
         { phase: "patch parsing", durationMs: expect.any(Number) },
         { phase: "semantic splitting", file: "metrics.ts", durationMs: expect.any(Number) },
         {
@@ -138,7 +137,6 @@ describe("diffMetrics", () => {
     // Given a parsed file registered with the collector
     const [file] = parsePatch(
       createTwoFilesPatch("/dev/null", "timed.ts", "", "const value = 1;\n"),
-      false,
       "Timed work",
     );
 

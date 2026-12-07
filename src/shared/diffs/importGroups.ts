@@ -18,7 +18,7 @@ export interface ImportGroup {
 }
 
 /** Restrict import folding to TypeScript files, including module and declaration variants. */
-export function isTypeScriptFile(name: string): boolean {
+function isTypeScriptFile(name: string): boolean {
   return /\.(?:[cm]?ts|tsx)$/i.test(name);
 }
 
