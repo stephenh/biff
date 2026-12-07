@@ -119,10 +119,10 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/needs-review?filter=waiting");
     // When the reader checks Todo
     await page.getByRole("link", { name: "Todo 2", exact: true }).click();
-    // Then the reply needs attention while the author still owns the code changes
+    // Then the row says the unread reply is why it's in Todo, while the author still owns the changes
     await expect(
       page.locator('[data-pr-id="example/repo/1"] .inbox-badges > span').first(),
-    ).toHaveText("Waiting on author · reviewed 3d ago");
+    ).toHaveText("Waiting on author · reviewed 3d ago · 1 unread thread");
   });
 
   test("a fresh review request moves a waiting PR back to Todo on polling", async ({

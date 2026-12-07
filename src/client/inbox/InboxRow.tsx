@@ -59,6 +59,10 @@ export function InboxRow(props: {
             <span>
               Waiting on author
               {pr.waitingSince ? ` · reviewed ${age(Date.parse(pr.waitingSince))}` : ""}
+              {/* Unread threads put a waiting PR in Todo, so say why it's there. */}
+              {pr.unreadThreads > 0
+                ? ` · ${pr.unreadThreads} unread thread${pr.unreadThreads === 1 ? "" : "s"}`
+                : ""}
             </span>
           )}
           {pr.status && (
