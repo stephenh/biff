@@ -39,6 +39,29 @@ export function useResourceEvents(
   }, [refresh, channel, interval]);
 }
 
+/**
+ * Something that happened to a review, which parts of this tab that show the review react to.
+ *
+ * `reconciliation-retry` follows the reader's Retry of a failed reconciliation job, so failed reads
+ * of that review load again. `review-submitted` follows a submitted GitHub review, so the hunk
+ * history and the since-review labels reload.
+ */
+export type ReviewEvent = "reconciliation-retry" | "review-submitted";
+
+/** Tell this tab's listeners that `event` happened to the review `alias`. Other tabs don't hear it. */
+export function announceReviewEvent(event: ReviewEvent, alias: string) {
+  window.dispatchEvent(new CustomEvent(`biff-${event}`, { detail: alias }));
+}
+
+/** Call `listener` with the review alias of each `event` in this tab, and return the unsubscribe. */
+export function onReviewEvent(event: ReviewEvent, listener: (alias: string) => void): () => void {
+  function handle(dispatched: Event) {
+    listener((dispatched as CustomEvent<string>).detail);
+  }
+  window.addEventListener(`biff-${event}`, handle);
+  return () => window.removeEventListener(`biff-${event}`, handle);
+}
+
 /** Notify this tab and other tabs once each, without turning a successful write into a reload. */
 export function notifyResource(channel: string) {
   window.dispatchEvent(new Event(channel));

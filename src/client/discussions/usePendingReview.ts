@@ -5,7 +5,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
-import { subscribeDiscussion } from "../resources/resourceEvents";
+import { onReviewEvent, subscribeDiscussion } from "../resources/resourceEvents";
 import { errorMessage } from "../../shared/errors";
 import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
@@ -84,16 +84,14 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     // that its comments moved.
     const unsubscribe = subscribeDiscussion(pr, refreshSaved);
     window.addEventListener("focus", refreshSaved);
-    /** A failed initial read must recover without discarding the browser copy. */
-    function retryReconciliation(event: Event) {
-      if ((event as CustomEvent<string>).detail === alias && !store.snapshot.loaded)
-        void load(true);
-    }
-    window.addEventListener("biff-reconciliation-retry", retryReconciliation);
+    // A failed initial read must recover without discarding the browser copy.
+    const stopRetries = onReviewEvent("reconciliation-retry", (retried) => {
+      if (retried === alias && !store.snapshot.loaded) void load(true);
+    });
     return () => {
       unsubscribe();
       window.removeEventListener("focus", refreshSaved);
-      window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
+      stopRetries();
     };
   }, [alias, commitId, baseCommitId]);
 

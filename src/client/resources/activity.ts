@@ -1,29 +1,37 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-/** One read in Activity, or a save a component reports itself; `writeEntries` in backgroundWrite.ts holds background writes. */
+/** One entry in Activity: a read, a save a component reports itself, or a background write. */
 export interface ActivityEntry {
   id: string;
   /** Decides which header shows the entry; see `activityKeys`. */
   activityKey: string;
   label: string;
-  kind: "loading" | "saving";
+  status: "loading" | "saving" | "saved" | "error";
+  /**
+   * Whether `backgroundWrite` owns the entry. A write's entry outlives the page that started it,
+   * counts as unsaved work until it saves, and leaves Activity 2.5 s after it saves. Only writes
+   * reach "saved".
+   */
+  write: boolean;
   error?: string;
+  /** When a write saved, in epoch ms; Activity removes it 2.5 s later. */
+  savedAt?: number;
   retry?: () => void;
 }
 
 /**
- * Hold the reads in Activity, and which open dialog claims each Activity key.
+ * Hold every Activity entry, and which open dialog claims each Activity key.
  *
  * Reporters and dialogs only share a key, not a component tree, because a reporter is often not
- * inside the dialog that shows its entries. Read activity is ephemeral; durable writes belong to
- * `writeEntries` in backgroundWrite.ts.
+ * inside the dialog that shows its entries. It lives at module level, so a background write's
+ * entry outlives the dialog or page that started it.
  */
-class ActivityRegistry {
+class Activity {
   private entries = new Map<string, ActivityEntry>();
   private claims = new Map<string, { keys: readonly string[]; order: number }>();
   private claimCount = 0;
   private listeners = new Set<() => void>();
-  private version = 0;
+  private snapshot: ActivityEntry[] = [];
 
   /**
    * Call `listener` when the entries change, and return the unsubscribe, as React's
@@ -35,20 +43,28 @@ class ActivityRegistry {
       this.listeners.delete(listener);
     };
   }
+
+  /** Every entry; a new array after each change, as `useSyncExternalStore` expects. */
   getSnapshot() {
-    return this.version;
-  }
-  all() {
-    return [...this.entries.values()];
+    return this.snapshot;
   }
 
-  /** A loading operation can fail without being mistaken for an acknowledged save. */
+  /** Add or replace the entry with `entry.id`; other entries stay as they are. */
   update(entry: ActivityEntry) {
     this.entries.set(entry.id, entry);
     this.notify();
   }
   remove(id: string) {
     if (this.entries.delete(id)) this.notify();
+  }
+
+  /** Remove writes that saved at or before `before`. Failed writes stay until a retry saves. */
+  clearSaved(before: number) {
+    let removed = false;
+    for (const entry of this.entries.values())
+      if (entry.status === "saved" && entry.savedAt! <= before)
+        removed = this.entries.delete(entry.id) || removed;
+    if (removed) this.notify();
   }
 
   /**
@@ -83,13 +99,27 @@ class ActivityRegistry {
     return latest?.id;
   }
 
+  /** Copy the entries into a new snapshot, then tell the listeners. */
   private notify() {
-    this.version++;
+    this.snapshot = [...this.entries.values()];
     this.listeners.forEach((listener) => listener());
   }
 }
 
-export const activities = new ActivityRegistry();
+export const activities = new Activity();
+
+/** Every Activity entry, re-rendering the component when one changes. */
+export function useActivityEntries(): ActivityEntry[] {
+  return useSyncExternalStore(
+    (listener) => activities.subscribe(listener),
+    () => activities.getSnapshot(),
+  );
+}
+
+/** Whether a background write is still saving or has failed, so leaving would lose it. */
+export function hasUnsavedWrites(entries: ActivityEntry[]): boolean {
+  return entries.some((entry) => entry.write && entry.status !== "saved");
+}
 
 /**
  * Register meaningful work, not individual polling requests or open event streams.
@@ -100,7 +130,7 @@ export const activities = new ActivityRegistry();
 export function useActivity(entry: {
   activityKey?: string;
   label: string;
-  kind?: ActivityEntry["kind"];
+  kind?: "loading" | "saving";
   loading?: boolean;
   error?: string;
   retry?: () => void;
@@ -117,7 +147,8 @@ export function useActivity(entry: {
         id,
         activityKey,
         label: entry.label,
-        kind: entry.kind ?? "loading",
+        status: entry.error ? "error" : (entry.kind ?? "loading"),
+        write: false,
         error: entry.error || undefined,
         ...(retryable ? { retry: () => retry.current?.() } : {}),
       });

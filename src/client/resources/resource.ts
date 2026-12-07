@@ -5,6 +5,7 @@ import { backgroundWrite } from "./backgroundWrite";
 import type { CachedRead, RefreshState } from "../../shared/pullRequests/pullRequests";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { errorMessage } from "../../shared/errors";
+import { onReviewEvent } from "./resourceEvents";
 
 interface ResourceOptions<T> {
   reconcile?(current: T | undefined, incoming: T): T;
@@ -239,17 +240,15 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       clearTimeout(timer);
     };
   }, [key, version, cached]);
-  useEffect(() => {
-    /**
-     * Read again after the reader retries this review's failed reconciliation job, if this read
-     * failed.
-     */
-    function retryReconciliation(event: Event) {
-      if (state.error && key?.startsWith(`${(event as CustomEvent<string>).detail}/`)) refresh();
-    }
-    window.addEventListener("biff-reconciliation-retry", retryReconciliation);
-    return () => window.removeEventListener("biff-reconciliation-retry", retryReconciliation);
-  }, [key, state.error]);
+  useEffect(
+    // Read again after the reader retries this review's failed reconciliation job, if this read
+    // failed. A review's resource keys start with its alias.
+    () =>
+      onReviewEvent("reconciliation-retry", (retried) => {
+        if (state.error && key?.startsWith(`${retried}/`)) refresh();
+      }),
+    [key, state.error],
+  );
   return {
     ...visible,
     setData,

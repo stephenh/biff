@@ -6,6 +6,7 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { errorMessage } from "../../shared/errors";
+import { announceReviewEvent } from "../resources/resourceEvents";
 
 /**
  * Poll the review's reconciliation job until it ends: every 2 seconds once the open file is
@@ -100,7 +101,7 @@ export function useReconciliation(
     if (!review) return;
     try {
       await trpc.review.retryReconciliation.mutate({ review });
-      window.dispatchEvent(new CustomEvent("biff-reconciliation-retry", { detail: alias }));
+      announceReviewEvent("reconciliation-retry", reviewAlias(review));
       setAttempt((value) => value + 1);
     } catch (cause) {
       setError(errorMessage(cause));

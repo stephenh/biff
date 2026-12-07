@@ -4,6 +4,7 @@ import type { SinceReview } from "../../shared/progress/sinceReview";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
+import { onReviewEvent } from "../resources/resourceEvents";
 
 const noHunks: SinceReview["hunks"] = [];
 
@@ -38,19 +39,14 @@ export function useSinceReview(
 
   useEffect(() => {
     if (!pr) return;
-    /**
-     * Reload the labels after the reader submits a review of this PR.
-     *
-     * The cursor stays where it is.
-     */
-    function refreshHistory(event: Event) {
-      if ((event as CustomEvent<string>).detail === alias) sinceReview.refresh();
-    }
-    window.addEventListener("biff-review-submitted", refreshHistory);
+    // Reload the labels after the reader submits a review of this PR. The cursor stays where it is.
+    const stopSubmissions = onReviewEvent("review-submitted", (submitted) => {
+      if (submitted === alias) sinceReview.refresh();
+    });
     const timer = window.setInterval(sinceReview.refreshQuiet, 5000);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("biff-review-submitted", refreshHistory);
+      stopSubmissions();
     };
   }, [pr && alias, sinceReview.refresh, sinceReview.refreshQuiet]);
 
