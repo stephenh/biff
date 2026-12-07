@@ -6,7 +6,9 @@ import {
   queryFlaggedHunks,
   storeHunkApproval,
   updateFollowUp,
+  updateMissingPresence,
 } from "./hunkStore";
+import { queryOlderThanReconciledHead } from "../reviews/reviewStore";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/types";
@@ -76,7 +78,15 @@ export function followUpHunk(
     storage.db.transaction(() => {
       const db = storage.db;
       const id = upsertLogicalHunk(db, reviewId, hunk);
-      updateFollowUp(db, id, source, head, enabled);
+      updateFollowUp(db, id, enabled);
+      // Comparisons own presence. The next PR comparison treats a hunk as new work unless the
+      // last comparison recorded it at its head, so a flag never overwrites presence. When no
+      // comparison has recorded the hunk yet, the flag records it at the reader's head, so the
+      // flag shows in the list right away. When the reader's head is older than the last PR
+      // comparison's head, the page is stale and that comparison found the hunk gone, so the
+      // flag records nothing.
+      if (enabled && !(source === "pr" && queryOlderThanReconciledHead(db, reviewId, head)))
+        updateMissingPresence(db, id, source, head);
       if (enabled) storeHunkApproval(db, reviewId, hunk, head, new Date().toISOString());
       // A comparison fetched before this flag must not clear it, so bump the generations.
       // Leave the reconciled heads alone: they are the last classified comparison, and

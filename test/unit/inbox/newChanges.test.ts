@@ -757,6 +757,26 @@ describe("newChanges", () => {
     // Then the PR waits on the author again
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(true);
   });
+
+  test("flagging a hunk from a stale view doesn't make the next push new work", async () => {
+    // Given my completed review of the first head
+    await publish();
+    // And a push that keeps the same hunk, which Biff classified
+    current = comparison(nextHead, "after");
+    await reconcile();
+    // And I flag that hunk from a page still showing the first head
+    const [hunk] = await identifyHunks(parsePatch(current.patch));
+    await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
+
+    // When another push keeps the same hunk and Biff classifies it
+    current = comparison("d".repeat(40), "after");
+    await reconcile();
+
+    // Then the push brought no new work
+    expect(storage.db.query("SELECT new_changes FROM pr_user_state WHERE id=?").get(id)).toEqual({
+      new_changes: 0,
+    });
+  });
 });
 
 /** Small complete comparisons exercise classification rather than faking its output. */
