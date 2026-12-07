@@ -21,7 +21,8 @@ import {
   updateConversationRefreshedAt,
 } from "./pullRequestStore";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
-import { recordNewChangesViewer, followLatestReview, newChangesStatus } from "../inbox/newChanges";
+import { followLatestReview, newChangesStatus } from "../inbox/newChanges";
+import { insertUserStateIfMissing } from "../inbox/inboxStore";
 import { autoReadComments } from "../discussions/commentReads";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { reconcileFollowUpThreads } from "../progress/followUps";
@@ -79,7 +80,7 @@ export class PullRequestReads {
         data = {
           ...status,
           ...viewerReviewStatus(status, viewer),
-          ...newChangesStatus(this.storage.db, alias, viewer),
+          ...newChangesStatus(this.storage.db, alias),
         };
     }
     if (resource === "conversation" && row?.conversation_refreshed_at_ms)
@@ -154,7 +155,7 @@ export class PullRequestReads {
         })();
       db.transaction(() => {
         updateRefreshSuccess(db, alias, now);
-        recordNewChangesViewer(db, alias, viewer);
+        insertUserStateIfMissing(db, alias);
         followLatestReview(db, alias, viewer);
         const review = queryReviewByAlias(db, alias);
         if (review) invalidateSinceReview(db, review.id, viewer);

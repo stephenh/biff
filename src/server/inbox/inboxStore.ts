@@ -202,31 +202,15 @@ export function updateUnarchived(db: Database, id: string): void {
         WHERE id=? AND archived_at_ms IS NOT NULL`).run(id);
 }
 
-/** The account whose review attention the PR's row holds. */
-export function queryChangesViewer(db: Database, pr: string): string | null | undefined {
-  return db
-    .query<{ changes_viewer: string | null }, [string]>(
-      "SELECT changes_viewer FROM pr_user_state WHERE id=?",
-    )
-    .get(pr)?.changes_viewer;
+/** Start tracking the reader's state for a PR, so later new-changes updates have a row to change. */
+export function insertUserStateIfMissing(db: Database, pr: string): void {
+  db.query("INSERT INTO pr_user_state (id) VALUES (?) ON CONFLICT(id) DO NOTHING").run(pr);
 }
 
-/** Register the reader, and drop review attention that belonged to another account. */
-export function upsertChangesViewer(db: Database, pr: string, viewer: string): void {
-  db.query(`INSERT INTO pr_user_state (id,changes_viewer) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET
-    new_changes=CASE WHEN changes_viewer=? COLLATE NOCASE THEN new_changes ELSE 0 END,
-    last_review_id=CASE WHEN changes_viewer=? COLLATE NOCASE THEN last_review_id ELSE NULL END,
-    changes_viewer=excluded.changes_viewer`).run(pr, viewer, viewer, viewer);
-}
-
-/** The reader's attention on a PR, or undefined when another account holds it. */
-export function queryAttention(db: Database, pr: string, viewer: string): Attention | undefined {
+/** The reader's attention on a PR, or undefined when Biff isn't tracking it yet. */
+export function queryAttention(db: Database, pr: string): Attention | undefined {
   return (
-    db
-      .query<Attention, [string, string]>(
-        "SELECT * FROM pr_user_state WHERE id=? AND changes_viewer=? COLLATE NOCASE",
-      )
-      .get(pr, viewer) ?? undefined
+    db.query<Attention, [string]>("SELECT * FROM pr_user_state WHERE id=?").get(pr) ?? undefined
   );
 }
 
@@ -234,16 +218,15 @@ export function queryAttention(db: Database, pr: string, viewer: string): Attent
 export function queryAttentionWithReview(
   db: Database,
   pr: string,
-  viewer: string,
 ): (Attention & { state: string | null }) | undefined {
   return (
     db
       .query<
         Attention & { state: string | null },
-        [string, string]
+        [string]
       >(`SELECT s.new_changes,s.changes_version,s.last_review_id,r.state
-    FROM pr_user_state s LEFT JOIN pr_reviews r ON r.id=s.last_review_id WHERE s.id=? AND s.changes_viewer=? COLLATE NOCASE`)
-      .get(pr, viewer) ?? undefined
+    FROM pr_user_state s LEFT JOIN pr_reviews r ON r.id=s.last_review_id WHERE s.id=?`)
+      .get(pr) ?? undefined
   );
 }
 
@@ -256,17 +239,13 @@ export function queryAttentionWithReview(
 export function queryWaitingReview(
   db: Database,
   pr: string,
-  viewer: string,
 ): { submitted_at: string | null } | undefined {
   return (
     db
-      .query<
-        { submitted_at: string | null },
-        [string, string]
-      >(`SELECT r.submitted_at FROM pr_user_state s
-    JOIN pr_reviews r ON r.id=s.last_review_id WHERE s.id=? AND s.changes_viewer=? COLLATE NOCASE
+      .query<{ submitted_at: string | null }, [string]>(`SELECT r.submitted_at FROM pr_user_state s
+    JOIN pr_reviews r ON r.id=s.last_review_id WHERE s.id=?
       AND s.new_changes=0 AND r.state IN ('COMMENTED','CHANGES_REQUESTED') AND r.remote_deleted_at IS NULL`)
-      .get(pr, viewer) ?? undefined
+      .get(pr) ?? undefined
   );
 }
 

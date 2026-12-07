@@ -2,7 +2,7 @@ import { type } from "arktype";
 import type { GitHubComment, PendingReview, ReviewSubmission } from "../../shared/types";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
-import { recordNewChangesViewer } from "../inbox/newChanges";
+import { insertUserStateIfMissing } from "../inbox/inboxStore";
 import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reviewReconciliation";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
@@ -166,7 +166,7 @@ export const pendingReviewRouter = {
             const current = queryReviewByAlias(db, alias);
             if (!current || !queryHasPullRequest(db, alias)) return;
             saveReviewReceipt(db, alias, review);
-            recordNewChangesViewer(db, alias, review.user.login);
+            insertUserStateIfMissing(db, alias);
             recordSinceReview(
               db,
               current.id,

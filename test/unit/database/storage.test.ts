@@ -139,7 +139,6 @@ describe("Storage", () => {
         snooze_until_ms: 1800000000000,
         new_changes: 0,
         changes_version: 0,
-        changes_viewer: null,
         last_review_id: null,
         archived_at_ms: 1799000000000,
       },

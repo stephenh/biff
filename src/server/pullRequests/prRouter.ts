@@ -1,6 +1,5 @@
 import { prStack } from "./prStack";
 import { type } from "arktype";
-import { recordNewChangesViewer } from "../inbox/newChanges";
 import { parsePatchFiles } from "@pierre/diffs";
 import {
   startReviewReconciliation,
@@ -169,7 +168,6 @@ export const prRouter = router({
       const alias = reviewAlias(options.input.pr);
       await waitForReviewState(storage, alias);
       const viewer = options.ctx.services.viewer;
-      recordNewChangesViewer(storage.db, alias, viewer);
       const reviewId = await findAliasReviewId(options.ctx, alias);
       return reviewId
         ? readSinceReview(storage.db, reviewId, viewer)
@@ -202,6 +200,7 @@ async function recordComparison(
         services.github,
         services.fileSources,
         alias,
+        services.viewer,
         review,
         token,
         reporter,

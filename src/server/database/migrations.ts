@@ -50,6 +50,7 @@ export const schemaMigrations: Migration[] = [
   { version: 54, apply: unreferencedSnapshots },
   { version: 55, apply: gitWorkingTrees },
   { version: 56, apply: pullRequestOverviews },
+  { version: 57, apply: oneReader },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -794,4 +795,14 @@ function renameKey(
 function pullRequestOverviews(db: Database): void {
   db.exec(`ALTER TABLE prs RENAME COLUMN metadata_json TO overview_json;
     ALTER TABLE prs RENAME COLUMN metadata_refreshed_at_ms TO overview_refreshed_at_ms;`);
+}
+
+/**
+ * Stop recording which GitHub account a PR's new-changes state belongs to.
+ *
+ * Biff has one reader. Switching `gh` accounts used to reset the PR's New changes and since-review
+ * labels, as if a different person were reading.
+ */
+function oneReader(db: Database): void {
+  db.exec("ALTER TABLE pr_user_state DROP COLUMN changes_viewer");
 }

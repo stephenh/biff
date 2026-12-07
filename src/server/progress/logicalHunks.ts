@@ -13,7 +13,7 @@ import {
   type HunkReconciliation,
 } from "../reviews/reconciliation";
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import { queryChangesViewer, updateReviewableChanges } from "../inbox/inboxStore";
+import { updateReviewableChanges } from "../inbox/inboxStore";
 import { invalidateSinceReview } from "./sinceReview";
 import { queryLatestSubmittedReview } from "../pullRequests/pullRequestStore";
 import type { HunkText } from "../../shared/diffs/hunkText";
@@ -93,6 +93,9 @@ export async function parsePatchHunks(patch: string, head: string): Promise<Late
  * Only a complete diff may call this, because absence clears presence and follow-up flags. Presence in
  * the other source is untouched. Generations reject stale fetches and same-head flag reversals. Durable
  * reconciled heads resume this work after a restart, when no in-flight network requests can survive.
+ *
+ * `viewer` is the reader's GitHub login. A PR comparison uses it to find the reader's latest
+ * submitted review, which decides the since-review labels and New changes; a local one has none.
  */
 export function recordLatestHunks(
   storage: Storage,
@@ -102,6 +105,7 @@ export function recordLatestHunks(
   source: "local" | "pr",
   token: HunkReconciliation,
   base?: string,
+  viewer?: string,
 ): Promise<boolean> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
@@ -116,8 +120,7 @@ export function recordLatestHunks(
       // The reviewable units at the previous PR head. A reviewable unit outside this
       // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = queryReviewableHunkIds(db, reviewId, previous?.prHead ?? null);
-      const viewer = pr && queryChangesViewer(db, pr);
-      if (viewer) invalidateSinceReview(db, reviewId, viewer);
+      if (pr && viewer) invalidateSinceReview(db, reviewId, viewer);
       // Truthy when the viewer has submitted a review with a known base. Then hunks
       // seen for the first time are marked as new since that review.
       const hasSubmittedReview =

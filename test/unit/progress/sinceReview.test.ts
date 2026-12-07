@@ -12,7 +12,7 @@ import {
   readSinceReview,
   recordSinceReview,
 } from "../../../src/server/progress/sinceReview";
-import { recordNewChangesViewer } from "../../../src/server/inbox/newChanges";
+import { insertUserStateIfMissing } from "../../../src/server/inbox/inboxStore";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
@@ -38,7 +38,7 @@ describe("sinceReview", () => {
       isDraft: false,
       updatedAt: "2026-11-04",
     });
-    recordNewChangesViewer(storage.db, scope, "me");
+    insertUserStateIfMissing(storage.db, scope);
     await reconcile(firstHead, "first");
   });
   afterEach(async () => {
@@ -85,6 +85,7 @@ describe("sinceReview", () => {
       github,
       github,
       scope,
+      "me",
       current,
       beginHunkReconciliation(storage, reviewIdFor(storage, scope), "pr"),
     );

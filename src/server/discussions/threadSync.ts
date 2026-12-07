@@ -36,6 +36,7 @@ export class ThreadSync {
 
   constructor(
     private storage: Storage,
+    private viewer: string,
     private github: Pick<GitHubClient, "pullRequest" | "patch">,
     private sources: Pick<FileSources, "contents">,
   ) {}
@@ -275,6 +276,7 @@ export class ThreadSync {
         this.github,
         this.sources,
         alias,
+        this.viewer,
         { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" },
         reconciliation,
       );

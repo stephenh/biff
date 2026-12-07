@@ -4,19 +4,12 @@ import type { PullRequestStatus } from "../../shared/types";
 import type { InboxPR } from "../../shared/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
-import { updateSinceReviewCleared } from "../progress/hunkStore";
-import {
-  updateReviewBasesCleared,
-  queryLatestCompletedReview,
-  queryReviewGitHubId,
-} from "../pullRequests/pullRequestStore";
+import { queryLatestCompletedReview, queryReviewGitHubId } from "../pullRequests/pullRequestStore";
 import {
   queryAttention,
   queryAttentionWithReview,
-  queryChangesViewer,
   updateNewChangesCleared,
   queryFollowsReview,
-  upsertChangesViewer,
   updateChangesReceipt,
   queryWaitingReview,
 } from "./inboxStore";
@@ -27,30 +20,9 @@ export interface NewChangesVersion {
   version: number;
 }
 
-/**
- * Record which account's new changes the PR tracks.
- *
- * When the account changes, this wipes the old account's since-review labels (`since_review`) and
- * review comparison bases (`comparison_base_sha`), so the new reader doesn't inherit them.
- */
-export function recordNewChangesViewer(db: Database, pr: string, viewer: string): void {
-  const previous = queryChangesViewer(db, pr);
-  if (previous && previous.toLowerCase() !== viewer.toLowerCase()) {
-    const review = queryReviewByAlias(db, pr);
-    if (review) updateSinceReviewCleared(db, review.id);
-    // Membership is personal, so switching accounts also invalidates old capture evidence.
-    updateReviewBasesCleared(db, pr);
-  }
-  upsertChangesViewer(db, pr, viewer);
-}
-
 /** Project the durable boolean and the previous review's context onto all PR surfaces. */
-export function newChangesStatus(
-  db: Database,
-  pr: string,
-  viewer: string,
-): Partial<PullRequestStatus> {
-  const row = queryAttentionWithReview(db, pr, viewer);
+export function newChangesStatus(db: Database, pr: string): Partial<PullRequestStatus> {
+  const row = queryAttentionWithReview(db, pr);
   if (!row) return {};
   if (!row.new_changes && row.changes_version === 0) return {};
   return {
@@ -72,9 +44,8 @@ export function newChangesStatus(
 export function reviewWaitingStatus(
   db: Database,
   pr: string,
-  viewer: string,
 ): Pick<InboxPR, "waitingOnAuthor" | "waitingSince"> {
-  const row = queryWaitingReview(db, pr, viewer);
+  const row = queryWaitingReview(db, pr);
   return row ? { waitingOnAuthor: true, waitingSince: row.submitted_at ?? undefined } : {};
 }
 
@@ -101,7 +72,7 @@ export function followLatestReview(
 ): void {
   const review = queryReviewByAlias(db, pr);
   if (review) invalidateSinceReview(db, review.id, viewer);
-  const current = queryAttention(db, pr, viewer);
+  const current = queryAttention(db, pr);
   if (!current) return;
 
   // GitHub also creates empty COMMENTED reviews for standalone inline comments. Only a summary,
@@ -136,7 +107,7 @@ export function acknowledgeNewChanges(
 ): Promise<void> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      const status = newChangesStatus(storage.db, pr, viewer);
+      const status = newChangesStatus(storage.db, pr);
       const review = queryReviewByAlias(storage.db, pr);
       const comparison = review && queryReconciledCursors(storage.db, review.id);
       if (status.newChangesVersion !== seen.version || comparison?.prHead !== seen.head) {
