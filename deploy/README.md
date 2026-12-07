@@ -99,7 +99,7 @@ biff-deploy <revision> # deploy another commit deliberately, such as a branch un
 A deploy:
 
 1. Resolves the revision to a commit and builds it once in `releases/<sha>` (`bun install --frozen-lockfile`, then `bun run build`). A failed build leaves the live release untouched.
-2. Backs up the database with SQLite's online `.backup` when the release changes `src/server/database/migrations.ts` (`server/migrations.ts` before the folder move). Ordinary deploys skip this, because the database is large.
+2. Backs up the database with SQLite's online `.backup` when the release changes `src/server/database/migrations.ts` (`server/migrations.ts` before the folder move). Ordinary deploys skip this, because the database is large. After each backup it keeps only the five newest in `backups/`.
 3. Switches `current` atomically and restarts the service.
 4. Waits for `/api/health`: up to ten minutes when the release changes migrations, because the daemon migrates before it listens and rewriting saved snapshots can take minutes; otherwise 30 seconds.
 5. If it never answers, `current` goes back to the previous release and the service restarts on it. The one exception: when the database is already at a migration the previous release doesn't know, old code can't run on it. The script then leaves the new release in place and prints how to undo it by hand: stop the service, restore that deploy's backup, then deploy the previous release.

@@ -50,6 +50,11 @@ if [[ -n $previous && -f $previous/.built ]] && ! git -C "$repo" diff --quiet "$
   mkdir -p "$backup"
   echo "Migrations changed; backing up the database to $backup"
   sqlite3 "$data/inbox.sqlite" ".backup '$backup/inbox.sqlite'"
+
+  # Each backup copies the whole database, so keep only the newest five. Names start with the
+  # backup's time (YYYYmmdd-HHMMSS), so sorting them by name sorts them by age.
+  find "$data/backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | head -n -5 \
+    | while read -r old; do rm -rf -- "${data:?}/backups/$old"; done
 fi
 
 switch() { ln -sfn "$1" "$current.next" && mv -T "$current.next" "$current"; }
