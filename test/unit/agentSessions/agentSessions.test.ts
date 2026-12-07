@@ -209,6 +209,44 @@ describe("agentSessions", () => {
     expect(refreshed.acknowledged).toBe(0);
   });
 
+  test("starting a session deletes a day-old snapshot that no session references", async () => {
+    // Given a session whose refresh replaced its first snapshot
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
+    await sessions.refresh(session.id, async () => ({
+      ...snapshot("workingCopy"),
+      patch: "new patch",
+    }));
+    // And the first snapshot was captured two days ago
+    backdateSnapshot(session.snapshot.snapshotId!);
+
+    // When another agent starts a session
+    await sessions.start(snapshot("workingCopy"), "another conversation");
+
+    // Then the first snapshot is gone
+    expect(() => readSnapshot(storage.db, session.snapshot.snapshotId!)).toThrow(
+      "Review snapshot not found",
+    );
+  });
+
+  test("starting a session keeps a day-old snapshot that a session references", async () => {
+    // Given a session whose snapshot was captured two days ago
+    const session = await sessions.start(snapshot("workingCopy"), "conversation");
+    backdateSnapshot(session.snapshot.snapshotId!);
+
+    // When another agent starts a session
+    await sessions.start(snapshot("workingCopy"), "another conversation");
+
+    // Then the first session's snapshot is still readable
+    expect(readSnapshot(storage.db, session.snapshot.snapshotId!)).toEqual(session.snapshot);
+  });
+
+  /** Move a snapshot's capture time two days back, past the one-day grace for unreferenced snapshots. */
+  function backdateSnapshot(id: string): void {
+    storage.db
+      .query("UPDATE review_snapshots SET captured_at=? WHERE id=?")
+      .run(new Date(Date.now() - 2 * 86400_000).toISOString(), id);
+  }
+
   /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workingCopy/<review>`. */
   async function bookmarkReview() {
     return { id: await commitReview(storage, "workingCopy", "b".repeat(40)), closed: false };

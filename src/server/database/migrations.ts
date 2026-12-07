@@ -47,6 +47,7 @@ export const schemaMigrations: Migration[] = [
   { version: 51, apply: pendingReviews },
   { version: 52, apply: workingCopies },
   { version: 53, apply: humanChangeVersions },
+  { version: 54, apply: unreferencedSnapshots },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -736,6 +737,22 @@ function humanChangeVersions(db: Database): void {
       snapshot.id,
     );
   }
+}
+
+/**
+ * Delete each review snapshot unless an agent session references it.
+ *
+ * `openDiff` saved one to three snapshots per review load, and nothing deleted them. By December
+ * 2026 there were 1,440 snapshots holding about 1 GB of patches, and agent sessions referenced 7.
+ * Each pass selects at most 100 IDs and deletes those snapshots, so it never loads their JSON.
+ * `Storage` reclaims the freed pages with VACUUM after migrations finish.
+ */
+function unreferencedSnapshots(db: Database): void {
+  const deleteBatch = db.query(`DELETE FROM review_snapshots WHERE id IN (
+    SELECT id FROM review_snapshots
+    WHERE NOT EXISTS (SELECT 1 FROM agent_sessions WHERE agent_sessions.snapshot_id=review_snapshots.id)
+    LIMIT 100)`);
+  while (deleteBatch.run().changes > 0);
 }
 
 /** Rename one key of a JSON object, keeping its place among the other keys. */

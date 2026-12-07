@@ -70,6 +70,7 @@ describe("migrations", () => {
       { version: 51 },
       { version: 52 },
       { version: 53 },
+      { version: 54 },
     ]);
   });
 
@@ -163,6 +164,7 @@ describe("migrations", () => {
       { version: 51 },
       { version: 52 },
       { version: 53 },
+      { version: 54 },
       { version: 999 },
     ]);
   });
@@ -808,8 +810,11 @@ describe("migrations", () => {
         "INSERT INTO review_snapshots (id,digest,workspace_id,captured_at,snapshot_json) VALUES ('snapshot','old','ws1','today',?)",
       ).run(JSON.stringify({ workspace: workingCopy, patch: "diff" }));
 
-      // When the working-copy migration runs
-      migrate(db);
+      // When the working-copy migration runs, before migration 54 deletes unreferenced snapshots
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 54),
+      );
 
       // Then the snapshot names it `workingCopy`, in the renamed column's row
       expect(db.query("SELECT working_copy_id,snapshot_json FROM review_snapshots").get()).toEqual({
@@ -865,13 +870,47 @@ describe("migrations", () => {
         "INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json) VALUES ('snapshot','old','ws1','today',?)",
       ).run(JSON.stringify({ patch: "diff", progressScope: "key" }));
 
-      // When the human-change-version migration runs
-      migrate(db);
+      // When the human-change-version migration runs, before migration 54 deletes unreferenced snapshots
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 54),
+      );
 
       // Then the snapshot names it `reviewKey`
       expect(db.query("SELECT snapshot_json FROM review_snapshots").get()).toEqual({
         snapshot_json: JSON.stringify({ patch: "diff", reviewKey: "key" }),
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the unreferenced-snapshot upgrade keeps only snapshots that agent sessions reference", () => {
+    // Given a version-53 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 54),
+      );
+      // And a snapshot that an agent session references
+      db.exec(`INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json)
+          VALUES ('referenced','a','ws1','2026-10-28T00:00:00Z','{}');
+        INSERT INTO agent_sessions (id,working_copy_id,agent_session,snapshot_id,review_id,
+          finished_human_change_version,acknowledged,updated_at,finished)
+          VALUES ('session','ws1','conversation','referenced','review',0,0,'2026-10-28T00:00:00Z',0);`);
+      // And 150 unreferenced snapshots, more than one batch of 100
+      for (let i = 0; i < 150; i++)
+        db.query(
+          "INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json) VALUES (?,?,'ws1','2026-10-28T00:00:00Z','{}')",
+        ).run(`orphan-${i}`, `digest-${i}`);
+
+      // When the unreferenced-snapshot migration runs
+      migrate(db);
+
+      // Then only the referenced snapshot remains
+      expect(db.query("SELECT id FROM review_snapshots").all()).toEqual([{ id: "referenced" }]);
     } finally {
       db.close();
     }
