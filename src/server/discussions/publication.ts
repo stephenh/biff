@@ -40,7 +40,7 @@ export class Publication {
   /** Post a general PR comment, or reply to an existing inline thread. */
   async comment(
     repo: string,
-    number: string,
+    number: number,
     body: string,
     replyTo?: number,
     submissionId?: string,
@@ -66,7 +66,7 @@ export class Publication {
   /** Publish one line comment against the exact head shown in the diff. */
   inlineComment(
     repo: string,
-    number: string,
+    number: number,
     commitId: string,
     comment: InlinePendingComment,
     submissionId?: string,
@@ -79,7 +79,7 @@ export class Publication {
   /** Recover a published inline comment before requiring its old hunk to still exist. */
   async submittedComment(
     repo: string,
-    number: string,
+    number: number,
     submissionId: string,
   ): Promise<GitHubComment | undefined> {
     const pending = this.commentWrites.get(`${prAlias(repo, number)}:${submissionId}`);
@@ -95,7 +95,7 @@ export class Publication {
    */
   private publishComment(
     repo: string,
-    number: string,
+    number: number,
     kind: CommentKind,
     submissionId: string | undefined,
     post: () => Promise<GitHubComment>,
@@ -116,7 +116,7 @@ export class Publication {
   /** Submit a review against the exact head the person reviewed. */
   async submitReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     submissionId?: string,
   ): Promise<GitHubComment> {
@@ -140,7 +140,7 @@ export class Publication {
    */
   async submittedReview(
     repo: string,
-    number: string,
+    number: number,
     submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined> {
@@ -157,7 +157,7 @@ export class Publication {
    */
   private async publishReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     submissionId: string,
   ): Promise<GitHubComment> {
@@ -187,7 +187,7 @@ export class Publication {
   /** Resolve or reopen one of this PR's threads on GitHub, and save GitHub's answer. */
   async resolveThread(
     repo: string,
-    number: string,
+    number: number,
     id: string,
     resolved: boolean,
   ): Promise<ThreadResolution> {
@@ -204,7 +204,7 @@ export class Publication {
    */
   async editOrDeleteComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
     body?: string,

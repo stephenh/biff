@@ -89,20 +89,20 @@ export interface GitHubClient {
   // PR discovery and status
   searchPullRequests(tab: InboxTab): Promise<PullRequestRead[]>;
   trackedPullRequests(aliases: string[]): Promise<TrackedPullRequest[]>;
-  pullRequest(repo: string, number: string): Promise<PullRequest>;
-  status(repo: string, number: string): Promise<PullRequestStatus>;
-  failedChecks(repo: string, number: string): Promise<FailedCheck[]>;
+  pullRequest(repo: string, number: number): Promise<PullRequest>;
+  status(repo: string, number: number): Promise<PullRequestStatus>;
+  failedChecks(repo: string, number: number): Promise<FailedCheck[]>;
   openPullRequests(repo: string): Promise<StackPullRequest[]>;
   // Conversation
-  conversation(repo: string, number: string): Promise<Conversation>;
-  inlineComments(repo: string, number: string): Promise<GitHubComment[]>;
-  reviewThreads(repo: string, number: string): Promise<GitHubThread[]>;
+  conversation(repo: string, number: number): Promise<Conversation>;
+  inlineComments(repo: string, number: number): Promise<GitHubComment[]>;
+  reviewThreads(repo: string, number: number): Promise<GitHubThread[]>;
   // Diffs and commits
-  pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff>;
+  pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff>;
   patch(repo: string, base: string, head: string): Promise<string>;
   verifiedPrDiff(
     repo: string,
-    number: string,
+    number: number,
     head: string,
   ): Promise<{ patch: string; commits: string[] }>;
   mergeBase(repo: string, base: string, head: string): Promise<string>;
@@ -117,62 +117,62 @@ export interface GitHubClient {
   // Writes
   postComment(
     repo: string,
-    number: string,
+    number: number,
     body: string,
     options?: { replyTo?: number; submissionId?: string },
   ): Promise<GitHubComment>;
   postInlineComment(
     repo: string,
-    number: string,
+    number: number,
     commitId: string,
     comment: InlinePendingComment,
     submissionId?: string,
   ): Promise<GitHubComment>;
   findPublishedComment(
     repo: string,
-    number: string,
+    number: number,
     kind: CommentKind,
     submissionId: string,
   ): Promise<GitHubComment | undefined>;
   submitReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     submissionId?: string,
   ): Promise<GitHubComment>;
   findSubmittedReview(
     repo: string,
-    number: string,
+    number: number,
     submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined>;
   editOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
     body: string,
   ): Promise<"edited" | "missing">;
   deleteOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
   ): Promise<"deleted" | "missing">;
   setThreadResolved(
     repo: string,
-    number: string,
+    number: number,
     id: string,
     resolved: boolean,
   ): Promise<ThreadResolution>;
   setFileViewed(
     repo: string,
-    number: string,
+    number: number,
     path: string,
     viewed: boolean,
     head: string,
   ): Promise<void>;
-  removeReviewRequest(repo: string, number: string): Promise<number | undefined>;
+  removeReviewRequest(repo: string, number: number): Promise<number | undefined>;
 }
 
 /** The GitHub client over `gh`, which uses gh's existing credentials, never browser tokens. */
@@ -271,7 +271,7 @@ export class GhClient implements GitHubClient {
    * Returns GitHub's time for the removal, in epoch ms, or undefined when no request was outstanding.
    * The inbox dates an archive with it, so a later request compares against GitHub's own clock.
    */
-  async removeReviewRequest(repo: string, number: string): Promise<number | undefined> {
+  async removeReviewRequest(repo: string, number: number): Promise<number | undefined> {
     const endpoint = pullEndpoint(repo, number);
     const viewer = await this.viewer();
     const pr = await this.gh.get<{ state: string; requested_reviewers: { login: string }[] }>(
@@ -308,9 +308,9 @@ export class GhClient implements GitHubClient {
       const batch = ids.slice(start, start + 25);
       const fields = batch.map((id, index) => {
         const [owner, repo, number] = id.split("/");
-        pullEndpoint(`${owner}/${repo}`, number);
+        pullEndpoint(`${owner}/${repo}`, Number(number));
         if (id.split("/").length !== 3) throw new Error("Invalid PR");
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${Number(number)}) { state closedAt mergedAt ${pullRequestFields} } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${number}) { state closedAt mergedAt ${pullRequestFields} } }`;
       });
       const data = await this.gh.graphql<
         Record<
@@ -350,7 +350,7 @@ export class GhClient implements GitHubClient {
   /** The PR's diff at `head`, verified complete and still current before follow-up reconciliation clears flags. */
   async verifiedPrDiff(
     repo: string,
-    number: string,
+    number: number,
     head: string,
   ): Promise<{ patch: string; commits: string[] }> {
     const pr = await this.pullRequest(repo, number);
@@ -401,7 +401,7 @@ export class GhClient implements GitHubClient {
    */
   async setFileViewed(
     repo: string,
-    number: string,
+    number: number,
     path: string,
     viewed: boolean,
     head: string,
@@ -418,12 +418,12 @@ export class GhClient implements GitHubClient {
   }
 
   /** Read inline comments to recover publication receipts after an interrupted local save. */
-  async inlineComments(repo: string, number: string): Promise<GitHubComment[]> {
+  async inlineComments(repo: string, number: number): Promise<GitHubComment[]> {
     return this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
   }
 
   /** Read PR lifecycle state without downloading its diff. */
-  async pullRequest(repo: string, number: string): Promise<PullRequest> {
+  async pullRequest(repo: string, number: number): Promise<PullRequest> {
     return this.gh.get<PullRequest>(pullEndpoint(repo, number));
   }
 
@@ -433,7 +433,7 @@ export class GhClient implements GitHubClient {
    * The full diff compares the exact base and head SHAs from the PR read. So a push meanwhile can't
    * give line comments the coordinates of a different diff.
    */
-  async pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff> {
+  async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
     const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
       this.gh.get<PullRequest>(endpoint),
@@ -480,7 +480,7 @@ export class GhClient implements GitHubClient {
    *
    * It has no personal fields; `queryPullRequestStatus` derives them from what Biff saved.
    */
-  async status(repo: string, number: string): Promise<PullRequestStatus> {
+  async status(repo: string, number: number): Promise<PullRequestStatus> {
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -510,7 +510,7 @@ export class GhClient implements GitHubClient {
    * Paginate both GitHub check runs and legacy commit statuses without adding one
    * CI-detail query per PR to every queue refresh.
    */
-  async failedChecks(repo: string, number: string): Promise<FailedCheck[]> {
+  async failedChecks(repo: string, number: number): Promise<FailedCheck[]> {
     const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
       repository(owner: $owner, name: $name) { pullRequest(number: $number) {
         commits(last: 1) { nodes { commit { statusCheckRollup {
@@ -611,7 +611,7 @@ export class GhClient implements GitHubClient {
    * Inline comments keep their hidden publication markers, so the import can match them to the
    * local messages they were published from. `conversationImport` strips the markers when it saves them.
    */
-  async conversation(repo: string, number: string): Promise<Conversation> {
+  async conversation(repo: string, number: number): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
     const [comments, inline, reviews, threads, viewer] = await Promise.all([
       this.gh.pages<GitHubComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
@@ -637,7 +637,7 @@ export class GhClient implements GitHubClient {
   }
 
   /** REST comments have no resolution state; match GraphQL threads by their first comment ID. */
-  async reviewThreads(repo: string, number: string): Promise<GitHubThread[]> {
+  async reviewThreads(repo: string, number: number): Promise<GitHubThread[]> {
     const query = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
@@ -661,7 +661,7 @@ export class GhClient implements GitHubClient {
    */
   async setThreadResolved(
     repo: string,
-    number: string,
+    number: number,
     id: string,
     resolved: boolean,
   ): Promise<ThreadResolution> {
@@ -689,7 +689,7 @@ export class GhClient implements GitHubClient {
    */
   async submitReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     submissionId?: string,
   ): Promise<GitHubComment> {
@@ -713,7 +713,7 @@ export class GhClient implements GitHubClient {
    */
   async findSubmittedReview(
     repo: string,
-    number: string,
+    number: number,
     submissionId: string,
     submission?: ReviewSubmission,
   ): Promise<GitHubComment | undefined> {
@@ -747,7 +747,7 @@ export class GhClient implements GitHubClient {
   /** GitHub sees only its coordinate contract; Biff identities stay in hidden retry receipts. */
   private async writeReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     marked = false,
   ): Promise<GitHubComment> {
@@ -788,7 +788,7 @@ export class GhClient implements GitHubClient {
    */
   async postComment(
     repo: string,
-    number: string,
+    number: number,
     body: string,
     options: { replyTo?: number; submissionId?: string } = {},
   ): Promise<GitHubComment> {
@@ -806,7 +806,7 @@ export class GhClient implements GitHubClient {
    */
   async postInlineComment(
     repo: string,
-    number: string,
+    number: number,
     commitId: string,
     comment: InlinePendingComment,
     submissionId?: string,
@@ -836,7 +836,7 @@ export class GhClient implements GitHubClient {
    */
   async findPublishedComment(
     repo: string,
-    number: string,
+    number: number,
     kind: CommentKind,
     submissionId: string,
   ): Promise<GitHubComment | undefined> {
@@ -853,7 +853,7 @@ export class GhClient implements GitHubClient {
   /** Edit one of the viewer's comments, or say it's missing from the PR. */
   async editOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
     body: string,
@@ -869,7 +869,7 @@ export class GhClient implements GitHubClient {
   /** Delete one of the viewer's comments, or say it's already missing from the PR. */
   async deleteOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
   ): Promise<"deleted" | "missing"> {
@@ -888,7 +888,7 @@ export class GhClient implements GitHubClient {
    */
   private async ownComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
   ): Promise<{ comment: GitHubComment; endpoint: string } | undefined> {
@@ -922,7 +922,7 @@ export class GhClient implements GitHubClient {
   }
 
   /** Run a query scoped to one PR, with every page that gh follows through `$endCursor`. */
-  private prGraphqlPages<T>(repo: string, number: string, query: string): Promise<T[]> {
+  private prGraphqlPages<T>(repo: string, number: number, query: string): Promise<T[]> {
     const [owner, name] = repo.split("/");
     return this.gh.graphqlPages<T>(query, { fields: { owner, name }, typed: { number } });
   }
@@ -1068,8 +1068,9 @@ function repoEndpoint(repo: string): string {
 }
 
 /** Validate a PR's repository and number before they become a gh endpoint path. */
-function pullEndpoint(repo: string, number: string): string {
-  if (!/^[1-9]\d*$/.test(number)) throw new Error("Invalid GitHub repository or PR number.");
+function pullEndpoint(repo: string, number: number): string {
+  if (!Number.isSafeInteger(number) || number < 1)
+    throw new Error("Invalid GitHub repository or PR number.");
   return `${repoEndpoint(repo)}/pulls/${number}`;
 }
 

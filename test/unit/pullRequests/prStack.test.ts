@@ -142,7 +142,7 @@ describe("prStack", () => {
     // And a closed PR that targeted the second's branch
     github.open("example/project/30", { baseRef: "second", headRef: "third", state: "CLOSED" });
     // When the bottom PR's stack is loaded
-    const result = await prStack(new Storage(":memory:").db, github, "example/project", "10");
+    const result = await prStack(new Storage(":memory:").db, github, "example/project", 10);
     // Then it holds both open PRs
     expect(result).toEqual({
       position: 1,

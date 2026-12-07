@@ -44,7 +44,7 @@ describe("newChanges", () => {
     github = comparisonSource();
     inbox = new Inbox(storage, "me", github, { refresh: reconcile });
     // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
-    await inbox.track("example/repo", "1");
+    await inbox.track("example/repo", 1);
     await inbox.refresh("requested");
   });
   afterEach(async () => {

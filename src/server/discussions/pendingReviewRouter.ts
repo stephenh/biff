@@ -42,7 +42,7 @@ export const pendingReviewRouter = {
       if (reviewReconciliation(storage, alias)?.state !== "running")
         await options.ctx.services.threadSync.refresh(
           options.input.pr.repo,
-          String(options.input.pr.number),
+          options.input.pr.number,
         );
       return readPendingReview(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
     }),
@@ -70,7 +70,7 @@ export const pendingReviewRouter = {
       };
       return options.ctx.services.threadSync.savePendingReview(
         input.pr.repo,
-        String(input.pr.number),
+        input.pr.number,
         pendingReview,
       );
     }),
@@ -97,7 +97,7 @@ export const pendingReviewRouter = {
       const github = services.github;
       const storage = services.storage;
       const repo = input.pr.repo;
-      const number = String(input.pr.number);
+      const number = input.pr.number;
       const alias = prAlias(repo, number);
       if (input.event !== "APPROVE" && !input.body.trim() && input.comments.length === 0)
         throw new Error("Write a review or add an inline comment first");

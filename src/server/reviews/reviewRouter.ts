@@ -278,7 +278,7 @@ async function threadFollowUp(
     services.github,
     services.threadSync,
     ref.repo,
-    String(ref.number),
+    ref.number,
   );
   const thread = conversation.inline.find(
     (entry) => !entry.in_reply_to_id && `github:${entry.id}` === id,
@@ -325,7 +325,7 @@ async function pushFileViewed(
   if (job?.state !== "ready" || job.head !== head) return;
   const reviewed = queryPrFileReviewed(storage.db, reviewId, path, head);
   if (!changes.some((change) => change.reviewed === reviewed)) return;
-  await ctx.services.github.setFileViewed(ref.repo, String(ref.number), path, reviewed, head);
+  await ctx.services.github.setFileViewed(ref.repo, ref.number, path, reviewed, head);
 }
 
 /** Which side's presence a review's follow-ups use: a local review's working copy, or the PR's head. */

@@ -1138,7 +1138,7 @@ describe("discussion", () => {
       services.github,
       services.threadSync,
       "example/project",
-      "12",
+      12,
     );
     const saved = await client().review.discussion.query({ review: local });
 
@@ -1188,7 +1188,7 @@ describe("discussion", () => {
       services.github,
       services.threadSync,
       "example/project",
-      "12",
+      12,
     );
 
     // When reading the PR's conversation
@@ -1222,7 +1222,7 @@ describe("discussion", () => {
       services.github,
       services.threadSync,
       "example/project",
-      "12",
+      12,
     );
     const saved = await client().review.discussion.query({ review: local });
 

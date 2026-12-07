@@ -26,10 +26,10 @@ export async function prStack(
   db: Database,
   github: Pick<GitHubClient, "openPullRequests">,
   repo: string,
-  number: string,
+  number: number,
 ): Promise<StackPosition | null> {
   const pulls = await github.openPullRequests(repo);
-  const stack = stackPosition(pulls, Number(number));
+  const stack = stackPosition(pulls, number);
   if (!stack) return stack;
 
   // The list already includes both SHAs. Never download a diff just to fill a stack badge.

@@ -142,6 +142,6 @@ export const reviewDiscussionRouter = {
 async function discussionSource(ctx: ApiContext, ref: DurableReviewRef): Promise<DiscussionSource> {
   const alias = await requestAlias(ctx, ref);
   return "repo" in ref
-    ? { alias, repo: ref.repo, number: String(ref.number) }
+    ? { alias, repo: ref.repo, number: ref.number }
     : { alias, workingCopy: ref.workingCopy };
 }

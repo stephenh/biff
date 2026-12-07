@@ -27,7 +27,7 @@ export class RepositoryUsers {
   ) {}
 
   /** GitHub's mention suggestions for the PR's repository that match `search`, author first. */
-  async mentions(repo: string, number: string, search: string): Promise<MentionUser[]> {
+  async mentions(repo: string, number: number, search: string): Promise<MentionUser[]> {
     if (search.length > 100) throw new Error("Mention search is too long");
     // A PR Biff saved already has its author, so typing doesn't read the PR on every keystroke.
     const saved = queryPullRequestRow(this.storage.db, prAlias(repo, number));

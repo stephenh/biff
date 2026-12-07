@@ -52,7 +52,7 @@ export const inboxRouter = router({
 
   /** Keep a PR opened by URL in the inbox, even when no tab would include it. */
   track: procedure.input(type({ pr: PullRequestRef })).mutation(async (options): Promise<void> => {
-    await options.ctx.services.inbox.track(options.input.pr.repo, String(options.input.pr.number));
+    await options.ctx.services.inbox.track(options.input.pr.repo, options.input.pr.number);
   }),
 
   /** Archive, restore, snooze, or set a PR's personal state; Undo sets the state a command answered with. */

@@ -223,7 +223,7 @@ export class FakeGitHub implements GitHubClient {
     const { head = "a".repeat(40), title, author, ...rest } = options;
     return this.add(
       {
-        number: Number(number),
+        number,
         title: title ?? `PR ${number}`,
         url: `https://github.com/${repo}/pull/${number}`,
         repository: { nameWithOwner: repo },
@@ -288,15 +288,15 @@ export class FakeGitHub implements GitHubClient {
     });
   }
 
-  async pullRequest(repo: string, number: string): Promise<PullRequest> {
+  async pullRequest(repo: string, number: number): Promise<PullRequest> {
     return metadata(this.find(prAlias(repo, number)));
   }
 
-  async status(repo: string, number: string): Promise<PullRequestStatus> {
+  async status(repo: string, number: number): Promise<PullRequestStatus> {
     return this.statusOf(this.find(prAlias(repo, number)));
   }
 
-  async failedChecks(repo: string, number: string): Promise<FailedCheck[]> {
+  async failedChecks(repo: string, number: number): Promise<FailedCheck[]> {
     return structuredClone(this.find(prAlias(repo, number)).failedChecks);
   }
 
@@ -328,7 +328,7 @@ export class FakeGitHub implements GitHubClient {
    * The comments and reviews the fake published come after those. Like the real client, it keeps
    * the inline comments' hidden markers.
    */
-  async conversation(repo: string, number: string): Promise<Conversation> {
+  async conversation(repo: string, number: number): Promise<Conversation> {
     const pr = this.find(prAlias(repo, number));
     const conversation = this.allComments(pr);
     return structuredClone({
@@ -343,16 +343,16 @@ export class FakeGitHub implements GitHubClient {
     });
   }
 
-  async inlineComments(repo: string, number: string): Promise<GitHubComment[]> {
+  async inlineComments(repo: string, number: number): Promise<GitHubComment[]> {
     return structuredClone(this.allComments(this.find(prAlias(repo, number))).inline);
   }
 
-  async reviewThreads(repo: string, number: string): Promise<GitHubThread[]> {
+  async reviewThreads(repo: string, number: number): Promise<GitHubThread[]> {
     return structuredClone(this.find(prAlias(repo, number)).threads);
   }
 
   /** The PR, its commits, and the whole diff or one commit's diff. */
-  async pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff> {
+  async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
     const pr = this.find(prAlias(repo, number));
     if (commit !== "all" && !pr.commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
@@ -376,7 +376,7 @@ export class FakeGitHub implements GitHubClient {
   /** The PR's diff at `head`, which fails if the PR has moved on, as `GhClient.verifiedPrDiff` does. */
   async verifiedPrDiff(
     repo: string,
-    number: string,
+    number: number,
     head: string,
   ): Promise<{ patch: string; commits: string[] }> {
     const pr = this.find(prAlias(repo, number));
@@ -439,7 +439,7 @@ export class FakeGitHub implements GitHubClient {
   /** Add a general comment, or a reply to an inline thread's root. */
   async postComment(
     repo: string,
-    number: string,
+    number: number,
     body: string,
     options: { replyTo?: number; submissionId?: string } = {},
   ): Promise<GitHubComment> {
@@ -467,7 +467,7 @@ export class FakeGitHub implements GitHubClient {
   /** Add a line comment at the PR's head, which starts a new review thread. */
   async postInlineComment(
     repo: string,
-    number: string,
+    number: number,
     commitId: string,
     comment: InlinePendingComment,
     submissionId?: string,
@@ -483,7 +483,7 @@ export class FakeGitHub implements GitHubClient {
 
   async findPublishedComment(
     repo: string,
-    number: string,
+    number: number,
     kind: CommentKind,
     submissionId: string,
   ): Promise<GitHubComment | undefined> {
@@ -495,7 +495,7 @@ export class FakeGitHub implements GitHubClient {
   /** Submit a review and its line comments, which must match the PR's current head and base. */
   async submitReview(
     repo: string,
-    number: string,
+    number: number,
     submission: ReviewSubmission,
     submissionId?: string,
   ): Promise<GitHubComment> {
@@ -530,7 +530,7 @@ export class FakeGitHub implements GitHubClient {
   /** The review GitHub accepted for `submissionId`, found by its exact marker. */
   async findSubmittedReview(
     repo: string,
-    number: string,
+    number: number,
     submissionId: string,
   ): Promise<GitHubComment | undefined> {
     const reviews = this.allComments(this.find(prAlias(repo, number))).reviews;
@@ -545,7 +545,7 @@ export class FakeGitHub implements GitHubClient {
    */
   async editOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
     body: string,
@@ -562,7 +562,7 @@ export class FakeGitHub implements GitHubClient {
   /** Delete one of the viewer's comments; see `editOwnComment` for which ones can change. */
   async deleteOwnComment(
     repo: string,
-    number: string,
+    number: number,
     id: number,
     kind: CommentKind,
   ): Promise<"deleted" | "missing"> {
@@ -574,7 +574,7 @@ export class FakeGitHub implements GitHubClient {
 
   async setThreadResolved(
     repo: string,
-    number: string,
+    number: number,
     id: string,
     resolved: boolean,
   ): Promise<ThreadResolution> {
@@ -593,7 +593,7 @@ export class FakeGitHub implements GitHubClient {
   /** Set the viewer's Viewed mark on a file, unless the PR has moved past `head`. */
   async setFileViewed(
     repo: string,
-    number: string,
+    number: number,
     path: string,
     viewed: boolean,
     head: string,
@@ -608,7 +608,7 @@ export class FakeGitHub implements GitHubClient {
    *
    * Returns the removal time, or undefined when no request was outstanding, as `GhClient` does.
    */
-  async removeReviewRequest(repo: string, number: string): Promise<number | undefined> {
+  async removeReviewRequest(repo: string, number: number): Promise<number | undefined> {
     const pr = this.find(prAlias(repo, number));
     if (!pr.activity.reviewRequested) return;
     pr.activity.reviewRequested = false;

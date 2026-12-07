@@ -497,7 +497,7 @@ describe("Inbox", () => {
     await started.promise;
 
     // When another PR is manually recovered before that status check finishes
-    await inbox.track("example/repo", "2");
+    await inbox.track("example/repo", 2);
     remote.resolve(tracked);
     await refresh;
 
@@ -624,7 +624,7 @@ describe("Inbox", () => {
     inbox = new Inbox(storage, "me", merged(now - 30 * day), idleThreadSync, () => now);
 
     // When it is manually opened and refreshed six days later
-    await inbox.track("example/repo", "1");
+    await inbox.track("example/repo", 1);
     now += 6 * day;
     await inbox.refresh("requested");
 
@@ -648,7 +648,7 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // When a reload occurs, followed by another two days
-    await inbox.track("example/repo", "1");
+    await inbox.track("example/repo", 1);
     now += 2 * day;
     await inbox.refresh("requested");
 
@@ -956,7 +956,7 @@ describe("Inbox", () => {
     // And closure metadata arrives before a held discussion refresh
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
-    const conversation = await source.conversation("example/repo", "1");
+    const conversation = await source.conversation("example/repo", 1);
     row.updatedAt = new Date(now).toISOString();
     merged(now).conversation = () => {
       started.resolve();

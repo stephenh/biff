@@ -70,7 +70,7 @@ export class PullRequestReads {
    */
   async read<R extends Resource>(
     repo: string,
-    number: string,
+    number: number,
     resource: R,
     force = false,
   ): Promise<CachedRead<CachedPrReads[R]>> {
@@ -117,7 +117,7 @@ export class PullRequestReads {
    *
    * A failure is saved as the PR's refresh error, which the next read reports.
    */
-  refresh(repo: string, number: string): Promise<void> {
+  refresh(repo: string, number: number): Promise<void> {
     const alias = prAlias(repo, number);
     const existing = this.pending.get(alias);
     if (existing) return existing;
@@ -147,7 +147,7 @@ export class PullRequestReads {
    * never turn the last complete conversation into an empty or partially fetched conversation. The
    * conversation import keeps rows Biff changed after the fetch started; see `importConversation`.
    */
-  private async fetch(repo: string, number: string): Promise<void> {
+  private async fetch(repo: string, number: number): Promise<void> {
     const alias = prAlias(repo, number);
     const db = this.storage.db;
     const startedAt = Date.now();

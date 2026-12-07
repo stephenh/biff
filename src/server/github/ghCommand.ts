@@ -2,15 +2,15 @@ import type { RunCommand } from "../daemon/commands";
 import { errorMessage } from "../../shared/errors";
 
 /**
- * GraphQL variables for `gh api graphql`, sent as `-f` raw strings or `-F` typed fields.
+ * GraphQL variables for `gh api graphql`: strings go as `-f` raw fields, and numbers as `-F` typed
+ * fields.
  *
- * gh converts a typed field's value to a number, boolean or null when it looks like one. I.e.
- * `{ fields: { owner: "acme" }, typed: { number: "12" } }` sends `-f owner=acme -F number=12`,
- * so GitHub receives `$number` as the Int 12.
+ * I.e. `{ fields: { owner: "acme" }, typed: { number: 12 } }` sends `-f owner=acme -F number=12`,
+ * and gh turns the typed `12` back into a number, so GitHub receives `$number` as the Int 12.
  */
 export interface GraphqlVariables {
   fields?: Record<string, string>;
-  typed?: Record<string, string>;
+  typed?: Record<string, number>;
 }
 
 /**

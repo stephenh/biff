@@ -79,10 +79,10 @@ describe("publication", () => {
     loseNextReply();
     const id = "10000000-0000-4000-8000-000000000002";
     await services.publication
-      .comment("example/project", "12", "Keep this reply", 42, id)
+      .comment("example/project", 12, "Keep this reply", 42, id)
       .catch(() => {});
     // When the same submission is retried
-    await services.publication.comment("example/project", "12", "Keep this reply", 42, id);
+    await services.publication.comment("example/project", 12, "Keep this reply", 42, id);
     // Then GitHub holds only the first reply
     expect(replies()).toEqual(["Keep this reply"]);
   });
@@ -93,7 +93,7 @@ describe("publication", () => {
     const comment = { path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Published" };
     const published = await publicationFor(github).inlineComment(
       "example/project",
-      "12",
+      12,
       head,
       comment,
       id,
@@ -103,7 +103,7 @@ describe("publication", () => {
     // When a fresh server receives a retry of the old submission
     const recovered = await publicationFor(github).inlineComment(
       "example/project",
-      "12",
+      12,
       head,
       comment,
       id,
@@ -117,8 +117,8 @@ describe("publication", () => {
     const id = "10000000-0000-4000-8000-000000000004";
     // When both requests reach the server
     await Promise.all([
-      services.publication.comment("example/project", "12", "One reply", 42, id),
-      services.publication.comment("example/project", "12", "One reply", 42, id),
+      services.publication.comment("example/project", 12, "One reply", 42, id),
+      services.publication.comment("example/project", 12, "One reply", 42, id),
     ]);
     // Then GitHub holds one reply
     expect(replies()).toEqual(["One reply"]);
@@ -143,7 +143,7 @@ describe("publication", () => {
     // When publishing through the retry-safe review operation
     await services.publication.submitReview(
       "example/project",
-      "12",
+      12,
       review("Keep my review."),
       "11111111-1111-4111-8111-111111111111",
     );
@@ -162,7 +162,7 @@ describe("publication", () => {
     // When a review cannot be checked or published
     const result = services.publication.submitReview(
       "example/project",
-      "12",
+      12,
       review("Keep my review."),
       "11111111-1111-4111-8111-111111111111",
     );
@@ -183,7 +183,7 @@ describe("publication", () => {
     await services.publication
       .submitReview(
         "example/project",
-        "12",
+        12,
         review("Keep my review."),
         "11111111-1111-4111-8111-111111111111",
       )
@@ -202,7 +202,7 @@ describe("publication", () => {
     // When the review is submitted
     const receipt = await services.publication.submitReview(
       "example/project",
-      "12",
+      12,
       review("Keep my review."),
       "11111111-1111-4111-8111-111111111111",
     );
@@ -218,7 +218,7 @@ describe("publication", () => {
     // When the review is submitted
     const result = services.publication.submitReview(
       "example/project",
-      "12",
+      12,
       review("Keep my review."),
       "11111111-1111-4111-8111-111111111111",
     );
