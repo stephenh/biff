@@ -162,6 +162,9 @@ test.describe("Progress saves", () => {
     // When just the first hunk is marked reviewed while the clear is pending
     await page.getByRole("main", { name: "Diff reading surface", exact: true }).focus();
     await page.keyboard.press("Space");
+    // And the server gets the clear, then the approval, in the order the reader made them. Nothing
+    // orders the two saves in the browser, so wait until the approval is held behind the clear.
+    await held.waitForHeld(2);
     await held.release();
     await expect(activity(page, "Activity: Saved")).toBeVisible();
 
