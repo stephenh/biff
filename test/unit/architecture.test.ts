@@ -18,6 +18,7 @@ const owners: Record<string, string> = {
   review_changes: "src/server/reviews/reviewStore.ts",
   review_snapshots: "src/server/reviews/reviewSnapshotStore.ts",
   working_copies: "src/server/workingCopies/workingCopyStore.ts",
+  git_working_trees: "src/server/workingCopies/workingTreeStore.ts",
   review_threads: "src/server/discussions/threadStore.ts",
   review_messages: "src/server/discussions/threadStore.ts",
   thread_anchors: "src/server/discussions/anchorStore.ts",

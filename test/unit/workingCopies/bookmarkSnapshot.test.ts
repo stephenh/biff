@@ -396,6 +396,16 @@ describe("bookmarkSnapshot", () => {
     expect(snapshot.base?.commit_id).toBe(fork);
   });
 
+  test("opening a review saves no snapshot", async () => {
+    // Given a bookmark with changes
+
+    // When the browser opens its review
+    await createCaller(services).workingCopies.openDiff({ id, bookmark: "feature/test" });
+
+    // Then nothing is saved in review_snapshots, because only agent sessions save snapshots
+    expect(storage.db.query("SELECT id FROM review_snapshots").all()).toEqual([]);
+  });
+
   /** Preserve coverage for inferred sessions created before startup defaulted to @. */
   async function inferredSession() {
     const snapshot = await workingCopies.bookmarkSnapshot(id);

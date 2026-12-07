@@ -48,6 +48,7 @@ export const schemaMigrations: Migration[] = [
   { version: 52, apply: workingCopies },
   { version: 53, apply: humanChangeVersions },
   { version: 54, apply: unreferencedSnapshots },
+  { version: 55, apply: gitWorkingTrees },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -753,6 +754,28 @@ function unreferencedSnapshots(db: Database): void {
     WHERE NOT EXISTS (SELECT 1 FROM agent_sessions WHERE agent_sessions.snapshot_id=review_snapshots.id)
     LIMIT 100)`);
   while (deleteBatch.run().changes > 0);
+}
+
+/**
+ * Keep the file stamps of live Git working trees in their own table, keyed by `worktree:` version.
+ *
+ * `contents` used to find a version's stamps by scanning the working copy's snapshot JSON. Now only
+ * agent sessions save snapshots, so `openDiff` records the stamps here instead. Migration 54 left
+ * only the snapshots that agent sessions reference, so copying their stamps reads a few rows.
+ */
+function gitWorkingTrees(db: Database): void {
+  db.exec(`CREATE TABLE git_working_trees (
+      id INTEGER PRIMARY KEY,
+      working_copy_id TEXT NOT NULL REFERENCES working_copies(id) ON DELETE CASCADE,
+      version TEXT NOT NULL, working_tree_json TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL,
+      UNIQUE(working_copy_id,version)
+    );`);
+  db.query(`INSERT OR IGNORE INTO git_working_trees (working_copy_id,version,working_tree_json,recorded_at_ms)
+    SELECT s.working_copy_id, json_extract(s.snapshot_json,'$.selected.commit_id'),
+      json_extract(s.snapshot_json,'$.workingTree'), ?
+    FROM review_snapshots s JOIN agent_sessions a ON a.snapshot_id=s.id
+    WHERE json_extract(s.snapshot_json,'$.workingTree') IS NOT NULL
+      AND s.working_copy_id IN (SELECT id FROM working_copies)`).run(Date.now());
 }
 
 /** Rename one key of a JSON object, keeping its place among the other keys. */

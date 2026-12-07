@@ -1,6 +1,5 @@
 import { type } from "arktype";
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
-import { acceptSnapshot } from "../reviews/reviewSnapshots";
 import { findOrCreateLocalReview } from "../reviews/reviews";
 import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
@@ -55,9 +54,10 @@ export const workingCopiesRouter = router({
   /**
    * One working copy's snapshot: a revision (`rev`), or a bookmark's changes since its base.
    *
-   * Opening also finds or creates the bookmark's review. `changes` narrows a bookmark snapshot to one
-   * commit, chosen after the bookmark's base is known, because the PR range can include commits below
-   * the locally inferred parent bookmark. `follow` tracks `@`.
+   * Opening also finds or creates the bookmark's review. It saves no snapshot, because only agent
+   * sessions save snapshots. `changes` narrows a bookmark snapshot to one commit, chosen after the
+   * bookmark's base is known, because the PR range can include commits below the locally inferred
+   * parent bookmark. `follow` tracks `@`.
    */
   openDiff: procedure
     .input(
@@ -96,8 +96,7 @@ export const workingCopiesRouter = router({
         prepared.base?.commit_id,
         prepared.followWorkingCopy,
       );
-      const narrowed = { ...selected, baseLabel: prepared.baseLabel, baseOverride: undefined };
-      return acceptSnapshot(services.storage.db, narrowed);
+      return { ...selected, baseLabel: prepared.baseLabel, baseOverride: undefined };
     }),
 
   /** Start a new review for a bookmark, even before its previous PR closes. */

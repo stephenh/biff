@@ -1,15 +1,27 @@
 import type { Storage } from "../database/storage";
-import type { WorkingCopy, LocalSnapshot } from "../../shared/types";
+import type { GitWorkingTree, LocalSnapshot, WorkingCopy } from "../../shared/types";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkingCopyProvider } from "./localWorkingCopyProvider";
 import type { WorkingCopyProvider } from "./workingCopyProvider";
-import { acceptSnapshot, readWorkingTree } from "../reviews/reviewSnapshots";
 import {
   deleteWorkingCopy,
   queryWorkingCopies,
   upsertWorkingCopy,
   queryWorkingCopyById,
 } from "./workingCopyStore";
+import {
+  deleteWorkingTreesBefore,
+  queryWorkingTreeJson,
+  upsertWorkingTree,
+} from "./workingTreeStore";
+
+/**
+ * How long a Git working tree's file stamps stay readable after its last load.
+ *
+ * A browser tab or agent session that shows the working tree reads files with these stamps. Each
+ * edit makes a new `worktree:` version, so a working copy collects many versions over time.
+ */
+const workingTreeExpiryMs = 7 * 86400_000;
 
 /** Own registrations centrally and route source operations through a working-copy provider. */
 export class WorkingCopies {
@@ -78,9 +90,11 @@ export class WorkingCopies {
 
   /** Committed sources are pinned; live Git sources must still match their recorded file stamps. */
   async contents(id: string, commit: string, path: string, base?: string) {
-    const workingTree = commit.startsWith("worktree:")
-      ? readWorkingTree(this.storage.db, id, commit)
+    // Only the server's recorded stamps count, never filesystem coordinates from the caller.
+    const json = commit.startsWith("worktree:")
+      ? queryWorkingTreeJson(this.storage.db, id, commit)
       : undefined;
+    const workingTree = json === undefined ? undefined : (JSON.parse(json) as GitWorkingTree);
     return this.provider.contents(this.workingCopy(id), commit, path, base, workingTree);
   }
 
@@ -91,10 +105,29 @@ export class WorkingCopies {
     return workingCopy;
   }
 
-  /** A provider result cannot select another working copy's review namespace. */
+  /**
+   * Check that a provider's snapshot is for `workingCopy`, and record its Git working tree.
+   *
+   * A provider result cannot select another working copy's review namespace. A live Git snapshot's
+   * `selected.commit_id` is a `worktree:` version, and `contents` reads files with its stamps.
+   */
   private accept(workingCopy: string, snapshot: LocalSnapshot): LocalSnapshot {
     if (snapshot.workingCopy.id !== workingCopy)
       throw new Error("Snapshot belongs to another working copy.");
-    return acceptSnapshot(this.storage.db, snapshot);
+    const workingTree = snapshot.workingTree;
+    if (workingTree) {
+      const now = Date.now();
+      this.storage.db.transaction(() => {
+        upsertWorkingTree(
+          this.storage.db,
+          workingCopy,
+          snapshot.selected.commit_id,
+          JSON.stringify(workingTree),
+          now,
+        );
+        deleteWorkingTreesBefore(this.storage.db, workingCopy, now - workingTreeExpiryMs);
+      })();
+    }
+    return snapshot;
   }
 }

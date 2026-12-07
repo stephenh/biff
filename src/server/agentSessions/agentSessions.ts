@@ -27,8 +27,7 @@ const sessionExpiryMs = 7 * 86400_000;
  * How long an unreferenced snapshot is kept, so pruning never deletes a capture in use.
  *
  * `start` and `refresh` save a snapshot, then await its review before a session references it.
- * Another working copy's `start` can prune during that await. Live Git reads also find their
- * file stamps in the snapshot that `openDiff` saved, which no session references.
+ * Another working copy's `start` can prune during that await.
  */
 const snapshotGraceMs = 86400_000;
 

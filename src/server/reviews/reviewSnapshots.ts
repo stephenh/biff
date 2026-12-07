@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import type { GitWorkingTree, LocalSnapshot } from "../../shared/types";
-import {
-  insertSnapshot,
-  querySnapshotIdByDigest,
-  querySnapshotJson,
-  querySnapshotJsonByVersion,
-} from "./reviewSnapshotStore";
+import type { LocalSnapshot } from "../../shared/types";
+import { insertSnapshot, querySnapshotIdByDigest, querySnapshotJson } from "./reviewSnapshotStore";
 
-/** Accept complete captures only; subsequent session saves reference rather than rewrite them. */
+/**
+ * Save an agent session's snapshot, or find an identical saved one.
+ *
+ * Only agent sessions save snapshots. A later refresh saves a new snapshot rather than rewriting
+ * this one.
+ */
 export function acceptSnapshot(db: Database, snapshot: LocalSnapshot): LocalSnapshot {
   const captured = { ...snapshot };
   delete captured.snapshotId;
@@ -26,14 +26,4 @@ export function readSnapshot(db: Database, id: string): LocalSnapshot {
   const json = querySnapshotJson(db, id);
   if (json === undefined) throw new Error("Review snapshot not found");
   return { ...JSON.parse(json), snapshotId: id };
-}
-
-/** Recover server-recorded freshness stamps, never caller-supplied filesystem coordinates. */
-export function readWorkingTree(
-  db: Database,
-  workingCopy: string,
-  version: string,
-): GitWorkingTree | undefined {
-  const json = querySnapshotJsonByVersion(db, workingCopy, version);
-  return json === undefined ? undefined : (JSON.parse(json) as LocalSnapshot).workingTree;
 }
