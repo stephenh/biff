@@ -194,6 +194,7 @@ test.describe("File comments", () => {
     await expect(
       page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
     ).toHaveAttribute("data-resolved", "");
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });
@@ -224,6 +225,7 @@ test.describe("File comments", () => {
         .filter({ hasText: "Orphaned discussion" })
         .locator(".file-comment-message > .markdown-text"),
     ).toHaveText(["Orphaned discussion", "An older reply"]);
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });
@@ -272,6 +274,7 @@ test.describe("File comments", () => {
         .filter({ hasText: "Orphaned discussion" })
         .getByText("Unread", { exact: true }),
     ).toHaveCount(0);
+    await resolution.waitForHeld(1);
     await resolution.release();
     await reads.release();
     await activity(page, "Activity: Saved").waitFor();
@@ -302,6 +305,7 @@ test.describe("File comments", () => {
     await expect(
       page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" }),
     ).toBeFocused();
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });

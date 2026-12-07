@@ -66,6 +66,7 @@ test.describe("Seen hunks", () => {
 
     // Then the other file independently retains its focused hunk
     await expect.poll(() => seenHunks(biff, "local")).toEqual(["first.ts:1", "second.ts:1"]);
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -154,6 +155,7 @@ test.describe("Seen hunks", () => {
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // And the save fails after its viewer unmounts
+    await held.waitForHeld(1);
     await held.fail("History save unavailable");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("History save unavailable", { exact: true }).waitFor();

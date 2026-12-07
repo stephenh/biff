@@ -196,6 +196,7 @@ test.describe("Review symbols", () => {
       failures.push(
         await biff.fakes.contentFailures.create.mutate({ path, message: "Source unavailable" }),
       );
+    await symbols.waitForHeld(1);
     await symbols.release();
     await page.keyboard.press("Control+o");
     await page.getByText("Symbol index incomplete. Open Activity to retry.").waitFor();
@@ -456,9 +457,6 @@ test.describe("Review symbols", () => {
   test("Back remains usable while destination source is held", async ({ page, biff }) => {
     // Given a destination whose full source cannot finish loading yet
     await createWorkingCopy(biff);
-    const requested = page.waitForRequest(
-      (request) => isContents(request.url()) && request.postDataJSON().path === "definitions.ts",
-    );
     const held = await holdRequests(
       page,
       "workingCopies.contents",
@@ -467,7 +465,7 @@ test.describe("Review symbols", () => {
     await openSymbols(page, "saveReview");
     // When a declaration jump starts loading and the reader returns before it finishes
     await page.keyboard.press("Enter");
-    await requested;
+    await held.waitForHeld(1);
     await page.keyboard.press("ArrowLeft");
     await page.locator("[data-biff-focused]").filter({ hasText: "current call" }).waitFor();
     const response = page.waitForResponse(

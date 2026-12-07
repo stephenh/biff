@@ -164,6 +164,7 @@ test.describe("Viewed files", () => {
       // Then the last file is selected without waiting for either network response
       await expect(page.getByLabel("Current file")).toHaveText("settings.json");
     } finally {
+      await held.waitForHeld(2);
       await held.release();
     }
   });
@@ -179,6 +180,7 @@ test.describe("Viewed files", () => {
     await page.keyboard.press("Shift+L");
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
     await page.keyboard.press("Shift+L");
+    await held.waitForHeld(2);
     await held.release();
     await viewedFile(page, "schema/review.graphql").waitFor({ state: "attached" });
     await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });

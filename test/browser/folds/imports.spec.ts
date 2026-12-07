@@ -154,9 +154,8 @@ test.describe("Import folding", () => {
     const held = await holdRequests(page, "workingCopies.contents");
 
     // When source classification is still pending
-    const requested = page.waitForRequest((request) => isContents(request.url()));
     await page.reload();
-    await requested;
+    await held.waitForHeld(1);
     // Then the renderer has not been mounted with unclassified content
     await expect(page.locator("diffs-container")).toHaveCount(0);
     await held.release();

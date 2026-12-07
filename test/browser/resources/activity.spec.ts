@@ -15,6 +15,7 @@ test.describe("Activity", () => {
     await expect(indicator).toHaveAttribute("data-activity-state", "loading");
 
     // When the read completes
+    await held.waitForHeld(1);
     await held.release();
 
     // Then completion is idle, not a saved-write receipt
@@ -43,9 +44,8 @@ test.describe("Activity", () => {
     const held = await holdRequests(page, "workingCopies.add");
     await page.goto("/workspaces");
     await page.getByRole("textbox", { name: "Working copy path", exact: true }).fill(path);
-    const sent = page.waitForRequest((request) => request.url().includes("/workingCopies.add"));
     await page.getByRole("button", { name: "Add working copy", exact: true }).click();
-    await sent;
+    await held.waitForHeld(1);
     // And the request fails after the owner unmounts
     await page.getByRole("link", { name: "My PRs", exact: true }).click();
     await held.fail("Registration unavailable");

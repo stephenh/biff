@@ -39,6 +39,7 @@ test.describe("Syntax highlighting", () => {
     const text = await selected.textContent();
 
     // When the omitted syntax context arrives
+    await held.waitForHeld(1);
     await held.release();
     await expect(declaration(page).locator(":scope > span")).toHaveText(declarationTokens);
 
@@ -115,6 +116,7 @@ test.describe("Syntax highlighting", () => {
     await expect(page.locator("[data-biff-focused]")).toHaveText("const other = 2;");
 
     // When the previous file's response arrives
+    await held.waitForHeld(1);
     await held.release();
 
     // Then the current reading file remains selected

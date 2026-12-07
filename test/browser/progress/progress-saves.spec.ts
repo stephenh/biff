@@ -20,6 +20,7 @@ test.describe("Progress saves", () => {
 
     // Then navigation has already advanced before the save finishes
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -41,6 +42,7 @@ test.describe("Progress saves", () => {
       "aria-pressed",
       "true",
     );
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -57,6 +59,7 @@ test.describe("Progress saves", () => {
 
     // When it is cleared before that request completes
     await page.getByLabel("File reviewed", { exact: true }).click();
+    await held.waitForHeld(2);
     await held.release();
     await expect(activity(page, "Activity: Saved")).toBeVisible();
 
@@ -81,6 +84,7 @@ test.describe("Progress saves", () => {
 
     // Then the server saved its approval independently of the first file
     await expect.poll(() => approvedHunks(biff)).toEqual(["second.ts:1"]);
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -126,6 +130,7 @@ test.describe("Progress saves", () => {
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     // And the save fails after the viewer unmounts
+    await held.waitForHeld(1);
     await held.fail("Progress unavailable");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
@@ -297,6 +302,7 @@ test.describe("Progress saves", () => {
 
     // Then navigation reaches the next file before persistence completes
     await expect(page.getByLabel("Current file")).toHaveAttribute("title", "second.ts");
+    await held.waitForHeld(2);
     await held.release();
   });
 

@@ -352,9 +352,8 @@ test.describe("Unread comment inbox", () => {
     await inline.focus();
 
     // When resolving updates immediately, then fails after closing
-    const sent = page.waitForRequest((request) => request.url().includes("/pr.resolveThread"));
     await page.keyboard.press("r");
-    await sent;
+    await held.waitForHeld(1);
     await expect(inline).toHaveAttribute("data-resolved", "");
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     await held.fail("Resolution unavailable");

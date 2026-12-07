@@ -59,6 +59,7 @@ test.describe("File comments", () => {
 
     // Then the file's next thread, the orphaned one, can reach the server independently
     await expect.poll(() => resolvedOnGitHub(biff, ids.orphaned)).toBe(true);
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });
@@ -83,6 +84,7 @@ test.describe("File comments", () => {
     await expect(
       page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }),
     ).not.toHaveAttribute("data-resolved", "");
+    await held.waitForHeld(2);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });
@@ -103,6 +105,7 @@ test.describe("File comments", () => {
     await expect(
       page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }),
     ).toHaveAttribute("data-resolved", "");
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });
@@ -135,9 +138,8 @@ test.describe("File comments", () => {
     const held = await holdRequests(page, "pr.resolveThread");
     // And a resolution has been started
     await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
-    const sent = page.waitForRequest((request) => request.url().includes("/pr.resolveThread"));
     await page.keyboard.press("r");
-    await sent;
+    await held.waitForHeld(1);
 
     // When the reader closes the modal and navigates away before completion
     await page.keyboard.press("Escape");
@@ -188,6 +190,7 @@ test.describe("File comments", () => {
         page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
       )
       .toEqual(true);
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });

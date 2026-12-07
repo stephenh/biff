@@ -239,11 +239,10 @@ test.describe("Frozen diff", () => {
     await openUncachedReference(page, 1);
     // And its source request is held
     const held = await holdRequests(page, "workingCopies.contents");
-    const requested = page.waitForRequest((request) => isContents(request.url()));
     await page
       .getByRole("button", { name: "Show unmodified lines in frozen diff", exact: true })
       .click();
-    await requested;
+    await held.waitForHeld(1);
 
     // When the reader switches the main reviewer to another file
     await page.keyboard.press("l");

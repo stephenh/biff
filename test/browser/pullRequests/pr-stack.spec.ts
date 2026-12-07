@@ -517,6 +517,7 @@ test.describe("PR stack navigation", () => {
     const before = await link.boundingBox();
 
     // When the approval and CI failure arrive
+    await held.waitForHeld(1);
     await held.release();
     await page
       .locator(".pr-stack-list")

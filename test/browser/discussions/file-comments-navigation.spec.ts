@@ -357,6 +357,7 @@ test.describe("File comments", () => {
     await expect(
       modal.locator(".file-comment-thread").filter({ hasText: "Other file discussion" }),
     ).toBeFocused();
+    await held.waitForHeld(1);
     await held.release();
     await activity(page, "Activity: Saved").waitFor();
   });

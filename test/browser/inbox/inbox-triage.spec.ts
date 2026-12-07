@@ -195,6 +195,7 @@ test.describe("Personal PR inbox", () => {
     // When archive fails while viewing All, then Retry succeeds
     await page.keyboard.press("a");
     await page.getByRole("link", { name: "All 2", exact: true }).click();
+    await held.waitForHeld(1);
     await held.fail("Archive unavailable");
     await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
@@ -221,6 +222,7 @@ test.describe("Personal PR inbox", () => {
     await page.keyboard.press("a");
     await page.keyboard.press("a");
     await expect(page.getByRole("link", { name: "Archived 0", exact: true })).toBeVisible();
+    await held.waitForHeld(2);
     await held.release();
 
     // Then the server receives the archive followed by the latest restore, and keeps the restore
