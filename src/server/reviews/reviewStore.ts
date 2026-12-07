@@ -295,6 +295,30 @@ export function queryReconciledCursors(
   return row ? { prHead: row.pr_reconciled_head, prBase: row.pr_reconciled_base } : undefined;
 }
 
+/**
+ * Whether Biff saw `head` as a PR head before the head of the last PR comparison.
+ *
+ * Heads are ordered by when Biff first recorded them. I.e. with heads A, B and C recorded in
+ * that order and the last comparison at B, A is older, while B and C are not. A head Biff never
+ * recorded is not older, and neither is any head before the first comparison.
+ */
+export function queryOlderThanReconciledHead(
+  db: Database,
+  reviewId: ReviewId,
+  head: string,
+): boolean {
+  return Boolean(
+    db
+      .query(
+        `SELECT 1 FROM reviews r
+        JOIN review_commits reconciled ON reconciled.review_id=r.id AND reconciled.commit_sha=r.pr_reconciled_head
+        JOIN review_commits seen ON seen.review_id=r.id AND seen.commit_sha=?
+        WHERE r.id=? AND seen.pr_head_position < reconciled.pr_head_position`,
+      )
+      .get(head, reviewId),
+  );
+}
+
 /** Record the head a reconciliation ran at. A PR run also records its base, or clears it when it has none. */
 export function updateReconciledHead(
   db: Database,

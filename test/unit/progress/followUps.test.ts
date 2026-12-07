@@ -242,7 +242,7 @@ describe("followUps", () => {
       await recordPatch(storage, "example/project/12", "", "old", "pr", token);
       // Then the newer flag is retained
       expect(followUps(storage, reviewIdFor(storage, "example/project/12"), "pr")).toMatchObject([
-        { head: "newer" },
+        { hash: hunk.hash },
       ]);
     } finally {
       await storage.close();
@@ -507,6 +507,21 @@ describe("relational followUps", () => {
     expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toMatchObject([
       { type: "thread", id: "github:42" },
     ]);
+  });
+
+  test("flagging from a stale view doesn't list a hunk the latest comparison dropped", async () => {
+    // Given Biff saw the PR at an older head with the hunk
+    await recordPullRequest(storage, pr, ["older"], false, "older");
+    await recordPatch(storage, pr, patch, "older", "pr");
+    // And then at a newer head whose comparison no longer has it
+    await recordPullRequest(storage, pr, ["newer"], false, "newer");
+    await recordPatch(storage, pr, "", "newer", "pr");
+
+    // When the reader flags the hunk from a page still showing the older head
+    await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "older", true);
+
+    // Then the PR doesn't list the flag
+    expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toEqual([]);
   });
 });
 

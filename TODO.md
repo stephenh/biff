@@ -37,7 +37,6 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 Found while documenting dense code. Each one needs a failing test before a fix.
 
-- **Flagging from a stale view:** `followUpHunk` (`src/server/progress/followUps.ts`) sets the hunk's `pr_head` to the head the reader saw. If the PR has moved on since then, that head is older than `pr_reconciled_head`. A flagged hunk missing from the latest diff then stays listed until the next push's comparison clears it. A flagged hunk still present drops out of the next comparison's previous units, so that push can count it as new.
 - **Merging reviews replaces the local pending review:** `storeMergedPendingReview` (`src/server/discussions/pendingReviewStore.ts`) copies the PR review's pending review over the local review's when both have one. Decide which should win, or keep both.
 
 ## Done

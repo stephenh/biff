@@ -366,20 +366,20 @@ export function queryHasFlaggedHunks(db: Database, reviewId: ReviewId): boolean 
   );
 }
 
-/** Flag or unflag a hunk, and record the head the reader saw it at. */
-export function updateFollowUp(
+/** Flag or unflag a hunk. */
+export function updateFollowUp(db: Database, id: string, enabled: boolean): void {
+  db.query("UPDATE logical_hunks SET follow_up=? WHERE id=?").run(Number(enabled), id);
+}
+
+/** Record the hunk as present at `head` in one source, unless a comparison already recorded it. */
+export function updateMissingPresence(
   db: Database,
   id: string,
   source: "local" | "pr",
   head: string,
-  enabled: boolean,
 ): void {
   const column = source === "local" ? "local_head" : "pr_head";
-  db.query(`UPDATE logical_hunks SET follow_up=?,${column}=? WHERE id=?`).run(
-    Number(enabled),
-    head,
-    id,
-  );
+  db.query(`UPDATE logical_hunks SET ${column}=COALESCE(${column},?) WHERE id=?`).run(head, id);
 }
 
 /** Mark a flagged hunk gone from the PR. Its flag clears only when it is gone from the local review too. */
