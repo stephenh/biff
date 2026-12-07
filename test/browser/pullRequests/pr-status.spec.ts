@@ -460,6 +460,7 @@ test.describe("PR header status", () => {
 
     // Then the pill is already hidden while unrelated navigation remains available
     await expect(page.locator(".pr-review-heading .pr-new-changes")).toHaveCount(0);
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -514,6 +515,7 @@ test.describe("PR header status", () => {
 
     // Then the older optimistic acknowledgment cannot hide the new changes
     await expect(page.locator(".pr-review-heading .pr-new-changes")).toHaveText("New changes");
+    await held.waitForHeld(1);
     await held.release();
   });
 });

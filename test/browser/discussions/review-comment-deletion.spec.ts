@@ -128,6 +128,7 @@ test.describe("Pending comment deletion", () => {
     const held = await holdRequests(page, "pr.savePendingReview");
     await openPendingComment(page);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await held.waitForHeld(1);
     // When the remaining comment is deleted before the first save completes
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page
@@ -135,6 +136,7 @@ test.describe("Pending comment deletion", () => {
       .filter({ hasText: "Keep this pending comment" })
       .click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await held.waitForHeld(2);
     await held.release();
     // Then both deletion intents reach the saved draft, once the second save's short delay passes
     await expect
@@ -150,9 +152,8 @@ test.describe("Pending comment deletion", () => {
     await stageComments(page, biff);
     const held = await holdRequests(page, "pr.savePendingReview");
     await openPendingComment(page);
-    const sent = page.waitForRequest((request) => request.url().includes("/pr.savePendingReview"));
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await sent;
+    await held.waitForHeld(1);
     // And a newer summary edit made while that request is pending
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
     await page

@@ -190,14 +190,13 @@ test.describe("Review submission", () => {
     await expect.poll(() => savedSummary(biff)).toBe("The submitted summary.");
     // And a submission that the browser holds before it reaches the server
     const held = await holdRequests(page, "pr.submitReview");
-    const started = page.waitForRequest((request) => request.url().includes("pr.submitReview"));
 
     // When the review is published and the overview reopened before GitHub answers
     await page
       .getByRole("group", { name: "Submit review", exact: true })
       .getByRole("button", { name: "Comment", exact: true })
       .click();
-    await started;
+    await held.waitForHeld(1);
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
 
     // Then the summary cannot be edited until the publication ends
@@ -245,7 +244,6 @@ test.describe("Review submission", () => {
     // And a later submission with a summary is held before acknowledgement
     await biff.fakes.githubFailures.delete.mutate(failure);
     const held = await holdRequests(page, "pr.submitReview");
-    const started = page.waitForRequest((request) => request.url().includes("pr.submitReview"));
 
     // When publishing the same comment with an added summary
     await page.getByRole("button", { name: "PR overview", exact: true }).click();
@@ -256,7 +254,7 @@ test.describe("Review submission", () => {
       .getByRole("group", { name: "Submit review", exact: true })
       .getByRole("button", { name: "Comment", exact: true })
       .click();
-    await started;
+    await held.waitForHeld(1);
     await held.release();
     await expect.poll(async () => (await submittedReviews(biff)).length).toBe(1);
 

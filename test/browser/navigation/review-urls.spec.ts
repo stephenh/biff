@@ -130,6 +130,7 @@ test.describe("Review URLs", () => {
     await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
 
     // When saved review state arrives
+    await held.waitForHeld(1);
     await held.release();
     await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toHaveAttribute(
       "aria-pressed",

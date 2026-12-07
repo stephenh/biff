@@ -144,6 +144,7 @@ test.describe("File search", () => {
     await page.getByText("1 matches", { exact: true }).waitFor();
 
     // When full source arrives and match navigation wraps to the omitted declaration
+    await held.waitForHeld(1);
     await held.release();
     await page.getByText("2 matches", { exact: true }).waitFor();
     await page.keyboard.press("Enter");

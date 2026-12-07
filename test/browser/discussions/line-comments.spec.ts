@@ -464,11 +464,8 @@ test.describe("Line comments", () => {
     const held = await holdRequests(page, "review.saveCommentReads");
     await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Still composing");
-    const sent = page.waitForRequest((request) =>
-      request.url().includes("/review.saveCommentReads"),
-    );
     await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
-    await sent;
+    await held.waitForHeld(1);
 
     // When a new message arrives before the saved snapshot is acknowledged
     await agentReplies(biff, thread, ["Another question"]);
@@ -584,14 +581,12 @@ test.describe("Line comments", () => {
 
     // When both answers are read before the first save completes
     await expect(messages.nth(1)).toBeFocused();
-    const sent = page.waitForRequest((request) =>
-      request.url().includes("/review.saveCommentReads"),
-    );
     await page.keyboard.press("Space");
-    await sent;
+    await held.waitForHeld(1);
     await expect(messages.nth(2)).toBeFocused();
     await page.keyboard.press("Space");
     await expect(page.getByRole("button", { name: "Comment read", exact: true })).toHaveCount(2);
+    await held.waitForHeld(2);
     await held.release();
 
     // Then both receipts are durable
@@ -713,6 +708,7 @@ test.describe("Line comments", () => {
       page.locator(".file-comment-thread").first().getByText("Unread", { exact: true }),
     ).toHaveCount(0);
     await expect(page.locator(".comment-detail")).toHaveCount(0);
+    await held.waitForHeld(1);
     await held.release();
     await expect.poll(() => commentReads(biff, review)).toEqual(replies.map((id) => `local:${id}`));
   });
@@ -782,9 +778,8 @@ test.describe("Line comments", () => {
     const held = await holdRequests(page, "review.replyToThread");
 
     // When an agent message arrives while saving the reply
-    const sent = page.waitForRequest((request) => request.url().includes("/review.replyToThread"));
     await page.getByRole("button", { name: "Save locally", exact: true }).click();
-    await sent;
+    await held.waitForHeld(1);
     await agentReplies(biff, thread, ["A later question"]);
     await held.release();
 

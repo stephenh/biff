@@ -112,7 +112,7 @@ test.describe("Review reconciliation", () => {
     // And the reader's first status check is held while the PR loads
     const held = await holdRequests(page, "review.reconciliation");
     await page.goto("/pr/example/repo/1");
-    await page.waitForRequest((request) => request.url().includes("/review.reconciliation"));
+    await held.waitForHeld(1);
     // And meanwhile a push arrives, and another reader opens the PR at its new head
     await biff.fakes.pushes.create.mutate({
       alias: "example/repo/1",

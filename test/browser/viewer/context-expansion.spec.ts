@@ -125,9 +125,8 @@ test.describe("Unmodified context expansion", () => {
       .locator("[data-biff-focused]")
       .filter({ hasText: "const changed1500 = 1500;" })
       .waitFor();
-    const started = page.waitForRequest((request) => isContents(request.url()));
     await page.keyboard.press("u");
-    await started;
+    await held.waitForHeld(1);
 
     // When navigation moves to a newer line before the full source arrives
     await page.keyboard.press("j");

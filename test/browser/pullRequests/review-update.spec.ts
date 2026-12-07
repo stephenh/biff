@@ -122,6 +122,7 @@ test.describe("Review update notice", () => {
     await expect(
       page.getByRole("button", { name: "Update available", exact: true }),
     ).toBeDisabled();
+    await held.waitForHeld(1);
     await held.release();
   });
 
@@ -141,6 +142,7 @@ test.describe("Review update notice", () => {
     await page.getByRole("button", { name: "Close PR overview", exact: true }).click();
 
     // When the server acknowledges the write
+    await held.waitForHeld(1);
     await held.release();
 
     // Then the update action becomes available directly beside the title
@@ -301,12 +303,9 @@ async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>
   const held = await holdRequests(page, "pr.pendingReview");
   // The page shows the comparison from its `pr.openDiff` answer, then reads the draft.
   const loaded = page.waitForResponse((response) => procedureOf(response.url()) === "pr.openDiff");
-  const drafted = page.waitForRequest(
-    (request) => procedureOf(request.url()) === "pr.pendingReview",
-  );
   const seen = page.waitForResponse((response) => procedureOf(response.url()) === "review.seeHunk");
   await page.goto("/pr/example/repo/1");
-  await Promise.all([loaded, drafted]);
+  await Promise.all([loaded, held.waitForHeld(1)]);
   await update();
   // The server's own draft read syncs thread attachments to GitHub's current comparison.
   await expect

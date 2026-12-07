@@ -213,14 +213,11 @@ test.describe("Pending reviews", () => {
     await page.goto("/pr/example/project/12");
     await composeComment(page);
     const held = await holdRequests(page, "pr.savePendingReview");
-    const started = page.waitForRequest((request) =>
-      request.url().includes("pr.savePendingReview"),
-    );
 
     // When saving and navigating away before the request completes
     await page.getByLabel("Inline comment", { exact: true }).fill("A durable background comment.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await started;
+    await held.waitForHeld(1);
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page
       .getByRole("navigation", { name: "Main navigation", exact: true })

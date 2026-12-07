@@ -15,12 +15,11 @@ test.describe("Published thread placement", () => {
     await createUnmatchedThread(biff);
     // And a held Biff attachment write
     const held = await holdRequests(page, "pr.reanchorThread");
-    const started = page.waitForRequest((request) => request.url().includes("pr.reanchorThread"));
     await page.goto("/pr/example/project/12");
 
     // When choosing a new location without editing the published GitHub comment
     await attachToLineEight(page);
-    await started;
+    await held.waitForHeld(1);
 
     // Then the marker moves immediately, without waiting for the held request
     await expect(

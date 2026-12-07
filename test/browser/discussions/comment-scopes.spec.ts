@@ -394,6 +394,7 @@ test.describe("Comment scopes", () => {
 
     // Then the toolbar immediately reflects the remaining unresolved thread
     await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveText("Comments (0/1)");
+    await held.waitForHeld(1);
     await held.release();
   });
 
