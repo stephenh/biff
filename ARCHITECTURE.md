@@ -1,6 +1,6 @@
 # Biff architecture
 
-This document describes how Biff works on `main`. [README.md](README.md) covers what Biff does for a reader, [PR_STATUS.md](PR_STATUS.md) covers the inbox rules, [AGENTS.md](AGENTS.md) covers coding conventions and deployment, [test/README.md](test/README.md) covers tests, and [TODO.md](TODO.md) lists open work.
+This document describes how Biff works on `main`. [README.md](README.md) covers what Biff does for a reader, [INBOX.md](INBOX.md) covers the inbox rules, [AGENTS.md](AGENTS.md) covers coding conventions and deployment, [test/README.md](test/README.md) covers tests, and [TODO.md](TODO.md) lists open work.
 
 ## 1. What Biff is
 
