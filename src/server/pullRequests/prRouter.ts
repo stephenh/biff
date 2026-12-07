@@ -179,7 +179,7 @@ export const prRouter = router({
  * Classify and record the PR's hunks for this comparison, retrying when a pass is rejected.
  *
  * A pass fails when GitHub truncated the diff or the PR moved, or when flagging a follow-up or
- * linking a local review started a newer generation. Three passes cover a user action; a diff
+ * linking a local review started a newer generation. Three passes cover a reader's action; a diff
  * that stays incomplete or a PR that keeps changing asks the reader to refresh instead.
  */
 async function recordComparison(

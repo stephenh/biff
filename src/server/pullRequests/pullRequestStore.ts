@@ -168,7 +168,7 @@ export function updateStatus(
  *
  * Two things answer a request: GitHub drops it once the viewer submits a review, and Biff's Archive
  * removes it. So a review or archive after the request answers it, even when a refresh that started
- * before them still saw the request. I.e. a request at 10:00 and my review or archive at 10:05
+ * before them still saw the request. I.e. a request at 10:00 and the reader's review or archive at 10:05
  * leave nothing outstanding; a request at 10:10 is outstanding.
  */
 export function queryViewerRequestedAt(

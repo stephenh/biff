@@ -11,6 +11,13 @@ export interface Discussion {
 
 export interface ReviewMessage {
   id: string;
+  /**
+   * Who wrote the message: a person, or a coding agent.
+   *
+   * `"user"` covers every person: the reader, and anyone whose GitHub comment Biff imported.
+   * `login` tells them apart: a person's message without a `login`, or with the viewer's login,
+   * is the reader's.
+   */
   author: "user" | "agent";
   body: string;
   createdAt: string;

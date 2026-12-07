@@ -33,13 +33,13 @@ export function newChangesStatus(db: Database, pr: string): Partial<PullRequestS
 }
 
 /**
- * Whether my latest review handed the PR back to its author, and when.
+ * Whether the reader's latest review handed the PR back to its author, and when.
  *
  * It did when that review commented or requested changes, GitHub still has it, and nothing new
- * needs my review since. Callers also require the PR to be open and not requesting my review.
- * I.e. my CHANGES_REQUESTED review at 10:00 shows "Waiting · reviewed 10:00" until the author
- * pushes reviewable changes or re-requests me. An unchanged rebase keeps it, and marking new
- * changes reviewed brings it back.
+ * needs the reader's review since. Callers also require the PR to be open and not requesting the
+ * reader's review. I.e. the reader's CHANGES_REQUESTED review at 10:00 shows "Waiting · reviewed
+ * 10:00" until the author pushes reviewable changes or re-requests the reader. An unchanged rebase
+ * keeps it, and marking new changes reviewed brings it back.
  */
 export function reviewWaitingStatus(
   db: Database,
