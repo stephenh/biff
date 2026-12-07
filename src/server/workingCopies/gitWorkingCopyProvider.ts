@@ -475,7 +475,7 @@ function gitWorkingCopy(workingCopy: WorkingCopy): WorkingCopy {
 /**
  * The review key for Git working-tree changes.
  *
- * It follows the working copy until the user starts a new review.
+ * It follows the working copy until the reader starts a new review.
  */
 function workingTreeReviewKey(workingCopy: WorkingCopy): string {
   return createHash("sha256").update(`git-working-copy:${workingCopy.id}`).digest("hex");

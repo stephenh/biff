@@ -32,7 +32,7 @@ if (args.includes("--help")) {
         await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
     }
   } catch (error) {
-    // The daemon's message (such as "Thread not found") is what the user or agent needs, not tRPC's whole error object.
+    // The daemon's message (such as "Thread not found") is what the reader or agent needs, not tRPC's whole error object.
     if (!(error instanceof TRPCClientError)) throw error;
     console.error(`biff: ${error.message}`);
     process.exit(1);

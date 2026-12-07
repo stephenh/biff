@@ -266,7 +266,7 @@ export class GhClient implements GitHubClient {
   }
 
   /**
-   * Clear only the authenticated user's outstanding request, leaving teams and past reviews intact.
+   * Clear only the reader's outstanding request, leaving teams and past reviews intact.
    *
    * Returns GitHub's time for the removal, in epoch ms, or undefined when no request was outstanding.
    * The inbox dates an archive with it, so a later request compares against GitHub's own clock.
