@@ -397,11 +397,6 @@ export function updateReviewBase(db: Database, id: number, base: string): void {
   db.query("UPDATE pr_reviews SET comparison_base_sha=? WHERE id=?").run(base, id);
 }
 
-/** Forget every review's comparison base, such as when another account takes over the PR. */
-export function updateReviewBasesCleared(db: Database, pr: string): void {
-  db.query("UPDATE pr_reviews SET comparison_base_sha=NULL WHERE pr_id=?").run(pr);
-}
-
 /**
  * The reader's latest completed review, or undefined.
  *

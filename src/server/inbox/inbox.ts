@@ -43,7 +43,6 @@ import {
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
-  recordNewChangesViewer,
   followLatestReview,
   newChangesStatus,
   reviewWaitingStatus,
@@ -70,6 +69,7 @@ import {
   queryUnarchivedTrackedIds,
   updateUnarchived,
   type Personal,
+  insertUserStateIfMissing,
 } from "./inboxStore";
 import { errorMessage } from "../../shared/errors";
 import { forEachLimited } from "../daemon/commands";
@@ -269,7 +269,7 @@ export class Inbox {
     if (!queryPullRequestRow(this.db, id)) return;
     this.db.transaction(() => {
       saveReviewReceipt(this.db, id, review);
-      recordNewChangesViewer(this.db, id, this.viewer);
+      insertUserStateIfMissing(this.db, id);
       followLatestReview(this.db, id, this.viewer, seen, review.id);
       updateConversationStale(this.db, id);
     })();
@@ -277,7 +277,7 @@ export class Inbox {
 
   /** Pin review acknowledgment before publication starts, using the already authenticated inbox reader. */
   newChangesVersion(id: string, head: string): NewChangesVersion {
-    return { head, version: newChangesStatus(this.db, id, this.viewer).newChangesVersion ?? 0 };
+    return { head, version: newChangesStatus(this.db, id).newChangesVersion ?? 0 };
   }
 
   /** Explicit acknowledgment changes only Biff's attention, never GitHub requests or message receipts. */
@@ -469,11 +469,7 @@ export class Inbox {
     const status = queryPullRequestStatus(this.db, id, this.viewer);
     // Derive personal approval and re-review from saved facts, not cached account-specific flags.
     if (status)
-      Object.assign(
-        status,
-        viewerReviewStatus(status, this.viewer),
-        newChangesStatus(this.db, id, this.viewer),
-      );
+      Object.assign(status, viewerReviewStatus(status, this.viewer), newChangesStatus(this.db, id));
     const summary: PullRequestSummary = {
       number: row.number,
       title: row.title,
@@ -497,7 +493,7 @@ export class Inbox {
       state === "OPEN" && (tracked?.view === "authored" || Boolean(status?.reviewRequested));
     const waiting =
       state === "OPEN" && !needsReview && !status?.viewerNewChanges
-        ? reviewWaitingStatus(this.db, id, this.viewer)
+        ? reviewWaitingStatus(this.db, id)
         : {};
     const autoArchivedAt =
       personal.restoredUntil > this.now() ? undefined : (tracked?.auto_archived_at_ms ?? undefined);
@@ -603,7 +599,7 @@ export class Inbox {
       queryTrackedPr(this.db, id)?.state === "OPEN"
     )
       updateUnarchived(this.db, id);
-    recordNewChangesViewer(this.db, id, this.viewer);
+    insertUserStateIfMissing(this.db, id);
     followLatestReview(this.db, id, this.viewer);
   }
 

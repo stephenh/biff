@@ -49,7 +49,7 @@ export function createServices(
   workingCopyProvider?: WorkingCopyProvider,
 ): Services {
   const fileSources = new FileSources(github);
-  const threadSync = new ThreadSync(storage, github, fileSources);
+  const threadSync = new ThreadSync(storage, viewer, github, fileSources);
   return {
     storage,
     viewer,

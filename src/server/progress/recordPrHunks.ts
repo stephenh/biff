@@ -16,14 +16,15 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 /**
  * Classify a complete PR diff, then record its hunks as the latest PR hunks.
  *
- * Neither a partial diff nor an outdated fetch can establish current presence.
- * Returns false when the diff is incomplete, the PR moved, or a newer reconciliation superseded the token.
+ * Neither a partial diff nor an outdated fetch can establish current presence. `viewer` is the
+ * reader's GitHub login; see `recordLatestHunks`. Returns false when the diff is incomplete, the PR moved, or a newer reconciliation superseded the token.
  */
 export async function recordPrHunks(
   storage: Storage,
   github: Pick<GitHubClient, "pullRequest">,
   sources: Pick<FileSources, "contents">,
   pr: string,
+  viewer: string,
   review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
   token: HunkReconciliation,
   reporter?: ReconciliationReporter,
@@ -45,7 +46,7 @@ export async function recordPrHunks(
   const { repo, number } = parsePrAlias(pr);
   const latest = await github.pullRequest(repo, number);
   if (latest.head.sha !== head || latest.base.sha !== base) return false;
-  return recordLatestHunks(storage, reviewId, hunks, head, "pr", token, base);
+  return recordLatestHunks(storage, reviewId, hunks, head, "pr", token, base, viewer);
 }
 
 /**

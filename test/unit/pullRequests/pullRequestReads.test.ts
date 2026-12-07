@@ -361,7 +361,7 @@ describe("pullRequestReads", () => {
     // When the PR page refreshes without the inbox being open
     await reads.refresh("example/repo", "1");
     // Then that refresh establishes the same durable author handoff
-    expect(reviewWaitingStatus(storage.db, scope, "me").waitingOnAuthor).toEqual(true);
+    expect(reviewWaitingStatus(storage.db, scope).waitingOnAuthor).toEqual(true);
   });
 
   it("a refresh links a published comment to the local message whose publish response was lost", async () => {

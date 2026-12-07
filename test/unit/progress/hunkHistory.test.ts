@@ -11,7 +11,7 @@ import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
-import { recordNewChangesViewer } from "../../../src/server/inbox/newChanges";
+import { insertUserStateIfMissing } from "../../../src/server/inbox/inboxStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/types";
 import { parsePatchFiles } from "@pierre/diffs";
@@ -36,7 +36,7 @@ describe("hunkHistory", () => {
       isDraft: false,
       updatedAt: "2026-11-04",
     });
-    recordNewChangesViewer(storage.db, scope, "me");
+    insertUserStateIfMissing(storage.db, scope);
     await reconcile(head, "first");
   });
   afterEach(async () => {
@@ -82,6 +82,7 @@ describe("hunkHistory", () => {
       github,
       github,
       reviewScope,
+      "me",
       review,
       beginHunkReconciliation(storage, reviewIdFor(storage, reviewScope), "pr"),
     );

@@ -93,31 +93,11 @@ describe("inboxPersistence", () => {
     await reopen();
 
     // Then both attention and its context are immediately available
-    expect(newChangesStatus(storage.db, id, "ME")).toEqual({
+    expect(newChangesStatus(storage.db, id)).toEqual({
       viewerNewChanges: true,
       newChangesVersion: 1,
       previousReviewState: "CHANGES_REQUESTED",
     });
-  });
-
-  test("another account does not inherit new-change attention", async () => {
-    // Given attention registered for my completed review
-    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
-    inbox.recordReview(id, {
-      id: 123,
-      user: { login: "me" },
-      body: "Approved",
-      state: "APPROVED",
-      commit_id: "abc",
-      html_url: summary.url,
-    });
-    updateReviewableChanges(storage.db, id);
-
-    // When a different authenticated reader projects the cached status
-    const status = newChangesStatus(storage.db, id, "other");
-
-    // Then my pending work is not attributed to that reader
-    expect(status).toEqual({});
   });
 
   test("the author handoff and its review timestamp survive a restart", async () => {
@@ -135,27 +115,10 @@ describe("inboxPersistence", () => {
     // When another server opens the database
     await reopen();
     // Then the handoff is available before any GitHub refresh
-    expect(reviewWaitingStatus(storage.db, id, "ME")).toEqual({
+    expect(reviewWaitingStatus(storage.db, id)).toEqual({
       waitingOnAuthor: true,
       waitingSince: "2026-11-06T10:00:00Z",
     });
-  });
-
-  test("another account does not inherit Waiting", () => {
-    // Given my current author handoff
-    const inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
-    inbox.recordReview(id, {
-      id: 123,
-      user: { login: "me" },
-      body: "Please adjust this",
-      state: "CHANGES_REQUESTED",
-      commit_id: "abc",
-      html_url: summary.url,
-    });
-    // When a different account reads the same cache
-    const waiting = reviewWaitingStatus(storage.db, id, "other");
-    // Then my handoff is not presented as their responsibility
-    expect(waiting).toEqual({});
   });
 
   test("saving personal actions does not overwrite an author handoff", () => {
@@ -175,7 +138,7 @@ describe("inboxPersistence", () => {
       personal: { archived: false, restoredUntil: 0, snoozeUntil: now + 1000 },
     });
     // Then user actions cannot overwrite the independently observed review lifecycle
-    expect(reviewWaitingStatus(storage.db, id, "me").waitingOnAuthor).toEqual(true);
+    expect(reviewWaitingStatus(storage.db, id).waitingOnAuthor).toEqual(true);
   });
 
   /** Reopen the physical database rather than reusing cached service state. */
