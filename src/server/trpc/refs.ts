@@ -16,8 +16,7 @@ export type PullRequestRef = typeof PullRequestRef.infer;
 /**
  * A local review in one registered working copy.
  *
- * `id` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z),
- * matching the two forms `/api/workspaces/:id/changes/:review` has always accepted.
+ * `id` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z).
  */
 export const WorkingCopyReviewRef = type({
   workingCopy: "string > 0",

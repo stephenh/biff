@@ -8,7 +8,7 @@ import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
-import { backfillHunkHistory, seeHunk } from "../../../src/server/progress/hunkHistory";
+import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import { queryHunkHistory } from "../../../src/server/progress/hunkStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { recordNewChangesViewer } from "../../../src/server/inbox/newChanges";
@@ -173,50 +173,6 @@ describe("hunkHistory", () => {
     ]);
   });
 
-  test("legacy historical backfill uses review evidence rather than today's timestamp", async () => {
-    // Given an absent legacy hunk from a known submitted review
-    submit();
-    storage.db.exec(
-      "UPDATE logical_hunks SET diff_text=NULL; DELETE FROM logical_hunk_observations;",
-    );
-    await reconcile("b".repeat(40), "replacement");
-    // When the exact submitted comparison supplies the old body
-    await backfillHunkHistory(
-      storage.db,
-      reviewIdFor(storage, scope),
-      patch("first"),
-      head,
-      base,
-      "2026-11-01T12:00:00Z",
-    );
-    // Then historical time is grounded in the review receipt
-    expect(
-      queryHunkHistory(storage.db, reviewIdFor(storage, scope), "example.ts").observations,
-    ).toMatchObject([
-      { diffText: "-before\n+first\n", observedAt: "2026-11-01T12:00:00Z", head, base },
-    ]);
-  });
-
-  test("backfill does not guess text for unmatched identities", async () => {
-    // Given a legacy hunk with missing text
-    storage.db.exec(
-      "UPDATE logical_hunks SET diff_text=NULL; DELETE FROM logical_hunk_observations;",
-    );
-    // When a different edit occupies the same source range in historical evidence
-    await backfillHunkHistory(
-      storage.db,
-      reviewIdFor(storage, scope),
-      patch("different"),
-      head,
-      base,
-      null,
-    );
-    // Then matching coordinates alone cannot fill the content
-    expect(storage.db.query("SELECT diff_text FROM logical_hunks").all()).toEqual([
-      { diff_text: null },
-    ]);
-  });
-
   test("linked review merges preserve observation foreign keys", async () => {
     // Given two reviews sharing one edit but observing different heads
     const other = "example/repo/2";
@@ -235,23 +191,18 @@ describe("hunkHistory", () => {
     ).toEqual([{ comparison_head_sha: head }, { comparison_head_sha: "b".repeat(40) }]);
   });
 
-  test("stored history renders when GitHub cannot serve historical commits", async () => {
+  test("the history pane reads retained hunks without asking GitHub", async () => {
     // Given a retained submitted hunk followed by replacement code
     submit();
     await reconcile("b".repeat(40), "replacement");
-    // And GitHub can't serve the historical comparison
-    const github = new FakeGitHub();
-    github.login = "me";
-    github.patch = async () => {
-      throw new Error("Historical commit unavailable");
-    };
-    const caller = createCaller(testServices(storage, github, "me"));
+    // And a GitHub that answers nothing
+    const caller = createCaller(testServices(storage, new FakeGitHub(), "me"));
     // When the file's historical pane loads
     const result = await caller.review.historicalHunks({
       review: { repo: "example/repo", number: 1 },
       path: "example.ts",
     });
-    // Then it receives the retained hunk without a historical GitHub fetch
+    // Then it receives the retained hunk
     expect(result.observations).toMatchObject([
       { path: "example.ts", diffText: "-before\n+first\n" },
     ]);
@@ -292,7 +243,7 @@ describe("hunkHistory", () => {
     });
   });
 
-  test("unavailable legacy evidence does not hide locally retained versions", async () => {
+  test("a seen hunk without saved text counts as missing beside the retained versions", async () => {
     // Given two old versions, only one of which has retained text
     submit();
     await reconcile("b".repeat(40), "second");
@@ -305,22 +256,16 @@ describe("hunkHistory", () => {
     storage.db
       .query("UPDATE logical_hunks SET diff_text=NULL WHERE diff_text=?")
       .run("-before\n+first\n");
-    // And GitHub can no longer supply the missing submitted comparison
-    const github = new FakeGitHub();
-    github.login = "me";
-    github.patch = async () => {
-      throw new Error("Historical commit unavailable");
-    };
-    const caller = createCaller(testServices(storage, github, "me"));
+    const caller = createCaller(testServices(storage, new FakeGitHub(), "me"));
     // When the historical pane loads
     const history = await caller.review.historicalHunks({
       review: { repo: "example/repo", number: 1 },
       path: "example.ts",
     });
-    // Then the retained version is still usable alongside the recoverable error
+    // Then the retained version is shown, and the hunk without text is counted as missing
     expect(history).toMatchObject({
       observations: [{ diffText: "-before\n+second\n" }],
-      backfillError: "Historical commit unavailable",
+      missing: 1,
     });
   });
 });

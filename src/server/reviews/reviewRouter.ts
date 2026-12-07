@@ -8,8 +8,7 @@ import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
 import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
 import { queryPrFileReviewed } from "../progress/hunkStore";
-import type { GitHubClient } from "../github/githubClient";
-import { backfillHunkHistory, seeHunk } from "../progress/hunkHistory";
+import { seeHunk } from "../progress/hunkHistory";
 import { queryHunkHistory, querySeenHunks } from "../progress/hunkStore";
 import {
   reviewReconciliation,
@@ -18,8 +17,6 @@ import {
 } from "./reviewReconciliation";
 import { markCommentsRead } from "../discussions/commentReads";
 import { findOrCreateReview } from "./reviews";
-import { readSinceReview } from "../progress/sinceReview";
-import type { Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/types";
 import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
@@ -236,12 +233,7 @@ export const reviewRouter = router({
       });
     }),
 
-  /**
-   * Earlier versions of one file's hunks, optionally relative to the displayed comparison.
-   *
-   * Retained local bodies stay readable offline. For a PR, missing legacy text is recovered once from
-   * the last submitted review's patch; a failed recovery is reported without hiding retained versions.
-   */
+  /** Earlier versions of one file's hunks, optionally relative to the displayed comparison. */
   historicalHunks: procedure
     .input(type({ review: ReviewRef, path: "0 < string <= 65000", "comparison?": Comparison }))
     .query(async (options): Promise<HunkHistory> => {
@@ -250,52 +242,9 @@ export const reviewRouter = router({
       await waitForReviewState(storage, alias);
       const reviewId = await findAliasReviewId(options.ctx, alias);
       if (!reviewId) return { observations: [], missing: 0 };
-      const pr =
-        "repo" in options.input.review
-          ? { repo: options.input.review.repo, number: String(options.input.review.number) }
-          : undefined;
-      return readHistoricalHunks(
-        storage,
-        reviewId,
-        options.input.path,
-        options.input.comparison,
-        pr && { ...pr, github: options.ctx.services.github },
-      );
+      return queryHunkHistory(storage.db, reviewId, options.input.path, options.input.comparison);
     }),
 });
-
-/** Read retained versions, backfilling legacy PR text from GitHub only when some is missing. */
-async function readHistoricalHunks(
-  storage: Storage,
-  reviewId: ReviewId,
-  path: string,
-  comparison: typeof Comparison.infer | undefined,
-  pr: { repo: string; number: string; github: GitHubClient } | undefined,
-): Promise<HunkHistory> {
-  let retained = queryHunkHistory(storage.db, reviewId, path, comparison);
-  if (!retained.missing || !pr) return retained;
-  try {
-    const viewer = await pr.github.viewer();
-    const history = readSinceReview(storage.db, reviewId, viewer);
-    if (history.review) {
-      const patch = await pr.github.patch(pr.repo, history.review.base, history.review.head);
-      await backfillHunkHistory(
-        storage.db,
-        reviewId,
-        patch,
-        history.review.head,
-        history.review.base,
-        history.review.submittedAt,
-      );
-      retained = queryHunkHistory(storage.db, reviewId, path, comparison);
-    }
-  } catch (cause) {
-    // Unavailable legacy evidence must not hide versions already retained locally.
-    retained.backfillError =
-      cause instanceof Error ? cause.message : "Could not recover older hunk text";
-  }
-  return retained;
-}
 
 /**
  * Describe a thread for its follow-up from server-side state, never from the browser.

@@ -24,8 +24,8 @@ export interface HunkObservation extends HunkText {
 }
 export interface HunkHistory {
   observations: HunkObservation[];
+  /** How many seen hunks have no saved text, such as hunks from before Biff saved hunk text. */
   missing: number;
-  backfillError?: string;
 }
 export interface HunkHistoryVersion {
   head: string;

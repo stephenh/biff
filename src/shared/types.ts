@@ -96,7 +96,11 @@ export interface PullRequestDiff {
 export interface PullRequestStatus {
   head: string;
   reviewDecision: string;
-  /** Older saved snapshots do not include current approvers until their next refresh. */
+  /**
+   * Each reviewer whose latest decision approves, from Biff's saved reviews.
+   *
+   * GitHub's status read leaves it out; `queryPullRequestStatus` adds it.
+   */
   approvers?: string[];
   changeRequesters?: string[];
   checks: string;

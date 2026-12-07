@@ -17,8 +17,8 @@ interface ResourceOptions<T> {
  * `activityKey` defaults to `activityKeys.load(key)`; a resource whose key a dialog can't know, such as
  * one that includes what the reader typed, passes a key the dialog can claim.
  *
- * `load` reads once. `cached` reads a saved PR projection: the resource polls it, and an explicit
- * Retry passes `refresh` so the server starts its shared background refresh.
+ * `load` reads once. `cached` reads PR data the server answers from SQLite. The resource polls it,
+ * and an explicit Retry passes `refresh`, so the server starts its shared background refresh.
  */
 export type ResourceSource<T> =
   | { key: string; label: string; activityKey?: string; load(signal: AbortSignal): Promise<T> }
@@ -30,10 +30,13 @@ export type ResourceSource<T> =
     };
 
 /**
- * Own the last acknowledged snapshot; features project optimistic intent over this data.
+ * Keep one component's copy of server data, and show its writes at once.
  *
- * Reads retain same-resource data, reject obsolete requests, and share reconciliation with
- * mutation receipts and stream events. A source change invalidates old callbacks as well as loads.
+ * `mutate` shows a change, sends it without waiting, and shows the server's answer; a failure
+ * reloads the server's data and offers Retry in Activity. A read that overlaps one of this
+ * resource's writes doesn't replace the shown data, so a poll can't briefly undo a change.
+ * `setData` lets a stream, such as a discussion's live updates, replace the data. When the
+ * source's `key` changes, reads and callbacks started for the old key change nothing.
  */
 export function useResource<T>(source: ResourceSource<T> | null, options: ResourceOptions<T> = {}) {
   const key = source === null ? null : source.key;
@@ -55,10 +58,17 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   active.current = identity;
   const reconcile = useRef(options.reconcile);
   reconcile.current = options.reconcile;
+  // How many times `setData` changed the data. A plain read that started before a change drops
+  // its answer.
   const updates = useRef(0);
+  // How many writes `mutate` started; only the newest write's answer replaces the data.
   const writes = useRef(0);
+  // How many writes are waiting for the server; a read that answers meanwhile drops its data.
   const sending = useRef(0);
+  // Whether the next load is a background poll, which Activity doesn't show as loading.
   const quiet = useRef(false);
+  // Whether the next load of cached PR data asks the server to refresh from GitHub. Only Retry
+  // sets it.
   const force = useRef(false);
 
   /** Apply receipts or stream snapshots only to the resource that started the operation. */
@@ -168,25 +178,26 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       const started = updates.current;
       const startedWrites = writes.current;
       try {
-        const { data, status, sync } = await read(refresh, controller.signal);
+        const { data, sync } = await read(refresh, controller.signal);
         if (controller.signal.aborted || active.current !== identity) return;
         const error = sync?.error
           ? `${sync.updatedAt ? `Last refreshed ${new Date(sync.updatedAt).toLocaleTimeString()}. ` : ""}GitHub refresh failed: ${sync.error}`
           : undefined;
         // A write's answer, or the reload after it fails, is newer than a read that overlapped it.
         const overlapped = sending.current > 0 || writes.current !== startedWrites;
-        // An unversioned read started before an acknowledgement is not evidence of newer state.
         setState((current) => {
           if (controller.signal.aborted || active.current !== identity) return current;
-          let snapshot = current.data;
-          if (status !== 202 && !overlapped) {
-            if (reconcile.current) snapshot = reconcile.current(current.data, data);
-            else if (started === updates.current) snapshot = data;
+          let shown = current.data;
+          // No data means the server has saved nothing yet, so keep what is shown.
+          if (data !== undefined && !overlapped) {
+            if (reconcile.current) shown = reconcile.current(current.data, data);
+            else if (started === updates.current) shown = data;
           }
           return {
             key,
-            data: snapshot,
-            loading: status === 202 && Boolean(sync?.refreshing),
+            data: shown,
+            // With nothing saved yet, the resource is loading while the server refreshes.
+            loading: data === undefined && Boolean(sync?.refreshing),
             error,
             sync,
           };
@@ -205,25 +216,14 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
       }
     }
 
-    /**
-     * Read through the procedure, reporting HTTP-style status codes.
-     *
-     * A cached procedure without `data` means nothing is saved yet, which the old URLs reported as 202,
-     * so the shared code above keeps the last snapshot and shows loading while it refreshes.
-     */
+    /** Read through the procedure. Cached PR data has no `data` until the server saves some. */
     async function read(
       refresh: boolean,
       signal: AbortSignal,
-    ): Promise<{ data: T; status: number; sync?: RefreshState }> {
+    ): Promise<{ data?: T; sync?: RefreshState }> {
       const source = procedure.current!;
-      if ("cached" in source) {
-        const result = await source.cached(signal, refresh);
-        // A 202 never replaces the snapshot, so its placeholder data is not read.
-        return result.data === undefined
-          ? { data: undefined as T, status: 202, sync: result.sync }
-          : { data: result.data, status: 200, sync: result.sync };
-      }
-      return { data: await source.load(signal), status: 200 };
+      if ("cached" in source) return source.cached(signal, refresh);
+      return { data: await source.load(signal) };
     }
     return () => {
       controller.abort();

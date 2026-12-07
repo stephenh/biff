@@ -36,7 +36,7 @@ export function handleTrpc(request: Request, services: Services): Promise<Respon
     req: request,
     router: appRouter,
     createContext: () => ({ services }),
-    // Match the hand-written routes: API responses describe live state and must never be cached.
+    // API responses describe live state, so no browser or proxy may cache them, as in `api.ts`.
     responseMeta: () => ({ headers: new Headers({ "Cache-Control": "no-store" }) }),
   });
 }
