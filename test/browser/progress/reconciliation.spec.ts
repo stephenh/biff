@@ -36,16 +36,24 @@ test.describe("Review reconciliation", () => {
       method: "contents",
       argument: "second.ts",
     });
-    const polls = countReconciliationPolls(page);
+    const polls = watchReconciliationPolls(page);
+    // And the page's timers run only when the test moves its clock
+    await page.clock.install();
     await page.goto("/pr/example/repo/1");
     await expect(page.locator("[data-line]").first()).toBeVisible();
 
-    // When GitHub answers and the job finishes
+    // When GitHub answers, and polls run until one sees the finished job
     await biff.fakes.githubHolds.delete.mutate(hold);
-    // The slowest poll interval is 2s, so one more poll has seen the finished job by now.
-    await page.waitForTimeout(2300);
+    // The slowest poll interval is 2s, so each step lets one more poll run.
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(2000);
+        return polls.ready;
+      })
+      .toEqual(true);
     const completedPolls = polls.count;
-    await page.waitForTimeout(2300);
+    // And the reader stays on the page for another minute
+    await page.clock.runFor(60_000);
 
     // Then no further reconciliation polling occurs
     expect(polls.count).toEqual(completedPolls);
@@ -129,7 +137,7 @@ test.describe("Review reconciliation", () => {
       id: "fixture",
       files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
     });
-    const polls = countReconciliationPolls(page);
+    const polls = watchReconciliationPolls(page);
 
     // When the reader opens it
     await page.goto("/workspaces/fixture");
@@ -150,11 +158,15 @@ function preparingFiles(page: Page) {
   return page.locator(".activity-entry").filter({ hasText: "Prepare review files" });
 }
 
-/** Count the page's reconciliation status requests from now on. */
-function countReconciliationPolls(page: Page): { count: number } {
-  const polls = { count: 0 };
+/** Count the page's reconciliation status requests from now on, and note when one reports the job ready. */
+function watchReconciliationPolls(page: Page): { count: number; ready: boolean } {
+  const polls = { count: 0, ready: false };
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/trpc/review.reconciliation") polls.count++;
+  });
+  page.on("response", async (response) => {
+    if (new URL(response.url()).pathname !== "/api/trpc/review.reconciliation") return;
+    if ((await response.text()).includes('"state":"ready"')) polls.ready = true;
   });
   return polls;
 }

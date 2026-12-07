@@ -1,5 +1,5 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import {
@@ -38,6 +38,8 @@ describe("newChanges", () => {
   const nextHead = "b".repeat(40);
 
   beforeEach(async () => {
+    // Freeze Biff's clock, so each test decides when time moves; see `publish`.
+    setSystemTime(new Date("2026-11-06T12:00:00Z"));
     storage = new Storage(":memory:");
     reviews = [];
     reviewRequested = false;
@@ -49,6 +51,7 @@ describe("newChanges", () => {
     await inbox.refresh("requested");
   });
   afterEach(async () => {
+    setSystemTime();
     await inbox.drain();
     await storage.close();
   });
@@ -121,8 +124,12 @@ describe("newChanges", () => {
     );
   }
 
-  /** Retain GitHub's receipt so later complete discussion snapshots do not remove the submitted review. */
-  /** Record my review, then let the clock move on so the next refresh starts after Biff saved it. */
+  /**
+   * Record my review, then move the clock on by 1 ms.
+   *
+   * Biff stamps the review with the time it saved it, and a refresh that starts at that same
+   * time leaves the review alone. Moving on means the next refresh reads it from GitHub.
+   */
   async function publish(state = "APPROVED", head = current.pr.head.sha, version?: number) {
     const review = {
       id: reviews.length + 1,
@@ -136,7 +143,7 @@ describe("newChanges", () => {
     reviewRequested = false;
     reviews.push(review);
     inbox.recordReview(id, review, version === undefined ? undefined : { head, version });
-    await Bun.sleep(1);
+    setSystemTime(new Date(Date.now() + 1));
   }
 
   test("first inventory is not new work", () => {
