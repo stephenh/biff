@@ -1,7 +1,11 @@
 import type { ReviewRef } from "../../server/trpc/refs";
 import { useFollowUps } from "./useFollowUps";
 
-/** Follow-up belongs to the thread; resolving it or editing a reply does not clear this choice. */
+/**
+ * The button that flags a thread for follow-up.
+ *
+ * The flag stays when the thread is resolved or a reply edited.
+ */
 export function FollowUpButton(props: { review: ReviewRef; thread: string }) {
   const followUps = useFollowUps(props.review);
   const flagged = followUps.hasThread(props.thread);

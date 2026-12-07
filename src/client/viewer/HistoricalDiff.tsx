@@ -117,7 +117,7 @@ export function HistoricalDiff(props: {
   );
 }
 
-/** Keep each region's version selection independent within the shared reading pane. */
+/** One group of nearby historical hunks, with its own choice of version. */
 function HistoricalGroup(props: {
   group: HunkHistoryGroup;
   index: number;

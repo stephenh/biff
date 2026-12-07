@@ -35,7 +35,7 @@ export function useInboxSelection(tab: InboxTab) {
   return { mode, requestedAuthor, search, setSearch };
 }
 
-/** Preserve the other tab selection when changing status or author. */
+/** The inbox URL for a filter and an author, such as `/prs?filter=todo&author=alice`. */
 export function inboxLink(path: string, mode: InboxFilter, author: string): string {
   const params = new URLSearchParams();
   // An explicit Todo selection must override a remembered filter on the next visit.
@@ -44,7 +44,10 @@ export function inboxLink(path: string, mode: InboxFilter, author: string): stri
   return `${path}${params.size ? `?${params}` : ""}`;
 }
 
-/** Treat missing, disabled, or obsolete browser storage as the default inbox selection. */
+/**
+ * The tab's saved filter, author and search, or the defaults when localStorage has none or an
+ * invalid one.
+ */
 function readInboxSelection(tab: string): { mode: InboxFilter; author: string; search: string } {
   try {
     const value = JSON.parse(localStorage.getItem(`biff:inbox-selection:${tab}`) ?? "null");

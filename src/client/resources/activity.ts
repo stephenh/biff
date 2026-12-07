@@ -25,7 +25,10 @@ class ActivityRegistry {
   private listeners = new Set<() => void>();
   private version = 0;
 
-  /** Share stable subscription snapshots with React. */
+  /**
+   * Call `listener` when the entries change, and return the unsubscribe, as React's
+   * `useSyncExternalStore` expects.
+   */
   subscribe(listener: () => void) {
     this.listeners.add(listener);
     return () => {

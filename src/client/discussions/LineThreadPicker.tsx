@@ -20,7 +20,7 @@ export function LineThreadPicker(props: {
     position();
     element.querySelector<HTMLButtonElement>(".line-thread-choice")?.focus({ preventScroll: true });
 
-    /** Keep the compact chooser beside its gutter while the viewport moves. */
+    /** Place the chooser beside its line's gutter; it runs again when the viewport scrolls. */
     function position() {
       const bounds = props.selection.anchor?.row?.getBoundingClientRect() ?? props.selection.anchor;
       const top = bounds?.bottom ?? 120;

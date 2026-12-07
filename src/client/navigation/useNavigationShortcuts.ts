@@ -4,7 +4,11 @@ import { pullRequestRoute } from "./fileRoute";
 import { isTyping, matchesShortcut, registerShortcuts } from "../app/shortcuts";
 import { historyShortcuts } from "../app/shortcutDefinitions";
 
-/** Share browser history and go-to sequences across dashboards and reviews without intercepting typing. */
+/**
+ * The app-wide shortcuts, such as back, forward and the `g` sequences, on every page.
+ *
+ * Typing in a field never triggers them.
+ */
 export function useNavigationShortcuts() {
   const [location, navigate] = useLocation();
 

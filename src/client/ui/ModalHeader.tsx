@@ -10,7 +10,8 @@ export const ModalActivityContext = createContext<
 >(undefined);
 
 /**
- * Shared dialog chrome; the owner retains its native focus, dismissal, and draft lifecycle.
+ * A dialog's header: its title, Activity, shortcut help and close button. The dialog itself still
+ * handles focus, closing and drafts.
  *
  * The header's Activity indicator shows the entries for `activityKeys` while `open`. A dialog that
  * mounts only while open can omit `open`; a popover stays mounted while closed, so it passes it.

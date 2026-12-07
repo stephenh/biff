@@ -2,7 +2,10 @@ import { useCallback, useEffect, useInsertionEffect, useRef } from "react";
 
 // Small React hooks that are not tied to one feature.
 
-/** Keep renderer callbacks current before child layout effects without changing their identity. */
+/**
+ * A function that never changes identity but always calls the latest `callback`, updated before
+ * child layout effects run.
+ */
 export function useStableCallback<Args extends unknown[], Result>(
   callback: (...args: Args) => Result,
 ): (...args: Args) => Result {

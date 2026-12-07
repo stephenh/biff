@@ -4,7 +4,7 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
 
 /**
- * Share one declaration picker between fuzzy search and ambiguous name navigation.
+ * A picker of declarations, for symbol search and for choosing among several with the same name.
  *
  * Progressive results retain the selected declaration, and only accepting a result
  * moves the review. Cap mounted options rather than rendering an entire large index.
@@ -209,7 +209,9 @@ export function findSymbols(symbols: ReviewSymbol[], query: string): ReviewSymbo
     .map((entry) => entry.symbol);
 }
 
-/** Preserve selection when progressively indexed files add results before the selected declaration. */
+/**
+ * A declaration's key, so the selection stays on it when newly indexed files add results above it.
+ */
 function symbolKey(symbol: ReviewSymbol): string {
   return JSON.stringify([
     symbol.path,

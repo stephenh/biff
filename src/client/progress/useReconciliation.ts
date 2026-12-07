@@ -8,9 +8,11 @@ import { trpc } from "../resources/trpc";
 import { errorMessage } from "../../shared/errors";
 
 /**
- * Poll one review inventory; navigation changes polling speed, not the API's scope.
+ * Poll the review's reconciliation job until it ends: every 2 seconds once the open file is
+ * ready, every half second before.
  *
- * Files never wait for this job. Only `stale` blocks the viewer: the server is reconciling a newer comparison than the one displayed.
+ * No file waits for this job. Only `stale` blocks the viewer: it means the server is reconciling
+ * a newer comparison than the one on screen.
  */
 export function useReconciliation(
   review: ReviewRef | undefined,
@@ -48,7 +50,11 @@ export function useReconciliation(
     setError("");
     setStale(false);
 
-    /** Never overlap requests or poll a hidden tab; terminal states require explicit retry. */
+    /**
+     * Read the job's status once, unless a read is running or the tab is hidden.
+     *
+     * A finished or failed job stops polling.
+     */
     async function poll() {
       if (busy || finished || controller.signal.aborted || document.visibilityState === "hidden")
         return;

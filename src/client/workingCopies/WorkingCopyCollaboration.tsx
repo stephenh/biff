@@ -6,7 +6,8 @@ import { subscribeAgentSession } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 
 /**
- * Keep a review open while the agent edits code and replies to its threads.
+ * An agent session's page: the review the agent is working on, updated as it edits code and
+ * replies.
  *
  * The session supplies the snapshot to show, which the agent refreshes as it edits. Threads belong
  * to the session's review, so the page comments through that review's local discussion like any other.

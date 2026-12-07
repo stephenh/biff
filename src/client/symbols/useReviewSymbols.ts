@@ -63,7 +63,11 @@ export function useReviewSymbols(
     let retry = attempt > 0;
     let busy = false;
     let finished = false;
-    /** Poll the admitted job without fetching or parsing full source in the browser. */
+    /**
+     * Poll the server's indexing job.
+     *
+     * The browser never loads or parses full source for symbols.
+     */
     async function poll() {
       if (controller.signal.aborted || busy || finished || document.visibilityState === "hidden")
         return;

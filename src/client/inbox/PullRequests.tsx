@@ -26,7 +26,10 @@ export function PullRequests() {
   return <InboxView key={location} />;
 }
 
-/** Keep each tab's browser preferences separate when switching between inbox routes. */
+/**
+ * The inbox page for the current tab, My PRs or Needs Review, with that tab's own filter and
+ * search.
+ */
 function InboxView() {
   const [location, navigate] = useLocation();
   const tab = location === "/needs-review" ? "requested" : "authored";
@@ -287,7 +290,7 @@ function useInboxRepository(tab: InboxTab, list: InboxList | undefined) {
     setRepository(list.preferences?.repository ?? "");
   }, [list, tab]);
 
-  /** Persist preferences without waiting to apply the reader's selection. */
+  /** Apply the repository filter at once, and save it in the background. */
   function saveRepository(nextRepository: string) {
     preferencesTab.current = tab;
     const previous = repository;

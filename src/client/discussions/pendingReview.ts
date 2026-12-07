@@ -32,7 +32,7 @@ const stores = new Map<string, PendingReviewStore>();
 const saveDelayMs = 300;
 
 /**
- * Share one durable pending review across the inbox, diff viewer, modal dismissal, and head changes.
+ * The PR's pending review, shared by the inbox, the diff viewer and the review dialog.
  *
  * Typing shows at once and saves the whole pending review shortly after. Each save carries the time
  * it was made as its version, and the server ignores a save older than the one it holds. So saves

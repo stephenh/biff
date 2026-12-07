@@ -8,7 +8,11 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import type { FollowUpTarget } from "../../server/reviews/reviewRouter";
 
-/** Keep personal flags synchronized across the diff, thread dialogs, and other tabs. */
+/**
+ * The review's follow-ups, and functions to flag and unflag hunks and threads.
+ *
+ * Other tabs reload when this one saves.
+ */
 export function useFollowUps(review?: ReviewRef) {
   const alias = review && reviewAlias(review);
   const resource = useResource<FollowUp[]>(

@@ -301,7 +301,10 @@ function textNodes(row: HTMLElement): Text[] {
   return nodes;
 }
 
-/** Preserve ordinary selection's existing identifier, number, and punctuation boundaries. */
+/**
+ * The word ranges a double-click selects: identifiers and numbers whole, and each punctuation mark
+ * alone.
+ */
 function selectionWords(text: string): { start: number; end: number }[] {
   return Array.from(text.matchAll(/[$_\p{ID_Continue}]+|[^\s]/gu), (match) => ({
     start: match.index,

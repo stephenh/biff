@@ -151,7 +151,11 @@ export function FileComments(props: {
     button?.scrollIntoView({ block: "nearest" });
   }, [active, activeId, inThread, reviewWide]);
 
-  /** Keep navigation and reversals available while the owner saves this intent in the background. */
+  /**
+   * Resolve or reopen a thread at once.
+   *
+   * The owner saves it in the background, and the reader can move on or undo meanwhile.
+   */
   function resolveThread(target: LineThread | undefined, resolved: boolean) {
     if (
       !target ||
@@ -498,9 +502,8 @@ function CommentPreview(props: { comment: GitHubComment; reply?: boolean }) {
 }
 
 /**
- * Keep renamed paths together and retain discussions on files absent from the current patch.
- *
- * All current threads precede orphaned ones. Each section retains the selected-file-first order.
+ * Group threads by file, with a renamed file's old and new paths in one group, and the selected
+ * file first. Files missing from the current diff still get groups, after the current ones.
  */
 export function groupFileComments(
   files: CommentFile[],

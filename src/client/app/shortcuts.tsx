@@ -45,7 +45,10 @@ export function matchesShortcut(event: KeyboardEvent, shortcuts: Shortcut[]): bo
   return shortcuts.some((shortcut) => [shortcut.keys, ...(shortcut.aliases ?? [])].includes(key));
 }
 
-/** Protect typing and select type-ahead, including editors inside shadow roots. */
+/**
+ * Whether a key event comes from a text field, an editor or a select, including inside shadow
+ * roots, so shortcuts leave it alone.
+ */
 export function isTyping(event: KeyboardEvent): boolean {
   return event
     .composedPath()
@@ -82,7 +85,11 @@ export function PageShortcuts() {
   );
 }
 
-/** Share the collapsed help control while keeping keyboard ownership with its page or dialog. */
+/**
+ * The `?` button that shows a page's or dialog's shortcuts.
+ *
+ * The page or dialog still handles the keys.
+ */
 export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -238,11 +245,11 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
-/** Keep snapshots stable between registrations. */
+/** The registered shortcuts; the same object until a registration changes them. */
 function getSnapshot() {
   return snapshot;
 }
-/** Keep key caps short without losing case or modifier information. */
+/** A key's label for a key cap, such as "Space" or "⌘K", keeping its case and modifier. */
 function displayKey(key: string): string {
   // Use the browser's platform, not the server's: a Mac can connect to a Linux-hosted Biff.
   const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘" : "⌃";

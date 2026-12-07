@@ -72,7 +72,10 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   // sets it.
   const force = useRef(false);
 
-  /** Apply receipts or stream snapshots only to the resource that started the operation. */
+  /**
+   * Replace the shown data, such as with a write's answer or a stream's update, unless the key
+   * changed since.
+   */
   const setData = useCallback(
     function setData(update: SetStateAction<T | undefined>) {
       if (active.current !== identity) return;
@@ -91,7 +94,12 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     [identity],
   );
 
-  /** Only explicit Retry requests remote revalidation of cached PR data. */
+  /**
+   * Load again.
+   *
+   * For cached PR data, this also asks the server to refresh from GitHub; Activity's Retry calls
+   * it.
+   */
   const refresh = useCallback(
     function refresh() {
       if (active.current !== identity) return;
@@ -232,7 +240,10 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
     };
   }, [key, version, cached]);
   useEffect(() => {
-    /** Failed state reads can resume after the shared reconciliation prerequisite is retried. */
+    /**
+     * Read again after the reader retries this review's failed reconciliation job, if this read
+     * failed.
+     */
     function retryReconciliation(event: Event) {
       if (state.error && key?.startsWith(`${(event as CustomEvent<string>).detail}/`)) refresh();
     }
@@ -250,7 +261,11 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
   };
 }
 
-/** Explicit server revisions take precedence over fetch, stream, and mutation arrival order. */
+/**
+ * The newer of two copies by their server `version`, whatever order they arrived in.
+ *
+ * `incoming` wins a tie, and when `current` has no version. `current` wins when only it has one.
+ */
 export function latestVersion<T extends { version?: number }>(
   current: T | undefined,
   incoming: T,

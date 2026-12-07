@@ -71,7 +71,10 @@ function App() {
   );
 }
 
-/** Keep malformed upstream patches from taking down navigation to other reviews. */
+/**
+ * Show a page's render error, such as from a malformed patch, in place of the page, so the rest of
+ * the app keeps working.
+ */
 class ErrorBoundary extends Component<{ children: ReactNode }, { error?: string }> {
   state: { error?: string } = {};
   static getDerivedStateFromError(error: Error) {

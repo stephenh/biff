@@ -5,7 +5,10 @@ const hydratedFiles = new WeakMap<
   { contents: FileDiffLoadedFiles; file: FileDiffMetadata }
 >();
 
-/** Only native two-sided diffs can acquire omitted source without reparsing their hunks. */
+/**
+ * Whether Pierre can fill in this file's omitted source: a partial diff of a changed or renamed
+ * file.
+ */
 export function canLoadDiffSource(file: FileDiffMetadata): boolean {
   return (
     Boolean(file.isPartial) &&
@@ -15,7 +18,8 @@ export function canLoadDiffSource(file: FileDiffMetadata): boolean {
 }
 
 /**
- * Share full syntax context without changing the review's canonical hunks.
+ * The file with its full source filled in, for syntax highlighting; the review's hunks are
+ * unchanged.
  *
  * A partial hunk may start inside a template literal or comment. Pierre must tokenize
  * the full source, even when its native viewport keeps unchanged lines collapsed.

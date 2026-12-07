@@ -12,8 +12,8 @@ export interface DeletionFold extends FoldedRange {
 /**
  * Fold only replacement deletions, subtracting import ranges so their controls stay independent.
  *
- * Use complete metadata, not mounted rows. I.e. a 105-line deletion occupies one
- * projected strip even when its replacement is in a different virtual window.
+ * It reads the whole parsed file, not the mounted rows. I.e. a 105-line deletion folds into
+ * one strip even when its replacement is in a different virtual window.
  *
  * `imports` must be sorted by `start` and must not overlap, as `findImportGroups`
  * returns them. The loop below relies on that to stop early and to move `start`
@@ -117,7 +117,11 @@ export function revealedDeletions(
   return result;
 }
 
-/** Old-side source identity survives hydration changing unified row indexes. */
+/**
+ * One deletion fold.
+ *
+ * Its ID comes from its first old line, which stays put when full source adds rows above it.
+ */
 function createFold(start: number, end: number, oldLine: number, newLine: number): DeletionFold {
   // `end` is inclusive, so rows 10–11 hold 2 lines.
   const count = end - start + 1;

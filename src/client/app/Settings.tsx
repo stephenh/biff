@@ -43,7 +43,7 @@ export function useReadingSettings() {
   return { settings, setSettings };
 }
 
-/** Keep reading preferences in a dismissible top-navigation popover. */
+/** The reading settings button and its popover: code font, text size and collapsed deletions. */
 export function Settings(props: SettingsState & { trigger?: boolean }) {
   return (
     <>

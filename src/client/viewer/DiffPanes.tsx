@@ -70,7 +70,7 @@ export function DiffPanes(props: DiffPanesProps) {
   );
 }
 
-/** Leave enough room to read both diffs even during a fast drag. */
+/** The split's width as a percentage, kept between 25 and 75 so both panes stay readable. */
 function clampWidth(width: number): number {
   return Math.max(25, Math.min(75, width));
 }

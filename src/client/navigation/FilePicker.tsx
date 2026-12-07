@@ -188,7 +188,7 @@ export function FilePicker(props: {
   );
 }
 
-/** Keep saved progress separate from raw patches, which have totals but no reviewed marks. */
+/** A file's hunk progress in the picker. Without saved progress, it shows only the hunk count. */
 function HunkProgress(props: {
   file: FileDiffMetadata;
   progress?: FileHunkProgress;

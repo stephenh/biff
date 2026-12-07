@@ -1,10 +1,11 @@
 import { hasDiffTextSelection } from "../viewer/diffTextSelection";
 
 /**
- * Wait for pointer intent before opening a native deletion fold, keeping keyboard focus immediate.
+ * Open a deletion fold when the pointer rests on it for 50 ms, or at once when it gets keyboard
+ * focus.
  *
- * Observe the stable shadow root rather than rendered rows: virtual scrolling and
- * selection replace those rows without changing the reader's hover intent.
+ * It listens on the shadow root, not on rows, because virtual scrolling and selection replace rows
+ * while the pointer stays put. It never opens one during a drag or with text selected.
  */
 export function installDeletionHover(
   root: ShadowRoot,

@@ -123,7 +123,7 @@ function openedAt(pr: InboxPR): number {
   return Date.parse(pr.createdAt ?? pr.updatedAt);
 }
 
-/** Keep Dependabot's separate review list consistent across login spellings. */
+/** Whether a login is Dependabot's, as `dependabot` or `dependabot[bot]` in any case. */
 function isDependabot(login: string): boolean {
   return /^dependabot(?:\[bot\])?$/i.test(login);
 }

@@ -5,9 +5,11 @@ import { isTyping } from "../app/shortcuts";
 import type { GitHubComment } from "../../shared/types";
 
 /**
- * Select individual messages without acknowledging a thread merely by opening it.
+ * A thread's messages, which the reader selects one at a time; opening the thread marks nothing
+ * read.
  *
- * Focus moves independently of persistence; the shared receipt queue survives closing the reader.
+ * Selecting a message moves focus at once. The read receipts save in the background through
+ * `useCommentReads`, and keep saving after the reader closes the thread.
  */
 export function CommentMessages(props: {
   thread?: LineThread;
