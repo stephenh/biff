@@ -179,7 +179,6 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
           pr={pr}
           review={data}
           status={status.data}
-          source={`${repository} #${props.number} · ${commit === "all" ? "all changes" : commit.slice(0, 8)}`}
           updateTarget={updateTarget}
           panelOpen={panelOpen}
           onClosePanel={() => setPanelOpen(undefined)}
@@ -201,7 +200,6 @@ function PullRequestContent(props: {
   pr: PullRequestRef;
   review: PullRequestDiff;
   status?: PullRequestStatus;
-  source: string;
   updateTarget: HTMLSpanElement | null;
   panelOpen?: "overview" | "comments";
   onClosePanel(): void;
@@ -424,7 +422,6 @@ function PullRequestContent(props: {
             }
             progressHead={pullRequest.head.sha}
             patch={props.review.patch}
-            source={props.source}
             focus={focus}
             comments={{
               inlineThreads: visibleThreads,
@@ -449,7 +446,6 @@ function PullRequestContent(props: {
           <Viewer
             symbolSource={symbolSource}
             patch={props.review.patch}
-            source={props.source}
             loadDiffFiles={loadDiffFiles}
           />
         )

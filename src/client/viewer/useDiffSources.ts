@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffContentsLoader, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
-import { recordFileTiming } from "./diffMetrics";
 import { canLoadDiffSource } from "./fullSourceDiff";
 import { importGroups } from "../folds/importFolds";
 
@@ -36,19 +35,10 @@ export function useDiffSources(options: {
     if (!load || (!needsImportSource && !canLoadDiffSource(file))) return;
     if (contents.current.has(file)) return;
     let active = true;
-    const started = performance.now();
     // Full source also supplies syntax state before hunks that start inside a
     // template literal or comment. Only import classification holds the initial pane.
     void fetchSource(file).then(
-      () => {
-        if (active) {
-          recordFileTiming(file, {
-            phase: "full-source notification",
-            durationMs: performance.now() - started,
-            outcome: "loaded",
-          });
-        }
-      },
+      () => {},
       () => {
         if (active) {
           failures.current.add(file);
@@ -93,17 +83,11 @@ export function useDiffSources(options: {
   function fetchSource(diff: FileDiffMetadata): Promise<FileDiffLoadedFiles> {
     const existing = requests.current.get(diff);
     if (existing) return existing;
-    const started = performance.now();
     setLoads((count) => count + 1);
     const request = Promise.resolve()
       .then(() => load!(diff))
       .then(
         (loaded) => {
-          recordFileTiming(diff, {
-            phase: "source fetch",
-            durationMs: performance.now() - started,
-            outcome: "loaded",
-          });
           contents.current.set(diff, loaded);
           failures.current.delete(diff);
           // Prepare classification while this file is still in the background too.
@@ -112,11 +96,6 @@ export function useDiffSources(options: {
           return loaded;
         },
         (error: unknown) => {
-          recordFileTiming(diff, {
-            phase: "source fetch",
-            durationMs: performance.now() - started,
-            outcome: "failed",
-          });
           requests.current.delete(diff);
           throw error;
         },

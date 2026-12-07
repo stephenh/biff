@@ -1,5 +1,4 @@
 import { createContext, useEffect, useState } from "react";
-import { DiffPerformance } from "../viewer/DiffPerformance";
 import { ModalHeader } from "../ui/ModalHeader";
 import { readingDefaults } from "../../shared/preferences";
 import "@fontsource/jetbrains-mono/latin-400.css";
@@ -112,7 +111,6 @@ export function Settings(props: SettingsState & { trigger?: boolean }) {
           />
           Collapse deleted lines
         </label>
-        <DiffPerformance />
       </section>
     </>
   );

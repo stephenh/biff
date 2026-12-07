@@ -92,7 +92,6 @@ import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
-import { inheritDiffTracking, measureFileTiming, recordFileTiming } from "./diffMetrics";
 import { DiffSurface } from "./DiffSurface";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
@@ -127,7 +126,6 @@ export interface ViewerProps {
   comparisonBase?: string;
   reviewStateReady?: boolean;
   patch: string;
-  source?: string;
   focus?: CodeLocation & { request: number };
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; one commit of a PR shows none. */
@@ -164,7 +162,7 @@ export function Viewer(props: ViewerProps) {
   const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
-  const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch, props.source)));
+  const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);
   const [opening] = useState(() => readReviewOpening(files, routeNames));
@@ -252,11 +250,8 @@ export function Viewer(props: ViewerProps) {
     searchOpen,
     onNavigate: restoreNavigation,
   });
-  // Readiness includes waits for source/progress, but not the review API request or patch parsing.
-  const fileTiming = useRef({ file, started: performance.now(), finished: false });
+  // The frame that waits for the first file to paint before symbols start indexing.
   const filePaintFrame = useRef<number | undefined>(undefined);
-  if (fileTiming.current.file !== file)
-    fileTiming.current = { file, started: performance.now(), finished: false };
   const fileSearch = useFileSearch(file, () => diffContainer(viewport.current));
   const fileSearchOpen = fileSearch.open;
   const comments = props.comments;
@@ -441,25 +436,10 @@ export function Viewer(props: ViewerProps) {
     scrollToHunk();
     finishImportPreparation();
   });
-  // Pierre treats changed callback identities as option changes, which would rebuild rows on cursor movement.
-  const onDiffTiming = useMemo<NonNullable<FileDiffOptions<undefined, undefined>["onDiffTiming"]>>(
-    () => (timing) => {
-      // Pierre's patch reports the @@ section as `hunk` and the run inside it as `block`.
-      // Store them as Biff names them: `section` and `hunk`.
-      const { hunk: section, block: hunk, ...rest } = timing;
-      recordFileTiming(file, {
-        ...rest,
-        ...(section === undefined ? {} : { section }),
-        ...(hunk === undefined ? {} : { hunk }),
-      });
-    },
-    [file],
-  );
   const resolveFoldedRanges = useMemo<
     NonNullable<FileDiffOptions<undefined, undefined>["resolveFoldedRanges"]>
   >(
     () => (diff) => {
-      inheritDiffTracking(file, diff);
       const definitions = importGroups(diff, sources.contentsOf(file));
       const imports = definitions.map((group) => {
         const count = (comments?.inlineThreads ?? []).filter(
@@ -495,23 +475,19 @@ export function Viewer(props: ViewerProps) {
   >((node, instance, phase) => {
     deletions.onRender(node, phase);
     if (phase !== "unmount") {
-      const started = performance.now();
       renderedFile.current = file;
       activeDiff.current = instance.fileDiff ?? file;
       pendingLayoutRender.current = false;
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
-      inheritDiffTracking(file, activeDiff.current);
       syncReviewedStyle(node);
-      measureFileTiming(file, "moved-line markers", () => highlightMovedLines(node, file));
-      measureFileTiming(file, "comment markers", () =>
-        syncLineComments(
-          node,
-          file,
-          comments?.inlineThreads ?? [],
-          comments?.onOpen ? openLineComments : undefined,
-        ),
+      highlightMovedLines(node, file);
+      syncLineComments(
+        node,
+        file,
+        comments?.inlineThreads ?? [],
+        comments?.onOpen ? openLineComments : undefined,
       );
-      measureFileTiming(file, "search painting", () => paintFileSearch(node, fileSearch.query));
+      paintFileSearch(node, fileSearch.query);
       // Pierre restores its scroll anchor after onPostRender. Reveal only after
       // that pass, or its old anchor would undo an offscreen navigation target.
       const rendered = file;
@@ -519,16 +495,6 @@ export function Viewer(props: ViewerProps) {
         if (!node.isConnected || renderedFile.current !== rendered) return;
         // A cursor remap can commit before this microtask; use its latest position.
         finishRender();
-      });
-      recordFileTiming(file, {
-        phase: "DOM post-processing",
-        durationMs: performance.now() - started,
-        pass: phase,
-      });
-      recordFileTiming(file, {
-        phase: "mounted source rows",
-        durationMs: 0,
-        lines: node.shadowRoot?.querySelectorAll("[data-content] > [data-line]").length ?? 0,
       });
     }
   });
@@ -554,7 +520,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Include layout-effect updates as well as the renderer's post-processing callback. */
   function syncReviewedStyle(container: HTMLElement) {
-    measureFileTiming(file, "review and follow-up markers", () => updateReviewedStyle(container));
+    updateReviewedStyle(container);
   }
 
   /** Progress only changes paint; keep it out of Pierre's options to avoid rebuilding rows mid-scroll. */
@@ -607,28 +573,16 @@ export function Viewer(props: ViewerProps) {
   /** Reveal only a rendered, classified pane; slow or failed source lookups cannot flash raw imports. */
   function finishImportPreparation() {
     if (!sourceReady || renderedFile.current !== file || cursorScroll.pending()) return;
-    if (!fileTiming.current.finished && fileTiming.current.file === file) {
-      fileTiming.current.finished = true;
-      recordFileTiming(file, {
-        phase: "file ready latency (inclusive)",
-        durationMs: performance.now() - fileTiming.current.started,
-      });
-      const timing = fileTiming.current;
-      if (filePaintFrame.current !== undefined) cancelAnimationFrame(filePaintFrame.current);
-      // Two frames give the browser a paint opportunity without forcing another layout read.
+    // Symbols start indexing once the first ready file has had a chance to paint, so indexing
+    // doesn't compete with it. Two frames give the browser a paint opportunity without forcing
+    // another layout read.
+    if (props.symbolSource && !symbolsPainted && filePaintFrame.current === undefined)
       filePaintFrame.current = requestAnimationFrame(() => {
-        if (fileTiming.current !== timing) return;
         filePaintFrame.current = requestAnimationFrame(() => {
           filePaintFrame.current = undefined;
-          if (fileTiming.current === timing)
-            recordFileTiming(file, {
-              phase: "file switch to paint opportunity (inclusive)",
-              durationMs: performance.now() - timing.started,
-            });
-          if (props.symbolSource) setSymbolsPainted(true);
+          setSymbolsPainted(true);
         });
       });
-    }
     preparedFile.current = file;
     stage.current?.removeAttribute("data-imports-pending");
     stage.current?.setAttribute("aria-busy", "false");
@@ -636,8 +590,7 @@ export function Viewer(props: ViewerProps) {
       viewport.current.inert = false;
       viewport.current.removeAttribute("aria-hidden");
     }
-    if (fileSlide.current?.file === file)
-      measureFileTiming(file, "file slide animation setup", () => fileSlide.current!.slide.play());
+    if (fileSlide.current?.file === file) fileSlide.current!.slide.play();
   }
 
   /** Hunk navigation skips folded import stanzas instead of stopping inside them. */
@@ -722,12 +675,7 @@ export function Viewer(props: ViewerProps) {
     fileSlide.current?.slide.cancel();
     fileSlide.current = undefined;
     if (preparedFile.current !== file) return;
-    const target = files[fileIndex];
-    const slide = measureFileTiming(file, "file transition preparation", () =>
-      prepareFileSlide(viewport.current!, fileIndex > index ? 1 : -1, (phase, durationMs) =>
-        recordFileTiming(target, { phase, durationMs }),
-      ),
-    );
+    const slide = prepareFileSlide(viewport.current!, fileIndex > index ? 1 : -1);
     if (slide) fileSlide.current = { file: files[fileIndex], slide };
   }
 
@@ -740,8 +688,6 @@ export function Viewer(props: ViewerProps) {
 
   /** File selection starts at its first hunk, independently of keyboard navigation. */
   function selectFile(fileIndex: number, animate = true) {
-    if (fileIndex !== index)
-      fileTiming.current = { file: files[fileIndex], started: performance.now(), finished: false };
     cursorScroll.cancel();
     if (animate) slideToFile(fileIndex);
     releaseRevealKeys();
@@ -873,12 +819,6 @@ export function Viewer(props: ViewerProps) {
   function navigateTo(next: ViewerNavigation) {
     if (next === latestNav.current) return;
     const fileChanged = next.fileIndex !== index;
-    if (fileChanged)
-      fileTiming.current = {
-        file: files[next.fileIndex],
-        started: performance.now(),
-        finished: false,
-      };
     if (fileChanged) cursorScroll.cancel();
     slideToFile(next.fileIndex);
     if (fileChanged) releaseRevealKeys();
@@ -986,7 +926,7 @@ export function Viewer(props: ViewerProps) {
 
   /** Include scroll/layout work from layout effects, which can run after onPostRender returns. */
   function scrollToHunk() {
-    measureFileTiming(file, "scroll and layout (inclusive)", scrollToHunkNow);
+    scrollToHunkNow();
   }
 
   /**
@@ -1528,7 +1468,6 @@ export function Viewer(props: ViewerProps) {
               [data-biff-focused][data-biff-comment-row]::before { content: ""; position: absolute; inset: 0 0 var(--biff-comment-height); outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; pointer-events: none; }
             `,
                         onPostRender: onRender,
-                        onDiffTiming,
                       }}
                     />
                   )}

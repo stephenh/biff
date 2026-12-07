@@ -1,7 +1,6 @@
 import type { ChangeContent, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { findImportGroups, type ImportGroup } from "../../shared/diffs/importGroups";
 import { firstHunkLine } from "../../shared/diffs/hunkIdentity";
-import { recordFileTiming } from "../viewer/diffMetrics";
 
 interface CachedGroups {
   hunks: FileDiffMetadata["hunks"];
@@ -17,13 +16,7 @@ export function importGroups(
 ): ImportGroup[] {
   const previous = cache.get(file);
   if (previous?.hunks === file.hunks && previous.contents === contents) return previous.groups;
-  const started = performance.now();
   const groups = findImportGroups(file, contents);
-  recordFileTiming(file, {
-    phase: "import classification",
-    durationMs: performance.now() - started,
-    outcome: contents ? "full source" : "patch",
-  });
   cache.set(file, { hunks: file.hunks, contents, groups });
   return groups;
 }

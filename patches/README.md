@@ -49,8 +49,9 @@ Pierre retains its own renderer cache and lazy off-screen row construction.
 
 The `word-block` patch compares small uneven replacement blocks across line breaks,
 then passes its spans through Pierre's native decoration pipeline. Large blocks use
-native `word-alt` highlighting. The patch also keeps opt-in `onDiffTiming` diagnostics
-for syntax, word comparisons, row assembly, serialization, and DOM commits.
+native `word-alt` highlighting. The patch also adds opt-in `onDiffTiming` diagnostics
+for syntax, word comparisons, row assembly, serialization, and DOM commits. Biff no longer
+passes `onDiffTiming`, so these hooks are unused; drop them the next time the patch is regenerated.
 
 ## Native text selection
 

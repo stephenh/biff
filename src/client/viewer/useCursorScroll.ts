@@ -3,7 +3,6 @@ import type { FileDiffMetadata, VirtualizedFileDiff, Virtualizer } from "@pierre
 import type { ReviewLine } from "../../shared/types";
 import type { ViewerNavigation } from "../navigation/viewerNavigation";
 import { createSmoothScroll, type SmoothScroll } from "../ui/smoothScroll";
-import { measureFileTiming } from "./diffMetrics";
 import { diffContainer, revealDiffLine } from "./diffViewport";
 
 /**
@@ -118,9 +117,7 @@ export function useCursorScroll(options: {
     if (!pending()) return true;
 
     const mode = options.navigation.current.scroll.mode;
-    const bounds = measureFileTiming(file, "selected-row layout read", () =>
-      line.getBoundingClientRect(),
-    );
+    const bounds = line.getBoundingClientRect();
     // Animate navigation within a file, but avoid sweeping through unrelated code
     // when opening a new file. Repeated keypresses share one moving scroll target.
     const smooth =
@@ -134,25 +131,15 @@ export function useCursorScroll(options: {
     //   I.e. scrollTop 1000, viewport top 50 and height 800, row top 650 and
     //   height 20: 1000 + 650 + 10 - 50 - 400 = 1210, which centers the row.
     const top = openingAtStart
-      ? measureFileTiming(
-          file,
-          "file-start layout reads",
-          () =>
-            element.scrollTop +
-            content.getBoundingClientRect().top -
-            element.getBoundingClientRect().top -
-            8,
-        )
-      : measureFileTiming(
-          file,
-          "centering layout reads",
-          () =>
-            element.scrollTop +
-            bounds.top +
-            bounds.height / 2 -
-            element.getBoundingClientRect().top -
-            element.clientHeight / 2,
-        );
+      ? element.scrollTop +
+        content.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        8
+      : element.scrollTop +
+        bounds.top +
+        bounds.height / 2 -
+        element.getBoundingClientRect().top -
+        element.clientHeight / 2;
     scrolling.current ??= createSmoothScroll(element);
     if (mode === "follow") scrolling.current.follow(top, smooth);
     else scrolling.current.to(top, smooth, "navigation");

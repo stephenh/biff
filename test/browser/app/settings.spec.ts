@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import type { ReviewTimings } from "../../../src/client/viewer/diffMetrics";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { readingDefaults } from "../../../src/shared/preferences";
 import { expect, test, type Biff } from "../support/server";
@@ -400,68 +399,6 @@ test.describe("Settings", () => {
     await openSettings(page);
     // Then the code font starts at the configured default
     await expect(page.getByLabel("Code font", { exact: true })).toHaveValue(readingDefaults.font);
-  });
-  test("settings exposes local review and file timing diagnostics", async ({ page, biff }) => {
-    // Given a fully rendered review
-    await createWorkingCopy(biff);
-    await page.goto("/workspaces/fixture");
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When opening the local timing snapshot
-    await openSettings(page);
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-
-    // Then review totals and file phases can be inspected without a console
-    await expect(page.getByRole("dialog", { name: "Diff performance", exact: true })).toHaveText(
-      /Review phase totals[\s\S]*review preparation[\s\S]*DOM post-processing[\s\S]*Slowest file phases/,
-    );
-  });
-
-  test("timing reports distinguish parsed files from files actually rendered", async ({
-    page,
-    biff,
-  }) => {
-    // Given the three-file demo with only its first file visited
-    await createWorkingCopy(biff);
-    await page.goto("/workspaces/fixture");
-    await page.locator("[data-biff-focused]").waitFor();
-
-    // When inspecting the timing snapshot
-    await openSettings(page);
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-
-    // Then the report does not imply all files have been rendered
-    await expect(page.getByRole("dialog", { name: "Diff performance", exact: true })).toHaveText(
-      /1 \/ 3 files rendered in retained samples/,
-    );
-  });
-
-  test("timing exports include the measured hunk result and its coordinates", async ({
-    page,
-    biff,
-  }) => {
-    // Given a reformatted replacement rendered in the browser
-    await biff.fakes.workingCopies.create.mutate({
-      id: "fixture",
-      files: { "file.ts": { before: "call(oldArgument);\n", after: "call(\n  newArgument\n);\n" } },
-    });
-    await page.goto("/workspaces/fixture");
-    await page.locator('[data-line-type="change-addition"] [data-diff-span]').first().waitFor();
-
-    // When downloading the local diagnostic snapshot
-    await openSettings(page);
-    await page.getByRole("button", { name: "Diff performance", exact: true }).click();
-    const downloading = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export JSON", exact: true }).click();
-    const download = await downloading;
-    const report: { reviews: ReviewTimings[] } = JSON.parse(
-      readFileSync((await download.path())!, "utf8"),
-    );
-
-    // Then section/hunk attribution and the fallback outcome survive export
-    expect(
-      report.reviews.at(-1)?.samples.find((sample) => sample.phase === "block word comparison"),
-    ).toMatchObject({ file: "file.ts", section: 0, hunk: 0, outcome: "highlighted" });
   });
 });
 
