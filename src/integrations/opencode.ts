@@ -7,7 +7,10 @@ import type { AgentSession } from "../shared/agentSession";
 import { biffClient, isUnreachable } from "../cli/client";
 import { forwardFeedback } from "./feedback";
 
-/** Route posted comments to the originating conversation, including while it is busy. */
+/**
+ * The OpenCode plugin. `/biff` starts a review of the working copy, and the plugin sends the
+ * reader's comments into that conversation, even while the agent is busy.
+ */
 export default Plugin.define({
   id: "biff",
   async setup(ctx) {
@@ -53,7 +56,7 @@ export default Plugin.define({
     /** Reconnect to active agent sessions after a daemon or plugin restart. */
     async function restore() {
       try {
-        // Sessions can start in a nested directory; Biff stores the canonical working-copy root.
+        // OpenCode can start in a subdirectory, and Biff registers working copies by their root.
         workingCopy ??= await workingCopyRoot(ctx.location.directory);
         const sessions = await biff.list.query({ workingCopy }, { signal: stop.signal });
         for (const session of sessions) watch(session);
@@ -63,7 +66,10 @@ export default Plugin.define({
       }
     }
 
-    /** Each session has one local subscriber; stable prompt IDs also deduplicate host reloads. */
+    /**
+     * Forward one agent session's feedback, unless this plugin already does. A reloaded plugin may
+     * send a batch again, and its stable prompt ID lets OpenCode drop the repeat.
+     */
     function watch(session: AgentSession) {
       if (
         watching.has(session.id) ||

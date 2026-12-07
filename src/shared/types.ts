@@ -162,14 +162,18 @@ export interface Conversation {
  * A PR resource's refresh state: when its saved copy was last refreshed, whether a refresh is
  * running, and the last refresh error.
  *
- * A missing snapshot is loading, not an authoritative empty PR or discussion.
+ * A read with no `data` is still loading; it never means the PR or its discussion is empty.
  */
 export interface RefreshState {
   updatedAt: number | null;
   refreshing: boolean;
   error?: string;
 }
-/** A saved PR projection plus its refresh state; `data` is absent until the first GitHub read commits. */
+/**
+ * A PR's saved data and its refresh state.
+ *
+ * `data` is missing until Biff first saves it from GitHub.
+ */
 export interface CachedRead<T> {
   data?: T;
   sync: RefreshState;

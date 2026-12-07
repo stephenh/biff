@@ -3,7 +3,15 @@ import type { AgentSession } from "../shared/agentSession";
 import { runCommand } from "../server/daemon/commands";
 import { biffClient } from "./client";
 
-/** Run one `biff review` command, such as `start` or `reply`, and print the agent session it returns as JSON. */
+/**
+ * Run one `biff review` command and print the agent session it returns as JSON.
+ *
+ * `start` begins a session on the current directory's working copy, prints it with its browser
+ * URL, and opens that URL unless `--no-open` is given. Every other command names the session's
+ * ID. `reply` derives its submission ID from the session, thread and text, so running the same
+ * reply twice adds it once. I.e. `biff review reply <id> <thread> --body "Fixed"` prints the
+ * session with the new reply.
+ */
 export async function reviewCommand(args: string[], origin: string) {
   const biff = biffClient(origin).agentSessions;
   const action = args[0];

@@ -127,7 +127,15 @@ export async function identifyHunks(files: FileDiffMetadata[]): Promise<Rendered
   }));
 }
 
-/** Non-text changes require their own approval, independent of the file's text hunks. */
+/**
+ * One metadata unit for each file with a change that isn't text: a rename, a mode change, a binary
+ * or empty file, or a new or deleted file with an unusual mode.
+ *
+ * The reader approves it on its own, apart from the file's text hunks. Its hash covers the paths,
+ * type and modes. It covers the blob IDs only when the file has no text hunks, so editing a renamed
+ * file's text doesn't undo the rename's approval. `head` stands in for the blobs of a file whose
+ * diff names none.
+ */
 export async function identifyMetadata(
   files: FileDiffMetadata[],
   head?: string,
@@ -171,7 +179,9 @@ export async function identifyMetadata(
 }
 
 /**
- * Prefer non-blank additions, or deletions when no additions are visible; keep blank-only edits reachable.
+ * The row the cursor lands on in a hunk: its first visible non-blank addition, or its first
+ * visible addition when they're all blank. Only a hunk with no visible addition lands on its
+ * deletions, the same way. So a blank-only edit is still reachable.
  *
  * `start` is the hunk's first unified row. Deletions fill rows `start` onward and
  * additions follow them, so the additions start at `start + deletions`. Returns
@@ -213,17 +223,20 @@ export function firstHunkLine(
   }
 }
 
-/** Ignore indentation only; preserve internal/trailing whitespace, line boundaries, and EOF evidence. */
+/** The text without each line's leading tabs and spaces. Other whitespace and line breaks stay. */
 export function normalizeIndentation(text: string): string {
   return text.replace(/^[\t ]+/gm, "");
 }
 
-/** Share the exact fingerprint input between live comparisons and stored-text migrations. */
+/**
+ * The text a hunk's hash is computed from. Live diffs and the migrations that rehash saved text
+ * both use it, so they agree.
+ */
 export function hunkHashInput(deleted: string[], added: string[]): string {
   return JSON.stringify([deleted.map(normalizeIndentation), added.map(normalizeIndentation)]);
 }
 
-/** Stable queue identity retains coordinates even for currently unique edits. */
+/** A string key for one hunk identity, with its coordinates even when the edit is unique. */
 export function hunkKey(hunk: HunkIdentity): string {
   return JSON.stringify([
     hunk.path,
@@ -235,7 +248,12 @@ export function hunkKey(hunk: HunkIdentity): string {
   ]);
 }
 
-/** Duplicate identities remain position-dependent even if a later revision is unique. */
+/**
+ * Whether two identities are the same edit: same path, kind and hash.
+ *
+ * When either one is a duplicate, the old and new lines must match too. I.e. a duplicate saved at
+ * line 10 doesn't match the same text at line 40, even after the other copy is gone.
+ */
 export function matchesHunk(saved: HunkIdentity, current: HunkIdentity): boolean {
   return (
     saved.kind === current.kind &&

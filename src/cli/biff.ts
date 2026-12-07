@@ -39,7 +39,7 @@ if (args.includes("--help")) {
   }
 }
 
-/** Reuse one local daemon across terminals and browser tabs. */
+/** Start the daemon unless one is already running; refuse a daemon older than this CLI. */
 async function ensureDaemon() {
   const running = await runningVersion();
   if (running !== undefined && running < apiVersion) {

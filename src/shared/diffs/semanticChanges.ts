@@ -73,7 +73,7 @@ function splitContent(
 }
 
 /**
- * Keep blank-line separators with the preceding text chunk so navigation lands on content.
+ * The rows where a new paragraph starts, so a split keeps each blank line with the text before it.
  *
  * Returns each non-blank row that follows one or more blank rows, after the first
  * non-blank row. I.e. ["a", "", "b", "c", "", "", "d"] returns [2, 6]. Leading
