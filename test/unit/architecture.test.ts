@@ -44,16 +44,6 @@ const owners: Record<string, string> = {
   schema_migrations: "src/server/database/migrations.ts",
 };
 
-/**
- * Today's SQL outside its owner, by file. Delete a table from a list when its file stops touching it.
- *
- * `write` lists tables the file inserts, updates or deletes; `read` lists tables a non-owner only reads.
- */
-const allowedSql: Record<string, Partial<Record<SqlKind, string[]>>> = {};
-
-/** Today's imports across the client, server and shared boundaries. Delete entries as they go. */
-const allowedImports: ImportSite[] = [];
-
 const root = normalize(join(import.meta.dir, "../.."));
 
 describe("architecture", () => {
@@ -73,21 +63,11 @@ describe("architecture", () => {
   });
 
   test("only a table's owner writes it, and SQL lives only in owners and database/", () => {
-    // Given the allowlisted SQL sites
-    const allowed = allowedSqlSites().map(describeSql);
+    // Given every server file
     // When we find SQL outside the tables' owners
     const found = sqlSites().map(describeSql);
-    // Then nothing appears beyond the allowlist
-    expect(found.filter((site) => !allowed.includes(site))).toEqual([]);
-  });
-
-  test("every allowlisted SQL site still occurs", () => {
-    // Given the allowlisted SQL sites
-    const allowed = allowedSqlSites().map(describeSql);
-    // When we find SQL outside the tables' owners
-    const found = sqlSites().map(describeSql);
-    // Then every allowlist entry is still real, so the list can only shrink
-    expect(allowed.filter((site) => !found.includes(site)).map(stale)).toEqual([]);
+    // Then there is none
+    expect(found).toEqual([]);
   });
 
   test("every function a store exports starts with the kind of SQL it runs", () => {
@@ -108,21 +88,11 @@ describe("architecture", () => {
   });
 
   test("the client imports only types from the server, shared imports neither, and github/ imports no storage", () => {
-    // Given the allowlisted imports
-    const allowed = allowedImports.map(describeImport);
+    // Given the client, shared and GitHub client files
     // When we find imports that cross the boundaries
     const found = importSites().map(describeImport);
-    // Then nothing appears beyond the allowlist
-    expect(found.filter((site) => !allowed.includes(site))).toEqual([]);
-  });
-
-  test("every allowlisted import still occurs", () => {
-    // Given the allowlisted imports
-    const allowed = allowedImports.map(describeImport);
-    // When we find imports that cross the boundaries
-    const found = importSites().map(describeImport);
-    // Then every allowlist entry is still real, so the list can only shrink
-    expect(allowed.filter((site) => !found.includes(site)).map(stale)).toEqual([]);
+    // Then there are none
+    expect(found).toEqual([]);
   });
 });
 
@@ -191,15 +161,6 @@ const ddl =
 function matchTables(text: string, pattern: RegExp): string[] {
   const tables = [...text.matchAll(pattern)].map((match) => match[1]!);
   return [...new Set(tables)].filter((table) => table in owners);
-}
-
-/** Flattens the by-file allowlist into one site per file, kind and table. */
-function allowedSqlSites(): SqlSite[] {
-  return Object.entries(allowedSql).flatMap(([file, kinds]) =>
-    Object.entries(kinds).flatMap(([kind, tables]) =>
-      tables.map((table) => ({ file, table, kind: kind as SqlKind })),
-    ),
-  );
 }
 
 /**
@@ -276,9 +237,4 @@ function describeImport(site: ImportSite): string {
   return site.file.startsWith("src/shared/")
     ? `${site.file} imports ${site.imports}; src/shared imports nothing from the client or server`
     : `${site.file} imports ${site.imports} at runtime; the client imports only types from the server`;
-}
-
-/** Explains an allowlist entry that no longer matches the code. */
-function stale(site: string): string {
-  return `allowlisted but not found, so delete its entry: ${site}`;
 }

@@ -54,18 +54,17 @@ export async function recordPrHunks(
  * Mark each hunk in a PR diff as reviewable, or not when it is import-only or in an auto-reviewed file.
  *
  * Writes nothing. Downloads full sources only for files whose changed lines might belong to a multiline
- * import. Returns undefined for a single-commit view or a diff GitHub truncated, because recording
- * either one would mark the missing hunks as gone.
+ * import. Returns undefined for a diff GitHub truncated, because recording it would mark the
+ * missing hunks as gone. `recordPrHunks` passes only the full diff, never a single commit's.
  */
 async function classifyPrHunks(
   sources: Pick<FileSources, "contents">,
   pr: string,
-  review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
+  review: Pick<PullRequestDiff, "pr" | "patch">,
   reporter?: ReconciliationReporter,
 ): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
-  if (review.commit !== "all") return;
   const files = splitSemanticChanges(
     parsePatchFiles(review.patch, undefined, true).flatMap((entry) => entry.files),
   );

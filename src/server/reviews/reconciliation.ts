@@ -30,7 +30,6 @@ export function currentReconciliation(
   token: HunkReconciliation,
 ): boolean {
   return (
-    Boolean(review) &&
     token.review === review &&
     token.source === source &&
     versionsFor(storage).get(`${review}:${source}`) === token.version

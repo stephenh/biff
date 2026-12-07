@@ -32,10 +32,7 @@ interface OutlineEntry {
   members?: OutlineEntry[];
 }
 const astGrep = fileURLToPath(
-  new URL(
-    process.platform === "win32" ? "ast-grep.exe" : "ast-grep",
-    import.meta.resolve("@ast-grep/cli/package.json"),
-  ),
+  new URL("ast-grep", import.meta.resolve("@ast-grep/cli/package.json")),
 );
 
 /**
