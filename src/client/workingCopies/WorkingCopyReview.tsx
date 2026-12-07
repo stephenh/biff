@@ -120,7 +120,6 @@ export function WorkingCopyReviewView(props: {
           review={review}
           progressHead={data.selected.commit_id}
           patch={data.patch}
-          source={`${data.workingCopy.name} · ${data.tip ? data.bookmark || "@" : revision} · ${data.selected.description.trim() || "(no description)"}`}
           loadDiffFiles={(file) =>
             trpc.workingCopies.contents.mutate({
               id: props.id,
@@ -244,7 +243,7 @@ function RevisionOptions(props: { revisions: Revision[] }) {
 }
 
 /** Empty working commits are normal and should not be reported as invalid patches. */
-function PatchViewer(props: ViewerProps & { patch: string; source: string }) {
+function PatchViewer(props: ViewerProps) {
   if (!props.patch.trim())
     return (
       <div className="empty-state">

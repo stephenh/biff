@@ -9,11 +9,7 @@ export interface FileSlide {
  * Native virtualization recycles rows while scrolling. A second DOM picture
  * would add layout work and duplicate that transient window during every switch.
  */
-export function prepareFileSlide(
-  viewport: HTMLElement,
-  direction: 1 | -1,
-  onTiming?: (phase: string, durationMs: number) => void,
-): FileSlide | undefined {
+export function prepareFileSlide(viewport: HTMLElement, direction: 1 | -1): FileSlide | undefined {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   let incoming: Animation | undefined;
   let started = false;
@@ -22,7 +18,6 @@ export function prepareFileSlide(
   function play() {
     if (started) return;
     started = true;
-    const animationStarted = performance.now();
     const timing = { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
     incoming = viewport.animate(
       [
@@ -31,16 +26,7 @@ export function prepareFileSlide(
       ],
       timing,
     );
-    incoming.finished.then(
-      () => {
-        onTiming?.("file slide playback", performance.now() - animationStarted);
-        cancel();
-      },
-      () => {
-        onTiming?.("file slide playback canceled", performance.now() - animationStarted);
-        cancel();
-      },
-    );
+    incoming.finished.then(cancel, cancel);
   }
 
   /** Repeated navigation and unmounts release the incoming animation. */

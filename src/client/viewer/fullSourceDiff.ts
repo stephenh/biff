@@ -1,5 +1,4 @@
 import { hydratePartialDiff, type FileDiffLoadedFiles, type FileDiffMetadata } from "@pierre/diffs";
-import { inheritDiffTracking } from "./diffMetrics";
 
 const hydratedFiles = new WeakMap<
   FileDiffMetadata,
@@ -30,7 +29,6 @@ export function fullSourceDiff(
   if (cached?.contents === contents) return cached.file;
 
   const hydrated = hydratePartialDiff("clone", file, contents);
-  inheritDiffTracking(file, hydrated);
   hydratedFiles.set(file, { contents, file: hydrated });
   return hydrated;
 }
