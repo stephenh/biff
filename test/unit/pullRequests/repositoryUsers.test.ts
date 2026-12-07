@@ -251,7 +251,7 @@ describe("RepositoryUsers", () => {
     // When repository users are searched
     const result = new RepositoryUsers(new FakeGitHub(), storage).mentions(
       "example/repo",
-      "1",
+      1,
       search,
     );
     // Then the invalid query is rejected
@@ -288,9 +288,9 @@ describe("RepositoryUsers", () => {
       githubWith([{ login: "reviewer-hb", name: "Repository Reviewer" }]),
       storage,
     );
-    await repositoryUsers.mentions("example/repo", "12", "review");
+    await repositoryUsers.mentions("example/repo", 12, "review");
     // When the user clears the prefix back to a bare @
-    const users = await repositoryUsers.mentions("Example/Repo", "12", "");
+    const users = await repositoryUsers.mentions("Example/Repo", 12, "");
     // Then the locally known author appears once with their cached display name
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
   });

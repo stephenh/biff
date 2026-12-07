@@ -110,7 +110,7 @@ export async function refreshConversation(
   github: Pick<GitHubClient, "conversation" | "trackedPullRequests">,
   threadSync: Pick<ThreadSync, "refresh" | "attach">,
   repo: string,
-  number: string,
+  number: number,
 ): Promise<Conversation> {
   const alias = prAlias(repo, number);
   // A comment, edit or resolution Biff saves during the fetch is newer than what GitHub sends.
@@ -157,7 +157,7 @@ export async function announceConversation(
   storage: Storage,
   threadSync: Pick<ThreadSync, "refresh">,
   repo: string,
-  number: string,
+  number: number,
   conversation: Conversation,
 ): Promise<void> {
   if (!conversation.inline.length) return;

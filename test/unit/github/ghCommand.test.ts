@@ -96,7 +96,7 @@ describe("ghCommand", () => {
     // When running it
     await new GhCommand(run.command).graphql("query { viewer { login } }", {
       fields: { owner: "acme", name: "app" },
-      typed: { number: "12" },
+      typed: { number: 12 },
     });
     // Then gh receives the query, then each variable
     expect(run.calls[0]!.args).toEqual([

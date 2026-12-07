@@ -49,7 +49,7 @@ export class ThreadSync {
    */
   async savePendingReview(
     repo: string,
-    number: string,
+    number: number,
     pendingReview: PendingReview,
     addOnly = false,
   ): Promise<PendingReview> {
@@ -107,7 +107,7 @@ export class ThreadSync {
   /** Queue polling and open-PR work per PR; a later head always gets a fresh pass after earlier work. */
   refresh(
     repo: string,
-    number: string,
+    number: number,
     review?: PullRequestDiff,
     known?: { head: string; base: string },
   ): Promise<void> {
@@ -124,7 +124,7 @@ export class ThreadSync {
   }
 
   /** Return Biff's attachment alongside GitHub's unchanged IDs, permissions, and original coordinates. */
-  async attach(repo: string, number: string, comments: GitHubComment[]): Promise<GitHubComment[]> {
+  async attach(repo: string, number: number, comments: GitHubComment[]): Promise<GitHubComment[]> {
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
     return comments.map((comment) => {
       const thread = discussion.threads.find(
@@ -141,7 +141,7 @@ export class ThreadSync {
    */
   async reanchor(
     repo: string,
-    number: string,
+    number: number,
     githubId: number,
     location: ReviewLine,
     head: string,
@@ -193,7 +193,7 @@ export class ThreadSync {
   /** Translate a pinned review immediately before publication; changed or ambiguous edits remain unsent. */
   async submission(
     repo: string,
-    number: string,
+    number: number,
     pendingReview: PendingReview,
     current: PullRequestDiff,
   ): Promise<PendingComment[]> {
@@ -227,7 +227,7 @@ export class ThreadSync {
    */
   private async sync(
     repo: string,
-    number: string,
+    number: number,
     supplied?: PullRequestDiff,
     attempt = 0,
     known?: { head: string; base: string },

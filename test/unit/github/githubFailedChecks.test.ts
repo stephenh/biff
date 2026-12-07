@@ -39,7 +39,7 @@ describe("githubFailedChecks", () => {
     );
 
     // When the failed checks are requested
-    const checks = await github.failedChecks("example/repo", "12");
+    const checks = await github.failedChecks("example/repo", 12);
 
     // Then only failed jobs are linked directly to their provider's details
     expect(checks).toEqual([
@@ -81,7 +81,7 @@ describe("githubFailedChecks", () => {
     );
 
     // When the failures are requested
-    const checks = await github.failedChecks("example/repo", "12");
+    const checks = await github.failedChecks("example/repo", 12);
 
     // Then every failed legacy status keeps its details link
     expect(checks).toEqual([
@@ -107,7 +107,7 @@ describe("githubFailedChecks", () => {
     );
 
     // When failures are requested
-    const checks = await github.failedChecks("example/repo", "12");
+    const checks = await github.failedChecks("example/repo", 12);
 
     // Then the check remains actionable through GitHub
     expect(checks).toEqual([{ name: "Tests", url: "https://github.com/example/repo/runs/123" }]);
@@ -129,7 +129,7 @@ describe("githubFailedChecks", () => {
     );
 
     // When failures are requested
-    const checks = await github.failedChecks("example/repo", "12");
+    const checks = await github.failedChecks("example/repo", 12);
 
     // Then the browser receives a safe check destination
     expect(checks).toEqual([
@@ -144,7 +144,7 @@ describe("githubFailedChecks", () => {
     );
 
     // When failures are requested
-    const result = github.failedChecks("example/repo", "12");
+    const result = github.failedChecks("example/repo", 12);
 
     // Then the UI can offer retry instead of claiming there are no failures
     await expect(result).rejects.toThrow("Checks unavailable");

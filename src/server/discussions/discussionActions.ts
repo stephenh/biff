@@ -21,7 +21,7 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */
 export type DiscussionSource =
-  | { alias: string; repo: string; number: string }
+  | { alias: string; repo: string; number: number }
   | { alias: string; workingCopy: string };
 
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */

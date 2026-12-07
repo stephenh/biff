@@ -62,7 +62,7 @@ export const prCommentRouter = {
       const services = options.ctx.services;
       const github = services.github;
       const repo = input.pr.repo;
-      const number = String(input.pr.number);
+      const number = input.pr.number;
       const alias = reviewAlias(input.pr);
       if (!input.complete && input.resolved === undefined)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
@@ -128,7 +128,7 @@ export const prCommentRouter = {
       const input = options.input;
       return options.ctx.services.publication.comment(
         input.pr.repo,
-        String(input.pr.number),
+        input.pr.number,
         input.body,
         input.replyTo,
         input.submissionId,
@@ -156,7 +156,7 @@ export const prCommentRouter = {
       const services = options.ctx.services;
       const github = services.github;
       const repo = input.pr.repo;
-      const number = String(input.pr.number);
+      const number = input.pr.number;
       const submission: ReviewSubmission = {
         event: "COMMENT",
         commitId: input.commitId,
@@ -216,7 +216,7 @@ export const prCommentRouter = {
       const input = options.input;
       const publication = options.ctx.services.publication;
       const repo = input.pr.repo;
-      const number = String(input.pr.number);
+      const number = input.pr.number;
       if (input.action === "edit" && input.body === undefined)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid comment" });
       const value = input.action === "edit" ? input.body : undefined;
@@ -263,7 +263,7 @@ export const prCommentRouter = {
       const input = options.input;
       return options.ctx.services.threadSync.reanchor(
         input.pr.repo,
-        String(input.pr.number),
+        input.pr.number,
         input.githubId,
         { path: input.path, line: input.line, side: input.side },
         input.commitId,

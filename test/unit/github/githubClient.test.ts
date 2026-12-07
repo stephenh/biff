@@ -126,7 +126,7 @@ describe("githubClient", () => {
   test("full PR diffs use pinned base and head SHAs", async () => {
     // Given a PR whose head could change after metadata is fetched
     // When its full diff is loaded
-    const review = await github.pullRequestDiff("example/project", "12", "all");
+    const review = await github.pullRequestDiff("example/project", 12, "all");
 
     // Then it uses the diff for the exact metadata SHAs
     expect(review.patch).toBe("full PR diff");
@@ -135,7 +135,7 @@ describe("githubClient", () => {
   test("individual commits can be selected from paginated PR commits", async () => {
     // Given a PR with more than one page of commits
     // When one commit is selected
-    const review = await github.pullRequestDiff("example/project", "12", commit);
+    const review = await github.pullRequestDiff("example/project", 12, commit);
 
     // Then the single-commit diff is returned with the complete commit list
     expect(review.patch).toBe("single commit diff");
@@ -145,7 +145,7 @@ describe("githubClient", () => {
   test("discussion includes comments beyond the first page", async () => {
     // Given a paginated conversation
     // When discussion is loaded
-    const discussion = await github.conversation("example/project", "12");
+    const discussion = await github.conversation("example/project", 12);
 
     // Then inline comments from both pages are present
     expect(discussion.inline.map((comment) => comment.id)).toEqual([1, 2]);
@@ -168,7 +168,7 @@ describe("githubClient", () => {
     };
 
     // When the review is submitted
-    await github.submitReview("example/project", "12", submission);
+    await github.submitReview("example/project", 12, submission);
 
     // Then GitHub receives the exact reviewed commit and line coordinates
     expect(written).toEqual([
@@ -181,7 +181,7 @@ describe("githubClient", () => {
     const submission = { event: "APPROVE" as const, commitId: commit, body: "", comments: [] };
 
     // When the review is submitted
-    const result = github.submitReview("example/project", "12", submission);
+    const result = github.submitReview("example/project", 12, submission);
 
     // Then submission fails without publishing anything
     await expect(result).rejects.toThrow("The PR has new commits.");
@@ -193,7 +193,7 @@ describe("githubClient", () => {
     const path = "src/a file 日本語.ts";
 
     // When the file is marked viewed
-    await github.setFileViewed("example/project", "12", path, true, head);
+    await github.setFileViewed("example/project", 12, path, true, head);
 
     // Then GitHub receives the personal viewed mutation for that file
     expect(written).toEqual([{ viewed: true, path, pullRequestId: "PR_example" }]);
@@ -202,7 +202,7 @@ describe("githubClient", () => {
   test("unmarking a viewed file clears its GitHub mark", async () => {
     // Given a previously viewed file
     // When its viewed mark is cleared
-    await github.setFileViewed("example/project", "12", "src/viewed.ts", false, head);
+    await github.setFileViewed("example/project", 12, "src/viewed.ts", false, head);
 
     // Then GitHub receives the inverse mutation
     expect(written).toEqual([
@@ -220,7 +220,7 @@ describe("githubClient", () => {
     };
 
     // When it is submitted against the previous head
-    const result = github.postInlineComment("example/project", "12", commit, comment);
+    const result = github.postInlineComment("example/project", 12, commit, comment);
 
     // Then GitHub publication is rejected
     await expect(result).rejects.toThrow("The PR has new commits.");
@@ -267,7 +267,7 @@ describe("githubClient", () => {
   test("inline comments include their paginated GitHub thread state", async () => {
     // Given two pages of GitHub review threads
     // When loading the conversation
-    const conversation = await github.conversation("example/project", "12");
+    const conversation = await github.conversation("example/project", 12);
 
     // Then the second page's root carries the actual thread ID and permissions
     expect(conversation.inline[1].reviewThread).toEqual({
@@ -281,8 +281,8 @@ describe("githubClient", () => {
   test("resolving a thread updates GitHub's conversation state", async () => {
     // Given an open GitHub thread
     // When resolving it through its opaque GraphQL ID
-    await github.setThreadResolved("example/project", "12", "THREAD_2", true);
-    const conversation = await github.conversation("example/project", "12");
+    await github.setThreadResolved("example/project", 12, "THREAD_2", true);
+    const conversation = await github.conversation("example/project", 12);
 
     // Then a fresh read shows it resolved
     expect(conversation.inline[1].reviewThread?.resolved).toBe(true);
@@ -293,8 +293,8 @@ describe("githubClient", () => {
     resolved = true;
 
     // When reopening it
-    await github.setThreadResolved("example/project", "12", "THREAD_2", false);
-    const conversation = await github.conversation("example/project", "12");
+    await github.setThreadResolved("example/project", 12, "THREAD_2", false);
+    const conversation = await github.conversation("example/project", 12);
 
     // Then a fresh read shows it open
     expect(conversation.inline[1].reviewThread?.resolved).toBe(false);
@@ -303,7 +303,7 @@ describe("githubClient", () => {
   test("a thread outside the selected PR cannot be resolved", async () => {
     // Given a thread ID absent from this PR
     // When attempting to resolve it
-    const result = github.setThreadResolved("example/project", "12", "OTHER_THREAD", true);
+    const result = github.setThreadResolved("example/project", 12, "OTHER_THREAD", true);
 
     // Then no unrelated thread can be mutated
     await expect(result).rejects.toThrow("Thread not found in this PR");
@@ -409,7 +409,7 @@ describe("githubClient", () => {
     const service = new GhClient(dashboardFixture);
 
     // When the inbox fetches the conversation
-    const conversation = await service.conversation("example/project", "12");
+    const conversation = await service.conversation("example/project", 12);
 
     // Then distinct comment types retain their identities and pending reviews stay private
     expect(conversationActivity(conversation).map((event) => event.key)).toEqual([
@@ -534,7 +534,7 @@ describe("githubClient", () => {
   test("the inbox discussion metadata lookup returns the current PR head", async () => {
     // Given GitHub's PR metadata
     // When discussion opens without asking for a diff snapshot
-    const metadata = await github.pullRequest("example/project", "12");
+    const metadata = await github.pullRequest("example/project", 12);
 
     // Then pending reviews can use the current PR head
     expect(metadata).toMatchObject({ head: { sha: head } });
@@ -597,7 +597,7 @@ describe("githubClient", () => {
     });
 
     // When the authenticated user tries editing it
-    const result = service.editOwnComment("example/project", "12", 1, "inline", "Replacement");
+    const result = service.editOwnComment("example/project", 12, 1, "inline", "Replacement");
 
     // Then repository permissions cannot bypass authorship
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -613,7 +613,7 @@ describe("githubClient", () => {
     });
 
     // When the authenticated user tries deleting it
-    const result = service.deleteOwnComment("example/project", "12", 1, "general");
+    const result = service.deleteOwnComment("example/project", 12, 1, "general");
 
     // Then the API rejects the mutation
     await expect(result).rejects.toThrow("You can only change your own comments.");
@@ -629,7 +629,7 @@ describe("githubClient", () => {
     });
 
     // When loading the PR through the normal adapter
-    const pr = await service.pullRequest("example/project", "12");
+    const pr = await service.pullRequest("example/project", 12);
 
     // Then a safe HTTP1 read recovers the actual PR state
     expect(pr.head.sha).toEqual(head);
@@ -664,7 +664,7 @@ describe("githubClient", () => {
     // When looking up the older summary-free attempt under its original submission ID
     const receipt = await service.findSubmittedReview(
       "example/project",
-      "12",
+      12,
       "11111111-1111-4111-8111-111111111111",
       {
         commitId: head,
@@ -702,7 +702,7 @@ describe("githubClient", () => {
     // When looking for a receipt for the unsent summary and those comments
     const receipt = await service.findSubmittedReview(
       "example/project",
-      "12",
+      12,
       "11111111-1111-4111-8111-111111111111",
       {
         commitId: head,
@@ -740,7 +740,7 @@ describe("githubClient", () => {
     // When checking whether the edited comment was published
     const receipt = await service.findSubmittedReview(
       "example/project",
-      "12",
+      12,
       "11111111-1111-4111-8111-111111111111",
       {
         commitId: head,
@@ -784,7 +784,7 @@ describe("githubClient", () => {
     // When checking an approval containing those same words
     const receipt = await service.findSubmittedReview(
       "example/project",
-      "12",
+      12,
       "11111111-1111-4111-8111-111111111111",
       {
         commitId: head,
@@ -827,7 +827,7 @@ describe("githubClient", () => {
     const service = new GhClient(statusFixture("ERROR"));
 
     // When the header's status is read from GitHub
-    const status = await service.status("example/project", "12");
+    const status = await service.status("example/project", 12);
 
     // Then it exposes the normalized summary
     expect(status).toEqual({
@@ -847,7 +847,7 @@ describe("githubClient", () => {
     );
 
     // When the header requests status
-    const result = service.status("example/project", "12");
+    const result = service.status("example/project", 12);
 
     // Then no approval or passing status is invented
     await expect(result).rejects.toThrow("Status unavailable");
@@ -875,7 +875,7 @@ describe("githubClient", () => {
     });
 
     // When I remove my outstanding request
-    await service.removeReviewRequest("example/project", "12");
+    await service.removeReviewRequest("example/project", 12);
 
     // Then only my individual request is removed
     expect(remote).toEqual({
@@ -896,7 +896,7 @@ describe("githubClient", () => {
     });
 
     // When archive retries the removal
-    const result = service.removeReviewRequest("example/project", "12");
+    const result = service.removeReviewRequest("example/project", 12);
 
     // Then the absent request is already satisfied
     await expect(result).resolves.toBeUndefined();
@@ -912,7 +912,7 @@ describe("githubClient", () => {
     });
 
     // When the closed PR is archived
-    const result = service.removeReviewRequest("example/project", "12");
+    const result = service.removeReviewRequest("example/project", 12);
 
     // Then there is no outstanding request to clear
     await expect(result).resolves.toBeUndefined();
@@ -928,7 +928,7 @@ describe("githubClient", () => {
     });
 
     // When archive attempts the removal
-    const result = service.removeReviewRequest("example/project", "12");
+    const result = service.removeReviewRequest("example/project", 12);
 
     // Then the caller can keep the failed save visible for retry
     await expect(result).rejects.toThrow("Resource not accessible (HTTP 403)");
@@ -995,7 +995,7 @@ describe("githubClient", () => {
       return JSON.stringify({ head: { sha: head } });
     });
     // When loading the PR
-    const pr = await service.pullRequest("example/project", "12");
+    const pr = await service.pullRequest("example/project", 12);
     // Then the caller receives the real metadata instead of a transient outage
     expect(pr.head.sha).toEqual(head);
   });
@@ -1006,7 +1006,7 @@ describe("githubClient", () => {
       throw new Error("gh: HTTP 502");
     });
     // When the bounded retry budget is exhausted
-    await service.pullRequest("example/project", "12").catch(() => undefined);
+    await service.pullRequest("example/project", 12).catch(() => undefined);
     // Then retry delays grow while retaining a small jitter allowance
     expect(retryDelays.map((delay) => Math.floor(delay / 1000))).toEqual([1, 2]);
   });
@@ -1017,7 +1017,7 @@ describe("githubClient", () => {
       throw new Error("gh: HTTP 502");
     });
     // When the read cannot recover
-    const result = service.pullRequest("example/project", "12");
+    const result = service.pullRequest("example/project", 12);
     // Then failure keeps useful operation context rather than only gh's raw error
     await expect(result).rejects.toThrow(
       "Read GitHub repos/example/project/pulls/12: gh: HTTP 502",
@@ -1032,7 +1032,7 @@ describe("githubClient", () => {
       throw new Error("gh: Forbidden (HTTP 403)");
     });
     // When the PR is requested
-    await service.pullRequest("example/project", "12").catch(() => undefined);
+    await service.pullRequest("example/project", 12).catch(() => undefined);
     // Then only one request is made
     expect(attempts).toEqual(1);
   });
@@ -1046,7 +1046,7 @@ describe("githubClient", () => {
       throw new Error("gh: HTTP 502");
     });
     // When publication returns an uncertain failure
-    await service.postComment("example/project", "12", "Please check this").catch(() => undefined);
+    await service.postComment("example/project", 12, "Please check this").catch(() => undefined);
     // Then read-retry policy does not duplicate the write
     expect(writes).toEqual(1);
   });
@@ -1055,7 +1055,7 @@ describe("githubClient", () => {
     // Given the reader reviewed an older head than GitHub's
     const older = "c".repeat(40);
     // When the file is marked viewed for that head
-    await github.setFileViewed("example/project", "12", "src/viewed.ts", true, older);
+    await github.setFileViewed("example/project", 12, "src/viewed.ts", true, older);
     // Then GitHub receives no mutation
     expect(written).toEqual([]);
   });
@@ -1120,7 +1120,7 @@ describe("githubClient", () => {
       return JSON.stringify({ errors: [{ message: "Path not found in this PR" }] });
     });
     // When the file is marked viewed
-    const result = service.setFileViewed("example/project", "12", "src/viewed.ts", true, head);
+    const result = service.setFileViewed("example/project", 12, "src/viewed.ts", true, head);
     // Then the push fails with GitHub's error
     await expect(result).rejects.toThrow("Path not found in this PR");
   });

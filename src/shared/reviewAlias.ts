@@ -17,16 +17,16 @@ export function reviewAlias(review: AliasedReview): string {
 }
 
 /** A PR's alias, such as `acme/app/12`, from its repository and number. */
-export function prAlias(repo: string, number: string | number): string {
+export function prAlias(repo: string, number: number): string {
   return `${repo.toLowerCase()}/${number}`;
 }
 
 /**
  * The repository and number a PR alias names, in the form GitHub calls take.
  *
- * I.e. `acme/app/12` is `{ repo: "acme/app", number: "12" }`.
+ * I.e. `acme/app/12` is `{ repo: "acme/app", number: 12 }`.
  */
-export function parsePrAlias(alias: string): { repo: string; number: string } {
+export function parsePrAlias(alias: string): { repo: string; number: number } {
   const slash = alias.lastIndexOf("/");
-  return { repo: alias.slice(0, slash), number: alias.slice(slash + 1) };
+  return { repo: alias.slice(0, slash), number: Number(alias.slice(slash + 1)) };
 }

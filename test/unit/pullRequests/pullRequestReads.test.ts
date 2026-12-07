@@ -40,7 +40,7 @@ describe("pullRequestReads", () => {
 
   it("warm API reads return while GitHub and review reconciliation are held", async () => {
     // Given saved PR resources and an unrelated held reconciliation prerequisite
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     const held = Promise.withResolvers<void>();
     startReviewReconciliation(storage, scope, { head: "head", base: "base" }, [], async () => {
       await held.promise;
@@ -72,7 +72,7 @@ describe("pullRequestReads", () => {
     source.conversation = () => held.promise;
     try {
       // When the conversation is requested
-      const response = await reads.read("example/repo", "1", "conversation");
+      const response = await reads.read("example/repo", 1, "conversation");
       // Then the response explicitly describes the missing snapshot
       expect(response).toEqual({ sync: { updatedAt: null, refreshing: true } });
     } finally {
@@ -83,16 +83,16 @@ describe("pullRequestReads", () => {
   it("cold reads have no data", async () => {
     // Given an unknown PR
     // When its overview is requested
-    const response = await reads.read("example/repo", "1", "overview");
+    const response = await reads.read("example/repo", 1, "overview");
     // Then clients can distinguish initial preparation from a complete snapshot
     expect(response.data).toBeUndefined();
   });
 
   it("reconstructs coordinates, permissions, bot identity, and review summaries", async () => {
     // Given a complete remote discussion
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // When the saved discussion is read without GitHub
-    const response = await reads.read("example/repo", "1", "conversation");
+    const response = await reads.read("example/repo", 1, "conversation");
     // Then the existing conversation contract retains the information needed by the viewer
     expect(response.data).toMatchObject({
       comments: [{ body: "Saved feedback", user: { login: "bot", type: "Bot" } }],
@@ -123,9 +123,9 @@ describe("pullRequestReads", () => {
     try {
       // When multiple tabs request different projections of the same PR
       await Promise.all([
-        reads.read("Example/Repo", "1", "overview"),
-        reads.read("example/repo", "1", "status"),
-        reads.read("example/repo", "1", "conversation", true),
+        reads.read("Example/Repo", 1, "overview"),
+        reads.read("example/repo", 1, "status"),
+        reads.read("example/repo", 1, "conversation", true),
       ]);
       // Then only one discussion download is admitted
       expect(calls).toEqual(1);
@@ -136,7 +136,7 @@ describe("pullRequestReads", () => {
 
   it("fresh local polling makes no additional GitHub calls", async () => {
     // Given a complete fresh snapshot
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     let calls = 0;
     source.conversation = async () => {
       calls++;
@@ -144,9 +144,9 @@ describe("pullRequestReads", () => {
     };
     // When the browser polls all resources
     await Promise.all([
-      reads.read("example/repo", "1", "overview"),
-      reads.read("example/repo", "1", "status"),
-      reads.read("example/repo", "1", "conversation"),
+      reads.read("example/repo", 1, "overview"),
+      reads.read("example/repo", 1, "status"),
+      reads.read("example/repo", 1, "conversation"),
     ]);
     // Then polling stays entirely local
     expect(calls).toEqual(0);
@@ -154,14 +154,14 @@ describe("pullRequestReads", () => {
 
   it("a failed discussion fetch retains the complete saved conversation", async () => {
     // Given saved feedback and a later GitHub failure
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     source.conversation = async () => {
       throw new Error("GitHub offline");
     };
     now += 120_001;
     // When the refresh fails
-    await reads.refresh("example/repo", "1");
-    const response = await reads.read("example/repo", "1", "conversation");
+    await reads.refresh("example/repo", 1);
+    const response = await reads.read("example/repo", 1, "conversation");
     // Then failure is visible beside the last good content
     expect(response).toMatchObject({
       data: { comments: [{ body: "Saved feedback" }] },
@@ -176,11 +176,11 @@ describe("pullRequestReads", () => {
       calls++;
       throw new Error("Unavailable");
     };
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // When several tabs poll the missing conversation
     await Promise.all([
-      reads.read("example/repo", "1", "conversation"),
-      reads.read("example/repo", "1", "conversation"),
+      reads.read("example/repo", 1, "conversation"),
+      reads.read("example/repo", 1, "conversation"),
     ]);
     await reads.drain();
     // Then the cooldown prevents another remote attempt
@@ -192,13 +192,13 @@ describe("pullRequestReads", () => {
     source.conversation = async () => {
       throw new Error("Unavailable");
     };
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // And GitHub has recovered
     source.conversation = async () => conversation();
     // When the reader retries
-    await reads.read("example/repo", "1", "conversation", true);
+    await reads.read("example/repo", 1, "conversation", true);
     await reads.drain();
-    const response = await reads.read("example/repo", "1", "conversation");
+    const response = await reads.read("example/repo", 1, "conversation");
     // Then the saved snapshot replaces the failure
     expect(response).toMatchObject({
       sync: { refreshing: false, updatedAt: now },
@@ -212,8 +212,8 @@ describe("pullRequestReads", () => {
       throw new Error("Status unavailable");
     };
     // When the background refresh finishes
-    await reads.refresh("example/repo", "1");
-    const response = await reads.read("example/repo", "1", "overview");
+    await reads.refresh("example/repo", 1);
+    const response = await reads.read("example/repo", 1, "overview");
     // Then overview content is available with the independent refresh failure
     expect(response).toMatchObject({
       data: { title: "A saved PR", body: "PR description" },
@@ -223,35 +223,35 @@ describe("pullRequestReads", () => {
 
   it("a held fetch cannot overwrite an acknowledged edit", async () => {
     // Given a saved comment and an older full fetch held in flight
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
     source.conversation = () => {
       started.resolve();
       return held.promise;
     };
-    const task = reads.refresh("example/repo", "1");
+    const task = reads.refresh("example/repo", 1);
     await started.promise;
     // And the user has successfully edited its canonical text
     updateGitHubMessage(storage.db, scope, 1, "general", "Acknowledged edit");
     // When the older response arrives
     held.resolve(conversation());
     await task;
-    const response = await reads.read("example/repo", "1", "conversation");
+    const response = await reads.read("example/repo", 1, "conversation");
     // Then the acknowledged edit remains visible
     expect(response.data).toMatchObject({ comments: [{ body: "Acknowledged edit" }] });
   });
 
   it("a held fetch cannot delete a newly acknowledged publication", async () => {
     // Given a saved conversation and an older complete fetch
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
     source.conversation = () => {
       started.resolve();
       return held.promise;
     };
-    const task = reads.refresh("example/repo", "1");
+    const task = reads.refresh("example/repo", 1);
     await started.promise;
     // And a newer comment has been acknowledged
     saveCommentReceipt(
@@ -277,14 +277,14 @@ describe("pullRequestReads", () => {
 
   it("acknowledged thread resolution wins over a held refresh", async () => {
     // Given a complete conversation and a held older refresh
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     const held = Promise.withResolvers<Conversation>();
     const started = Promise.withResolvers<void>();
     source.conversation = () => {
       started.resolve();
       return held.promise;
     };
-    const task = reads.refresh("example/repo", "1");
+    const task = reads.refresh("example/repo", 1);
     await started.promise;
     // And GitHub has acknowledged resolution
     updateGitHubResolution(
@@ -312,16 +312,16 @@ describe("pullRequestReads", () => {
     storage = new Storage(`${directory}/state.sqlite`);
     reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
     try {
-      await reads.refresh("example/repo", "1");
+      await reads.refresh("example/repo", 1);
       source.conversation = async () => {
         throw new Error("Offline");
       };
-      await reads.refresh("example/repo", "1");
+      await reads.refresh("example/repo", 1);
       // When the server restarts
       await storage.close();
       storage = new Storage(`${directory}/state.sqlite`);
       reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
-      const response = await reads.read("example/repo", "1", "conversation");
+      const response = await reads.read("example/repo", 1, "conversation");
       // Then cached content and its failed-refresh status need no new remote request
       expect(response).toMatchObject({
         data: { comments: [{ body: "Saved feedback" }] },
@@ -337,7 +337,7 @@ describe("pullRequestReads", () => {
 
   it("another account cannot inherit cached thread permissions", async () => {
     // Given cached permissions for the original account
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // And the daemon restarts as another account
     await reads.drain();
     reads = new PullRequestReads(storage, "other", source, source.threadSync, () => now);
@@ -345,7 +345,7 @@ describe("pullRequestReads", () => {
     source.conversation = () => held.promise;
     try {
       // When the other account reads saved text during revalidation
-      const response = await reads.read("example/repo", "1", "conversation");
+      const response = await reads.read("example/repo", 1, "conversation");
       // Then the prior account's capabilities are not exposed
       expect(response.data?.inline[0]?.reviewThread).toEqual(undefined);
     } finally {
@@ -359,7 +359,7 @@ describe("pullRequestReads", () => {
     discussion.reviews[0].state = "COMMENTED";
     source.conversation = async () => discussion;
     // When the PR page refreshes without the inbox being open
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // Then that refresh establishes the same durable author handoff
     expect(reviewWaitingStatus(storage.db, scope).waitingOnAuthor).toEqual(true);
   });
@@ -372,7 +372,7 @@ describe("pullRequestReads", () => {
     // And GitHub accepted it, but Biff never saved the response
     source.conversation = async () => published(`Local note\n\n${marker}`);
     // When the PR refreshes
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // Then the local message carries GitHub's receipt
     expect((await readDiscussion(storage, scope)).threads).toMatchObject([
       { id: threadId, messages: [{ id: messageId, published: { id: 2 } }] },
@@ -385,9 +385,9 @@ describe("pullRequestReads", () => {
       discussion.threads.push(biffThread());
     });
     source.conversation = async () => published(`Local note\n\n${marker}`);
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // When the PR refreshes again
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // Then the local message is the only copy of the inline comment
     expect(
       storage.db.query("SELECT id FROM review_messages WHERE github_kind='inline_comment'").all(),
@@ -401,7 +401,7 @@ describe("pullRequestReads", () => {
     });
     source.conversation = async () => published(`Earlier note\n\n${marker}`);
     // When the PR refreshes
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // Then the edited text stays local, beside the GitHub thread holding the earlier text
     expect((await readDiscussion(storage, scope)).threads).toMatchObject([
       { id: threadId, messages: [{ body: "Local note" }] },
@@ -412,7 +412,7 @@ describe("pullRequestReads", () => {
   it("a refresh anchors a new GitHub thread at its original coordinates", async () => {
     // Given a GitHub thread Biff has not seen
     // When the PR refreshes
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // Then the thread is part of the review's discussion, anchored where GitHub placed it
     expect((await readDiscussion(storage, scope)).threads).toMatchObject([
       {
@@ -429,10 +429,10 @@ describe("pullRequestReads", () => {
       discussion.threads.push(biffThread());
     });
     source.conversation = async () => published(`Local note\n\n${marker}`);
-    await reads.refresh("example/repo", "1");
+    await reads.refresh("example/repo", 1);
     // And an older full fetch, which still has the comment, held in flight
     const held = heldFetch();
-    const task = reads.refresh("example/repo", "1");
+    const task = reads.refresh("example/repo", 1);
     await held.started;
     // And the reader deleted the message after GitHub acknowledged it
     await updateDiscussion(storage, scope, (discussion) => {
@@ -452,7 +452,7 @@ describe("pullRequestReads", () => {
     });
     // And a full fetch held in flight, from before the publish, without the comment
     const held = heldFetch();
-    const task = reads.refresh("example/repo", "1");
+    const task = reads.refresh("example/repo", 1);
     await held.started;
     // And Biff published the message as comment 4
     await updateDiscussion(storage, scope, (discussion) => {

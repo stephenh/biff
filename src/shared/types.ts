@@ -57,6 +57,12 @@ export interface LocalSnapshot {
   followWorkingCopy?: boolean;
   workingTree?: GitWorkingTree;
 }
+/**
+ * A PR as GitHub's GraphQL API names its fields, such as `isDraft` and `repository.nameWithOwner`.
+ *
+ * The inbox finds PRs with one GraphQL search, which returns this shape, and `prs` saves it as the
+ * PR's summary. Inbox rows extend it. See `PullRequest` for why a second shape exists.
+ */
 export interface PullRequestSummary {
   number: number;
   title: string;
@@ -67,6 +73,16 @@ export interface PullRequestSummary {
   updatedAt: string;
   createdAt?: string;
 }
+/**
+ * A PR's overview, as GitHub's REST API `pulls/<number>` returns it, such as `draft` and `html_url`.
+ *
+ * Biff reads this endpoint for a PR page and before writes, because it has the head and base SHAs
+ * and refs. The inbox's GraphQL search converts its results to this shape too (`pullRequestRead`),
+ * so the saved overview in `prs.overview_json` always has one shape.
+ *
+ * The two types mirror GitHub's two APIs. The inbox needs GraphQL, which finds a tab's PRs and
+ * their statuses in one search, and the reads of a single PR use REST.
+ */
 export interface PullRequest {
   updated_at?: string;
   created_at?: string;

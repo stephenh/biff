@@ -193,7 +193,7 @@ export class Inbox {
    *
    * Opening it restores nothing from the archive and marks nothing read.
    */
-  async track(repo: string, number: string): Promise<void> {
+  async track(repo: string, number: number): Promise<void> {
     const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => {
@@ -419,7 +419,7 @@ export class Inbox {
   private async fetchDetails(read: PullRequestRead) {
     const id = prId(read.pr);
     const repo = read.pr.repository.nameWithOwner;
-    const number = String(read.pr.number);
+    const number = read.pr.number;
     const stored = queryPullRequestRow(this.db, id)!;
 
     // GitHub's timestamp is only an invalidation hint, never an unread marker.
@@ -464,7 +464,7 @@ export class Inbox {
     const startedAt = Date.now();
     const conversation = await this.github.conversation(
       read.pr.repository.nameWithOwner,
-      String(read.pr.number),
+      read.pr.number,
     );
     // The import saves threads under the PR's review, inside a transaction that can't wait for
     // `findOrCreateReview`. So create the review first when the conversation has any activity.

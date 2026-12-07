@@ -56,7 +56,7 @@ export const prRouter = router({
     .query(async (options): Promise<PullRequestDiff> => {
       const services = options.ctx.services;
       const repo = options.input.pr.repo;
-      const number = String(options.input.pr.number);
+      const number = options.input.pr.number;
       const alias = prAlias(repo, number);
       const diff = await services.github.pullRequestDiff(
         repo,
@@ -99,7 +99,7 @@ export const prRouter = router({
         options.ctx.services.storage.db,
         options.ctx.services.github,
         options.input.pr.repo,
-        String(options.input.pr.number),
+        options.input.pr.number,
       ),
     ),
 
@@ -107,10 +107,7 @@ export const prRouter = router({
   failedChecks: procedure
     .input(type({ pr: PullRequestRef }))
     .query((options): Promise<FailedCheck[]> =>
-      options.ctx.services.github.failedChecks(
-        options.input.pr.repo,
-        String(options.input.pr.number),
-      ),
+      options.ctx.services.github.failedChecks(options.input.pr.repo, options.input.pr.number),
     ),
 
   /** Repository users matching an @mention being typed in a comment. */
@@ -119,7 +116,7 @@ export const prRouter = router({
     .query((options): Promise<MentionUser[]> => {
       return options.ctx.services.repositoryUsers.mentions(
         options.input.pr.repo,
-        String(options.input.pr.number),
+        options.input.pr.number,
         options.input.query,
       );
     }),
@@ -130,7 +127,7 @@ export const prRouter = router({
     .query((options): Promise<CachedRead<PullRequestStatus>> =>
       options.ctx.services.prReads.read(
         options.input.pr.repo,
-        String(options.input.pr.number),
+        options.input.pr.number,
         "status",
         options.input.refresh === true,
       ),
@@ -142,7 +139,7 @@ export const prRouter = router({
     .query((options): Promise<CachedRead<PullRequest>> =>
       options.ctx.services.prReads.read(
         options.input.pr.repo,
-        String(options.input.pr.number),
+        options.input.pr.number,
         "overview",
         options.input.refresh === true,
       ),
@@ -154,7 +151,7 @@ export const prRouter = router({
     .query((options): Promise<CachedRead<Conversation>> =>
       options.ctx.services.prReads.read(
         options.input.pr.repo,
-        String(options.input.pr.number),
+        options.input.pr.number,
         "conversation",
         options.input.refresh === true,
       ),
