@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
 import type { InboxFilter, InboxTab } from "../../shared/inbox/inbox";
 import { inboxFilters } from "./visibleInboxRows";
+import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
 /**
  * Read a list's status filter and author tab from the URL, falling back to the last visit's.
@@ -22,14 +23,8 @@ export function useInboxSelection(tab: InboxTab) {
   const [search, setSearch] = useState(remembered.search);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        `biff:inbox-selection:${tab}`,
-        JSON.stringify({ mode, author: requestedAuthor, search }),
-      );
-    } catch {
-      /* Storage may be disabled; the current selection still works in this tab. */
-    }
+    // Storage may be blocked; the current selection still works in this tab.
+    writeJson(`biff:inbox-selection:${tab}`, { mode, author: requestedAuthor, search });
   }, [tab, mode, requestedAuthor, search]);
 
   return { mode, requestedAuthor, search, setSearch };
@@ -49,14 +44,11 @@ export function inboxLink(path: string, mode: InboxFilter, author: string): stri
  * invalid one.
  */
 function readInboxSelection(tab: string): { mode: InboxFilter; author: string; search: string } {
-  try {
-    const value = JSON.parse(localStorage.getItem(`biff:inbox-selection:${tab}`) ?? "null");
-    return {
-      mode: inboxFilters.includes(value?.mode) ? value.mode : "todo",
-      author: typeof value?.author === "string" ? value.author : "",
-      search: typeof value?.search === "string" ? value.search : "",
-    };
-  } catch {
-    return { mode: "todo", author: "", search: "" };
-  }
+  // Each field falls back on its own, so an invalid filter keeps a valid author.
+  const value = readJson(`biff:inbox-selection:${tab}`, isJsonObject);
+  return {
+    mode: inboxFilters.find((filter) => filter === value?.mode) ?? "todo",
+    author: typeof value?.author === "string" ? value.author : "",
+    search: typeof value?.search === "string" ? value.search : "",
+  };
 }

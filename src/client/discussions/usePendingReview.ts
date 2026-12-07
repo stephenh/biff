@@ -7,6 +7,7 @@ import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { subscribeDiscussion } from "../resources/resourceEvents";
 import { errorMessage } from "../../shared/errors";
+import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 
 export type { PendingReview } from "../../shared/discussions/pendingReview";
 export type PendingReviewState = ReturnType<typeof usePendingReview>;
@@ -262,17 +263,16 @@ function getStore(alias: string, commitId: string): PendingReviewStore {
 
 /** Keep unsaved text in the browser until the server confirms it, so closing the tab cannot lose it. */
 function persistBrowser(alias: string, store: PendingReviewStore) {
-  const key = `biff:review-current:${alias}`;
-  try {
-    if (store.pending) localStorage.setItem(key, JSON.stringify(store.snapshot.content));
-    else localStorage.removeItem(key);
-  } catch {
+  const saved = writeJson(
+    `biff:review-current:${alias}`,
+    store.pending ? store.snapshot.content : undefined,
+  );
+  if (!saved)
     store.snapshot = {
       ...store.snapshot,
       storageError:
         "Could not save your browser copy. Keep this tab open until the server save succeeds.",
     };
-  }
 }
 
 /**
@@ -282,13 +282,16 @@ function persistBrowser(alias: string, store: PendingReviewStore) {
  * `browserPending: false`. Restoring one would save stale text over the server's pending review.
  */
 function readBrowserCopy(alias: string): PendingReview | undefined {
-  try {
-    const value = JSON.parse(localStorage.getItem(`biff:review-current:${alias}`) || "null") as
-      | (PendingReview & { browserPending?: boolean })
-      | null;
-    if (value?.browserPending === false) return undefined;
-    if (value && typeof value.body === "string" && Array.isArray(value.comments)) return value;
-  } catch {
-    /* The server's pending review is still available. */
-  }
+  // The server's pending review is still available when the copy is missing or rejected.
+  return readJson(`biff:review-current:${alias}`, isUnsavedCopy);
+}
+
+/** Whether a saved value is a pending review the server hasn't saved yet. */
+function isUnsavedCopy(value: unknown): value is PendingReview {
+  return (
+    isJsonObject(value) &&
+    value.browserPending !== false &&
+    typeof value.body === "string" &&
+    Array.isArray(value.comments)
+  );
 }

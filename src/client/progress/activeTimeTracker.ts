@@ -3,6 +3,7 @@ import { notifyResource } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpcKeepalive } from "../resources/trpc";
+import { isJsonObject, readJson } from "../resources/browserStorage";
 
 /** Reading a long hunk without touching anything is normal; this long without input is not. */
 export const idleMs = 120_000;
@@ -138,12 +139,15 @@ function outboxKeys(storage: Storage): string[] {
 
 /** Discard malformed entries rather than retrying them forever. */
 function readEntry(storage: Storage, key: string): OutboxEntry | undefined {
-  try {
-    const entry = JSON.parse(storage.getItem(key) ?? "null") as OutboxEntry | null;
-    if (!entry || typeof entry.review !== "object" || typeof entry.segment?.endedAt !== "number")
-      return undefined;
-    return entry;
-  } catch {
-    return undefined;
-  }
+  return readJson(key, isOutboxEntry, storage);
+}
+
+/** Whether a saved value has a review and a segment with an end time. */
+function isOutboxEntry(value: unknown): value is OutboxEntry {
+  return (
+    isJsonObject(value) &&
+    typeof value.review === "object" &&
+    isJsonObject(value.segment) &&
+    typeof value.segment.endedAt === "number"
+  );
 }
