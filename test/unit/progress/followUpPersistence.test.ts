@@ -7,21 +7,19 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
-import { seedReview } from "../../support/seedReview";
+import { recordPullRequest } from "../../../src/server/reviews/reviews";
 
 describe("followUpPersistence", () => {
   let directory: string;
   let storage: Storage;
-  const review = "a".repeat(64) as ReviewId;
+  let review: ReviewId;
   const pr = "example/project/12";
   const hunk = { path: "file.ts", hash: "hash", oldLine: 1, newLine: 1, duplicate: false };
 
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-follow-up-persistence-");
     storage = new Storage(`${directory}/biff.sqlite`);
-    seedReview(storage.db, { id: review, pr, closed: false, commits: [], changes: [] });
-    storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(pr, review);
-    storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run("jj/workingCopy/local", review);
+    review = (await recordPullRequest(storage, pr, [])).id;
     await updateDiscussion(storage, pr, (discussion) => {
       discussion.threads.push({
         id: "thread",
@@ -48,14 +46,7 @@ describe("followUpPersistence", () => {
         ],
       });
     });
-    await followUpHunk(
-      storage,
-      reviewIdFor(storage, "jj/workingCopy/local"),
-      "local",
-      hunk,
-      "local-head",
-      true,
-    );
+    await followUpHunk(storage, review, "local", hunk, "local-head", true);
     await followUpThread(
       storage,
       reviewIdFor(storage, pr),

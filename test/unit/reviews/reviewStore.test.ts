@@ -3,24 +3,27 @@ import {
   markCommentsRead,
   commentReadsByAlias,
 } from "../../../src/server/discussions/commentReads";
-import { closeReview } from "../../../src/server/reviews/reviews";
-import type { ReviewId } from "../../../src/shared/types";
+import {
+  closeReview,
+  findOrCreateLocalReview,
+  recordPullRequest,
+} from "../../../src/server/reviews/reviews";
+import type { LocalSnapshot, ReviewId } from "../../../src/shared/types";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
-import { seedReview } from "../../support/seedReview";
 
 describe("reviewStore", () => {
   let directory: string;
   let storage: Storage;
-  const id = "a".repeat(64) as ReviewId;
+  let id: ReviewId;
   const metadata = {
-    id,
     pr: "example/repo/1",
     local: { workingCopy: "workingCopy", bookmark: "" },
     closed: false,
-    discussionVersion: 7,
+    // Linking the PR moves the version past both reviews' versions, so 0 and 0 become 1
+    discussionVersion: 1,
     commits: ["second", "first"],
     changes: ["change-two", "change-one"],
     bookmarkTips: ["outside-range", "first"],
@@ -31,8 +34,13 @@ describe("reviewStore", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-review-metadata-");
     storage = new Storage(`${directory}/biff.sqlite`);
-    seedReview(storage.db, metadata);
-    storage.db.query("INSERT INTO review_aliases VALUES (?,?)").run(metadata.pr, id);
+    // The bookmark's first snapshot has its tip outside the selected commits; the second's is "first"
+    await findOrCreateLocalReview(storage, snapshot("outside-range"));
+    id = (await findOrCreateLocalReview(storage, snapshot("first"))).id;
+    // The PR's head "first" matches the bookmark tip, so recording it links the PR to the review
+    await recordPullRequest(storage, metadata.pr, [], false, "first");
+    await recordPullRequest(storage, metadata.pr, [], false, "second");
+    await markCommentsRead(storage, id, metadata.commentReads);
   });
   afterEach(async () => {
     await storage.close();
@@ -45,7 +53,7 @@ describe("reviewStore", () => {
     await reopen();
 
     // Then every history retains its original membership and ordering
-    expect(queryReviewMetadata(storage.db, id)).toEqual(metadata);
+    expect(queryReviewMetadata(storage.db, id)).toEqual({ id, ...metadata });
   });
 
   test("read acknowledgements use relational receipts after restart", async () => {
@@ -101,3 +109,26 @@ describe("reviewStore", () => {
     storage = new Storage(`${directory}/biff.sqlite`);
   }
 });
+
+/** A snapshot of the bookmark's commits "second" and "first", with its tip at `tip`. */
+function snapshot(tip: string): LocalSnapshot {
+  const revisions = [revision("second", "change-two"), revision("first", "change-one")];
+  return {
+    workingCopy: { id: "workingCopy", path: "/workingCopy", name: "WorkingCopy" },
+    bookmark: "",
+    selected: revisions[0],
+    revisions,
+    bookmarkTip: revision(tip, `change-${tip}`),
+    patch: "",
+  };
+}
+
+/** One commit of a snapshot. */
+function revision(commit: string, change: string) {
+  return {
+    commit_id: commit,
+    change_id: change,
+    description: "Review",
+    author: { name: "Author", email: "author@example.com", timestamp: "today" },
+  };
+}

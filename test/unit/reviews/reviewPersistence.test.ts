@@ -8,7 +8,7 @@ import {
   updateDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { seedReview } from "../../support/seedReview";
+import { storeLocalSnapshot, storePullRequest } from "../../../src/server/reviews/reviewStore";
 
 describe("reviewPersistence", () => {
   let storage: Storage;
@@ -122,25 +122,43 @@ describe("reviewPersistence", () => {
     ]);
   });
 
-  /** Seed independently persisted identities without triggering linking before the test operation. */
+  /**
+   * Save a local review "local" whose bookmark tip is "shared", and a PR review "remote" whose head
+   * is "shared", without linking them.
+   *
+   * The store functions skip the `linkReviews` call that `findOrCreateLocalReview` and
+   * `recordPullRequest` make, so the test's own `recordPullRequest` does the linking.
+   */
   function seedLink(): void {
-    seedReview(storage.db, {
-      id: "local" as ReviewId,
-      closed: false,
-      local: { workingCopy: "workingCopy", bookmark: "feature" },
-      commits: ["shared"],
-      changes: ["change"],
-      bookmarkTips: ["shared"],
-    });
-    seedReview(storage.db, {
-      id: "remote" as ReviewId,
-      closed: false,
-      pr: "example/repo/1",
-      commits: ["shared"],
-      changes: [],
-      prHeads: ["shared"],
-    });
-    storage.db.exec("INSERT INTO review_aliases VALUES ('example/repo/1','remote');");
+    const revision = {
+      commit_id: "shared",
+      change_id: "change",
+      description: "Review",
+      author: { name: "Author", email: "author@example.com", timestamp: "today" },
+    };
+    storage.db.transaction(() => {
+      storeLocalSnapshot(
+        storage.db,
+        {
+          workingCopy: { id: "workingCopy", path: "/workingCopy", name: "WorkingCopy" },
+          bookmark: "feature",
+          selected: revision,
+          revisions: [revision],
+          bookmarkTip: revision,
+          patch: "",
+        },
+        false,
+        "local" as ReviewId,
+      );
+      storePullRequest(
+        storage.db,
+        "example/repo/1",
+        "remote" as ReviewId,
+        ["shared"],
+        false,
+        "shared",
+      );
+    })();
   }
 });
 
