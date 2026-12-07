@@ -26,10 +26,8 @@ describe("patches", () => {
       return parsePatch(patch);
     }
 
-    // Then the user gets an actionable error
-    expect(openPatch).toThrow(
-      "No file changes found. Open a Git-style unified .diff or .patch file.",
-    );
+    // Then the reader gets an error instead of an empty review
+    expect(openPatch).toThrow("No file changes found in this diff.");
   });
 
   test("rejects a truncated hunk rather than silently losing changes", async () => {

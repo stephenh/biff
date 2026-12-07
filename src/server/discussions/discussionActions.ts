@@ -282,7 +282,7 @@ export function resolveBiffThread(
 }
 
 /** The last line of a new comment's range, which may span at most 500 lines. */
-export function commentEndLine(line: number, endLine = line): number {
+function commentEndLine(line: number, endLine = line): number {
   if (endLine < line || endLine - line > 500) throw new Error("Invalid line range");
   return endLine;
 }

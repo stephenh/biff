@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
-/** One read or sync in Activity; `writeEntries` in backgroundWrite.ts holds the writes. */
+/** One read in Activity, or a save a component reports itself; `writeEntries` in backgroundWrite.ts holds background writes. */
 export interface ActivityEntry {
   id: string;
   /** Decides which header shows the entry; see `activityKeys`. */
   activityKey: string;
   label: string;
-  kind: "loading" | "saving" | "syncing";
+  kind: "loading" | "saving";
   error?: string;
   retry?: () => void;
 }

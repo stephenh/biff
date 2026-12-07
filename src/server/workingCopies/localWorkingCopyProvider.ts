@@ -400,7 +400,7 @@ export async function workingCopyRoot(path: string, run: RunCommand = runCommand
 }
 
 /** A JJ workspace can have either a colocated or an external Git object store. */
-export async function isJjWorkspace(path: string): Promise<boolean> {
+async function isJjWorkspace(path: string): Promise<boolean> {
   return Boolean((await stat(join(path, ".jj")).catch(() => undefined))?.isDirectory());
 }
 

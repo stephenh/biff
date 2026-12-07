@@ -444,7 +444,6 @@ function PullRequestContent(props: {
               followUpThreadsReady: Boolean(conversation.data) && local.ready,
             }}
             loadDiffFiles={loadDiffFiles}
-            whitespaceHidden
           />
         ) : (
           <Viewer
@@ -452,7 +451,6 @@ function PullRequestContent(props: {
             patch={props.review.patch}
             source={props.source}
             loadDiffFiles={loadDiffFiles}
-            whitespaceHidden
           />
         )
       ) : (

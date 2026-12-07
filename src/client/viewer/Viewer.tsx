@@ -60,7 +60,7 @@ import {
   type ScrollMode,
   type ViewerNavigation,
 } from "../navigation/viewerNavigation";
-import type { FileViewedState, ReviewLine } from "../../shared/types";
+import type { ReviewLine } from "../../shared/types";
 import {
   syncLineComments,
   type CommentSelection,
@@ -112,12 +112,12 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
 
-/** Review pages host Find in their source toolbar; standalone viewers keep it in the diff toolbar. */
+/** Review pages host Find in their source toolbar; without one, the viewer shows Find in its diff toolbar. */
 export const SearchControlTarget = createContext<HTMLElement | null>(null);
 
 export interface ViewerProps {
   symbolSource?: ReviewSymbolSource;
-  /** The review whose progress, follow-ups, and comments this diff shows; absent for a plain diff. */
+  /** The review whose progress, follow-ups and comments this diff shows; absent for one commit of a PR. */
   review?: ReviewRef;
   /** Offer previously seen hunks, which only a review's full comparison can match. */
   historical?: boolean;
@@ -125,13 +125,11 @@ export interface ViewerProps {
   reconciliation?: boolean;
   comparisonBase?: string;
   reviewStateReady?: boolean;
-  /** Backend reviews already hide whitespace; only raw imports need filtering. */
-  whitespaceHidden?: boolean;
   patch: string;
   source?: string;
   focus?: CodeLocation & { request: number };
   loadDiffFiles?: FileDiffContentsLoader;
-  /** The review's comment threads; a plain diff has none. */
+  /** The review's comment threads; one commit of a PR shows none. */
   comments?: ViewerComments;
 }
 
@@ -165,11 +163,7 @@ export function Viewer(props: ViewerProps) {
   const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
-  const [entries] = useState(() =>
-    orderCompanionFiles(
-      parsePatch(props.patch, props.whitespaceHidden, props.source ?? "Imported patch"),
-    ),
-  );
+  const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch, props.source)));
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);
   const [opening] = useState(() => readReviewOpening(files, routeNames));
@@ -390,19 +384,16 @@ export function Viewer(props: ViewerProps) {
     (hunk) => hunk.fileIndex === index && hunk.hunkIndex === cursorHunk(nav, structure),
   );
   // Cursor movement must not reclassify every file in a large review.
-  const reviewedFiles = useMemo<Record<string, FileViewedState>>(
+  const reviewedPaths = useMemo(
     () =>
-      props.review
-        ? Object.fromEntries(
-            files.map((entry, fileIndex) => [
-              entry.name,
-              isFileReviewed(fileIndex) ? "VIEWED" : "UNVIEWED",
-            ]),
-          )
-        : {},
+      new Set(
+        props.review
+          ? files.filter((entry, fileIndex) => isFileReviewed(fileIndex)).map((entry) => entry.name)
+          : [],
+      ),
     [files, index, sources.version, progress.hunks, progress.metadata, progress.reviewed, alias],
   );
-  const reviewedFileCount = files.filter((entry) => reviewedFiles[entry.name] === "VIEWED").length;
+  const reviewedFileCount = reviewedPaths.size;
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
   const reviewedCSS = useMemo(() => {
     const rules: string[] = [];
@@ -1328,7 +1319,7 @@ export function Viewer(props: ViewerProps) {
               <FileRail
                 entries={entries}
                 index={index}
-                viewedFiles={reviewedFiles}
+                reviewedPaths={reviewedPaths}
                 unreadThreads={unreadThreadsByFile}
                 onSelect={jumpToFile}
                 onOpenComments={(fileIndex) => {
@@ -1550,7 +1541,7 @@ export function Viewer(props: ViewerProps) {
           <FilePicker
             files={files}
             index={index}
-            viewedFiles={reviewedFiles}
+            reviewedPaths={reviewedPaths}
             hunkProgress={props.review ? fileHunkProgress : undefined}
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}

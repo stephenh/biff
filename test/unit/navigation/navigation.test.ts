@@ -185,10 +185,9 @@ describe("navigation", () => {
   });
 
   test("blank-only hunks remain navigation stops", () => {
-    // Given a blank-only addition retained by the caller's whitespace policy
+    // Given a blank-only addition, which the server's whitespace filter keeps
     const file = parsePatch(
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n keep();\n+\n+ \t\n",
-      true,
     )[0];
 
     // When navigation stops are calculated

@@ -4,7 +4,6 @@ import type { ReviewId } from "./types";
 
 /** An agent session as `biff review` prints it and the browser follows it. */
 export interface AgentSession {
-  version: 1;
   id: string;
   agentSession: string;
   snapshot: LocalSnapshot;

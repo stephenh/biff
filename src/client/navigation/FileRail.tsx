@@ -1,6 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { FileViewedState } from "../../shared/types";
 import type { FileEntry } from "./fileOrder";
 import { FileChangeTag } from "../viewer/FileChangeTag";
 import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
@@ -8,7 +7,8 @@ import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 interface Props {
   entries: FileEntry<Pick<FileDiffMetadata, "name" | "type">>[];
   index: number;
-  viewedFiles?: Record<string, FileViewedState>;
+  /** Files whose reviewable hunks are all approved. */
+  reviewedPaths?: ReadonlySet<string>;
   unreadThreads?: Record<string, number>;
   currentProgress?: ReactNode;
   currentReviewToggle?: ReactNode;
@@ -32,7 +32,7 @@ export function FileRail(props: Props) {
               {index === props.index ? (
                 <CopyPath
                   path={entry.file.name}
-                  viewed={props.viewedFiles?.[entry.file.name] === "VIEWED"}
+                  viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
                 />
               ) : (
                 <button
@@ -44,7 +44,7 @@ export function FileRail(props: Props) {
                 >
                   <span
                     className={
-                      props.viewedFiles?.[entry.file.name] === "VIEWED" ? "viewed-file" : undefined
+                      props.reviewedPaths?.has(entry.file.name) ? "viewed-file" : undefined
                     }
                   >
                     {basename(entry.file.name)}

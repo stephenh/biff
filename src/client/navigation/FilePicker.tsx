@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { FileViewedState } from "../../shared/types";
 import { FileChangeTag } from "../viewer/FileChangeTag";
 import { hunkStarts } from "./navigation";
 import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
@@ -18,7 +17,8 @@ interface FileHunkProgress {
 export function FilePicker(props: {
   files: FileDiffMetadata[];
   index: number;
-  viewedFiles?: Record<string, FileViewedState>;
+  /** Files whose reviewable hunks are all approved. */
+  reviewedPaths?: ReadonlySet<string>;
   hunkProgress?: FileHunkProgress[];
   progressReady?: boolean;
   onSelect(index: number): void;
@@ -37,7 +37,7 @@ export function FilePicker(props: {
         !isAutoReviewedFile(file.name) &&
         (progress
           ? progress.total > progress.reviewed
-          : props.viewedFiles?.[file.name] !== "VIEWED" && hunkStarts(file).length > 0);
+          : !props.reviewedPaths?.has(file.name) && hunkStarts(file).length > 0);
       return { file, index, unreviewed };
     })
     .filter((entry) => words.every((word) => entry.file.name.toLowerCase().includes(word)))
@@ -163,14 +163,14 @@ export function FilePicker(props: {
               file={entry.file}
               progress={props.hunkProgress?.[entry.index]}
               ready={props.progressReady !== false}
-              viewed={props.viewedFiles?.[entry.file.name] === "VIEWED"}
+              viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
             />
             <FileChangeTag type={entry.file.type} />
             <span className="file-picker-name">
               {entry.file.name.split("/").at(-1)}
               <span className="file-picker-path">{entry.file.name}</span>
             </span>
-            {props.viewedFiles?.[entry.file.name] === "VIEWED" && (
+            {Boolean(props.reviewedPaths?.has(entry.file.name)) && (
               <span className="file-picker-reviewed" aria-label="Reviewed">
                 ✓
               </span>

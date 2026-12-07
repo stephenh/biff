@@ -99,7 +99,6 @@ export class AgentSessions {
   async get(id: string): Promise<AgentSession> {
     const row = this.row(id);
     const session = {
-      version: 1 as const,
       id,
       agentSession: row.agent_session,
       snapshot: readSnapshot(this.storage.db, row.snapshot_id),

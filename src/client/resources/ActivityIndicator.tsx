@@ -58,7 +58,7 @@ export function ActivityIndicator(props: {
   const label = failures.length
     ? `${failures.length} ${failures.length === 1 ? "operation needs" : "operations need"} attention`
     : busy
-      ? `${writing ? "Saving or syncing" : "Loading"} (${pending.length})`
+      ? `${writing ? "Saving" : "Loading"} (${pending.length})`
       : saved
         ? "Saved"
         : "No pending activity";
@@ -174,9 +174,7 @@ export function ActivityIndicator(props: {
                       ? "Saved"
                       : entry.kind === "saving"
                         ? "Saving…"
-                        : entry.kind === "syncing"
-                          ? "Syncing…"
-                          : "Loading…")}
+                        : "Loading…")}
                 </span>
               </div>
               {entry.status === "error" && entry.retry && (
