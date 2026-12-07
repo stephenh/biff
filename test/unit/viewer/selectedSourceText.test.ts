@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createTwoFilesPatch } from "diff";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { selectedSourceText, textPointIndex } from "../../../src/client/viewer/selectedSourceText";
 import { lineLocation } from "../../../src/client/navigation/navigation";
 
 describe("selectedSourceText", () => {
   test("copies inclusive word boundaries with original indentation and line breaks", () => {
     // Given new code with an intervening blank line
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", "", "  const alpha = 1;\n\n  const omega = 2;\n"),
     );
     // When copying from alpha through omega
@@ -22,7 +22,7 @@ describe("selectedSourceText", () => {
 
   test("normalizes a backward range within one row", () => {
     // Given one added row
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", "", "const alpha = omega;\n"),
     );
     // When the second word is the anchor
@@ -37,7 +37,7 @@ describe("selectedSourceText", () => {
 
   test("new-side copying excludes replacement deletions", () => {
     // Given a replacement between unchanged endpoints
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch(
         "file.ts",
         "file.ts",
@@ -57,7 +57,7 @@ describe("selectedSourceText", () => {
 
   test("old-side copying retains old context coordinates", () => {
     // Given an unequal replacement followed by unchanged context
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch(
         "file.ts",
         "file.ts",
@@ -77,7 +77,7 @@ describe("selectedSourceText", () => {
 
   test("cross-revision endpoints copy unified display order", () => {
     // Given removed and added rows
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("file.ts", "file.ts", "const removed = 1;\n", "const replacement = 2;\n"),
     );
     // When the range crosses from old to new code
@@ -94,7 +94,7 @@ describe("selectedSourceText", () => {
     // Given distant edits whose intervening source is unavailable
     const original = Array.from({ length: 30 }, (_, index) => `line ${index}\n`).join("");
     const changed = original.replace("line 0\n", "first\n").replace("line 29\n", "last\n");
-    const [file] = parseInput(createTwoFilesPatch("file.ts", "file.ts", original, changed));
+    const [file] = parsePatch(createTwoFilesPatch("file.ts", "file.ts", original, changed));
     // When a range crosses the omitted lines
     // Then the caller gets an actionable error instead of an incomplete clipboard
     expect(() =>
@@ -108,7 +108,7 @@ describe("selectedSourceText", () => {
 
   test("source-to-renderer coordinates round-trip through unequal replacements", () => {
     // Given old and new rows with different counts
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch(
         "file.ts",
         "file.ts",

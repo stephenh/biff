@@ -76,8 +76,8 @@ export default Plugin.define({
         session,
         signal: stop.signal,
         read: () => biff.wait.query({ id: session.id }, { signal: stop.signal }),
-        acknowledge: (sequence) =>
-          biff.acknowledge.mutate({ id: session.id, sequence }, { signal: stop.signal }),
+        acknowledge: (version) =>
+          biff.acknowledge.mutate({ id: session.id, version }, { signal: stop.signal }),
         deliver: (prompt) => ctx.session.prompt(prompt),
       })
         .catch((error: unknown) => {

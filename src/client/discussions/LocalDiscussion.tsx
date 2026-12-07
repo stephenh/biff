@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Discussion, ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
 import type { CommentSelection, LineThread } from "./lineComments";
-import { latestVersion, useResource, resourceLabel } from "../resources/api";
+import { latestVersion, useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { useCommentReads } from "./useCommentReads";
 import { FollowUpButton } from "../progress/FollowUpButton";

@@ -20,7 +20,7 @@ import {
   identifyMetadata,
   type HunkIdentity,
 } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 
 describe("logicalHunks", () => {
@@ -34,7 +34,7 @@ describe("logicalHunks", () => {
   beforeEach(async () => {
     directory = await mkdtemp("/tmp/opencode/biff-logical-hunks-");
     storage = new Storage(`${directory}/state.sqlite`);
-    const [change] = await identifyHunks(parseInput(patch));
+    const [change] = await identifyHunks(parsePatch(patch));
     hunk = {
       path: change.path,
       hash: change.hash,
@@ -131,7 +131,7 @@ describe("logicalHunks", () => {
   test("metadata approval survives an unrelated text rewrite", async () => {
     // Given a file with an executable-bit change and a text edit
     const mode = patch.replace("--- a/file.ts", "old mode 100644\nnew mode 100755\n--- a/file.ts");
-    const [metadata] = await identifyMetadata(parseInput(mode), "head");
+    const [metadata] = await identifyMetadata(parsePatch(mode), "head");
     await recordPatch(storage, scope, mode, "head", "pr");
     await updateHunkApproval(storage, reviewIdFor(storage, scope), metadata, true, "head");
     const before = await hunkApprovals(storage, reviewIdFor(storage, scope));
@@ -245,7 +245,7 @@ function thread(hunk: HunkIdentity): ReviewThread {
     id: "thread",
     kind: "biff",
     resolved: false,
-    humanSequence: 0,
+    humanChangeVersion: 0,
     anchor: {
       path: hunk.path,
       side: "RIGHT",

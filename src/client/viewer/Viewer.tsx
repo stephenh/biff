@@ -17,8 +17,8 @@ import {
   type ViewerFeatures,
   type ViewerKeyCommand,
 } from "../navigation/viewerKeyCommand";
-import { parseInput } from "./patches";
-import { groupFiles } from "../navigation/fileOrder";
+import { parsePatch } from "./patches";
+import { orderCompanionFiles } from "../navigation/fileOrder";
 import { VirtualizedFileDiff } from "@pierre/diffs";
 import type { FileDiffContentsLoader, FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import "../app/style.css";
@@ -166,7 +166,9 @@ export function Viewer(props: ViewerProps) {
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() =>
-    groupFiles(parseInput(props.patch, props.whitespaceHidden, props.source ?? "Imported patch")),
+    orderCompanionFiles(
+      parsePatch(props.patch, props.whitespaceHidden, props.source ?? "Imported patch"),
+    ),
   );
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);

@@ -1,6 +1,6 @@
 import type { FollowUp } from "../../shared/progress/followUps";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { notifyResource, useResourceEvents } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../server/trpc/refs";

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { DiscussionComment, PendingReview, ReviewSubmission } from "../../shared/types";
+import type { GitHubComment, PendingReview, ReviewSubmission } from "../../shared/types";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
 import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
 import { recordNewChangesViewer } from "../inbox/newChanges";
@@ -91,7 +91,7 @@ export const pendingReviewRouter = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<DiscussionComment> => {
+    .mutation(async (options): Promise<GitHubComment> => {
       const input = options.input;
       const services = options.ctx.services;
       const github = services.github;

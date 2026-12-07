@@ -4,7 +4,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { GitHubThread } from "../../../src/server/github/githubClient";
 import { Storage } from "../../../src/server/database/storage";
-import type { DiscussionComment } from "../../../src/shared/types";
+import type { GitHubComment } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 
@@ -13,7 +13,7 @@ describe("threadActions", () => {
   let api: ReturnType<typeof createApi>;
   let github: FakeGitHub;
   let thread: GitHubThread;
-  let root: DiscussionComment;
+  let root: GitHubComment;
 
   beforeEach(() => {
     storage = new Storage(":memory:");

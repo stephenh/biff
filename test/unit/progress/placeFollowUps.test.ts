@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FollowUp } from "../../../src/shared/progress/followUps";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { placeFollowUps } from "../../../src/client/progress/FollowUpList";
 
 const patch = [
@@ -23,7 +23,7 @@ const patch = [
 describe("placeFollowUps", () => {
   it("orders follow-ups by file, then line", async () => {
     // Given a thread on line 9 of b.ts and a thread on line 5 of a.ts
-    const files = parseInput(patch);
+    const files = parsePatch(patch);
     const hunks = await identifyHunks(files);
     const items = [thread("t1", "b.ts", 9), thread("t2", "a.ts", 5)];
     // And a flagged hunk on line 1 of b.ts
@@ -42,7 +42,7 @@ describe("placeFollowUps", () => {
 
   it("leaves out a flagged hunk that is no longer in the diff", async () => {
     // Given a flagged hunk whose text changed since it was flagged
-    const files = parseInput(patch);
+    const files = parsePatch(patch);
     const hunks = await identifyHunks(files);
     const items: FollowUp[] = [
       { type: "hunk", head: "old", source: "pr", ...hunks[0], hash: "gone" },
@@ -57,7 +57,7 @@ describe("placeFollowUps", () => {
 
   it("puts a thread on a file outside the diff after every file", async () => {
     // Given a thread on a file this diff does not change, and one on b.ts
-    const files = parseInput(patch);
+    const files = parsePatch(patch);
     const hunks = await identifyHunks(files);
     const items = [thread("t1", "removed.ts", 1), thread("t2", "b.ts", 3)];
 

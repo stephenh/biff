@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { groupFiles } from "../../../src/client/navigation/fileOrder";
+import { orderCompanionFiles } from "../../../src/client/navigation/fileOrder";
 
 describe("fileOrder", () => {
   test("groups companions after their source in reading order", () => {
@@ -13,7 +13,7 @@ describe("fileOrder", () => {
     ].map((name) => ({ name }));
 
     // When the flat review list is grouped
-    const result = groupFiles(files);
+    const result = orderCompanionFiles(files);
 
     // Then the source leads its indented tests, stories, and GraphQL document
     expect(result).toEqual([
@@ -30,7 +30,7 @@ describe("fileOrder", () => {
     const files = [{ name: "a/Foo.test.ts" }, { name: "b/Foo.ts" }];
 
     // When the review is grouped
-    const result = groupFiles(files);
+    const result = orderCompanionFiles(files);
 
     // Then both remain top-level in their original order
     expect(result).toEqual(files.map((file) => ({ file, child: false })));
@@ -41,7 +41,7 @@ describe("fileOrder", () => {
     const files = [{ name: "Foo.spec.ts" }, { name: "Foo.tsx" }, { name: "Foo.stories.tsx" }];
 
     // When the review is grouped
-    const result = groupFiles(files);
+    const result = orderCompanionFiles(files);
 
     // Then both companions follow the component
     expect(result).toEqual([

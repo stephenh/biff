@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { createSchema } from "../../../src/server/database/schema";
 import { createHash } from "node:crypto";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { upsertLogicalHunk } from "../../../src/server/progress/hunkStore";
@@ -69,6 +69,7 @@ describe("migrations", () => {
       { version: 50 },
       { version: 51 },
       { version: 52 },
+      { version: 53 },
     ]);
   });
 
@@ -161,6 +162,7 @@ describe("migrations", () => {
       { version: 50 },
       { version: 51 },
       { version: 52 },
+      { version: 53 },
       { version: 999 },
     ]);
   });
@@ -264,7 +266,7 @@ describe("migrations", () => {
       .run(review.id, oldHash, "-  before();\n+  after();\n");
     // When the upgrade runs and the same edit is subsequently re-indented
     rerunIndentationMigration(storage.db);
-    const [current] = await identifyHunks(parseInput(migrationPatch("\t")));
+    const [current] = await identifyHunks(parsePatch(migrationPatch("\t")));
     const id = upsertLogicalHunk(storage.db, review.id, current);
     // Then the existing entity and all its review evidence survive
     expect(
@@ -321,7 +323,7 @@ describe("migrations", () => {
     // When normalization makes both occurrences share a fingerprint
     rerunIndentationMigration(storage.db);
     const patch = migrationPatch("") + "@@ -20 +20 @@\n-    before();\n+    after();\n";
-    const hunks = await identifyHunks(parseInput(patch));
+    const hunks = await identifyHunks(parsePatch(patch));
     const ids = hunks.map((hunk) => upsertLogicalHunk(storage.db, review.id, hunk));
     // Then each occurrence still has its own entity and approval
     expect(
@@ -358,7 +360,7 @@ describe("migrations", () => {
     // And a comment references the later variant
     storage.db
       .query(
-        "INSERT INTO review_threads (id,review_id,resolved,human_sequence) VALUES ('thread',?,0,0)",
+        "INSERT INTO review_threads (id,review_id,resolved,human_change_version) VALUES ('thread',?,0,0)",
       )
       .run(review.id);
     storage.db
@@ -388,7 +390,7 @@ describe("migrations", () => {
 
   test("the indentation upgrade preserves absent-final-newline fingerprints", async () => {
     // Given a captured replacement without a final newline on either side
-    const files = parseInput(
+    const files = parsePatch(
       migrationPatch("  ")
         .replace("-  before();\n", "-  before();\n\\ No newline at end of file\n")
         .replace("+  after();\n", "+  after();\n\\ No newline at end of file\n"),
@@ -813,6 +815,62 @@ describe("migrations", () => {
       expect(db.query("SELECT working_copy_id,snapshot_json FROM review_snapshots").get()).toEqual({
         working_copy_id: "ws1",
         snapshot_json: JSON.stringify({ workingCopy, patch: "diff" }),
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the human-change-version upgrade renames a finished session thread's version", () => {
+    // Given a version-52 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 53),
+      );
+      // And a finished session that kept one thread changed by the reader at version 4
+      db.query(
+        `INSERT INTO agent_sessions (id,working_copy_id,agent_session,snapshot_id,review_id,finished_human_sequence,acknowledged,updated_at,finished,finished_threads)
+        VALUES ('session','ws1','agent','snapshot','review',4,0,'2026-12-06',1,?)`,
+      ).run(JSON.stringify([{ id: "thread", humanSequence: 4, kind: "biff" }]));
+
+      // When the human-change-version migration runs
+      migrate(db);
+
+      // Then the kept thread names its version `humanChangeVersion`
+      const row = db.query("SELECT finished_threads FROM agent_sessions").get() as {
+        finished_threads: string;
+      };
+      expect(JSON.parse(row.finished_threads)).toEqual([
+        { id: "thread", humanChangeVersion: 4, kind: "biff" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the human-change-version upgrade renames a saved snapshot's review key", () => {
+    // Given a version-52 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 53),
+      );
+      // And a snapshot saved with its review key under `progressScope`
+      db.query(
+        "INSERT INTO review_snapshots (id,digest,working_copy_id,captured_at,snapshot_json) VALUES ('snapshot','old','ws1','today',?)",
+      ).run(JSON.stringify({ patch: "diff", progressScope: "key" }));
+
+      // When the human-change-version migration runs
+      migrate(db);
+
+      // Then the snapshot names it `reviewKey`
+      expect(db.query("SELECT snapshot_json FROM review_snapshots").get()).toEqual({
+        snapshot_json: JSON.stringify({ patch: "diff", reviewKey: "key" }),
       });
     } finally {
       db.close();

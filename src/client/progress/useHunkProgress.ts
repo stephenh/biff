@@ -8,7 +8,7 @@ import {
   matchesHunk,
   type HunkIdentity,
 } from "../../shared/diffs/hunkIdentity";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import { notifyResource, useResourceEvents } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";

@@ -1,5 +1,5 @@
-import type { Conversation, DiscussionComment } from "../../shared/types";
-import { useResource, resourceLabel } from "../resources/api";
+import type { Conversation, GitHubComment } from "../../shared/types";
+import { useResource, resourceLabel } from "../resources/resource";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
@@ -14,7 +14,7 @@ export function useConversation(pr: PullRequestRef) {
   });
 
   /** Show a comment GitHub just accepted, without waiting for the next read to include it. */
-  function addComment(kind: "comments" | "inline", comment: DiscussionComment) {
+  function addComment(kind: "comments" | "inline", comment: GitHubComment) {
     resource.setData(
       (current) =>
         current && {

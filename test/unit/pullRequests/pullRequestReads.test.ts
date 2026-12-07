@@ -493,7 +493,7 @@ function biffThread(): ReviewThread {
     id: threadId,
     kind: "biff",
     resolved: false,
-    humanSequence: 1,
+    humanChangeVersion: 1,
     anchor: {
       path: "src/file.ts",
       side: "RIGHT",

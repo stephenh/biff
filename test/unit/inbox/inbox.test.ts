@@ -23,7 +23,7 @@ import {
   idleThreadSync,
 } from "../../fakes/FakeGitHub";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 const day = 86_400_000;
 const followUpPatch =
@@ -586,7 +586,7 @@ describe("Inbox", () => {
     // Given a ninety-day-old merged PR with a deliberate follow-up on a hunk in its diff
     onGitHub.patch = followUpPatch;
     await inbox.refresh("requested");
-    const [hunk] = await identifyHunks(parseInput(followUpPatch));
+    const [hunk] = await identifyHunks(parsePatch(followUpPatch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, activity.head, true);
     inbox = new Inbox(storage, "me", merged(now - 90 * day), idleThreadSync, () => now);
 

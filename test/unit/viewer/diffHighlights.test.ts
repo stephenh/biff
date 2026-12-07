@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer, getHighlighterType, type HunksRenderResult } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
 import { diffHighlightOptions } from "../../../src/shared/preferences";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 type DiffNode = NonNullable<HunksRenderResult["unifiedContentAST"]>[number];
 
@@ -23,7 +23,7 @@ describe("diffHighlights", () => {
     ["view.tsx", 'export function View() { return <button title="Save">Save</button>; }\n'],
   ])("%s gets syntax colors through the diff renderer", async (name, source) => {
     // Given a file with syntax that must not fall back to plain text
-    const [file] = parseInput(createTwoFilesPatch("/dev/null", name, "", source));
+    const [file] = parsePatch(createTwoFilesPatch("/dev/null", name, "", source));
 
     // When the same backend and theme as the reading panes render it
     const result = await new DiffHunksRenderer({

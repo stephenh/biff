@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { Conversation, DiscussionComment } from "../../shared/types";
+import type { Conversation, GitHubComment } from "../../shared/types";
 import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
 import {
   publicationMarkerIds,
@@ -87,7 +87,7 @@ export function importConversation(
 export function saveCommentReceipt(
   db: Database,
   pr: string,
-  comment: DiscussionComment,
+  comment: GitHubComment,
   kind: "issue_comment" | "inline_comment",
   publishedFrom?: string,
 ): void {
@@ -95,7 +95,7 @@ export function saveCommentReceipt(
 }
 
 /** Record a review Biff submitted, stamped so an import that started earlier keeps it. */
-export function saveReviewReceipt(db: Database, pr: string, review: DiscussionComment): void {
+export function saveReviewReceipt(db: Database, pr: string, review: GitHubComment): void {
   writeReview(db, pr, review, Date.now());
 }
 
@@ -167,19 +167,14 @@ export async function announceConversation(
 }
 
 /** Import one review from GitHub, unless Biff recorded it after `startedAt`; returns whether it did. */
-function importReview(
-  db: Database,
-  pr: string,
-  review: DiscussionComment,
-  startedAt: number,
-): boolean {
+function importReview(db: Database, pr: string, review: GitHubComment, startedAt: number): boolean {
   if (queryReviewChangedSince(db, pr, review.id, startedAt)) return false;
   writeReview(db, pr, review, null);
   return true;
 }
 
 /** Upsert a review; `stamp` is Biff's change time, or null to keep the row's stamp. */
-function writeReview(db: Database, pr: string, review: DiscussionComment, stamp: number | null) {
+function writeReview(db: Database, pr: string, review: GitHubComment, stamp: number | null) {
   // Strip Biff's hidden publication marker, so an empty review stays empty and isn't unread.
   upsertReview(db, pr, review, withoutPublicationMarker(review.body ?? ""), stamp);
 }
@@ -226,7 +221,7 @@ function thread(
 function importComment(
   db: Database,
   pr: string,
-  comment: DiscussionComment,
+  comment: GitHubComment,
   kind: "issue_comment" | "inline_comment",
   startedAt: number,
 ): boolean {
@@ -252,7 +247,7 @@ function importComment(
 function writeComment(
   db: Database,
   pr: string,
-  comment: DiscussionComment,
+  comment: GitHubComment,
   kind: "issue_comment" | "inline_comment",
   publishedFrom: string | undefined,
   stamp: number | null,
@@ -314,7 +309,7 @@ function writeComment(
 function claimPublication(
   db: Database,
   pr: string,
-  comment: DiscussionComment,
+  comment: GitHubComment,
   publishedFrom?: string,
 ): void {
   const review = queryReviewByAlias(db, pr);

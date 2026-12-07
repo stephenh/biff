@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { hunkKey, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SeenHunks } from "../../shared/progress/hunkHistory";
-import { useResource, resourceLabel } from "../resources/api";
+import { useResource, resourceLabel } from "../resources/resource";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";

@@ -1,7 +1,7 @@
 import type {
   Commit,
   Conversation,
-  DiscussionComment,
+  GitHubComment,
   PendingComment,
   FailedCheck,
   PullRequestDiff,
@@ -95,7 +95,7 @@ export interface GitHubClient {
   openPullRequests(repo: string): Promise<StackPullRequest[]>;
   // Conversation
   conversation(repo: string, number: string): Promise<Conversation>;
-  inlineComments(repo: string, number: string): Promise<DiscussionComment[]>;
+  inlineComments(repo: string, number: string): Promise<GitHubComment[]>;
   reviewThreads(repo: string, number: string): Promise<GitHubThread[]>;
   // Diffs and commits
   pullRequestDiff(repo: string, number: string, commit: string): Promise<PullRequestDiff>;
@@ -120,32 +120,32 @@ export interface GitHubClient {
     number: string,
     body: string,
     options?: { replyTo?: number; requestId?: string },
-  ): Promise<DiscussionComment>;
+  ): Promise<GitHubComment>;
   postInlineComment(
     repo: string,
     number: string,
     commitId: string,
     comment: InlinePendingComment,
     requestId?: string,
-  ): Promise<DiscussionComment>;
+  ): Promise<GitHubComment>;
   findPublishedComment(
     repo: string,
     number: string,
     kind: CommentKind,
     requestId: string,
-  ): Promise<DiscussionComment | undefined>;
+  ): Promise<GitHubComment | undefined>;
   submitReview(
     repo: string,
     number: string,
     submission: ReviewSubmission,
     requestId?: string,
-  ): Promise<DiscussionComment>;
+  ): Promise<GitHubComment>;
   findSubmittedReview(
     repo: string,
     number: string,
     requestId: string,
     submission?: ReviewSubmission,
-  ): Promise<DiscussionComment | undefined>;
+  ): Promise<GitHubComment | undefined>;
   editOwnComment(
     repo: string,
     number: string,
@@ -423,8 +423,8 @@ export class GhClient implements GitHubClient {
   }
 
   /** Read inline comments to recover publication receipts after an interrupted local save. */
-  async inlineComments(repo: string, number: string): Promise<DiscussionComment[]> {
-    return this.gh.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/comments`);
+  async inlineComments(repo: string, number: string): Promise<GitHubComment[]> {
+    return this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
   }
 
   /** Read PR lifecycle state without downloading its diff. */
@@ -614,9 +614,9 @@ export class GhClient implements GitHubClient {
   async conversation(repo: string, number: string): Promise<Conversation> {
     const endpoint = pullEndpoint(repo, number);
     const [comments, inline, reviews, threads, viewer] = await Promise.all([
-      this.gh.pages<DiscussionComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
-      this.gh.pages<DiscussionComment>(`${endpoint}/comments`),
-      this.gh.pages<DiscussionComment>(`${endpoint}/reviews`),
+      this.gh.pages<GitHubComment>(`${repoEndpoint(repo)}/issues/${number}/comments`),
+      this.gh.pages<GitHubComment>(`${endpoint}/comments`),
+      this.gh.pages<GitHubComment>(`${endpoint}/reviews`),
       this.reviewThreads(repo, number),
       this.viewer(),
     ]);
@@ -692,7 +692,7 @@ export class GhClient implements GitHubClient {
     number: string,
     submission: ReviewSubmission,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     if (requestId === undefined) return this.writeReview(repo, number, submission);
     const marker = publicationMarker(requestId, requestId);
     return this.writeReview(
@@ -713,14 +713,12 @@ export class GhClient implements GitHubClient {
     number: string,
     requestId: string,
     submission?: ReviewSubmission,
-  ): Promise<DiscussionComment | undefined> {
-    const reviews = await this.gh.pages<DiscussionComment>(`${pullEndpoint(repo, number)}/reviews`);
+  ): Promise<GitHubComment | undefined> {
+    const reviews = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/reviews`);
     const exact = findByMarker(reviews, publicationMarker(requestId, requestId));
     if (exact || !submission?.comments.length || submission.comments.some((comment) => !comment.id))
       return exact;
-    const comments = await this.gh.pages<DiscussionComment>(
-      `${pullEndpoint(repo, number)}/comments`,
-    );
+    const comments = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
     const roots = submission.comments.map((comment) =>
       comments.find(
         (entry) =>
@@ -749,7 +747,7 @@ export class GhClient implements GitHubClient {
     number: string,
     submission: ReviewSubmission,
     marked = false,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
     const pr = await this.gh.get<PullRequest>(endpoint);
     if (pr.head.sha !== submission.commitId)
@@ -790,7 +788,7 @@ export class GhClient implements GitHubClient {
     number: string,
     body: string,
     options: { replyTo?: number; requestId?: string } = {},
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
     const text = withMarker(body, options.requestId);
     return options.replyTo !== undefined
@@ -809,7 +807,7 @@ export class GhClient implements GitHubClient {
     commitId: string,
     comment: InlinePendingComment,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
     const pr = await this.gh.get<PullRequest>(endpoint);
     if (pr.head.sha !== commitId)
@@ -838,13 +836,13 @@ export class GhClient implements GitHubClient {
     number: string,
     kind: CommentKind,
     requestId: string,
-  ): Promise<DiscussionComment | undefined> {
+  ): Promise<GitHubComment | undefined> {
     const endpoint =
       kind === "inline"
         ? `${pullEndpoint(repo, number)}/comments`
         : `${repoEndpoint(repo)}/issues/${number}/comments`;
     return findByMarker(
-      await this.gh.pages<DiscussionComment>(endpoint),
+      await this.gh.pages<GitHubComment>(endpoint),
       publicationMarker(requestId, requestId),
     );
   }
@@ -884,10 +882,10 @@ export class GhClient implements GitHubClient {
     number: string,
     id: number,
     kind: CommentKind,
-  ): Promise<{ comment: DiscussionComment; endpoint: string } | undefined> {
+  ): Promise<{ comment: GitHubComment; endpoint: string } | undefined> {
     const pull = pullEndpoint(repo, number);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid comment ID");
-    const comments = await this.gh.pages<DiscussionComment>(
+    const comments = await this.gh.pages<GitHubComment>(
       kind === "inline" ? `${pull}/comments` : `${repoEndpoint(repo)}/issues/${number}/comments`,
     );
     const comment = comments.find((entry) => entry.id === id);
@@ -973,7 +971,7 @@ export type InlinePendingComment = PendingComment & {
 };
 
 /** A GitHub thread's resolution and what the viewer may change, as Biff stores it. */
-export type ThreadResolution = NonNullable<DiscussionComment["reviewThread"]>;
+export type ThreadResolution = NonNullable<GitHubComment["reviewThread"]>;
 
 /** The review-request events `requestTimelineFields` reads; other event types come back as empty objects. */
 interface RequestTimeline {
@@ -1014,15 +1012,12 @@ export function publicationMarkerIds(
 }
 
 /** The comment or review whose body ends with `marker`, if GitHub already accepted it. */
-export function findByMarker(
-  comments: DiscussionComment[],
-  marker: string,
-): DiscussionComment | undefined {
+export function findByMarker(comments: GitHubComment[], marker: string): GitHubComment | undefined {
   return comments.find((comment) => hasMarker(comment, marker));
 }
 
 /** Whether a published body ends with `marker`; GitHub may add trailing whitespace. */
-function hasMarker(comment: DiscussionComment, marker: string): boolean {
+function hasMarker(comment: GitHubComment, marker: string): boolean {
   return Boolean(comment.body?.trimEnd().endsWith(marker));
 }
 
@@ -1032,7 +1027,7 @@ function withMarker(body: string, requestId: string | undefined): string {
 }
 
 /** Hide publication receipts from discussion text while leaving GitHub's stored body intact for recovery. */
-export function stripPublicationMarker(comment: DiscussionComment): DiscussionComment {
+export function stripPublicationMarker(comment: GitHubComment): GitHubComment {
   return { ...comment, body: withoutPublicationMarker(comment.body ?? "") };
 }
 

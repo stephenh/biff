@@ -1,6 +1,6 @@
 import { autoReadCommentAuthors } from "../preferences";
 import type { PullEvent } from "../inbox/inbox";
-import type { Conversation, DiscussionComment } from "../types";
+import type { Conversation, GitHubComment } from "../types";
 
 /** Use the same message identities in dashboard snapshots and every discussion view. */
 export function commentReadKey(event: PullEvent): string {
@@ -62,7 +62,7 @@ export function isAutoReadAuthor(login: string): boolean {
 }
 
 /** Explicit reopen choices override the default collapse of automated PR-level comments. */
-export function isCommentResolved(comment: DiscussionComment): boolean {
+export function isCommentResolved(comment: GitHubComment): boolean {
   return (
     comment.biffResolved ??
     (comment.user.type === "Bot" ||

@@ -37,10 +37,13 @@ export interface ReconciledCursors {
   prBase: string | null;
 }
 
-/** A review's discussion version, which clients compare to skip stale snapshots, and its latest human stamp. */
+/**
+ * A review's discussion version, which clients compare to skip stale snapshots, and its
+ * `humanChangeVersion`: the discussion version at the reader's last change.
+ */
 export interface DiscussionVersion {
   version: number;
-  humanSequence: number;
+  humanChangeVersion: number;
 }
 
 /** A local review and a PR review that share an exact commit, so they may be one review. */
@@ -247,31 +250,36 @@ export function queryHasSnapshotCommit(db: Database, alias: string, commitId: st
   );
 }
 
-/** The review's discussion version and human stamp, or undefined before the review exists. */
+/** The review's discussion version and `humanChangeVersion`, or undefined before it exists. */
 export function queryDiscussionVersion(
   db: Database,
   reviewId: ReviewId,
 ): DiscussionVersion | undefined {
   const row = db
-    .query<{ discussion_version: number; human_sequence: number }, [string]>(
-      "SELECT discussion_version,human_sequence FROM reviews WHERE id=?",
+    .query<{ discussion_version: number; human_change_version: number }, [string]>(
+      "SELECT discussion_version,human_change_version FROM reviews WHERE id=?",
     )
     .get(reviewId);
-  return row ? { version: row.discussion_version, humanSequence: row.human_sequence } : undefined;
+  return row
+    ? { version: row.discussion_version, humanChangeVersion: row.human_change_version }
+    : undefined;
 }
 
-/** Move the discussion version past every snapshot clients hold, and save the human stamp when given. */
+/**
+ * Move the discussion version past every snapshot clients hold, and save `humanChangeVersion` when
+ * given.
+ */
 export function updateDiscussionVersion(
   db: Database,
   reviewId: ReviewId,
-  humanSequence?: number,
+  humanChangeVersion?: number,
 ): void {
-  if (humanSequence === undefined)
+  if (humanChangeVersion === undefined)
     db.query("UPDATE reviews SET discussion_version=discussion_version+1 WHERE id=?").run(reviewId);
   else
     db.query(
-      "UPDATE reviews SET discussion_version=discussion_version+1,human_sequence=? WHERE id=?",
-    ).run(humanSequence, reviewId);
+      "UPDATE reviews SET discussion_version=discussion_version+1,human_change_version=? WHERE id=?",
+    ).run(humanChangeVersion, reviewId);
 }
 
 /** The PR head and base the last reconciliation recorded, or undefined when the review doesn't exist. */
@@ -345,10 +353,10 @@ export function queryLinkCandidates(db: Database): LinkCandidate[] {
 export function storeMergedReview(db: Database, from: ReviewId, to: ReviewId): void {
   // `to` takes over `from`'s PR. Its discussion version moves past both reviews'
   // versions, so clients reload the merged discussion. I.e. versions 3 and 7 become 8.
-  // `human_sequence` keeps the later of the two reviews' stamps.
+  // `human_change_version` keeps the later of the two reviews' versions.
   db.query(`UPDATE reviews SET pr=(SELECT pr FROM reviews WHERE id=?),
     discussion_version=max(discussion_version,(SELECT discussion_version FROM reviews WHERE id=?))+1,
-    human_sequence=max(human_sequence,(SELECT human_sequence FROM reviews WHERE id=?)) WHERE id=?`).run(
+    human_change_version=max(human_change_version,(SELECT human_change_version FROM reviews WHERE id=?)) WHERE id=?`).run(
     from,
     from,
     from,

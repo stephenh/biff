@@ -7,7 +7,7 @@ import {
   type FileDiffOptions,
 } from "@pierre/diffs";
 import { deletionFolds } from "../../../src/client/folds/deletionFolds";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 const rendererOptions: FileDiffOptions<undefined, undefined> = {
   diffStyle: "unified",
@@ -87,7 +87,7 @@ export function mountHostFoldRenderer(chosenAnchor: boolean) {
 
 /** Hydration must retain the old side when preceding additions offset new-file coordinates. */
 export function mountHydrationRenderer() {
-  const file = parseInput(
+  const file = parsePatch(
     "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -500 +500,2 @@\n-const value499 = 499;\n+const first = 1;\n+const extra = 2;\n@@ -900 +900,0 @@\n-const value899 = 899;\n",
   )[0];
   const oldLines = Array.from({ length: 1000 }, (_, index) => `const value${index} = ${index};\n`);

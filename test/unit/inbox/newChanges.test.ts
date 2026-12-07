@@ -12,11 +12,7 @@ import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
 import { acknowledgeNewChanges, newChangesStatus } from "../../../src/server/inbox/newChanges";
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
-import type {
-  DiscussionComment,
-  PullRequestDiff,
-  PullRequestSummary,
-} from "../../../src/shared/types";
+import type { GitHubComment, PullRequestDiff, PullRequestSummary } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
@@ -28,14 +24,14 @@ import {
 } from "../../fakes/FakeGitHub";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 
 describe("newChanges", () => {
   let storage: Storage;
   let inbox: Inbox;
   let github: FakeGitHub;
   let current: PullRequestDiff;
-  let reviews: DiscussionComment[];
+  let reviews: GitHubComment[];
   let reviewRequested: boolean;
   const id = "example/repo/1";
   const firstHead = "a".repeat(40);
@@ -709,7 +705,7 @@ describe("newChanges", () => {
 
   test("a follow-up refresh before classification keeps the push's new changes", async () => {
     // Given a follow-up flag on the first head's hunk
-    const [hunk] = await identifyHunks(parseInput(current.patch));
+    const [hunk] = await identifyHunks(parsePatch(current.patch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
     // And my completed review of the first head
     await publish();
@@ -738,7 +734,7 @@ describe("newChanges", () => {
     // Given my completed review of the current head's classified comparison
     await publish();
     // And a follow-up flag on that head's hunk
-    const [hunk] = await identifyHunks(parseInput(current.patch));
+    const [hunk] = await identifyHunks(parsePatch(current.patch));
     await followUpHunk(storage, reviewIdFor(storage, id), "pr", hunk, firstHead, true);
 
     // When the same head is classified again
@@ -791,7 +787,7 @@ function patch(path: string, added: string): string {
 
 /** Dashboard timestamps are invalidation hints, never acknowledgments. */
 /** The PR's summary; GitHub moves `updatedAt` whenever its head or a review changes. */
-function summary(current: PullRequestDiff, reviews: DiscussionComment[]): PullRequestSummary {
+function summary(current: PullRequestDiff, reviews: GitHubComment[]): PullRequestSummary {
   return {
     number: 1,
     title: current.pr.title,

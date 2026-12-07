@@ -6,7 +6,7 @@ import {
   type LineDiffTypes,
 } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import type { DiffTiming } from "../../../src/client/viewer/diffMetrics";
 import { diffHighlightOptions } from "../../../src/shared/preferences";
 
@@ -342,7 +342,7 @@ describe("blockWordDiff", () => {
 
 /** Create a real patch without changing its native mixed replacement blocks. */
 function patchFile(oldSource: string, newSource: string): FileDiffMetadata {
-  return parseInput(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
+  return parsePatch(createTwoFilesPatch("file.ts", "file.ts", oldSource, newSource))[0];
 }
 
 /** Exercise the real Pierre renderer with Biff's syntax backend and native decorations. */

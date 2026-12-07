@@ -355,7 +355,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
       options,
     );
     // Include the chosen base policy, not its moving commit ID, in durable range progress.
-    const progressScope =
+    const reviewKey =
       changes === "all"
         ? createHash("sha256")
             .update(
@@ -379,7 +379,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
       bookmarkTip,
       changes,
       baseOverride,
-      progressScope,
+      reviewKey,
       followWorkingCopy,
     };
   }

@@ -12,7 +12,7 @@ import { runCommand } from "../../../src/server/daemon/commands";
 import { Storage } from "../../../src/server/database/storage";
 import type { Discussion } from "../../../src/shared/discussions/discussion";
 import type { AgentSession } from "../../../src/shared/agentSession";
-import type { DiscussionComment, LocalSnapshot } from "../../../src/shared/types";
+import type { GitHubComment, LocalSnapshot } from "../../../src/shared/types";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "../../support/apiClient";
 import type { WorkingCopyReviewRef } from "../../../src/server/trpc/refs";
@@ -62,7 +62,7 @@ describe("discussion", () => {
       id: workingCopy.id,
       bookmark: "feature",
     });
-    local = { workingCopy: workingCopy.id, id: snapshot.progressScope! };
+    local = { workingCopy: workingCopy.id, id: snapshot.reviewKey! };
     loseResponse = false;
     rejectChanges = false;
     rejectResolution = false;
@@ -130,7 +130,7 @@ describe("discussion", () => {
     };
 
     /** Wait at the publication gate, then lose the answer once if the test asked to. */
-    async function answer(comment: DiscussionComment): Promise<DiscussionComment> {
+    async function answer(comment: GitHubComment): Promise<GitHubComment> {
       publicationStarted?.();
       await publicationGate;
       if (loseResponse) {
@@ -142,7 +142,7 @@ describe("discussion", () => {
   }
 
   /** The PR's line comments and replies on GitHub. */
-  function published(): DiscussionComment[] {
+  function published(): GitHubComment[] {
     return github.pr(alias).published.inline;
   }
 
@@ -178,7 +178,7 @@ describe("discussion", () => {
     // When the durable store is reopened
     const restored = await readDiscussion(
       storage,
-      `jj/${snapshot.workingCopy.id}/${snapshot.progressScope}`,
+      `jj/${snapshot.workingCopy.id}/${snapshot.reviewKey}`,
     );
 
     // Then its original snapshot and body are retained
@@ -403,7 +403,7 @@ describe("discussion", () => {
       bookmark: "feature",
     });
     const discussion = await client().review.discussion.query({
-      review: { workingCopy: snapshot.workingCopy.id, id: next.progressScope! },
+      review: { workingCopy: snapshot.workingCopy.id, id: next.reviewKey! },
     });
 
     // Then the new work has its own empty discussion
@@ -569,7 +569,7 @@ describe("discussion", () => {
     const updated = await client().agentSessions.get.query({ id: session.id });
 
     // Then the revised message advances the agent's feedback cursor
-    expect(updated.humanSequence).toBeGreaterThan(session.humanSequence);
+    expect(updated.humanChangeVersion).toBeGreaterThan(session.humanChangeVersion);
   });
 
   test("deleting the last local comment wakes the attached agent", async () => {
@@ -592,7 +592,7 @@ describe("discussion", () => {
     const updated = await client().agentSessions.get.query({ id: session.id });
 
     // Then the deletion is new feedback for the agent
-    expect(updated.humanSequence).toBeGreaterThan(session.humanSequence);
+    expect(updated.humanChangeVersion).toBeGreaterThan(session.humanChangeVersion);
   });
 
   test("editing a published local message updates GitHub and preserves its receipt marker", async () => {
@@ -768,7 +768,7 @@ describe("discussion", () => {
     const keys = thread.messages.map((message) => `local:${message.id}`);
     await updateDiscussion(
       storage,
-      `jj/${snapshot.workingCopy.id}/${snapshot.progressScope}`,
+      `jj/${snapshot.workingCopy.id}/${snapshot.reviewKey}`,
       (discussion) => {
         discussion.threads[0].messages.push({
           id: "late-reply",
@@ -938,7 +938,7 @@ describe("discussion", () => {
       id: snapshot.workingCopy.id,
       bookmark: "",
     });
-    local = { workingCopy: snapshot.workingCopy.id, id: snapshot.progressScope! };
+    local = { workingCopy: snapshot.workingCopy.id, id: snapshot.reviewKey! };
     // And a comment posted before the agent starts its default review
     const discussion = await comment();
 
@@ -953,7 +953,7 @@ describe("discussion", () => {
     expect(refreshed).toMatchObject({
       reviewId: snapshot.identity!.id,
       acknowledged: 0,
-      humanSequence: 1,
+      humanChangeVersion: 1,
       threads: [
         { id: discussion.threads[0].id, messages: [{ body: "Please explain these values." }] },
       ],

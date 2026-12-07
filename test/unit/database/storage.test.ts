@@ -55,7 +55,7 @@ describe("Storage", () => {
         id: "thread",
         kind: "biff",
         resolved: false,
-        humanSequence: 0,
+        humanChangeVersion: 0,
         anchor: {
           path: "file.ts",
           side: "RIGHT",
@@ -196,7 +196,7 @@ describe("Storage", () => {
         id: "thread",
         kind: "biff",
         resolved: false,
-        humanSequence: 0,
+        humanChangeVersion: 0,
         anchor: {
           path: "file.ts",
           side: "RIGHT",

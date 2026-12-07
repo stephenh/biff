@@ -107,7 +107,7 @@ function biffThread(): ReviewThread {
       excerpt: "const value = 1;",
     },
     resolved: false,
-    humanSequence: 1,
+    humanChangeVersion: 1,
     messages: [
       { id: "m1", author: "user", body: "Why 1?", createdAt: "2026-01-01T00:00:00Z", sequence: 1 },
       { id: "m2", author: "agent", body: "Fixed.", createdAt: "2026-01-01T00:01:00Z", sequence: 2 },

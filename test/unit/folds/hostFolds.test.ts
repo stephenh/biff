@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer } from "@pierre/diffs";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { firstNonImportHunk, importGroups } from "../../../src/client/folds/importFolds";
 import { deletionFolds } from "../../../src/client/folds/deletionFolds";
 
@@ -10,7 +10,7 @@ const patch =
 describe("hostFolds", () => {
   test("the renderer emits one separator instead of the folded source rows", async () => {
     // Given a fold around the first deleted and added lines
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
@@ -28,7 +28,7 @@ describe("hostFolds", () => {
 
   test("fold expansion restores original line coordinates", async () => {
     // Given an expanded host-controlled fold
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
@@ -51,7 +51,7 @@ describe("hostFolds", () => {
 
   test("overlapping host ranges are rejected instead of silently dropping code", async () => {
     // Given two overlapping folds
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "unified",
       resolveFoldedRanges: () => [
@@ -69,7 +69,7 @@ describe("hostFolds", () => {
 
   test("split mode is explicitly outside this focused dependency patch", async () => {
     // Given folds requested in split mode
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "split",
       resolveFoldedRanges: () => [
@@ -86,7 +86,7 @@ describe("hostFolds", () => {
 
   test("an import-only trailing hunk keeps the native context expansion affordance", async () => {
     // Given a partial patch consisting entirely of imports
-    const file = parseInput(
+    const file = parsePatch(
       'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-import A from "a";\n+import B from "b";\n',
     )[0];
     const options: ConstructorParameters<typeof DiffHunksRenderer>[0] = {
@@ -111,7 +111,7 @@ describe("hostFolds", () => {
 
   test("import classification is cached for an unchanged source revision", () => {
     // Given the same immutable file metadata used in repeated renders
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const initial = importGroups(file);
 
     // When the fold resolver runs again
@@ -123,7 +123,7 @@ describe("hostFolds", () => {
 
   test("navigation locates the first non-import edit without a document or rendered rows", () => {
     // Given source metadata for an import replacement and a business change
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
 
     // When collapsed imports are skipped using metadata alone
     const target = firstNonImportHunk(file, importGroups(file), new Set(), 0);
@@ -134,7 +134,7 @@ describe("hostFolds", () => {
 
   test("navigation skips an import block's trailing blank separators", () => {
     // Given added imports and a function separated by changed blank lines
-    const file = parseInput(
+    const file = parsePatch(
       'diff --git a/file.ts b/file.ts\n--- /dev/null\n+++ b/file.ts\n@@ -0,0 +1,5 @@\n+import A from "a";\n+\n+  \n+/** Business code. */\n+function first() {}\n',
     )[0];
 
@@ -147,7 +147,7 @@ describe("hostFolds", () => {
 
   test("a virtual window after a folded range retains source coordinates", async () => {
     // Given imports occupy one projected row instead of two source rows
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
@@ -175,7 +175,7 @@ describe("hostFolds", () => {
 
   test("a window inside expanded imports does not repeat the fold header", async () => {
     // Given the fold header belongs to the first import row
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const renderer = new DiffHunksRenderer({
       diffStyle: "unified",
       hunkSeparators: "simple",
@@ -198,7 +198,7 @@ describe("hostFolds", () => {
 
   test("visible change navigation skips leading blank additions", () => {
     // Given a business addition with blank lines before its statement
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/file.ts b/file.ts\n--- /dev/null\n+++ b/file.ts\n@@ -0,0 +1,3 @@\n+\n+ \t\n+const value = 2;\n",
     )[0];
 
@@ -211,7 +211,7 @@ describe("hostFolds", () => {
 
   test("a collapsed deletion emits one projected row without hidden source", async () => {
     // Given a replacement deletion folded independently of its addition
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1 @@\n-old first\n-old second\n+new\n",
     )[0];
     const renderer = new DiffHunksRenderer({
@@ -227,7 +227,7 @@ describe("hostFolds", () => {
 
   test("expanded deletion folds do not add separator height", async () => {
     // Given an expanded replacement deletion
-    const file = parseInput(
+    const file = parsePatch(
       "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1 @@\n-old first\n-old second\n+new\n",
     )[0];
     const renderer = new DiffHunksRenderer({

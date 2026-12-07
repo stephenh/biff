@@ -22,7 +22,7 @@ import { parsePrAlias, prAlias } from "../../src/shared/reviewAlias";
 import type {
   Commit,
   Conversation,
-  DiscussionComment,
+  GitHubComment,
   FailedCheck,
   MentionUser,
   PullRequest,
@@ -343,7 +343,7 @@ export class FakeGitHub implements GitHubClient {
     });
   }
 
-  async inlineComments(repo: string, number: string): Promise<DiscussionComment[]> {
+  async inlineComments(repo: string, number: string): Promise<GitHubComment[]> {
     return structuredClone(this.allComments(this.find(prAlias(repo, number))).inline);
   }
 
@@ -442,7 +442,7 @@ export class FakeGitHub implements GitHubClient {
     number: string,
     body: string,
     options: { replyTo?: number; requestId?: string } = {},
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
     const text = withMarker(body, options.requestId);
     if (options.replyTo === undefined) {
@@ -452,7 +452,7 @@ export class FakeGitHub implements GitHubClient {
     }
     const root = this.allComments(pr).inline.find((entry) => entry.id === options.replyTo);
     if (!root) throw new Error("Read GitHub replies: gh: Not Found (HTTP 404)");
-    const reply: DiscussionComment = {
+    const reply: GitHubComment = {
       ...this.comment(pr, text, "discussion_r"),
       in_reply_to_id: root.id,
       path: root.path,
@@ -471,7 +471,7 @@ export class FakeGitHub implements GitHubClient {
     commitId: string,
     comment: InlinePendingComment,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
     if (pr.activity.head !== commitId)
       throw new Error(
@@ -486,7 +486,7 @@ export class FakeGitHub implements GitHubClient {
     number: string,
     kind: CommentKind,
     requestId: string,
-  ): Promise<DiscussionComment | undefined> {
+  ): Promise<GitHubComment | undefined> {
     const conversation = this.allComments(this.find(prAlias(repo, number)));
     const comments = kind === "inline" ? conversation.inline : conversation.comments;
     return structuredClone(findByMarker(comments, publicationMarker(requestId, requestId)));
@@ -498,7 +498,7 @@ export class FakeGitHub implements GitHubClient {
     number: string,
     submission: ReviewSubmission,
     requestId?: string,
-  ): Promise<DiscussionComment> {
+  ): Promise<GitHubComment> {
     const pr = this.find(prAlias(repo, number));
     if (pr.activity.head !== submission.commitId)
       throw new Error(
@@ -507,7 +507,7 @@ export class FakeGitHub implements GitHubClient {
     if (submission.baseCommitId && pr.base !== submission.baseCommitId)
       throw new Error("The PR base changed. Refresh the comparison before submitting.");
     const id = this.nextId++;
-    const review: DiscussionComment = {
+    const review: GitHubComment = {
       id,
       body: withMarker(submission.body, requestId),
       user: { login: this.login },
@@ -532,7 +532,7 @@ export class FakeGitHub implements GitHubClient {
     repo: string,
     number: string,
     requestId: string,
-  ): Promise<DiscussionComment | undefined> {
+  ): Promise<GitHubComment | undefined> {
     const reviews = this.allComments(this.find(prAlias(repo, number))).reviews;
     return structuredClone(findByMarker(reviews, publicationMarker(requestId, requestId)));
   }
@@ -695,7 +695,7 @@ export class FakeGitHub implements GitHubClient {
     pr: FakePullRequest,
     body: string,
     anchor: "issuecomment" | "discussion_r",
-  ): DiscussionComment {
+  ): GitHubComment {
     const id = this.nextId++;
     return {
       id,
@@ -712,8 +712,8 @@ export class FakeGitHub implements GitHubClient {
     pending: InlinePendingComment,
     body: string,
     commitId: string,
-  ): DiscussionComment {
-    const comment: DiscussionComment = {
+  ): GitHubComment {
+    const comment: GitHubComment = {
       ...this.comment(pr, body, "discussion_r"),
       path: pending.path,
       line: pending.line,
@@ -743,7 +743,7 @@ export class FakeGitHub implements GitHubClient {
     pr: FakePullRequest,
     id: number,
     kind: CommentKind,
-  ): { list: DiscussionComment[]; index: number } | undefined {
+  ): { list: GitHubComment[]; index: number } | undefined {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("Invalid comment ID");
     const lists =
       kind === "inline"

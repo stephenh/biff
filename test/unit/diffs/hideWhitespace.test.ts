@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { hideWhitespace } from "../../../src/shared/diffs/hideWhitespace";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { lineLocation } from "../../../src/client/navigation/navigation";
 
 const header =
@@ -41,7 +41,7 @@ describe("hideWhitespace", () => {
     const patch = header + "@@ -1 +1 @@\n- first\n+first\n@@ -20 +20 @@\n-old\n+new\n";
 
     // When the filtered patch is mapped to a comment location
-    const file = parseInput(patch)[0];
+    const file = parsePatch(patch)[0];
     const location = lineLocation(file, file.hunks[0].unifiedLineStart + 1);
 
     // Then the comment still targets new-file line 20

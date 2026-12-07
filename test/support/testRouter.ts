@@ -1,5 +1,5 @@
 import { initTRPC } from "@trpc/server";
-import type { Conversation, DiscussionComment } from "../../src/shared/types";
+import type { Conversation, GitHubComment } from "../../src/shared/types";
 import type { Services } from "../../src/server/daemon/services";
 import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
 import type { AgentSession } from "../../src/shared/agentSession";
@@ -286,12 +286,12 @@ export const testRouter = t.router({
     /** Add a comment, which Biff sees the next time it reads the PR's conversation. */
     create: t.procedure
       .input((input: unknown) => input as CommentInput)
-      .mutation((options): DiscussionComment => {
+      .mutation((options): GitHubComment => {
         const github = options.ctx.server.github;
         const input = options.input;
         const conversation = conversationOf(github.pr(input.alias));
         const id = github.nextId++;
-        const comment: DiscussionComment = {
+        const comment: GitHubComment = {
           id,
           body: input.body,
           user: { login: input.author ?? "author" },
@@ -382,12 +382,12 @@ export const testRouter = t.router({
     /** Submit a review, which Biff sees the next time it reads the PR's conversation. */
     create: t.procedure
       .input((input: unknown) => input as ReviewInput)
-      .mutation((options): DiscussionComment => {
+      .mutation((options): GitHubComment => {
         const github = options.ctx.server.github;
         const input = options.input;
         const pr = github.pr(input.alias);
         const id = github.nextId++;
-        const review: DiscussionComment = {
+        const review: GitHubComment = {
           id,
           body: input.body ?? "",
           user: { login: input.author },

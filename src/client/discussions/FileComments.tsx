@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { DiscussionComment } from "../../shared/types";
+import type { GitHubComment } from "../../shared/types";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "../navigation/navigation";
 import { useActivity } from "../resources/activity";
@@ -482,7 +482,7 @@ function FileCommentCard(props: {
 }
 
 /** Give replies their own author marker while keeping them visibly attached to the root. */
-function CommentPreview(props: { comment: DiscussionComment; reply?: boolean }) {
+function CommentPreview(props: { comment: GitHubComment; reply?: boolean }) {
   return (
     <span className="file-comment-message">
       <span className="file-comment-message-heading">

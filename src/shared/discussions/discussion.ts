@@ -39,6 +39,7 @@ export interface ReviewThread {
     matched: boolean;
   };
   resolved: boolean;
-  humanSequence: number;
+  /** The discussion version of the reader's last change to this thread. */
+  humanChangeVersion: number;
   messages: ReviewMessage[];
 }

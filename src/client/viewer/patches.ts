@@ -4,7 +4,7 @@ import { splitSemanticChanges } from "../../shared/diffs/semanticChanges";
 import { diffMetrics, trackDiffFile } from "./diffMetrics";
 
 /** Reject empty or malformed patches instead of showing an empty review. */
-export function parseInput(
+export function parsePatch(
   text: string,
   whitespaceHidden = false,
   reviewLabel?: string,

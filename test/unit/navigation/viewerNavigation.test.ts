@@ -25,14 +25,14 @@ import {
 } from "../../../src/client/navigation/viewerNavigation";
 import { importGroupId, importGroups } from "../../../src/client/folds/importFolds";
 import type { FollowUpTarget } from "../../../src/client/progress/FollowUpList";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
 import type { ThreadFollowUp } from "../../../src/shared/progress/followUps";
 
 describe("viewerNavigation", () => {
   let files: FileDiffMetadata[];
   beforeAll(async () => {
-    files = parseInput(
+    files = parsePatch(
       await Bun.file(new URL("../../fixtures/graphql-service-9658.diff", import.meta.url)).text(),
     );
   });
@@ -61,7 +61,7 @@ describe("viewerNavigation", () => {
 
   test("skips mode-only files when looking for a hunk", () => {
     // Given a mode-only change between two files with text hunks
-    const modeOnly = parseInput(
+    const modeOnly = parsePatch(
       "diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n",
     );
     const review = [files[0], ...modeOnly, files[1]];
@@ -168,7 +168,7 @@ describe("viewerNavigation", () => {
 
   test("opening a file starts at its first hunk and hides revealed lines", async () => {
     // Given a reader in a.txt with deletions shown and a follow-up selected
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav: ViewerNavigation = {
       ...updateReveal(initialNavigation(review.files, 0), { deletions: true }),
       followUp: "thread-1",
@@ -186,7 +186,7 @@ describe("viewerNavigation", () => {
 
   test("a hunk in the same file keeps revealed lines", async () => {
     // Given a reader in a.txt with deletions shown
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When the reader moves to a.txt's second hunk
     const next = goToHunk(nav, review, { fileIndex: 0, hunkIndex: 1 });
@@ -196,7 +196,7 @@ describe("viewerNavigation", () => {
 
   test("a hunk in another file hides revealed lines", async () => {
     // Given a reader in a.txt with deletions shown
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When the reader moves to b.txt's hunk
     const next = goToHunk(nav, review, { fileIndex: 1, hunkIndex: 0 });
@@ -206,7 +206,7 @@ describe("viewerNavigation", () => {
 
   test("outside a review, the next hunk after a file's last hunk is in the next file", async () => {
     // Given a reader on a.txt's last hunk outside a review
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = goToHunk(initialNavigation(review.files, 0), review, {
       fileIndex: 0,
       hunkIndex: 1,
@@ -219,7 +219,7 @@ describe("viewerNavigation", () => {
 
   test("moving back stays put when only a folded import is above", async () => {
     // Given a reader on the code hunk after a folded import
-    const review = await structureOf(parseInput(importAndCode));
+    const review = await structureOf(parsePatch(importAndCode));
     const nav = goToHunk(initialNavigation(review.files, 0), review, {
       fileIndex: 0,
       hunkIndex: 1,
@@ -232,7 +232,7 @@ describe("viewerNavigation", () => {
 
   test("in a review, the next hunk skips a reviewed hunk", async () => {
     // Given a review whose second a.txt hunk is reviewed
-    const diff = parseInput(twoFiles);
+    const diff = parsePatch(twoFiles);
     const hunks = await identifyHunks(diff);
     const review = await structureOf(diff, {
       hunks,
@@ -247,7 +247,7 @@ describe("viewerNavigation", () => {
 
   test("completing a file's last hunk returns to its earlier unreviewed hunk", async () => {
     // Given a reader on a.txt's second hunk, with every hunk unreviewed
-    const review = await structureOf(parseInput(twoFiles), { progressReady: true });
+    const review = await structureOf(parsePatch(twoFiles), { progressReady: true });
     const nav = goToHunk(initialNavigation(review.files, 0), review, {
       fileIndex: 0,
       hunkIndex: 1,
@@ -260,7 +260,7 @@ describe("viewerNavigation", () => {
 
   test("a context row below a hunk belongs to that hunk", async () => {
     // Given a reader in a.txt, whose hunks start at rows 0 and 9
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     // When the reader selects context row 5
     const next = selectRow(initialNavigation(review.files, 0), review, 5, "none");
     // Then the cursor is in the first hunk
@@ -269,7 +269,7 @@ describe("viewerNavigation", () => {
 
   test("selecting the cursor's own row again keeps the same navigation", async () => {
     // Given a reader who clicked row 5
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = selectRow(initialNavigation(review.files, 0), review, 5, "none");
     // When the reader clicks row 5 again
     const next = selectRow(nav, review, 5, "none");
@@ -279,7 +279,7 @@ describe("viewerNavigation", () => {
 
   test("line navigation steps over a collapsed deletion strip", () => {
     // Given a.txt's last context row, followed by a collapsed deletion at row 9
-    const [file] = parseInput(twoFiles);
+    const [file] = parsePatch(twoFiles);
     const deletion = { id: "fold", label: "", start: 9, end: 9, kind: "deletion" as const };
     // When the reader moves down a line
     const next = nextReadableRow(file, 8, 1, {
@@ -294,7 +294,7 @@ describe("viewerNavigation", () => {
 
   test("line navigation stops at the top when only folded imports are above", () => {
     // Given the first row after a folded import
-    const [file] = parseInput(importAndCode);
+    const [file] = parsePatch(importAndCode);
     // When the reader moves up a line
     const next = nextReadableRow(file, 2, -1, {
       foldedRanges: [],
@@ -308,7 +308,7 @@ describe("viewerNavigation", () => {
 
   test("a file's first scroll in a review resumes at its first unreviewed hunk", async () => {
     // Given a review whose first a.txt hunk is reviewed
-    const diff = parseInput(twoFiles);
+    const diff = parsePatch(twoFiles);
     const hunks = await identifyHunks(diff);
     const review = await structureOf(diff, {
       hunks,
@@ -323,7 +323,7 @@ describe("viewerNavigation", () => {
 
   test("a requested line that the rendered diff shows becomes the cursor", async () => {
     // Given a request for a.txt's context line 5
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const line = { path: "a.txt", line: 5, side: "RIGHT" as const };
     const nav = requestLine(initialNavigation(review.files, 0), line, false);
     // When the rendered diff resolves it
@@ -334,7 +334,7 @@ describe("viewerNavigation", () => {
 
   test("a requested line past the end of the file reports that the diff lacks it", async () => {
     // Given a request for a.txt's line 99, which doesn't exist
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const line = { path: "a.txt", line: 99, side: "RIGHT" as const };
     const nav = requestLine(initialNavigation(review.files, 0), line, false);
     // When the rendered diff resolves it
@@ -345,7 +345,7 @@ describe("viewerNavigation", () => {
 
   test("a requested unmodified line waits while full source loads", async () => {
     // Given a request for an unmodified line in a partial patch that can load full source
-    const review = await structureOf(parseInput(twoFiles), { canLoadSource: true });
+    const review = await structureOf(parsePatch(twoFiles), { canLoadSource: true });
     const line = { path: "a.txt", line: 20, side: "RIGHT" as const };
     const nav = requestLine(initialNavigation(review.files, 0), line, true);
     // When the partial diff tries to resolve it
@@ -356,7 +356,7 @@ describe("viewerNavigation", () => {
 
   test("a requested line in a folded import group expands the group first", async () => {
     // Given a request for the replacement import on new line 1
-    const review = await structureOf(parseInput(importAndCode));
+    const review = await structureOf(parsePatch(importAndCode));
     const line = { path: "a.ts", line: 1, side: "RIGHT" as const };
     const nav = requestLine(initialNavigation(review.files, 0), line, false);
     // When the rendered diff resolves it
@@ -367,7 +367,7 @@ describe("viewerNavigation", () => {
 
   test("a cursor in a folded import moves to the next hunk with code", async () => {
     // Given the cursor on a hunk hidden in a folded import
-    const review = await structureOf(parseInput(importAndCode));
+    const review = await structureOf(parsePatch(importAndCode));
     // When the cursor leaves the fold
     const next = leaveFoldedImport(initialNavigation(review.files, 0), review);
     // Then it is on the code hunk's addition
@@ -376,7 +376,7 @@ describe("viewerNavigation", () => {
 
   test("a cursor in a folded import is hidden when the file only edits imports", async () => {
     // Given a file whose only hunk replaces an import
-    const review = await structureOf(parseInput(importOnly));
+    const review = await structureOf(parsePatch(importOnly));
     // When the rendered diff resolves the cursor
     const resolution = resolve(initialNavigation(review.files, 0), review, true);
     // Then no line is left to show
@@ -385,7 +385,7 @@ describe("viewerNavigation", () => {
 
   test("anchoring context asks for the cursor's own line", async () => {
     // Given a reader on a.txt's first addition
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = initialNavigation(review.files, 0);
     // When unmodified lines expand around it
     const next = anchorContext(nav, review);
@@ -395,7 +395,7 @@ describe("viewerNavigation", () => {
 
   test("a requested deleted line opens the nearby deletions", async () => {
     // Given a reader with deletions hidden
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = initialNavigation(review.files, 0);
     // When a search requests an old-side line
     const next = requestLine(nav, { path: "a.txt", line: 9, side: "LEFT" }, false);
@@ -405,7 +405,7 @@ describe("viewerNavigation", () => {
 
   test("showing lines that are already shown keeps the same navigation", async () => {
     // Given a reader with deletions shown
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const nav = updateReveal(initialNavigation(review.files, 0), { deletions: true });
     // When deletions are shown again
     const next = updateReveal(nav, { deletions: true });
@@ -415,7 +415,7 @@ describe("viewerNavigation", () => {
 
   test("opening a hunk follow-up selects it and moves to its hunk", async () => {
     // Given a follow-up on b.txt's hunk
-    const review = await structureOf(parseInput(twoFiles));
+    const review = await structureOf(parsePatch(twoFiles));
     const target = review.hunks[2];
     // When the reader opens it
     const next = openFollowUp(initialNavigation(review.files, 0), review, {
@@ -434,7 +434,7 @@ describe("viewerNavigation", () => {
 
   test("the next follow-up after the last one wraps to the first", async () => {
     // Given follow-ups on a.txt line 1 and b.txt line 1, with the second selected
-    const review = await structureOf(parseInput(twoFiles), {
+    const review = await structureOf(parsePatch(twoFiles), {
       followUps: [threadTarget("first", 0, 1), threadTarget("second", 1, 1)],
     });
     const nav = { ...initialNavigation(review.files, 1), followUp: "second" };
@@ -446,7 +446,7 @@ describe("viewerNavigation", () => {
 
   test("the previous follow-up with none selected is the nearest above the cursor", async () => {
     // Given follow-ups on a.txt lines 1 and 9, and the cursor on b.txt
-    const review = await structureOf(parseInput(twoFiles), {
+    const review = await structureOf(parsePatch(twoFiles), {
       followUps: [threadTarget("first", 0, 1), threadTarget("second", 0, 9)],
     });
     // When the reader asks for the previous follow-up

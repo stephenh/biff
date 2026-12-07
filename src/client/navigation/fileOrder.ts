@@ -9,7 +9,7 @@ export interface FileEntry<T> {
  * Match the complete directory and basename so unrelated Foo files stay separate.
  * A companion without its source in the diff remains an ordinary top-level file.
  */
-export function groupFiles<T extends { name: string }>(files: T[]): FileEntry<T>[] {
+export function orderCompanionFiles<T extends { name: string }>(files: T[]): FileEntry<T>[] {
   const names = new Set(files.map((file) => file.name));
   const children = new Map<string, T[]>();
   const parents = new Map<T, string>();

@@ -3,7 +3,7 @@ import type {
   Conversation,
   PullRequest,
   PullRequestStatus,
-  PullRequestSync,
+  RefreshState,
 } from "../../shared/types";
 import type { GitHubClient } from "../github/githubClient";
 import type { Storage } from "../database/storage";
@@ -90,7 +90,7 @@ export class PullRequestReads {
     const coolingDown =
       error && this.now() - (row?.refresh_attempted_at_ms ?? failure?.at ?? 0) < interval;
     if (force || (due && !coolingDown)) this.refresh(repo, number);
-    const sync: PullRequestSync = {
+    const sync: RefreshState = {
       updatedAt: updatedAt ?? null,
       refreshing: this.pending.has(alias),
       ...(error ? { error } : {}),

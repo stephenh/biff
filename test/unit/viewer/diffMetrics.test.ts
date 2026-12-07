@@ -5,7 +5,7 @@ import {
   measureFileTiming,
   recordFileTiming,
 } from "../../../src/client/viewer/diffMetrics";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { createTwoFilesPatch } from "diff";
 
 describe("diffMetrics", () => {
@@ -90,8 +90,8 @@ describe("diffMetrics", () => {
       "const oldName = 1;\n",
       "const newName = 1;\n",
     );
-    const [file] = parseInput(patch, false, "First review");
-    parseInput(patch, false, "Second review");
+    const [file] = parsePatch(patch, false, "First review");
+    parsePatch(patch, false, "Second review");
 
     // When the first file finishes a background operation
     recordFileTiming(file, { phase: "source fetch", durationMs: 15 });
@@ -115,7 +115,7 @@ describe("diffMetrics", () => {
     );
 
     // When the viewer prepares it with diagnostics enabled
-    parseInput(patch, false, "Preparation test");
+    parsePatch(patch, false, "Preparation test");
 
     // Then the review captures preparation phases without storing source text
     expect(diffMetrics.snapshot().at(-1)).toMatchObject({
@@ -136,7 +136,7 @@ describe("diffMetrics", () => {
 
   test("measured work retains its file attribution and phase", () => {
     // Given a parsed file registered with the collector
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("/dev/null", "timed.ts", "", "const value = 1;\n"),
       false,
       "Timed work",
@@ -155,7 +155,7 @@ describe("diffMetrics", () => {
 
   test("measurement preserves the operation's return value", () => {
     // Given a file with a synchronous operation
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("/dev/null", "timed.ts", "", "const value = 1;\n"),
     );
 
@@ -168,7 +168,7 @@ describe("diffMetrics", () => {
 
   test("measurement does not swallow the operation's errors", () => {
     // Given an operation that fails
-    const [file] = parseInput(
+    const [file] = parsePatch(
       createTwoFilesPatch("/dev/null", "timed.ts", "", "const value = 1;\n"),
     );
     const error = new Error("Original failure");

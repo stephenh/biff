@@ -189,7 +189,7 @@ describe("localReviews", () => {
     // Then delivery has not acknowledged the feedback
     expect(delivered).toMatchObject({
       acknowledged: 0,
-      humanSequence: 1,
+      humanChangeVersion: 1,
       threads: [{ messages: [{ body: "Change this" }] }],
     });
   });
@@ -200,18 +200,24 @@ describe("localReviews", () => {
     // And a user reply arriving before the agent acknowledges that batch
     await userReply(first.threads[0].id, "Also check zero");
     // When the original batch is acknowledged
-    await biff.agentSessions.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
+    await biff.agentSessions.acknowledge.mutate({
+      id: review.id,
+      version: first.humanChangeVersion,
+    });
     // Then the newer feedback is still delivered
     expect(await biff.agentSessions.wait.query({ id: review.id })).toMatchObject({
       acknowledged: 1,
-      humanSequence: 2,
+      humanChangeVersion: 2,
     });
   });
 
   test("agent replies do not wake the agent as new user feedback", async () => {
     // Given an acknowledged user comment
     const first = await comment();
-    await biff.agentSessions.acknowledge.mutate({ id: review.id, sequence: first.humanSequence });
+    await biff.agentSessions.acknowledge.mutate({
+      id: review.id,
+      version: first.humanChangeVersion,
+    });
     // When the agent replies
     const replied = await biff.agentSessions.reply.mutate({
       submissionId: crypto.randomUUID(),
@@ -220,7 +226,7 @@ describe("localReviews", () => {
       body: "Fixed",
     });
     // Then the user-feedback cursor stays acknowledged
-    expect(replied.humanSequence).toBe(replied.acknowledged);
+    expect(replied.humanChangeVersion).toBe(replied.acknowledged);
   });
 
   test("refreshing preserves threads on their original snapshot", async () => {
@@ -311,7 +317,7 @@ describe("localReviews", () => {
       session: review,
       signal: new AbortController().signal,
       read: () => biff.agentSessions.get.query({ id: review.id }),
-      acknowledge: (sequence) => biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
+      acknowledge: (version) => biff.agentSessions.acknowledge.mutate({ id: review.id, version }),
       deliver: async () => {
         throw new Error("Host disconnected");
       },
@@ -331,8 +337,7 @@ describe("localReviews", () => {
         session: review,
         signal: new AbortController().signal,
         read: () => biff.agentSessions.get.query({ id: review.id }),
-        acknowledge: (sequence) =>
-          biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
+        acknowledge: (version) => biff.agentSessions.acknowledge.mutate({ id: review.id, version }),
         deliver: async (prompt) => {
           prompts.push(prompt);
           if (attempt === 0) throw new Error("Response lost after admission");
@@ -355,7 +360,7 @@ describe("localReviews", () => {
       session: review,
       signal: controller.signal,
       read: () => biff.agentSessions.get.query({ id: review.id }),
-      acknowledge: (sequence) => biff.agentSessions.acknowledge.mutate({ id: review.id, sequence }),
+      acknowledge: (version) => biff.agentSessions.acknowledge.mutate({ id: review.id, version }),
       deliver: async () => {
         await userReply(posted.threads[0].id, "One more thing");
         controller.abort();
@@ -364,7 +369,7 @@ describe("localReviews", () => {
     // Then the next batch is still unacknowledged
     expect(await biff.agentSessions.get.query({ id: review.id })).toMatchObject({
       acknowledged: 1,
-      humanSequence: 2,
+      humanChangeVersion: 2,
     });
   });
 

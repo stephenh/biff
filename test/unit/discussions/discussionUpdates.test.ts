@@ -53,7 +53,7 @@ function thread(id: string): ReviewThread {
     id,
     kind: "biff",
     resolved: false,
-    humanSequence: 1,
+    humanChangeVersion: 1,
     anchor: {
       path: "file.ts",
       side: "RIGHT",

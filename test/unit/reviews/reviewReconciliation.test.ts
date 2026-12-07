@@ -12,7 +12,7 @@ import {
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { updateHunkApproval } from "../../support/updateHunkApproval";
 import { identifyHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
 import type { PullRequestDiff } from "../../../src/shared/types";
 import { apiClient } from "../../support/apiClient";
@@ -69,7 +69,7 @@ describe("reviewReconciliation", () => {
         state: "running",
         files: { "first.ts": "ready", "second.ts": "running" },
       });
-      const hunk = (await identifyHunks(splitSemanticChanges(parseInput(review.patch))))
+      const hunk = (await identifyHunks(splitSemanticChanges(parsePatch(review.patch))))
         .filter((entry) => entry.path === "first.ts")
         .at(-1)!;
       await updateHunkApproval(storage, reviewIdFor(storage, scope), hunk, true, head);

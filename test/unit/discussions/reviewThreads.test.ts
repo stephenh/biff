@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
-import type { DiscussionComment, PendingReview } from "../../../src/shared/types";
+import type { GitHubComment, PendingReview } from "../../../src/shared/types";
 import { createApi } from "../../../src/server/daemon/api";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
@@ -79,7 +79,7 @@ describe("reviewThreads", () => {
     github.postInlineComment = async (...args) => lose(await postInline(...args));
 
     /** Lose one answer after GitHub accepted the write, when the test asked to. */
-    function lose(answer: DiscussionComment): DiscussionComment {
+    function lose(answer: GitHubComment): GitHubComment {
       if (!loseWriteResponse) return answer;
       loseWriteResponse = false;
       throw new Error("Response lost after GitHub accepted the write");
@@ -681,7 +681,7 @@ function draft(): PendingReview {
 }
 
 /** A published root can become outdated on GitHub without losing its original source evidence. */
-function comment(): DiscussionComment {
+function comment(): GitHubComment {
   return {
     id: 42,
     body: "A published question.",
@@ -702,7 +702,7 @@ function patch(line: number): string {
 }
 
 /** Import inline comments the way a conversation refresh does, then refresh their attachments. */
-async function importInline(storage: Storage, threadSync: ThreadSync, inline: DiscussionComment[]) {
+async function importInline(storage: Storage, threadSync: ThreadSync, inline: GitHubComment[]) {
   importConversation(storage.db, scope, { comments: [], inline, reviews: [] }, Date.now());
   await threadSync.refresh("example/project", "12");
 }

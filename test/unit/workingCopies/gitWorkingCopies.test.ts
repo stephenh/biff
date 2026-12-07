@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../../src/server/database/storage";
 import { runCommand } from "../../../src/server/daemon/commands";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { findOrCreateLocalReview } from "../../../src/server/reviews/reviews";
 import { createApi } from "../../../src/server/daemon/api";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -71,7 +71,7 @@ describe("gitWorkingCopies", () => {
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
     // Then all final working-tree changes appear together
     expect(
-      parseInput(review.patch).map((file) => ({ name: file.name, additions: file.additionLines })),
+      parsePatch(review.patch).map((file) => ({ name: file.name, additions: file.additionLines })),
     ).toEqual([
       { name: "example.ts", additions: [] },
       { name: "staged.ts", additions: ["unstaged\n"] },
@@ -111,7 +111,7 @@ describe("gitWorkingCopies", () => {
     // When the previous commit is selected
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@-");
     // Then only the committed change is shown
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
 
   test("accepts native Git revision selectors", async () => {
@@ -181,7 +181,7 @@ describe("gitWorkingCopies", () => {
     // When the working tree is captured
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
     // Then only the ignore rule is reviewed
-    expect(parseInput(review.patch).map((file) => file.name)).toEqual([".gitignore"]);
+    expect(parsePatch(review.patch).map((file) => file.name)).toEqual([".gitignore"]);
   });
 
   test("staged ignored files remain in snapshots", async () => {
@@ -194,7 +194,7 @@ describe("gitWorkingCopies", () => {
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
     // Then the staged ignored file remains included
     expect(
-      parseInput(review.patch)
+      parsePatch(review.patch)
         .map((file) => file.name)
         .sort(),
     ).toEqual([".gitignore", "forced.txt"]);
@@ -208,7 +208,7 @@ describe("gitWorkingCopies", () => {
     // When the current branch is reviewed
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id);
     // Then the complete branch range is shown
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 3;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 3;\n"]);
   });
 
   test("explicit branch reviews exclude local edits", async () => {
@@ -219,7 +219,7 @@ describe("gitWorkingCopies", () => {
     // When that branch is explicitly selected
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id, "feature/test");
     // Then the branch tip, not the working tree, is reviewed
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
 
   test("branch bases use the fork point when main has advanced", async () => {
@@ -235,7 +235,7 @@ describe("gitWorkingCopies", () => {
     // When the branch is reviewed
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id);
     // Then upstream changes do not appear as reversions
-    expect(parseInput(review.patch).map((file) => file.name)).toEqual(["example.ts"]);
+    expect(parsePatch(review.patch).map((file) => file.name)).toEqual(["example.ts"]);
   });
 
   test("a branch commit can be selected from its range", async () => {
@@ -247,7 +247,7 @@ describe("gitWorkingCopies", () => {
     // When just the committed change is selected
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id, undefined, head);
     // Then the selected commit excludes later edits
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
 
   test("detached HEAD still supports branch-range reviews", async () => {
@@ -258,7 +258,7 @@ describe("gitWorkingCopies", () => {
     // When the unnamed range is reviewed
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id);
     // Then its committed changes are shown
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["export const value = 2;\n"]);
   });
 
   test("unborn branches support working-tree range reviews", async () => {
@@ -271,7 +271,7 @@ describe("gitWorkingCopies", () => {
     // When its initial work is reviewed
     const review = await workingCopies.bookmarkSnapshot(workingCopy.id);
     // Then the initial file is visible without requiring Git identity configuration
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["new\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["new\n"]);
   });
 
   test("full context follows renamed files", async () => {
@@ -322,7 +322,7 @@ describe("gitWorkingCopies", () => {
     // When its working tree is reviewed
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
     // Then the primary working tree is not used
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["linked edit\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["linked edit\n"]);
   });
 
   test("the review survives subsequent uncommitted edits", async () => {
@@ -360,7 +360,7 @@ describe("gitWorkingCopies", () => {
     // When an agent starts its default review
     const review = await caller.agentSessions.start({ path: repo, agentSession: "test" });
     // Then the agent's working-tree edit is present
-    expect(parseInput(review.snapshot.patch)[0].additionLines).toEqual(["agent edit\n"]);
+    expect(parsePatch(review.snapshot.patch)[0].additionLines).toEqual(["agent edit\n"]);
   });
 
   test("commit review progress uses a scope accepted by the API", async () => {
@@ -371,7 +371,7 @@ describe("gitWorkingCopies", () => {
     const caller = createCaller(services);
     // When its progress is read
     const approvals = caller.review.approvals({
-      review: { workingCopy: workingCopy.id, id: review.progressScope! },
+      review: { workingCopy: workingCopy.id, id: review.reviewKey! },
     });
     // Then the API accepts the Git review scope
     await expect(approvals).resolves.toEqual([]);
@@ -385,7 +385,7 @@ describe("gitWorkingCopies", () => {
     // When the working tree is reviewed
     const review = await workingCopies.revisionSnapshot(workingCopy.id, "@");
     // Then the shared index is resolved without changing the user's staging state
-    expect(parseInput(review.patch)[0].additionLines).toEqual(["split index edit\n"]);
+    expect(parsePatch(review.patch)[0].additionLines).toEqual(["split index edit\n"]);
   });
 
   test("committing a working capture retains its review", async () => {
@@ -642,7 +642,7 @@ describe("gitWorkingCopies", () => {
     // When a local comment is saved on its initial work
     const saved = await apiClient(api, "http://localhost").review.createThread.mutate({
       submissionId: crypto.randomUUID(),
-      review: { workingCopy: workingCopy.id, id: review.progressScope! },
+      review: { workingCopy: workingCopy.id, id: review.reviewKey! },
       path: "new.ts",
       side: "RIGHT",
       line: 1,
@@ -678,10 +678,10 @@ describe("gitWorkingCopies", () => {
     await writeFile(join(repo, "example.ts"), "first agent edit\n");
     const caller = createCaller(services);
     const first = await caller.agentSessions.start({ path: repo, agentSession: "history" });
-    const [identity] = await identifyHunks(parseInput(first.snapshot.patch));
+    const [identity] = await identifyHunks(parsePatch(first.snapshot.patch));
     const review = {
       workingCopy: first.snapshot.workingCopy.id,
-      id: first.snapshot.progressScope!,
+      id: first.snapshot.reviewKey!,
     };
     await caller.review.seeHunk({
       review,

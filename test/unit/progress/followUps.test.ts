@@ -21,7 +21,7 @@ import { updateDiscussion } from "../../../src/server/discussions/discussionThre
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { identifyHunks, type HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
-import { parseInput } from "../../../src/client/viewer/patches";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import type { LocalSnapshot } from "../../../src/shared/types";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import { createCaller } from "../../../src/server/trpc/router";
@@ -38,7 +38,7 @@ describe("followUps", () => {
     const services = testServices(storage);
     try {
       const caller = createCaller(services);
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       // When the user flags the hunk
       await caller.review.setFollowUp({
         review: { repo: "example/project", number: 12 },
@@ -61,7 +61,7 @@ describe("followUps", () => {
     // Given a flagged and reviewed hunk
     const storage = new Storage(":memory:");
     try {
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
@@ -93,7 +93,7 @@ describe("followUps", () => {
     // Given a flagged hunk
     const storage = new Storage(":memory:");
     try {
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
@@ -123,7 +123,7 @@ describe("followUps", () => {
     // Given a flagged hunk
     const storage = new Storage(":memory:");
     try {
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
@@ -155,7 +155,7 @@ describe("followUps", () => {
       storage.db
         .query("INSERT INTO review_aliases VALUES (?, ?)")
         .run("jj/workingCopy/local", identity.id);
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "jj/workingCopy/local"),
@@ -215,7 +215,7 @@ describe("followUps", () => {
     // Given the candidates captured before a remote fetch
     const storage = new Storage(":memory:");
     try {
-      const [hunk] = await identifyHunks(parseInput(patch));
+      const [hunk] = await identifyHunks(parsePatch(patch));
       await followUpHunk(
         storage,
         reviewIdFor(storage, "example/project/12"),
@@ -258,7 +258,7 @@ describe("relational followUps", () => {
 
   beforeEach(async () => {
     storage = new Storage(":memory:");
-    const [change] = await identifyHunks(parseInput(patch));
+    const [change] = await identifyHunks(parsePatch(patch));
     hunk = {
       path: change.path,
       hash: change.hash,
@@ -516,7 +516,7 @@ function thread(id: string, hunk: HunkIdentity): ReviewThread {
     id,
     kind: "biff",
     resolved: false,
-    humanSequence: 0,
+    humanChangeVersion: 0,
     anchor: {
       path: hunk.path,
       side: "RIGHT",

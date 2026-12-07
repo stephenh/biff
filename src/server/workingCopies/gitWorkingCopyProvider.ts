@@ -36,7 +36,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
     const head = await this.head(workingCopy);
     const revisions = head ? await this.log(workingCopy, ["--max-count=10", head.commit_id]) : [];
     const bookmark = await this.branch(workingCopy);
-    if (revision === "@" || revision === workingProgressScope(workingCopy)) {
+    if (revision === "@" || revision === workingTreeReviewKey(workingCopy)) {
       const working = await this.workingReview(workingCopy, head?.commit_id);
       if (working.workingTree.head !== head?.commit_id || working.workingTree.branch !== bookmark)
         throw new Error(staleWorkingTree);
@@ -56,7 +56,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
         await this.parent(workingCopy, selected.commit_id),
       ),
       bookmark,
-      progressScope: createHash("sha256").update(selected.change_id).digest("hex"),
+      reviewKey: createHash("sha256").update(selected.change_id).digest("hex"),
     };
   }
 
@@ -133,7 +133,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
             selected.commit_id,
             changes === "all" ? baseId : await this.parent(workingCopy, selected.commit_id),
           );
-    const progressScope = createHash("sha256")
+    const reviewKey = createHash("sha256")
       .update(
         changes === "all"
           ? JSON.stringify([
@@ -156,7 +156,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       bookmarkTip: bookmarkTip ?? tip,
       changes,
       baseOverride,
-      progressScope,
+      reviewKey,
       followWorkingCopy,
       workingTree,
     };
@@ -405,7 +405,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
     await this.checkWorkingTree(workingCopy, workingTree, Object.keys(files));
     const selected: Revision = {
       commit_id: workingVersion(workingTree),
-      change_id: workingProgressScope(workingCopy),
+      change_id: workingTreeReviewKey(workingCopy),
       description: "Working tree changes",
       author: { name: "", email: "", timestamp: "" },
     };
@@ -415,7 +415,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       revisions: [],
       patch,
       workingTree,
-      progressScope: selected.change_id,
+      reviewKey: selected.change_id,
     };
   }
 
@@ -472,8 +472,12 @@ function gitWorkingCopy(workingCopy: WorkingCopy): WorkingCopy {
   return { ...workingCopy, vcs: "git" };
 }
 
-/** Git working-tree progress follows the working copy until the user starts a new review. */
-function workingProgressScope(workingCopy: WorkingCopy): string {
+/**
+ * The review key for Git working-tree changes.
+ *
+ * It follows the working copy until the user starts a new review.
+ */
+function workingTreeReviewKey(workingCopy: WorkingCopy): string {
   return createHash("sha256").update(`git-working-copy:${workingCopy.id}`).digest("hex");
 }
 

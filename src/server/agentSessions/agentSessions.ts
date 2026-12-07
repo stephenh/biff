@@ -27,9 +27,9 @@ const sessionExpiryMs = 7 * 86400_000;
  *
  * A session keeps only what is its own: the code snapshot it shows, which review it belongs to, and
  * how far the agent has acknowledged the reader's feedback. Threads live in the review's discussion,
- * where `discussionActions.ts` changes them for the browser and the agent alike. The review stamps
- * every human change with its discussion version, so the session's `humanSequence` is the review's
- * last stamp.
+ * where `discussionActions.ts` changes them for the browser and the agent alike. The review records
+ * the discussion version at the reader's last change, and the session's `humanChangeVersion` is that
+ * version.
  */
 export class AgentSessions {
   private listeners = new Set<() => void>();
@@ -48,7 +48,7 @@ export class AgentSessions {
     );
     const sessions = await Promise.all(ids.map((id) => this.get(id)));
     return sessions.filter(
-      (session) => !session.finished || session.humanSequence > session.acknowledged,
+      (session) => !session.finished || session.humanChangeVersion > session.acknowledged,
     );
   }
 
@@ -101,13 +101,13 @@ export class AgentSessions {
     if (row.finished_threads !== null)
       return {
         ...session,
-        humanSequence: row.finished_human_sequence,
+        humanChangeVersion: row.finished_human_change_version,
         threads: JSON.parse(row.finished_threads) as ReviewThread[],
       };
     const discussion = await readDiscussion(this.storage, sessionAlias(row));
     return {
       ...session,
-      humanSequence: discussion.humanSequence,
+      humanChangeVersion: discussion.humanChangeVersion,
       threads: discussion.threads.filter((thread) => thread.kind === "biff" && !thread.discarded),
     };
   }
@@ -152,11 +152,11 @@ export class AgentSessions {
     }
   }
 
-  /** Record that the agent has handled the reader's changes up to `sequence`. */
-  async acknowledge(id: string, sequence: number): Promise<AgentSession> {
+  /** Record that the agent has handled the reader's changes up to `version`. */
+  async acknowledge(id: string, version: number): Promise<AgentSession> {
     const session = await this.get(id);
-    if (sequence > session.humanSequence) throw new Error("Cannot acknowledge unseen feedback");
-    updateSessionAcknowledged(this.storage.db, id, sequence, new Date().toISOString());
+    if (version > session.humanChangeVersion) throw new Error("Cannot acknowledge unseen feedback");
+    updateSessionAcknowledged(this.storage.db, id, version, new Date().toISOString());
     this.wake();
     return this.get(id);
   }
@@ -169,7 +169,7 @@ export class AgentSessions {
       this.storage.db,
       id,
       session.threads,
-      session.humanSequence,
+      session.humanChangeVersion,
       new Date().toISOString(),
     );
     this.wake();
@@ -248,7 +248,7 @@ function sameReview(previous: LocalSnapshot, current: LocalSnapshot): boolean {
   // Explicit revisions and older snapshots may not have a durable review identity.
   return (
     previous.bookmark === current.bookmark &&
-    (previous.progressScope ?? previous.selected.change_id) ===
-      (current.progressScope ?? current.selected.change_id)
+    (previous.reviewKey ?? previous.selected.change_id) ===
+      (current.reviewKey ?? current.selected.change_id)
   );
 }
