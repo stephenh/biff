@@ -180,6 +180,19 @@ export function isConnectionError(cause: unknown): boolean {
   );
 }
 
+/**
+ * Whether a failed write may still have reached GitHub, so its outcome is unknown.
+ *
+ * A dropped connection, a 5xx from GitHub's gateway, or gh timing out can each follow a write that
+ * GitHub accepted. A 4xx such as 422 means GitHub rejected the write.
+ */
+export function writeOutcomeUnknown(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return (
+    isConnectionError(cause) || /\bHTTP 5\d\d\b/.test(message) || /timed out after/.test(message)
+  );
+}
+
 /** A GraphQL response. GitHub reports query errors here with HTTP 200, not as a failed request. */
 interface GraphqlResult<T> {
   data?: T;

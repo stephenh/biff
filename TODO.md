@@ -8,7 +8,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### C5 — Retries that can append twice
 
-- `GitHub.submitReview` recovers published comments by their markers, but doesn't say when it can't tell whether GitHub accepted the review.
+- A comment or reply whose write fails with a dropped connection, a 5xx or a timeout shows gh's raw error, although GitHub may have accepted it. Retry is safe, because it looks for the comment's marker first, but the message doesn't say the outcome is unknown, as a review's does.
 
 ### B2 — One lock for every review
 
@@ -43,7 +43,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 - **C2:** every human read, resolve and complete request names the messages the reader saw (`keys` is required), so a reply that arrives after loading stays unread. The fallback that read every message is gone.
 - **C3:** hunk approvals live on `logical_hunks` (`reviewed_head`, `reviewed_at`), and file completion is derived from them.
 - **C4:** GitHub Viewed is push-only. Saving PR progress sets the file's Viewed checkbox; nothing imports GitHub's marks or syncs them in the background.
-- **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once.
+- **C5 (most):** local comments, local replies and agent replies require a `submissionId`, and the server dedupes by it. `biff review reply` derives its ID from the session, thread and text, so rerunning the same reply adds it once. A review write that GitHub may have accepted, after a dropped connection, a 5xx or a timeout, first looks for its receipt, and otherwise reports the review as unconfirmed with a Retry that checks GitHub first.
 - **F1–F3:** writes are plain optimistic mutations (`useResource().mutate`, `backgroundWrite`); the save queues, `useSaveFeedback`, `useThreadResolutions` and `commentPublications` are gone. The pending review uses "last save wins, and publishing locks the draft".
 - **Q1:** CI runs the unit, e2e and full Playwright suites on every PR.
 - **Q2:** terminology follows the ARCHITECTURE.md glossary; an audit of remaining names is in progress.
