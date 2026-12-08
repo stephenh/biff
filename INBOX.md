@@ -7,7 +7,7 @@ GitHub and when it refreshes.
 
 ## TL;DR
 
-Filters, in order: **Todo → Waiting → Follow-ups → Snoozed → Archived → All**.
+Filters, in order: **Todo → Waiting → Shipped → Follow-ups → Snoozed → Archived → All**.
 Todo is the default. Status is primary; author is secondary.
 
 ### Todo
@@ -46,6 +46,29 @@ Todo is the default. Status is primary; author is secondary.
   PR waits again when the reason it stopped goes away: the re-review request is
   removed, I mark the new changes reviewed, or the PR is reopened. A stale review
   covering older pending work cannot establish Waiting over newer changes.
+
+### Shipped
+
+- Merged PRs that merged before I finished with them: GitHub still requested my
+  review, or I had open follow-ups. Biff saves both when it sees the merge.
+- Shipped applies only on Needs Review, like Waiting.
+- Biff reads the request from its last poll before the merge, because GitHub may
+  drop a request when a PR merges. A request and a merge that both land between
+  two polls are missed.
+- A PR I reviewed before it merged isn't Shipped, whatever its New changes flag
+  says. A PR I archived isn't Shipped either, because Archive removed my request.
+  Closed PRs that didn't merge are never Shipped.
+- It lasts seven days from the merge, the same week after which an unapproved
+  completed PR archives itself. Then the PR returns to whichever filters it
+  qualifies for: Todo and Follow-ups while follow-ups remain.
+- Submitting a review after the merge takes the PR out of Shipped. GitHub allows
+  only Comment reviews on a merged PR. As with New changes, an empty Comment review
+  from GitHub doesn't count. Clearing follow-ups doesn't end Shipped, because it
+  records what happened at the merge.
+- My approval from before a re-request doesn't archive a Shipped PR immediately.
+- Snooze and Archive hide Shipped. Restore within the week shows it again.
+- The row says what I missed, as in "Shipped without your review · 2 open
+  follow-ups · merged 2d ago", plus any unread threads, which also put it in Todo.
 
 ### Follow-ups
 

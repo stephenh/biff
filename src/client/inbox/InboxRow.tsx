@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import type { InboxAction, InboxPR } from "../../shared/inbox/inbox";
+import { shippedFor, type InboxAction, type InboxPR } from "../../shared/inbox/inbox";
 import {
   PullRequestStatusIndicators,
   reviewLabel,
@@ -60,6 +60,15 @@ export function InboxRow(props: {
               Waiting on author
               {pr.waitingSince ? ` · reviewed ${age(Date.parse(pr.waitingSince))}` : ""}
               {/* Unread threads put a waiting PR in Todo, so say why it's there. */}
+              {pr.unreadThreads > 0
+                ? ` · ${pr.unreadThreads} unread thread${pr.unreadThreads === 1 ? "" : "s"}`
+                : ""}
+            </span>
+          )}
+          {pr.shipped && pr.mergedAt !== undefined && Date.now() < pr.mergedAt + shippedFor && (
+            <span>
+              {shippedLabel(pr.shipped)} · merged {age(pr.mergedAt)}
+              {/* Unread threads also put a shipped PR in Todo, so say why it's there. */}
               {pr.unreadThreads > 0
                 ? ` · ${pr.unreadThreads} unread thread${pr.unreadThreads === 1 ? "" : "s"}`
                 : ""}
@@ -133,6 +142,17 @@ export function InboxRow(props: {
       </div>
     </article>
   );
+}
+
+/**
+ * What I left undone when the PR merged. I.e. "Shipped without your review · 2 open follow-ups"
+ * when both apply, and "Shipped with 1 open follow-up" for follow-ups alone.
+ */
+function shippedLabel(shipped: NonNullable<InboxPR["shipped"]>): string {
+  const count = shipped.missedFollowUps;
+  const followUps = `${count} open follow-up${count === 1 ? "" : "s"}`;
+  if (!shipped.missedRequest) return `Shipped with ${followUps}`;
+  return count > 0 ? `Shipped without your review · ${followUps}` : "Shipped without your review";
 }
 
 /** Relative times update as local snapshots are polled, even when GitHub is offline. */

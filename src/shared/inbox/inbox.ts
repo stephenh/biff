@@ -21,7 +21,16 @@ export interface TrackedPullRequest extends PullRequestRead {
   tab: InboxTab;
 }
 
-export type InboxFilter = "todo" | "waiting" | "follow-ups" | "snoozed" | "archived" | "all";
+export type InboxFilter =
+  | "todo"
+  | "waiting"
+  | "shipped"
+  | "follow-ups"
+  | "snoozed"
+  | "archived"
+  | "all";
+/** How long a merged PR stays in Shipped, from its merge: 7 days, when unapproved PRs archive. */
+export const shippedFor = 7 * 86_400_000;
 /** A reply or review on a PR, which the server counts toward unread work. */
 export interface PullEvent {
   key: string;
@@ -40,6 +49,12 @@ export interface InboxPR extends PullRequestSummary {
   id: string;
   state?: TrackedPullRequest["state"];
   closedAt?: number;
+  mergedAt?: number;
+  /**
+   * What I left undone when the PR merged: my review request, open follow-ups, or both. Missing
+   * when I left nothing, or reviewed it after the merge.
+   */
+  shipped?: { missedRequest: boolean; missedFollowUps: number };
   /** When the inbox archived this completed PR by itself; a manual archive is `personal.archived`. */
   autoArchivedAt?: number;
   /** Missing until Biff first saves the PR's status from GitHub. */
@@ -86,6 +101,9 @@ export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now())
       !pr.needsReview &&
       !pr.status?.viewerNewChanges,
     );
+  // Shipped ages out a week after the merge, without a server job, as `now` passes it.
+  if (filter === "shipped")
+    return Boolean(pr.shipped && pr.mergedAt !== undefined && now < pr.mergedAt + shippedFor);
   if (filter === "follow-ups") return pr.followUpCount > 0;
   return Boolean(
     pr.needsReview ||

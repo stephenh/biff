@@ -141,6 +141,8 @@ describe("Storage", () => {
         changes_version: 0,
         last_review_id: null,
         archived_at_ms: 1799000000000,
+        missed_request: 0,
+        missed_follow_ups: 0,
       },
     ]);
   });

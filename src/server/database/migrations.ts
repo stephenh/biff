@@ -52,6 +52,7 @@ export const schemaMigrations: Migration[] = [
   { version: 56, apply: pullRequestOverviews },
   { version: 57, apply: oneReader },
   { version: 58, apply: pullRequestLifecycle },
+  { version: 59, apply: missedReviews },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -824,4 +825,16 @@ function pullRequestLifecycle(db: Database): void {
       FROM inbox_tracked_prs t WHERE t.id=prs.id;
     ALTER TABLE inbox_tracked_prs DROP COLUMN state;
     ALTER TABLE inbox_tracked_prs DROP COLUMN closed_at_ms;`);
+}
+
+/**
+ * Remember what the reader left undone when a PR they were asked to review merged.
+ *
+ * `missed_request` says GitHub still requested their review. `missed_follow_ups` counts their
+ * follow-ups. Both are saved once, when Biff sees the merge, and they put the PR in Shipped. PRs
+ * that merged before this migration start with neither, because their state at merge is lost.
+ */
+function missedReviews(db: Database): void {
+  db.exec(`ALTER TABLE pr_user_state ADD COLUMN missed_request INTEGER NOT NULL DEFAULT 0 CHECK(missed_request IN (0,1));
+    ALTER TABLE pr_user_state ADD COLUMN missed_follow_ups INTEGER NOT NULL DEFAULT 0;`);
 }

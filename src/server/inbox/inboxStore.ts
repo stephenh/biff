@@ -284,6 +284,51 @@ export function updateReviewableChanges(db: Database, pr: string): void {
     WHERE id=? AND last_review_id IS NOT NULL`).run(pr);
 }
 
+/** Save what the reader left undone when the PR merged; see `missedReviews` in the migrations. */
+export function updateMissedReview(
+  db: Database,
+  pr: string,
+  missedRequest: boolean,
+  missedFollowUps: number,
+): void {
+  db.query("UPDATE pr_user_state SET missed_request=?,missed_follow_ups=? WHERE id=?").run(
+    Number(missedRequest),
+    missedFollowUps,
+    pr,
+  );
+}
+
+/**
+ * What the reader left undone when the PR merged, or undefined when they left nothing or have
+ * reviewed it since.
+ *
+ * Their latest completed review counts when GitHub submitted it at or after the merge. Like New
+ * changes, an empty Comment review from GitHub doesn't count; see `followLatestReview`.
+ */
+export function queryMissedReview(
+  db: Database,
+  pr: string,
+): { missedRequest: boolean; missedFollowUps: number } | undefined {
+  const row = db
+    .query<
+      {
+        missed_request: number;
+        missed_follow_ups: number;
+        merged_at_ms: number | null;
+        submitted_at: string | null;
+      },
+      [string]
+    >(`SELECT s.missed_request,s.missed_follow_ups,p.merged_at_ms,r.submitted_at
+      FROM pr_user_state s JOIN prs p ON p.id=s.id LEFT JOIN pr_reviews r ON r.id=s.last_review_id
+      WHERE s.id=? AND p.state='MERGED'`)
+    .get(pr);
+  // Not merged, or merged with nothing left undone.
+  if (!row || row.merged_at_ms === null || (!row.missed_request && !row.missed_follow_ups)) return;
+  // A review without a parseable time can't be ordered after the merge, so the PR stays Shipped.
+  if (Date.parse(row.submitted_at ?? "") >= row.merged_at_ms) return;
+  return { missedRequest: Boolean(row.missed_request), missedFollowUps: row.missed_follow_ups };
+}
+
 /** Mark the PR's new changes reviewed. */
 export function updateNewChangesCleared(db: Database, pr: string): void {
   db.query("UPDATE pr_user_state SET new_changes=0 WHERE id=?").run(pr);

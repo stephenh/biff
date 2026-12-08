@@ -69,6 +69,7 @@ describe("visibleInboxRows", () => {
     expect(shown.counts).toEqual({
       todo: 0,
       waiting: 0,
+      shipped: 0,
       "follow-ups": 0,
       snoozed: 0,
       archived: 1,
