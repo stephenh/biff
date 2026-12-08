@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { FakeGitHub } from "../../fakes/FakeGitHub";
+import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import {
   outlineSymbols,
@@ -341,6 +341,91 @@ describe("symbolIndexes", () => {
     const words = symbolWords("#123foo ##foo #foo", "example.tsx");
     // Then only the complete valid private identifier is available for lookup
     expect(words).toEqual([{ name: "#foo", start: 14, end: 18 }]);
+  });
+
+  it("loads several files at once", async () => {
+    // Given a first file whose source is held
+    const held = Promise.withResolvers<FileDiffLoadedFiles>();
+    const secondStarted = Promise.withResolvers<void>();
+    const started: string[] = [];
+    const source: SymbolSource = {
+      ...sourceFor(async (file) => {
+        started.push(file.path);
+        if (file.path === "first.ts") return held.promise;
+        secondStarted.resolve();
+        return contents("", "function second() {}\n");
+      }),
+      files: [
+        { path: "first.ts", oldPath: "first.ts" },
+        { path: "second.ts", oldPath: "second.ts" },
+      ],
+    };
+    // When the comparison is indexed
+    indexes.read(source);
+    await secondStarted.promise;
+    held.resolve(contents("", "function first() {}\n"));
+    // Then the second file loaded while the first was still waiting
+    expect(started).toEqual(["first.ts", "second.ts"]);
+  });
+
+  it("publishes symbols in manifest order when a later file finishes first", async () => {
+    // Given a first file whose source is held until the second file is indexed
+    const held = Promise.withResolvers<FileDiffLoadedFiles>();
+    const source: SymbolSource = {
+      ...sourceFor(async (file) =>
+        file.path === "first.ts" ? held.promise : contents("", "function second() {}\n"),
+      ),
+      files: [
+        { path: "first.ts", oldPath: "first.ts" },
+        { path: "second.ts", oldPath: "second.ts" },
+      ],
+    };
+    indexes.read(source);
+    while (indexes.read(source).completed < 1) await Bun.sleep(1);
+    // When the first file finishes last
+    held.resolve(contents("", "function first() {}\n"));
+    await indexes.drain();
+    // Then its symbols still come first
+    expect(indexes.read(source).symbols.map((symbol) => symbol.name)).toEqual(["first", "second"]);
+  });
+
+  it("reuses a PR file's declarations after a push that leaves the file unchanged", async () => {
+    // Given a PR whose file is indexed at its first head
+    const [first, second, base] = ["1", "2", "b"].map((digit) => digit.repeat(40));
+    const text = "function saved() {}\n";
+    const github = new FakeGitHub();
+    const pr = github.open("example/repo/1", {
+      head: first,
+      base,
+      files: { [first]: { "review.ts": text } },
+    });
+    const services = testServices(storage, github);
+    const caller = createCaller(services);
+    const query = {
+      review: { repo: "example/repo", number: 1 },
+      base,
+      files: [{ path: "review.ts", oldPath: "review.ts" }],
+    };
+    await caller.review.symbols({ ...query, head: first });
+    await services.symbols.drain();
+    // And a push that adds a commit without changing the file
+    pr.commits.push(commitAt(second));
+    pr.files[second] = { "review.ts": text };
+    // And GitHub can no longer serve the file's source
+    github.contents = async () => {
+      throw new Error("Source must not be needed");
+    };
+    // When the new head is indexed
+    await caller.review.symbols({ ...query, head: second });
+    await services.symbols.drain();
+    // Then the first head's saved declarations are reused
+    expect(await caller.review.symbols({ ...query, head: second })).toEqual({
+      symbols: [{ name: "saved", kind: "function", path: "review.ts", side: "RIGHT", line: 1 }],
+      completed: 1,
+      total: 1,
+      state: "complete",
+      errors: [],
+    });
   });
 });
 

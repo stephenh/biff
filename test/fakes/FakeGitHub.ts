@@ -4,6 +4,7 @@ import {
   publicationMarkerIds,
   stripPublicationMarker,
   type CommentKind,
+  type Comparison,
   type DiffContents,
   type GitHubClient,
   type GitHubThread,
@@ -397,6 +398,34 @@ export class FakeGitHub implements GitHubClient {
   }
 
   /**
+   * The old side of a diff, and a blob for each file the PR holds at `head`.
+   *
+   * The old side is the head's parent commit for a single-commit diff, and otherwise the merge
+   * base. A file's blob is a hash of its text, so unchanged text keeps its blob across pushes.
+   */
+  async comparison(repo: string, head: string, base: string, single: boolean): Promise<Comparison> {
+    if (!/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
+      throw new Error("Invalid commit");
+    const pr = this.pullRequestWithCommit(repo, head);
+    // A single commit's old side is its parent: the commit before it in the PR.
+    const index = pr?.commits.findIndex((commit) => commit.sha === head) ?? -1;
+    // A PR's merge base differs from its base only after the base branch moved on.
+    const before = single
+      ? pr?.commits[index - 1]?.sha
+      : pr?.base === base
+        ? (pr.mergeBase ?? base)
+        : base;
+    if (!before) throw new Error("No parent for this commit");
+    const blobs = Object.fromEntries(
+      Object.entries(pr?.files[head] ?? {}).map(([path, text]) => [
+        path,
+        `modified:${new Bun.CryptoHasher("sha1").update(text).digest("hex")}`,
+      ]),
+    );
+    return { before, blobs };
+  }
+
+  /**
    * The old and new files of one file in a diff, from `files`.
    *
    * The old side is the head's parent commit for a single-commit diff, and otherwise the merge
@@ -410,23 +439,8 @@ export class FakeGitHub implements GitHubClient {
     oldPath: string,
     single: boolean,
   ): Promise<DiffContents> {
-    if (!/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
-      throw new Error("Invalid commit");
-    // The PR whose commits include `head` holds the files.
-    const pr = this.pullRequests.find(
-      (entry) =>
-        entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase() &&
-        entry.commits.some((commit) => commit.sha === head),
-    );
-    // A single commit's old side is its parent: the commit before it in the PR.
-    const index = pr?.commits.findIndex((commit) => commit.sha === head) ?? -1;
-    // A PR's merge base differs from its base only after the base branch moved on.
-    const before = single
-      ? pr?.commits[index - 1]?.sha
-      : pr?.base === base
-        ? (pr.mergeBase ?? base)
-        : base;
-    if (!before) throw new Error("No parent for this commit");
+    const before = (await this.comparison(repo, head, base, single)).before;
+    const pr = this.pullRequestWithCommit(repo, head);
     const oldContents = pr?.files[before]?.[oldPath] ?? (await this.readFile?.(before, oldPath));
     const newContents = pr?.files[head]?.[path] ?? (await this.readFile?.(head, path));
     if (oldContents === undefined && newContents === undefined)
@@ -794,6 +808,15 @@ export class FakeGitHub implements GitHubClient {
     );
     if (!pr) throw new Error(missing);
     return pr;
+  }
+
+  /** The PR in `repo` whose commits include `sha`, which holds that commit's files. */
+  private pullRequestWithCommit(repo: string, sha: string): FakePullRequest | undefined {
+    return this.pullRequests.find(
+      (entry) =>
+        entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase() &&
+        entry.commits.some((commit) => commit.sha === sha),
+    );
   }
 }
 

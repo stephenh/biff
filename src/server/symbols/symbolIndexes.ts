@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewSymbol, SymbolFile, SymbolIndex } from "../../shared/symbols";
-import { runCommand } from "../daemon/commands";
+import { forEachLimited, runCommand } from "../daemon/commands";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
 import type { Storage } from "../database/storage";
@@ -17,6 +17,13 @@ export interface SymbolSource {
   revision: string;
   files: SymbolFile[];
   load(file: SymbolFile): Promise<FileDiffLoadedFiles>;
+  /**
+   * A revision that names one file's old and new text, such as its blob SHAs, or undefined.
+   *
+   * A push that leaves a file unchanged keeps its revision, so the file's saved index is reused
+   * without loading its source. Without one, the file is saved under `revision`.
+   */
+  fileRevision?(file: SymbolFile): Promise<string | undefined>;
 }
 
 interface IndexJob {
@@ -34,11 +41,15 @@ const astGrep = fileURLToPath(
   new URL("ast-grep", import.meta.resolve("@ast-grep/cli/package.json")),
 );
 
+/** How many of a job's files load and parse at once. */
+const fileLimit = 4;
+
 /**
- * Index review files' symbols in the background, one job and one file at a time.
+ * Index review files' symbols in the background, one job at a time and four files at once.
  *
- * A job pauses between files, so a large PR never starts a subprocess or a source request per
- * file at once. Finished file indexes are saved, so they survive restarts; a failed job can retry.
+ * Each file pauses after it finishes, and a large PR never starts more than four source
+ * requests or parsers at once. Finished file indexes are saved, so they survive restarts; a
+ * failed job can retry.
  */
 export class SymbolIndexes {
   private jobs = new Map<string, IndexJob>();
@@ -108,12 +119,7 @@ export class SymbolIndexes {
     return this.work;
   }
 
-  /**
-   * Index each file of a job, using its saved index when there is one, and save new ones.
-   *
-   * It looks the review up again after each await, because linking a local review to its PR can
-   * merge the review into another one meanwhile.
-   */
+  /** Index each file of a job, using its saved index when there is one, and save new ones. */
   private async index(job: IndexJob): Promise<void> {
     const source = job.source;
     const version = await (this.version ??= this.executableVersion().catch((error) => {
@@ -121,30 +127,56 @@ export class SymbolIndexes {
       throw error;
     }));
     await findOrCreateReview(this.storage, source.alias);
-    for (const file of source.files) {
+
+    // Files finish out of order, but symbols are published in manifest order. `finished[i]` holds
+    // file i's symbols until every earlier file is published, and `published` counts the files
+    // already published. I.e. when file 1 finishes before file 0, it waits in `finished[1]`
+    // until file 0 finishes; then both are published and `published` becomes 2.
+    const finished: (ReviewSymbol[] | undefined)[] = [];
+    let published = 0;
+    await forEachLimited(source.files, fileLimit, async (file, index) => {
       try {
-        const key = {
-          revision: source.revision,
-          path: file.path,
-          oldPath: file.oldPath,
-          indexerVersion: version,
-        };
-        let review = queryReviewByAlias(this.storage.db, source.alias)!;
-        let symbols = querySymbolIndex(this.storage.db, { ...key, reviewId: review.id });
-        if (!symbols) {
-          const contents = await source.load(file);
-          symbols = await outlineSymbols(file, contents);
-          review = queryReviewByAlias(this.storage.db, source.alias)!;
-          upsertSymbolIndex(this.storage.db, { ...key, reviewId: review.id }, symbols);
-        }
-        for (const symbol of symbols) job.result.symbols.push(symbol);
+        finished[index] = await this.indexFile(source, file, version);
       } catch (cause) {
+        // A failed file publishes no symbols, so it doesn't hold up the files after it.
+        finished[index] = [];
         job.result.errors.push(`${file.path}: ${errorMessage(cause)}`);
+      }
+      while (finished[published]) {
+        for (const symbol of finished[published]!) job.result.symbols.push(symbol);
+        published++;
       }
       job.result.completed++;
       // Let interactive requests run between cache reads, parsing and writes too.
       await Bun.sleep(10);
-    }
+    });
+  }
+
+  /**
+   * One file's symbols, from its saved index when there is one, or else parsed and saved.
+   *
+   * It looks the review up again after each await, because linking a local review to its PR can
+   * merge the review into another one meanwhile.
+   */
+  private async indexFile(
+    source: SymbolSource,
+    file: SymbolFile,
+    version: string,
+  ): Promise<ReviewSymbol[]> {
+    const key = {
+      revision: (await source.fileRevision?.(file)) ?? source.revision,
+      path: file.path,
+      oldPath: file.oldPath,
+      indexerVersion: version,
+    };
+    let review = queryReviewByAlias(this.storage.db, source.alias)!;
+    const saved = querySymbolIndex(this.storage.db, { ...key, reviewId: review.id });
+    if (saved) return saved;
+    const contents = await source.load(file);
+    const symbols = await outlineSymbols(file, contents);
+    review = queryReviewByAlias(this.storage.db, source.alias)!;
+    upsertSymbolIndex(this.storage.db, { ...key, reviewId: review.id }, symbols);
+    return symbols;
   }
 
   /** Include both the pinned binary and our mapping rules in cache identity. */
