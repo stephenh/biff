@@ -67,7 +67,7 @@ test.describe("GitHub line comments", () => {
     await expect.poll(() => replies(biff)).toEqual([{ body: "Here is why.", replyTo: root }]);
   });
 
-  test("a rejected comment keeps its text in the open composer", async ({ page, biff }) => {
+  test("a rejected comment keeps its text for when the line reopens", async ({ page, biff }) => {
     // Given GitHub rejects the next line comment
     await createPullRequest(biff);
     await biff.fakes.githubFailures.create.mutate({
@@ -81,6 +81,8 @@ test.describe("GitHub line comments", () => {
     await page.getByLabel("Inline comment", { exact: true }).fill("Keep my explanation.");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
     await activityFailure(page, "GitHub rejected this line comment");
+    // And the reader reopens the line's comment
+    await commentBadge(page).click();
 
     // Then the composer still holds the text, and Activity can retry it
     await expect(page.getByLabel("Inline comment", { exact: true })).toHaveValue(

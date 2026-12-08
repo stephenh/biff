@@ -4,6 +4,7 @@ import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
+import { useActivityEntries } from "../resources/activity";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { LocalDiscussion } from "./LocalDiscussion";
 import type { PendingReviewState } from "./usePendingReview";
@@ -47,7 +48,6 @@ export function usePullRequestComposer(options: {
   const reanchorId = options.reanchorPendingCommentId;
   const [active, setActive] = useState<CommentSelection>();
   const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
-  const [saving, setSaving] = useState(false);
   const submissions = useRef(new Map<string, CommentSubmission>());
   const stale = pendingReview.content.commitId !== head;
   const unsent = Object.values(bodies).some((entry) => entry.body.trim());
@@ -58,6 +58,18 @@ export function usePullRequestComposer(options: {
   const bodyEntry = bodies[bodyKey];
   const body =
     bodyEntry?.body ?? (thread?.pendingCommentIndex !== undefined ? thread.comments[0].body : "");
+  // A comment waiting on GitHub shows as a saved review comment. Its write is named after the
+  // comment's ID, so reopening it while GitHub answers keeps Save as Comment disabled.
+  const pendingId =
+    thread?.pendingCommentIndex === undefined
+      ? undefined
+      : pendingReview.content.comments[thread.pendingCommentIndex]?.id;
+  const saving = useActivityEntries().some(
+    (entry) =>
+      pendingId !== undefined &&
+      entry.id === publishWriteId(pendingId) &&
+      entry.status === "saving",
+  );
 
   /** Open a line's composer; at the new line of a re-anchored review comment, start from its text. */
   function open(selection: CommentSelection) {
@@ -121,10 +133,11 @@ export function usePullRequestComposer(options: {
   }
 
   /**
-   * Publish the comment, keeping the composer open with its text until GitHub accepts it.
+   * Close the composer at once and publish the comment in the background.
    *
-   * The comment also joins the pending review first, so closing the tab cannot lose it. Identity
-   * checks keep a finished submission from clearing text typed for it meanwhile.
+   * The comment joins the pending review first, so a failed post or a closed tab cannot lose it,
+   * and the composer keeps its text until GitHub accepts it. Identity checks keep a finished
+   * submission from clearing text typed for it meanwhile.
    */
   function saveComment() {
     if (!active || !body.trim()) return;
@@ -153,36 +166,30 @@ export function usePullRequestComposer(options: {
     }));
     const selection = active;
     backgroundWrite({
-      id: `${activityKeys.githubComments(alias)}:${submissionId}`,
+      id: publishWriteId(reviewComment.id),
       activityKey: activityKeys.githubComments(alias),
       label: `Comment ${line.path}:${line.line}`,
       send: async () => {
-        setSaving(true);
-        try {
-          await pendingReview.flush();
-          const result = await trpc.pr.postInlineComment.mutate({
-            pr,
-            commitId: head,
-            comment: reviewComment,
-            submissionId,
-          });
-          options.conversation.addComment("inline", result);
-          pendingReview.acknowledge({ body: "", comments: [reviewComment] });
-          setBodies((current) => {
-            if (current[key] !== entry) return current;
-            const next = { ...current };
-            delete next[key];
-            return next;
-          });
-          options.conversation.refresh();
-          // The composer stayed open while saving; close it unless the reader moved on.
-          setActive((current) => (current === selection ? undefined : current));
-          selection.onSubmitted?.();
-        } finally {
-          setSaving(false);
-        }
+        await pendingReview.flush();
+        const result = await trpc.pr.postInlineComment.mutate({
+          pr,
+          commitId: head,
+          comment: reviewComment,
+          submissionId,
+        });
+        options.conversation.addComment("inline", result);
+        pendingReview.acknowledge({ body: "", comments: [reviewComment] });
+        setBodies((current) => {
+          if (current[key] !== entry) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+        options.conversation.refresh();
       },
     });
+    setActive(undefined);
+    selection.onSubmitted?.();
   }
 
   /** Save a PR-side note to the same durable local discussion without a GitHub write. */
@@ -191,6 +198,11 @@ export function usePullRequestComposer(options: {
     await options.local.create(active, body, submissionFor(`local:${bodyKey}`, bodyEntry, body));
     clearComposer();
     setActive(undefined);
+  }
+
+  /** The Activity entry of a comment's publication, named after its pending-review ID. */
+  function publishWriteId(commentId: string): string {
+    return `${activityKeys.githubComments(alias)}:${commentId}`;
   }
 
   /** Keep one submission ID per composed text, so Retry or a second click cannot post it twice. */
