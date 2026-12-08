@@ -595,9 +595,9 @@ describe("Inbox", () => {
     await inbox.refresh("requested");
 
     // Then the follow-up remains in the active queue
-    expect(
-      inbox.list("requested").prs.filter((pr) => inboxMatches(pr, "follow-ups", now)),
-    ).toMatchObject([{ id, followUpCount: 1 }]);
+    expect(inbox.list("requested").prs.filter((pr) => inboxMatches(pr, "todo", now))).toMatchObject(
+      [{ id, followUpCount: 1 }],
+    );
   });
 
   test("clearing the last follow-up allows an old merged review to archive", async () => {
@@ -745,7 +745,7 @@ describe("Inbox", () => {
     expect(
       inbox
         .list("requested")
-        .prs.filter((pr) => inboxMatches(pr, "follow-ups", now))
+        .prs.filter((pr) => inboxMatches(pr, "todo", now))
         .map((pr) => pr.id),
     ).toEqual([id]);
   });
@@ -839,7 +839,7 @@ describe("Inbox", () => {
 
     // Then read history is kept without being treated as outstanding work
     expect(
-      (["todo", "waiting", "follow-ups", "archived", "all"] as const).filter((filter) =>
+      (["todo", "waiting", "archived", "all"] as const).filter((filter) =>
         inboxMatches(inbox.list("requested").prs[0], filter, now),
       ),
     ).toEqual(["all"]);

@@ -7,7 +7,7 @@ GitHub and when it refreshes.
 
 ## TL;DR
 
-Filters, in order: **Todo → Waiting → Shipped → Follow-ups → Snoozed → Archived → All**.
+Filters, in order: **Todo → Waiting → Shipped → Snoozed → Archived → All**.
 Todo is the default. Status is primary; author is secondary.
 
 ### Todo
@@ -22,6 +22,9 @@ Todo is the default. Status is primary; author is secondary.
 - A PR counts once, even when several reasons apply.
 - Reading a PR does not complete its outstanding review request or acknowledge new changes.
 - Merged/closed PRs remain Todo only for follow-ups or unread discussion.
+- Follow-ups and unread discussion have no filter of their own, because both
+  already put a PR in Todo. The row's **N follow-ups** link and unread-thread
+  badge show which PRs have them. Old Follow-ups and Unread links open Todo.
 
 ### Waiting
 
@@ -60,7 +63,7 @@ Todo is the default. Status is primary; author is secondary.
   Closed PRs that didn't merge are never Shipped.
 - It lasts seven days from the merge, the same week after which an unapproved
   completed PR archives itself. Then the PR returns to whichever filters it
-  qualifies for: Todo and Follow-ups while follow-ups remain.
+  qualifies for, such as Todo while follow-ups remain.
 - Submitting a review after the merge takes the PR out of Shipped. GitHub allows
   only Comment reviews on a merged PR. As with New changes, an empty Comment review
   from GitHub doesn't count. Clearing follow-ups doesn't end Shipped, because it
@@ -69,12 +72,6 @@ Todo is the default. Status is primary; author is secondary.
 - Snooze and Archive hide Shipped. Restore within the week shows it again.
 - The row says what I missed, as in "Shipped without your review · 2 open
   follow-ups · merged 2d ago", plus any unread threads, which also put it in Todo.
-
-### Follow-ups
-
-- PRs with outstanding flags I explicitly set on hunks or threads.
-- Includes merged/closed PRs with flags. Excludes snoozed and archived PRs.
-- Reading or resolving a thread does not clear its follow-up.
 
 ### Snoozed
 
