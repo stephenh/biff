@@ -195,13 +195,13 @@ test.describe("File comments", () => {
     await activity(page, "Activity: Saved").waitFor();
   });
 
-  test("saving a GitHub reply selects the next thread once GitHub accepts it", async ({
+  test("saving a GitHub reply selects the next thread before GitHub accepts it", async ({
     page,
     biff,
   }) => {
     // Given a reply whose GitHub request is held
     await openReview(page, biff);
-    const hold = await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
+    await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
     // And a reply composed inside file comments
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
@@ -209,9 +209,8 @@ test.describe("File comments", () => {
       .getByRole("combobox", { name: "Thread reply", exact: true })
       .fill("Save this in the background");
 
-    // When the reply is submitted and GitHub accepts it
+    // When the reply is submitted
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    await biff.fakes.githubHolds.delete.mutate(hold);
 
     // Then the next thread is ready inside the still-open file-comments browser
     await expect(
@@ -263,7 +262,8 @@ test.describe("File comments", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("First reply");
     await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
-    // And the reader typed different text into the still-open composer
+    // And the reader reopened the thread and typed different text
+    await page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).click();
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
       .fill("Keep this newer draft");
@@ -272,7 +272,7 @@ test.describe("File comments", () => {
     await biff.fakes.githubHolds.delete.mutate(hold);
     await activity(page, "Activity: Saved").waitFor();
 
-    // Then the newer text remains in its open composer
+    // Then the newer text remains in the reopened composer
     await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
       "Keep this newer draft",
     );

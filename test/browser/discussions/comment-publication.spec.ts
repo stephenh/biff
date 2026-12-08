@@ -65,20 +65,16 @@ test.describe("GitHub comment publication", () => {
     ).toBeVisible();
   });
 
-  test("a new inline comment's composer keeps its text while GitHub holds it", async ({
-    page,
-    biff,
-  }) => {
-    // Given a new inline comment submitted while GitHub holds the request
+  test("a new inline comment's composer closes while GitHub holds it", async ({ page, biff }) => {
+    // Given GitHub holds the next inline comment
     await openReview(page, biff);
     await biff.fakes.githubHolds.create.mutate({ method: "postInlineComment" });
+
+    // When the reader saves a new inline comment
     await submitInline(page);
 
-    // When the reader looks at the composer
-    const composer = page.getByRole("combobox", { name: "Inline comment", exact: true });
-
-    // Then it is still open with the submitted text
-    await expect(composer).toHaveValue("Immediate inline comment");
+    // Then the composer closes before GitHub answers
+    await expect(page.getByRole("combobox", { name: "Inline comment", exact: true })).toBeHidden();
   });
 
   test("an accepted inline comment shows in file comments", async ({ page, biff }) => {
@@ -136,7 +132,7 @@ test.describe("GitHub comment publication", () => {
     ]);
   });
 
-  test("a failed reply keeps its text in the open composer", async ({ page, biff }) => {
+  test("a failed reply keeps its text for when the thread reopens", async ({ page, biff }) => {
     // Given a reply waiting on GitHub
     await openReview(page, biff);
     const hold = await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
@@ -146,11 +142,45 @@ test.describe("GitHub comment publication", () => {
     // When GitHub rejects it
     await biff.fakes.githubHolds.delete.mutate(hold);
     await activity(page, /Activity: .*attention/).waitFor();
+    // And the reader reopens the thread
+    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
 
     // Then the composer still holds the reply
     await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(
       "Immediate reply",
     );
+  });
+
+  test("a reopened thread can't save its reply again while GitHub holds it", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reply that GitHub holds
+    await openReview(page, biff);
+    await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
+    await submitReply(page);
+
+    // When the reader reopens the thread
+    await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
+
+    // Then Save as Comment is disabled
+    await expect(page.getByRole("button", { name: "Save as Comment", exact: true })).toBeDisabled();
+  });
+
+  test("a reopened inline comment can't save again while GitHub holds it", async ({
+    page,
+    biff,
+  }) => {
+    // Given a new inline comment that GitHub holds
+    await openReview(page, biff);
+    await biff.fakes.githubHolds.create.mutate({ method: "postInlineComment" });
+    await submitInline(page);
+
+    // When the reader reopens the line's comment
+    await page.getByRole("button", { name: /comments? on line 1$/ }).click();
+
+    // Then Save as Comment is disabled
+    await expect(page.getByRole("button", { name: "Save as Comment", exact: true })).toBeDisabled();
   });
 });
 

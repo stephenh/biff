@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
@@ -9,6 +8,7 @@ import type { useConversation } from "./useConversation";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
+import { useActivityEntries } from "../resources/activity";
 
 /** The inbox, review-wide browser, and inline viewer share one published-thread composer. */
 export function GitHubCommentThread(props: {
@@ -23,55 +23,45 @@ export function GitHubCommentThread(props: {
 }) {
   const replyTo = props.thread.kind ? undefined : props.thread.comments[0].id;
   const alias = reviewAlias(props.pr);
-  const draft = useDiscussionDraft(props.pr, props.thread.kind ? props.thread.id : String(replyTo));
-
-  const [saving, setSaving] = useState(false);
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
+  const draftKey = props.thread.kind ? props.thread.id : String(replyTo);
+  const draft = useDiscussionDraft(props.pr, draftKey);
+  // One Activity entry per thread, so a reopened thread sees its reply is still saving.
+  const writeId = `${activityKeys.githubComments(alias)}:${draftKey}`;
+  const saving = useActivityEntries().some(
+    (entry) => entry.id === writeId && entry.status === "saving",
   );
 
   /**
-   * Keep the composer open until GitHub accepts the comment, then show it and close.
+   * Close the composer at once and publish the comment in the background.
    *
-   * The submission ID is fixed per click, so Retry in Activity cannot post twice. A failure keeps
-   * the text in the composer. The reader may close the composer meanwhile; the text stays in its
-   * draft, and success then closes nothing.
+   * The text stays in the thread's draft until GitHub accepts it, so a failure reopens with the
+   * text and Activity offers Retry. The submission ID is fixed per click, so Retry cannot post twice.
    */
   function publish() {
     if (!draft.comment.trim()) return;
     const id = crypto.randomUUID();
     const body = draft.comment;
     backgroundWrite({
-      id: `${activityKeys.githubComments(alias)}:${id}`,
+      id: writeId,
       activityKey: activityKeys.githubComments(alias),
       label: `Comment ${props.thread.location.path}`,
       send: async () => {
-        setSaving(true);
-        try {
-          const comment = await trpc.pr.postComment.mutate({
-            pr: props.pr,
-            body,
-            replyTo,
-            submissionId: id,
-          });
-          props.conversation.addComment(replyTo ? "inline" : "comments", comment);
-          // Use the submitted thread snapshot so replies arriving during publication stay unread.
-          props.reads.markRead(props.thread);
-          const cleared = draft.acknowledge();
-          props.conversation.refresh();
-          // Newer text typed while saving keeps the composer open.
-          if (!mounted.current || !cleared) return;
-          props.onClose();
-          props.selection.onSubmitted?.();
-        } finally {
-          setSaving(false);
-        }
+        const comment = await trpc.pr.postComment.mutate({
+          pr: props.pr,
+          body,
+          replyTo,
+          submissionId: id,
+        });
+        props.conversation.addComment(replyTo ? "inline" : "comments", comment);
+        // Use the submitted thread snapshot so replies arriving during publication stay unread.
+        props.reads.markRead(props.thread);
+        // Text typed after this save stays in the draft for the next one.
+        draft.acknowledge();
+        props.conversation.refresh();
       },
     });
+    props.onClose();
+    props.selection.onSubmitted?.();
   }
 
   return (

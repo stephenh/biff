@@ -21,7 +21,7 @@ interface Props {
   reads: ReturnType<typeof useCommentReads>;
   body: string;
   stale: boolean;
-  /** The caller is publishing this composer's comment; the reader may still close it. */
+  /** This composer's comment is still publishing, after the composer closed and reopened. */
   saving?: boolean;
   /** The pending review is publishing, so nothing may be added to or removed from it. */
   locked?: boolean;
