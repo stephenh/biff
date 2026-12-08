@@ -185,8 +185,12 @@ export async function outlineSymbols(
       folder: "new",
     },
   ];
-  if (sources.some((source) => Buffer.byteLength(source.contents) > 2_000_000))
-    throw new Error("File exceeds the 2 MB symbol-indexing limit");
+  // Skip oversized files, usually generated code, quietly: the reviewer can't act on an error.
+  // The empty result is saved like any other, so this logs once per file and revision.
+  if (sources.some((source) => Buffer.byteLength(source.contents) > 5_000_000)) {
+    console.warn(`Skipping symbols for ${file.path}: it exceeds the 5 MB symbol-indexing limit`);
+    return [];
+  }
   if (sources.some((source) => source.contents.includes("\0"))) return [];
   const directory = await mkdtemp(join(tmpdir(), "biff-symbols-"));
   try {
