@@ -92,7 +92,7 @@ test.describe("Seen hunks", () => {
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
 
     // Then only the previously encountered content is shown
-    await expect(historicalAdditions(page)).toHaveText("first");
+    await expect(historicalDeletions(page)).toHaveText("first");
   });
 
   test("local history works across iterations without a submitted review", async ({
@@ -120,7 +120,7 @@ test.describe("Seen hunks", () => {
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
 
     // Then the local reference pane displays the retained old text
-    await expect(historicalAdditions(page)).toHaveText("first");
+    await expect(historicalDeletions(page)).toHaveText("first");
   });
 
   test("encountered hunks still present do not appear as historical", async ({ page, biff }) => {
@@ -247,9 +247,9 @@ function oneHunk(line: string): FileChange {
   return { before: "before\n", after: `${line}\n` };
 }
 
-/** The historical pane's added rows, leaving out deletions and navigation controls. */
-function historicalAdditions(page: Page) {
+/** The historical pane's deleted rows, which hold the old code once it is compared to current code. */
+function historicalDeletions(page: Page) {
   return page
     .getByRole("complementary", { name: "Historical hunks", exact: true })
-    .locator('[data-line-type="change-addition"][data-line]');
+    .locator('[data-line-type="change-deletion"][data-line]');
 }

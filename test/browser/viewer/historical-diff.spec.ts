@@ -14,7 +14,7 @@ test.describe("Historical diff", () => {
     // When I open Historical
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the reference shows the old comparison's code
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("closing Historical preserves the current cursor", async ({ page, biff }) => {
@@ -48,7 +48,7 @@ test.describe("Historical diff", () => {
     await page.keyboard.press("l");
     await page.getByLabel("Current file").filter({ hasText: "second.ts" }).waitFor();
     // Then the reference still shows example.ts's historical code
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("checking a new hunk preserves its gutter accent", async ({ page, biff }) => {
@@ -73,7 +73,7 @@ test.describe("Historical diff", () => {
     // When Historical is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the retained code is still readable
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("an empty current diff has no file-specific Historical action", async ({ page, biff }) => {
@@ -99,7 +99,7 @@ test.describe("Historical diff", () => {
     // When Historical is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then the retained source is still available
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("Escape closes Historical while reading the current diff", async ({ page, biff }) => {
@@ -119,7 +119,7 @@ test.describe("Historical diff", () => {
     // Given keyboard focus inside the historical reference
     await reviewThenPush(page, biff);
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
-    await historicalAdditions(page).click();
+    await historicalDeletions(page).click();
     // When I dismiss the reference with the keyboard
     await page.keyboard.press("Escape");
     // Then the historical split closes without needing focus in the current diff
@@ -151,7 +151,7 @@ test.describe("Historical diff", () => {
     // When the reference is opened
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
     // Then it shows only the older code, never the current hunks I just reviewed
-    await expect(historicalAdditions(page)).toHaveText(["previous"]);
+    await expect(historicalDeletions(page)).toHaveText(["previous"]);
   });
 
   test("opening Historical selects the old hunk nearest the current line", async ({
@@ -164,8 +164,8 @@ test.describe("Historical diff", () => {
     await page.locator("[data-biff-focused]").filter({ hasText: "currentFar" }).waitFor();
     // When opening history from the distant current hunk
     await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
-    // Then the reference opens at the nearest old hunk
-    await expect(page.locator("[data-biff-pinned]")).toHaveText("previousFar");
+    // Then the reference opens at the nearest old hunk, pinned to the current line it became
+    await expect(page.locator("[data-biff-pinned]")).toHaveText("currentFar");
   });
 
   test("clicking an old hunk selects the nearest current hunk", async ({ page, biff }) => {
@@ -173,7 +173,7 @@ test.describe("Historical diff", () => {
     await distantHunks(page, biff);
     await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     // When the distant old hunk is clicked
-    await historicalAdditions(page).filter({ hasText: "previousFar" }).click();
+    await historicalDeletions(page).filter({ hasText: "previousFar" }).click();
     // Then the main pane selects the nearby current hunk
     await expect(page.locator("[data-biff-focused]")).toHaveText("currentFar");
   });
@@ -189,7 +189,7 @@ test.describe("Historical diff", () => {
     await page.keyboard.press("l");
     await page.locator("[data-biff-focused]").filter({ hasText: "second" }).waitFor();
     // When the old example.ts hunk is clicked
-    await historicalAdditions(page).click();
+    await historicalDeletions(page).click();
     // Then the main pane returns to example.ts's nearest current hunk
     await expect(page.locator("[data-biff-focused]")).toHaveText("current");
   });
@@ -201,7 +201,7 @@ test.describe("Historical diff", () => {
     // When Shift+H is pressed
     await page.keyboard.press("Shift+H");
     // Then history opens instead of marking the file reviewed and navigating backward
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("overlapping hunk versions can be paged backward", async ({ page, biff }) => {
@@ -216,7 +216,7 @@ test.describe("Historical diff", () => {
     // When paging to the previous observed version
     await page.getByRole("button", { name: "Previous historical version", exact: true }).click();
     // Then the same group's earlier hunk is displayed
-    await expect(historicalAdditions(page)).toHaveText("older");
+    await expect(historicalDeletions(page)).toHaveText("older");
   });
 
   test("version arrows return to the latest historical edit", async ({ page, biff }) => {
@@ -232,7 +232,7 @@ test.describe("Historical diff", () => {
     // When paging forward
     await page.getByRole("button", { name: "Next historical version", exact: true }).click();
     // Then the newest historical edit is restored
-    await expect(historicalAdditions(page)).toHaveText("previous");
+    await expect(historicalDeletions(page)).toHaveText("previous");
   });
 
   test("all historical groups render in source-line order", async ({ page, biff }) => {
@@ -241,7 +241,7 @@ test.describe("Historical diff", () => {
     // When opening the historical pane
     await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
     // Then both regions appear together in source order
-    await expect(historicalAdditions(page)).toHaveText(["previous", "previousFar"]);
+    await expect(historicalDeletions(page)).toHaveText(["previous", "previousFar"]);
   });
 
   test("paging one group preserves the other group's version", async ({ page, biff }) => {
@@ -262,7 +262,36 @@ test.describe("Historical diff", () => {
     await first.getByRole("button", { name: "Previous historical version", exact: true }).click();
     await first.getByRole("button", { name: "Next historical version", exact: true }).click();
     // Then the second group keeps its selected older version
-    await expect(historicalAdditions(page)).toHaveText(["previous", "olderFar"]);
+    await expect(historicalDeletions(page)).toHaveText(["previous", "olderFar"]);
+  });
+
+  test("Historical diffs the old hunk against the current code", async ({ page, biff }) => {
+    // Given the hunk I reviewed, before a push changed it
+    await reviewThenPush(page, biff);
+    // When I open Historical
+    await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
+    // Then the reference adds the current line in place of the old one
+    await expect(historicalAdditions(page)).toHaveText("current");
+  });
+
+  test("an old hunk whose code was removed shows as it was", async ({ page, biff }) => {
+    // Given my review of changes at lines 1 and 980
+    await createPullRequest(biff, {
+      "example.ts": distant("previous", "previousFar", "beforeFar"),
+    });
+    await submitReview(biff);
+    // And a push that reverted line 1 and moved the far change to line 1000
+    await push(biff, { "example.ts": distant("before", "beforeFar", "currentFar") });
+    await page.goto("/pr/example/repo/1");
+    await expect(page.locator("[data-biff-focused]")).toHaveText("currentFar");
+    // When I open Historical
+    await page.getByRole("button", { name: "Historical (2)", exact: true }).click();
+    // Then the reverted hunk shows its old added line, with no current code to compare
+    await expect(
+      page
+        .getByRole("region", { name: "Group 1", exact: true })
+        .locator('[data-line-type="change-addition"][data-line]'),
+    ).toHaveText("previous");
   });
 });
 
@@ -410,4 +439,11 @@ function historicalAdditions(page: Page) {
   return page
     .getByRole("complementary", { name: "Historical hunks", exact: true })
     .locator('[data-line-type="change-addition"][data-line]');
+}
+
+/** The deleted lines in the historical reference pane, which hold the old code once compared. */
+function historicalDeletions(page: Page) {
+  return page
+    .getByRole("complementary", { name: "Historical hunks", exact: true })
+    .locator('[data-line-type="change-deletion"][data-line]');
 }

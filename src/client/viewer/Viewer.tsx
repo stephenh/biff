@@ -1411,6 +1411,7 @@ export function Viewer(props: ViewerProps) {
                     comparisonQuery={history.query}
                     path={historical.path}
                     location={historical.location}
+                    current={files.find((entry) => entry.name === historical.path)}
                     onSelectHunk={selectHistoricalHunk}
                     onClose={closeFrozen}
                   />
