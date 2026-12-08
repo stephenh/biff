@@ -21,7 +21,7 @@ The entry-coordinate map survives SPA navigation but has no session-storage pers
 - Extraction uses bundled outline rules for top-level declarations and their members. Language coverage and nested-declaration coverage follow ast-grep's outline support; unsupported files contribute no declarations.
 - Each invocation reads only the supplied old/new source files in a temporary directory, with an explicit empty configuration and custom language loading disabled. It never scans a checkout or loads the repository's configuration.
 - `symbol_indexes` has a synthetic ID and a review foreign key. Rows are unique by review, explicit comparison tuple, current/previous path, and indexer version. There is no content-addressed cache or repository-wide symbol index.
-- Files larger than 2 MB report a retryable indexing error; binary files contribute no symbols. Very long rendered lines skip speculative underlining rather than creating a large main-thread task.
+- Files larger than 5 MB and binary files contribute no symbols; the server logs a warning for oversized files instead of reporting an indexing error. Very long rendered lines skip speculative underlining rather than creating a large main-thread task.
 
 ## Non-blocking loading
 
