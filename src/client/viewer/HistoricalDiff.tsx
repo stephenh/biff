@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
-import type { FileDiffOptions } from "@pierre/diffs";
+import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import { useResource, resourceLabel } from "../resources/resource";
 import { useActivity } from "../resources/activity";
@@ -9,6 +9,7 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { parsePatch } from "./patches";
 import { closestHunkLine, lineLocation } from "../navigation/navigation";
 import {
+  compareToCurrent,
   groupHunkHistory,
   type HunkHistory,
   type HunkHistoryGroup,
@@ -30,6 +31,8 @@ export function HistoricalDiff(props: {
   comparisonQuery: string;
   path: string;
   location?: ReviewLine;
+  /** The main pane's diff of the same file, which each historical version is diffed against. */
+  current?: FileDiffMetadata;
   onSelectHunk(line: ReviewLine): void;
   onClose(): void;
 }) {
@@ -107,6 +110,7 @@ export function HistoricalDiff(props: {
             index={index}
             copyActivityKey={copyActivityKeys[index]}
             path={props.path}
+            current={props.current}
             location={index === nearest ? props.location : undefined}
             initial={index === nearest}
             onSelectHunk={props.onSelectHunk}
@@ -123,6 +127,8 @@ function HistoricalGroup(props: {
   index: number;
   copyActivityKey: string;
   path: string;
+  /** The main pane's diff of this file, or undefined when the current diff doesn't change it. */
+  current?: FileDiffMetadata;
   location?: ReviewLine;
   initial: boolean;
   onSelectHunk(line: ReviewLine): void;
@@ -135,19 +141,29 @@ function HistoricalGroup(props: {
     props.group.versions.length - 1,
   );
   const version = props.group.versions[page];
+  const comparison = useMemo(
+    () => props.current && compareToCurrent(props.path, version, props.current),
+    [version, props.path, props.current],
+  );
+  // Without a matching current hunk, such as for removed code, show the old hunk as it was.
+  const compared = comparison?.status === "compared" ? comparison : undefined;
   const parsed = useMemo(() => {
     try {
-      return { file: parsePatch(renderHunkTexts(props.path, version.hunks))[0] };
+      const patch = compared?.patch ?? renderHunkTexts(props.path, version.hunks);
+      return { file: parsePatch(patch)[0] };
     } catch (cause) {
       return { error: (cause as Error).message };
     }
-  }, [version, props.path]);
+  }, [compared, version, props.path]);
   const file = parsed.file;
+
+  // A comparison's new side uses current line numbers, so the main pane's line pins it directly.
   const location =
     file &&
     closestHunkLine(
       file,
-      props.location ?? { path: props.path, line: props.group.start, side: "RIGHT" },
+      props.location ??
+        compared?.current ?? { path: props.path, line: props.group.start, side: "RIGHT" },
     );
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
@@ -198,6 +214,19 @@ function HistoricalGroup(props: {
         </div>
       </div>
       {parsed.error && <p className="historical-summary">{parsed.error}</p>}
+      {!props.current && (
+        <p className="historical-summary">
+          The current diff doesn't change this file, so this is the old hunk as it was.
+        </p>
+      )}
+      {comparison?.status === "unmatched" && (
+        <p className="historical-summary">
+          No current hunk matches this code. It was removed or rewritten.
+        </p>
+      )}
+      {compared && !compared.changed && (
+        <p className="historical-summary">This version matches the current code.</p>
+      )}
       {file && (
         <div
           onClick={(event) => {
@@ -206,7 +235,14 @@ function HistoricalGroup(props: {
             const row =
               origin instanceof Element ? origin.closest<HTMLElement>("[data-line-index]") : null;
             const line = row && lineLocation(file, rowLineIndex(row));
-            if (line) props.onSelectHunk(line);
+            if (!line) return;
+            if (!compared) props.onSelectHunk(line);
+            // A numbered comparison's new side is the current code, so its row is an exact line.
+            // When comparing deletions, that line is on the main pane's old side. Old-side rows
+            // and unnumbered comparisons select the start of the matched current hunk instead.
+            else if (compared.numbered && line.side === "RIGHT")
+              props.onSelectHunk({ ...line, side: compared.current.side });
+            else props.onSelectHunk(compared.current);
           }}
         >
           <FileDiff
@@ -216,6 +252,7 @@ function HistoricalGroup(props: {
               themeType: "dark",
               diffStyle: "unified",
               diffIndicators: "bars",
+              disableLineNumbers: Boolean(compared && !compared.numbered),
               overflow: "wrap",
               disableFileHeader: true,
               hunkSeparators: "line-info",
