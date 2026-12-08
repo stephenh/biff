@@ -26,12 +26,14 @@ import { useDeletionFolds } from "../folds/useDeletionFolds";
 import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
+import { deletionFoldLine } from "../folds/deletionFolds";
 import { readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
   lineLocation,
   lineText,
+  rowOf,
   type CodeLocation,
 } from "../navigation/navigation";
 import {
@@ -473,7 +475,6 @@ export function Viewer(props: ViewerProps) {
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
     void
   >((node, instance, phase) => {
-    deletions.onRender(node, phase);
     if (phase !== "unmount") {
       renderedFile.current = file;
       activeDiff.current = instance.fileDiff ?? file;
@@ -1053,10 +1054,25 @@ export function Viewer(props: ViewerProps) {
 
   useEffect(() => {
     if (!viewport.current) return;
-    return installClickSelection(viewport.current, (lineIndex) => {
-      selectLine(lineIndex, "none");
-    });
+    return installClickSelection(
+      viewport.current,
+      (lineIndex) => {
+        selectLine(lineIndex, "none");
+      },
+      openDeletion,
+    );
   }, [file]);
+
+  /**
+   * Put the cursor on a clicked strip's first deleted line, which opens that strip.
+   *
+   * It looks the line up in the rendered diff, because full source shifts the strip's row.
+   */
+  const openDeletion = useStableCallback((foldId: string) => {
+    const diff = activeDiff.current;
+    const row = rowOf(diff, { path: diff.name, side: "LEFT", line: deletionFoldLine(foldId) });
+    if (row !== undefined) selectLine(row, "none");
+  });
 
   /** Resolve historical comments before recording their best-effort current coordinate. */
   function jumpToCode(location: CodeLocation, origin?: CodeLocation) {

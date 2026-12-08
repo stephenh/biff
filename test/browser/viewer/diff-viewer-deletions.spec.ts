@@ -7,79 +7,33 @@ test.describe("viewer", () => {
   // Keep layout assertions immediate; reduced motion is also a supported UI mode.
   test.use({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
 
-  test("a quick pass over a deletion never expands it", async ({ page, biff }) => {
+  test("resting the pointer on a deletion leaves it collapsed", async ({ page, biff }) => {
     // Given a collapsed block of two deleted lines
     await openDemoReview(page, biff);
     const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
 
-    // When the pointer leaves before the 50ms delay has elapsed
+    // When the pointer rests on its strip
     await rows.first().hover();
-    await page.clock.runFor(49);
-    await page.mouse.move(0, 0);
-    await page.clock.runFor(100);
+    await page.clock.runFor(500);
 
-    // Then the entire block stays a single 10px strip
+    // Then the block stays a single 10px strip
     expect(await rowHeights(rows)).toEqual([10]);
   });
 
-  test("hover expansion waits the full 50ms", async ({ page, biff }) => {
+  test("d reveals deleted rows at the normal text size", async ({ page, biff }) => {
     // Given a collapsed block of two deleted lines
     await openDemoReview(page, biff);
     const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
 
-    // When the pointer remains over the strip for only 49ms
-    await rows.first().hover();
-    await page.clock.runFor(49);
+    // When the reader presses d
+    await page.keyboard.press("d");
 
-    // Then the code is still collapsed
-    expect(await rowHeights(rows)).toEqual([10]);
-  });
-
-  test("a deliberate hover reveals every deleted row at the normal text size", async ({
-    page,
-    biff,
-  }) => {
-    // Given a collapsed block of two deleted lines
-    await openDemoReview(page, biff);
-    const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
-
-    // When the pointer stays for 50ms
-    await rows.first().hover();
-    await page.clock.runFor(50);
-
-    // Then both rows expand with the same typography as new code
-    expect(await rowHeights(rows)).toEqual([35, 35]);
+    // Then both rows use the same font size as new code
     expect(
       await rows.evaluateAll((elements) =>
         elements.map((element) => getComputedStyle(element).fontSize),
       ),
     ).toEqual(["22px", "22px"]);
-  });
-
-  test("moving away collapses the whole revealed block", async ({ page, biff }) => {
-    // Given an expanded deletion block
-    await openDemoReview(page, biff);
-    const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
-    await rows.first().hover();
-    await page.clock.runFor(50);
-
-    // When the pointer moves into the header
-    await page.mouse.move(0, 0);
-
-    // Then the block returns to one thin strip
-    expect(await rowHeights(rows)).toEqual([10]);
-  });
-
-  test("keyboard focus reveals old code without a hover delay", async ({ page, biff }) => {
-    // Given a collapsed deletion block
-    await openDemoReview(page, biff);
-    const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
-
-    // When a keyboard user focuses its strip
-    await page.getByRole("button", { name: "2 deleted lines", exact: true }).focus();
-
-    // Then the whole block is immediately readable
-    expect(await rowHeights(rows)).toEqual([35, 35]);
   });
 
   test("Settings can keep all deleted lines expanded", async ({ page, biff }) => {
@@ -95,22 +49,6 @@ test.describe("viewer", () => {
 
     // Then every deleted row is readable without hovering
     expect(await rowHeights(deletions)).toEqual([35, 35, 35, 35]);
-  });
-
-  test("selecting a hovered deletion keeps its block expanded", async ({ page, biff }) => {
-    // Given a two-line deletion block
-    await openDemoReview(page, biff);
-    const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
-
-    // When the pointer expands the block and the reader clicks its first line
-    await rows.first().hover();
-    await page.clock.runFor(50);
-    await expect(rows.first()).toHaveAttribute("data-line", "8");
-    await rows.first().click();
-
-    // Then selection preserves the expanded code under the mouse
-    expect(await page.locator("[data-biff-focused]").getAttribute("data-line-index")).toBe("8,7");
-    expect(await rowHeights(rows)).toEqual([35, 35]);
   });
 
   test("tapping d leaves nearby deleted blocks open", async ({ page, biff }) => {
@@ -307,28 +245,11 @@ test.describe("viewer", () => {
     expect(Math.abs(after!.y - before!.y)).toBeLessThan(1);
   });
 
-  test("hover expansion above the selection keeps that line anchored", async ({ page, biff }) => {
-    // Given focus on the second hunk
-    await openDemoReview(page, biff);
-    await page.keyboard.press("n");
-    const focused = page.locator("[data-biff-focused]");
-    const before = await focused.boundingBox();
-
-    // When the deletion directly above it expands on hover
-    await page.locator('[data-content] > [data-deletion-fold="deletion:8"]').first().hover();
-    await page.clock.runFor(50);
-
-    // Then only surrounding content moves
-    const after = await focused.boundingBox();
-    expect(Math.abs(after!.y - before!.y)).toBeLessThan(1);
-  });
-
   test("clicking expanded deleted code keeps its screen position", async ({ page, biff }) => {
-    // Given a deletion expanded under the pointer
+    // Given a deletion opened with d
     await openDemoReview(page, biff);
+    await page.keyboard.press("d");
     const row = page.locator('[data-content] > [data-deletion-fold="deletion:8"]').first();
-    await row.hover();
-    await page.clock.runFor(50);
     const before = await row.boundingBox();
 
     // When the reader selects it
@@ -336,5 +257,28 @@ test.describe("viewer", () => {
 
     // Then selecting it does not collapse and reopen the surrounding layout
     expect(Math.abs((await row.boundingBox())!.y - before!.y)).toBeLessThan(1);
+  });
+
+  test("clicking a deletion strip opens its deleted rows", async ({ page, biff }) => {
+    // Given a collapsed block of two deleted lines
+    await openDemoReview(page, biff);
+    const rows = page.locator('[data-content] > [data-deletion-fold="deletion:8"]');
+
+    // When the reader clicks its strip
+    await page.getByRole("button", { name: "2 deleted lines", exact: true }).click();
+
+    // Then both deleted rows are readable
+    expect(await rowHeights(rows)).toEqual([35, 35]);
+  });
+
+  test("clicking a deletion strip selects its first deleted line", async ({ page, biff }) => {
+    // Given a collapsed block of two deleted lines
+    await openDemoReview(page, biff);
+
+    // When the reader clicks its strip
+    await page.getByRole("button", { name: "2 deleted lines", exact: true }).click();
+
+    // Then the cursor is on the block's first deleted line
+    await expect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line-index", "8,7");
   });
 });

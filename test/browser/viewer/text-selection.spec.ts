@@ -30,73 +30,6 @@ test.describe("Diff text selection", () => {
     expect(await selectedText(page)).toEqual("alpha = omega");
   });
 
-  test("hovering a deletion strip during a drag does not replace its anchor", async ({
-    page,
-    biff,
-  }) => {
-    // Given selected text below a collapsed replacement
-    await openReview(page, biff, "const removed = 1;\n", "const alpha = omega;\nconst next = 2;\n");
-    // And the page's timers run only when the test moves its clock
-    await page.clock.install();
-    const row = sourceRow(page, "const alpha = omega;");
-    const start = await wordPoint(row, "alpha", "start");
-    const end = await wordPoint(row, "omega", "end");
-    const retained = await row.elementHandle();
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 10 });
-    // When the held pointer stays on the hover strip beyond its expansion delay
-    const strip = await page.locator("[data-content] [data-deletion-fold]").first().boundingBox();
-    await page.mouse.move(strip!.x + 100, strip!.y + strip!.height / 2, { steps: 10 });
-    await hoverDelay(page);
-    await page.mouse.move(end.x, end.y, { steps: 10 });
-    await page.mouse.up();
-    // Then the original source node survives the entire gesture
-    expect(await retained!.evaluate((node) => node.isConnected)).toBe(true);
-  });
-
-  test("a deletion hover cannot restart a selection at the fold or file beginning", async ({
-    page,
-    biff,
-  }) => {
-    // Given a partial selection below a deletion strip
-    await openReview(page, biff, "const removed = 1;\n", "const alpha = omega;\nconst next = 2;\n");
-    // And the page's timers run only when the test moves its clock
-    await page.clock.install();
-    const row = sourceRow(page, "const alpha = omega;");
-    const start = await wordPoint(row, "alpha", "start");
-    const end = await wordPoint(row, "omega", "end");
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 10 });
-    // When the drag crosses the strip and returns
-    const strip = await page.locator("[data-content] [data-deletion-fold]").first().boundingBox();
-    await page.mouse.move(strip!.x + 100, strip!.y + strip!.height / 2, { steps: 10 });
-    await hoverDelay(page);
-    await page.mouse.move(end.x, end.y, { steps: 10 });
-    await page.mouse.up();
-    // Then only the intended source text is selected
-    expect(await selectedText(page)).toEqual("alpha = omega");
-  });
-
-  test("selected deleted code remains open after the pointer leaves it", async ({ page, biff }) => {
-    // Given a hovered replacement deletion
-    await openReview(page, biff, "const removed = 1;\n", "const replacement = 2;\n");
-    // And the page's timers run only when the test moves its clock
-    await page.clock.install();
-    await page.locator("[data-content] [data-deletion-fold]").first().hover();
-    const row = sourceRow(page, "const removed = 1;");
-    await row.waitFor();
-    const word = await wordPoint(row, "removed");
-    await page.mouse.dblclick(word.x, word.y);
-    // When the reader moves away from its selected word
-    const replacement = await wordPoint(sourceRow(page, "const replacement = 2;"), "replacement");
-    await page.mouse.move(replacement.x, replacement.y);
-    await hoverDelay(page);
-    // Then selection is not destroyed by a hover-driven collapse
-    expect(await selectedText(page)).toEqual("removed");
-  });
-
   test("dragging past the virtual window preserves the original text anchor", async ({
     page,
     biff,
@@ -301,7 +234,8 @@ test.describe("Diff text selection", () => {
       "const removed = 1;\nconst omega = 2;\n",
       "const first = 1;\nconst second = 2;\nconst omega = 2;\n",
     );
-    await page.locator("[data-content] [data-deletion-fold]").first().hover();
+    // And d opens the deleted line
+    await page.keyboard.press("d");
     const old = sourceRow(page, "const removed = 1;");
     await old.waitFor();
     // When the range extends from the deletion into unchanged context
@@ -425,11 +359,6 @@ async function selectedText(page: Page): Promise<string> {
 /** Inspect the real browser clipboard after acknowledged writes. */
 async function clipboard(page: Page): Promise<string> {
   return page.evaluate(() => navigator.clipboard.readText());
-}
-
-/** Run the page's clock past the deletion strip's hover delay, so its timer has fired. */
-async function hoverDelay(page: Page) {
-  await page.clock.runFor(120);
 }
 
 /** Enough source to force window replacement while remaining easy to inspect. */

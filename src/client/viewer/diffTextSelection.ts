@@ -22,7 +22,7 @@ function diffSelectionRange(root: ShadowRoot): StaticRange | Range | undefined {
   return local?.rangeCount ? local.getRangeAt(0) : selection.getRangeAt(0);
 }
 
-/** Hover-driven folds must not remove either endpoint of selected code. */
+/** Whether the reader has selected code in this pane, as opposed to a collapsed caret. */
 export function hasDiffTextSelection(root: ShadowRoot): boolean {
   const range = diffSelectionRange(root);
   return Boolean(
