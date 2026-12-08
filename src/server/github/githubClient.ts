@@ -20,6 +20,7 @@ import { GhCommand } from "./ghCommand";
 interface StatusPR {
   headRefOid: string;
   reviewDecision: string;
+  state?: TrackedPullRequest["state"];
   createdAt?: string;
   reviewRequests?: { nodes: { requestedReviewer: { login?: string } | null }[] };
   /** Present only where the query asks for `requestTimelineFields`. */
@@ -33,7 +34,6 @@ interface StatusPR {
 interface DashboardPR extends PullRequestSummary, StatusPR {
   baseRefOid?: string;
   body?: string;
-  state?: string;
   headRefName?: string;
   baseRefName?: string;
   changedFiles?: number;
@@ -59,7 +59,7 @@ interface CheckPage {
   } | null;
 }
 
-const statusFields = `headRefOid reviewDecision
+const statusFields = `headRefOid reviewDecision state
   reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
 /**
@@ -71,7 +71,7 @@ const requestTimelineFields = `timelineItems(last: 50, itemTypes: [REVIEW_REQUES
   nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
 }`;
 const pullRequestFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
-  baseRefOid body state headRefName baseRefName changedFiles ${statusFields}`;
+  baseRefOid body headRefName baseRefName changedFiles ${statusFields}`;
 
 /**
  * Everything Biff reads from and writes to GitHub. It returns what GitHub said; callers save it.
@@ -308,7 +308,7 @@ export class GhClient implements GitHubClient {
         const [owner, repo, number] = id.split("/");
         pullEndpoint(`${owner}/${repo}`, Number(number));
         if (id.split("/").length !== 3) throw new Error("Invalid PR");
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${number}) { state closedAt mergedAt ${pullRequestFields} } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${number}) { closedAt mergedAt ${pullRequestFields} } }`;
       });
       const data = await this.gh.graphql<
         Record<
@@ -1132,6 +1132,7 @@ function reviewStatus(pr: StatusPR, viewer: string): PullRequestStatus {
   const check = pr.commits.nodes.at(-1)?.commit.statusCheckRollup?.state;
   return {
     head: pr.headRefOid,
+    ...(pr.state ? { state: pr.state } : {}),
     reviewDecision: pr.reviewDecision || "REVIEW_REQUIRED",
     reviewRequested: requestsViewer(pr, viewer),
     checks:

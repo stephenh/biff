@@ -8,7 +8,7 @@ import {
   updateFollowUp,
   updateMissingPresence,
 } from "./hunkStore";
-import { queryOlderThanReconciledHead } from "../reviews/reviewStore";
+import { queryOlderThanReconciledHead, queryReviewByAlias } from "../reviews/reviewStore";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/reviews/reviews";
@@ -63,6 +63,12 @@ export function followUps(
       };
     }),
   ];
+}
+
+/** How many follow-ups a PR shows, by its alias. A PR nobody has opened in Biff has none. */
+export function prFollowUpCount(storage: Storage, alias: string): number {
+  const review = queryReviewByAlias(storage.db, alias);
+  return review ? followUps(storage, review.id, "pr").length : 0;
 }
 
 /** Flagging and approving a hunk is one durable operation. */

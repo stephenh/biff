@@ -113,9 +113,14 @@ export function queryPullRequestStatus(
 ): PullRequestStatus | undefined {
   const row = db
     .query<
-      { head_sha: string | null; review_decision: string | null; checks: string | null },
+      {
+        head_sha: string | null;
+        review_decision: string | null;
+        checks: string | null;
+        state: PullRequestRow["state"];
+      },
       [string]
-    >("SELECT head_sha,review_decision,checks FROM prs WHERE id=?")
+    >("SELECT head_sha,review_decision,checks,state FROM prs WHERE id=?")
     .get(pr);
   if (row?.head_sha == null) return;
   // Each reviewer's latest decision. Comments keep an earlier decision, and a later approval or
@@ -134,6 +139,8 @@ export function queryPullRequestStatus(
     .map((entry) => entry.login);
   return {
     head: row.head_sha,
+    // `saveLifecycle` saves the state, so a PR whose state Biff hasn't read yet has none.
+    ...(row.state ? { state: row.state } : {}),
     reviewDecision: row.review_decision ?? "",
     checks: row.checks ?? "",
     approvers,
@@ -145,7 +152,8 @@ export function queryPullRequestStatus(
 /**
  * Save a status GitHub reported, overwriting the last one; only GitHub changes these columns.
  *
- * The request time is kept only while the request is outstanding. `viewer` is the account the
+ * It doesn't save the status's `state`; `saveLifecycle` does, along with the closure and merge
+ * times. The request time is kept only while the request is outstanding. `viewer` is the account the
  * status was read as, and `at` the time it was saved.
  */
 export function updateStatus(

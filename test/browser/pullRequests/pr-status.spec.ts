@@ -518,6 +518,36 @@ test.describe("PR header status", () => {
     await held.waitForHeld(1);
     await held.release();
   });
+
+  test("a closed PR shows a skull beside the title", async ({ page, biff }) => {
+    // Given a PR that was closed without merging
+    await createPullRequest(biff);
+    await biff.fakes.pullRequests.update.mutate({ alias, state: "CLOSED" });
+
+    // When the PR is opened
+    await page.goto("/pr/example/repo/22");
+
+    // Then the header says it's closed
+    await expect(
+      page
+        .locator(".pr-review-heading")
+        .getByRole("img", { name: "Closed without merging", exact: true }),
+    ).toHaveText("💀");
+  });
+
+  test("a merged PR shows a ship beside the title", async ({ page, biff }) => {
+    // Given a merged PR
+    await createPullRequest(biff);
+    await biff.fakes.pullRequests.update.mutate({ alias, state: "MERGED" });
+
+    // When the PR is opened
+    await page.goto("/pr/example/repo/22");
+
+    // Then the header says it merged
+    await expect(
+      page.locator(".pr-review-heading").getByRole("img", { name: "Merged", exact: true }),
+    ).toHaveText("🚢");
+  });
 });
 
 const alias = "example/repo/22";

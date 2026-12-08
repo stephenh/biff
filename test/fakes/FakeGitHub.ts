@@ -629,6 +629,7 @@ export class FakeGitHub implements GitHubClient {
     const activity = structuredClone(pr.activity);
     return {
       head: activity.head,
+      state: pr.state,
       reviewDecision: activity.reviewDecision,
       checks: activity.checks,
       reviewRequested: Boolean(activity.reviewRequested),

@@ -1050,6 +1050,7 @@ describe("Inbox", () => {
     // Then local review state is unchanged
     expect(inbox.list("requested").prs[0].status).toEqual({
       head: activity.head,
+      state: "OPEN",
       reviewDecision: activity.reviewDecision,
       checks: activity.checks,
       reviewRequested: true,
