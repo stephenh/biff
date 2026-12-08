@@ -8,6 +8,7 @@ import {
 export const inboxFilters: InboxFilter[] = [
   "todo",
   "waiting",
+  "shipped",
   "follow-ups",
   "snoozed",
   "archived",

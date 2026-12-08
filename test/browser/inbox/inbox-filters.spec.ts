@@ -191,7 +191,15 @@ test.describe("Personal PR inbox", () => {
     // Then unread discussion is not presented as a separate work queue
     await expect(
       page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link"),
-    ).toHaveText(["Todo 2", "Waiting 0", "Follow-ups 0", "Snoozed 0", "Archived 0", "All 2"]);
+    ).toHaveText([
+      "Todo 2",
+      "Waiting 0",
+      "Shipped 0",
+      "Follow-ups 0",
+      "Snoozed 0",
+      "Archived 0",
+      "All 2",
+    ]);
   });
 
   test("old Unread links fall back to Todo", async ({ page, biff }) => {

@@ -78,6 +78,8 @@ export interface PullRequestUpdate {
   reviewRequested?: boolean;
   /** Viewed checkboxes the viewer set on github.com, by path. Other paths keep their marks. */
   viewed?: Record<string, boolean>;
+  /** `MERGED` or `CLOSED` to finish the PR now. GitHub's searches don't find finished PRs. */
+  state?: FakePullRequest["state"];
 }
 
 /** A review submitted on GitHub. */
@@ -249,8 +251,8 @@ export const testRouter = t.router({
       }),
 
     /**
-     * Change what GitHub reports about a PR: its title, review decision, CI summary, review request or
-     * Viewed marks.
+     * Change what GitHub reports about a PR: its title, review decision, CI summary, review request,
+     * Viewed marks or state.
      *
      * Moving the base is a rebase onto a newer base: files keep their old text there, so the diff
      * stays the same.
@@ -270,6 +272,10 @@ export const testRouter = t.router({
         if (input.base !== undefined) {
           pr.files[input.base] = pr.files[pr.base];
           pr.base = input.base;
+        }
+        if (input.state !== undefined) {
+          pr.state = input.state;
+          pr.closedAt = input.state === "OPEN" ? null : new Date(github.now()).toISOString();
         }
         pr.summary.updatedAt = new Date(github.now()).toISOString();
         return pr;

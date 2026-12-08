@@ -863,6 +863,9 @@ describe("Inbox", () => {
     // Given my approval on a PR that just merged without outstanding discussion
     activity.approvers = ["me"];
     await inbox.refresh("requested");
+    // And my approval removed my review request, as it does on GitHub
+    activity.reviewRequested = false;
+    await inbox.refresh("requested");
     inbox = new Inbox(storage, "me", merged(now), idleThreadSync, () => now);
 
     // When its merged status refreshes
@@ -903,6 +906,9 @@ describe("Inbox", () => {
       { key: "inline:1", thread: "inline:1", actor: "me", at: "", kind: "reply" },
       { key: "inline:2", thread: "inline:1", actor: "author", at: "", kind: "reply" },
     ];
+    await inbox.refresh("requested");
+    // And my approval removed my review request, as it does on GitHub
+    activity.reviewRequested = false;
     await inbox.refresh("requested");
     inbox = new Inbox(storage, "me", merged(now), idleThreadSync, () => now);
     await inbox.refresh("requested");

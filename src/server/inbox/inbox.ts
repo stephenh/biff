@@ -69,6 +69,8 @@ import {
   updateUnarchived,
   type Personal,
   insertUserStateIfMissing,
+  queryMissedReview,
+  updateMissedReview,
 } from "./inboxStore";
 import { errorMessage } from "../../shared/errors";
 import { forEachLimited } from "../daemon/commands";
@@ -497,6 +499,8 @@ export class Inbox {
    * - `needsReview` holds for an open PR the reader wrote or whose review GitHub requests.
    * - `waitingOnAuthor` holds for an open PR that needs nothing from the reader, when their latest
    *   review handed it back to the author.
+   * - `shipped` holds for a merged Needs Review PR that merged before the reader reviewed it or
+   *   cleared their follow-ups, until they review it; see `saveMissedReview`.
    * - `autoArchivedAt` is hidden while a manual restore lasts.
    *
    * I.e. take an open PR that requests the reader's review and has unread replies in two threads.
@@ -535,6 +539,7 @@ export class Inbox {
       state === "OPEN" && !needsReview && !status?.viewerNewChanges
         ? reviewWaitingStatus(this.db, id)
         : {};
+    const shipped = tracked?.view === "requested" ? queryMissedReview(this.db, id) : undefined;
     const autoArchivedAt =
       personal.restoredUntil > this.now() ? undefined : (tracked?.auto_archived_at_ms ?? undefined);
     return {
@@ -543,6 +548,8 @@ export class Inbox {
       id,
       state,
       closedAt: row.closed_at_ms ?? undefined,
+      mergedAt: row.merged_at_ms ?? undefined,
+      ...(shipped ? { shipped } : {}),
       autoArchivedAt,
       ...(status ? { status } : {}),
       personal,
@@ -619,12 +626,13 @@ export class Inbox {
         // Archive a closed PR with nothing unread, no follow-ups and no active
         // restore, once the viewer approved it or a week has passed. I.e. a PR
         // merged 3 days ago archives now if the viewer approved it, otherwise on day 7.
+        // An approval from before a re-request doesn't skip Shipped's week, though.
         const archive =
           item.state !== "OPEN" &&
           item.unreadThreads === 0 &&
           item.followUpCount === 0 &&
           item.personal.restoredUntil <= this.now() &&
-          Boolean(approved || oldEnough);
+          Boolean((approved && !item.shipped) || oldEnough);
         // Keep the first archive time; clear it when the PR no longer qualifies.
         updateAutoArchived(
           this.db,
@@ -648,12 +656,34 @@ export class Inbox {
     storeSummary(this.db, read.pr);
     if (read.overview)
       storeOverview(this.db, read.pr.repository.nameWithOwner, read.overview, this.now());
+    insertUserStateIfMissing(this.db, id);
+    // It reads the state and request the last poll saved, so it runs before this read replaces them.
+    this.saveMissedReview(read);
     this.saveLifecycle(read);
     updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (queryViewerRequestedAt(this.db, id, this.viewer) !== undefined && read.state === "OPEN")
       updateUnarchived(this.db, id);
-    insertUserStateIfMissing(this.db, id);
     followLatestReview(this.db, id, this.viewer);
+  }
+
+  /**
+   * When a Needs Review PR has just merged, save what the reader left undone: a review request
+   * GitHub still made, and their open follow-ups. Either one puts the PR in Shipped.
+   *
+   * It reads the request from the status the last open poll saved, because GitHub may drop a
+   * request when the PR merges. So Biff misses a request and a merge that both land between polls.
+   * A manual archive removed the request, so it never counts.
+   */
+  private saveMissedReview(read: TrackedPullRequest) {
+    const id = prId(read.pr);
+    const wasOpen = queryPullRequestRow(this.db, id)?.state === "OPEN";
+    if (read.tab !== "requested" || read.state !== "MERGED" || !wasOpen) return;
+    updateMissedReview(
+      this.db,
+      id,
+      queryViewerRequestedAt(this.db, id, this.viewer) !== undefined,
+      this.followUpCount(id),
+    );
   }
 
   /** The personal choices the browser sees. */
