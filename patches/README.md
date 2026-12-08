@@ -55,9 +55,8 @@ passes `onDiffTiming`, so these hooks are unused; drop them the next time the pa
 
 ## Native text selection
 
-Hover-driven deletion folding pauses while dragging or while the pane contains
-selected code. The host marks an active gesture with `data-biff-selecting` so the
-renderer also protects the initial collapsed caret before a drag has a range.
+The host marks an active drag with `data-biff-selecting`, so the renderer protects
+the initial collapsed caret before the drag has a range.
 
 During selection, the virtual window includes both selected endpoints. Full DOM
 commits reuse unchanged source rows and their text nodes, inserting new rows around

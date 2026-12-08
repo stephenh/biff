@@ -73,7 +73,7 @@ export function deletionFolds(
 /**
  * Resolve nearby groups from source coordinates, including blocks outside the mounted window.
  *
- * Keep old-side selection readable even after its hover or temporary peek ends.
+ * Keep old-side selection readable even after its temporary peek ends.
  *
  * `folds` is in file order, as `deletionFolds` returns it. A fold spans old lines
  * `oldLine` through `oldLine + end - start`. I.e. a fold at rows 20–24 with
@@ -115,6 +115,11 @@ export function revealedDeletions(
         result.add(fold.id);
     }
   return result;
+}
+
+/** The first old line of a deletion fold, read back from its ID; see `createFold`. */
+export function deletionFoldLine(id: string): number {
+  return Number(id.slice("deletion:".length));
 }
 
 /**

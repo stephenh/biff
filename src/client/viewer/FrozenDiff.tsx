@@ -109,7 +109,6 @@ export function FrozenDiff(props: FrozenDiffProps) {
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
     void
   >((node, instance, phase) => {
-    deletions.onRender(node, phase);
     if (phase === "unmount") return;
     container.current = node;
     activeDiff.current = instance.fileDiff ?? file;

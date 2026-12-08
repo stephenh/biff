@@ -200,15 +200,12 @@ test.describe("Deletion folds", () => {
     await expect(target).not.toBeInViewport();
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 1000));
-    const fold = (await page
-      .getByRole("button", { name: "3 deleted lines", exact: true })
-      .boundingBox())!;
 
-    // When the reader advances and a hover expands the fold before scrolling finishes
+    // When the reader advances and d expands the fold before scrolling finishes
     await page.keyboard.press("n");
     const focused = page.locator("[data-biff-focused]").filter({ hasText: "const next = 1;" });
     await focused.waitFor();
-    await page.mouse.move(fold.x + fold.width / 2, fold.y + fold.height / 2);
+    await page.keyboard.press("d");
     await page.clock.runFor(100);
     await page
       .locator("[data-line-type=change-deletion]")
