@@ -51,6 +51,7 @@ export const schemaMigrations: Migration[] = [
   { version: 55, apply: gitWorkingTrees },
   { version: 56, apply: pullRequestOverviews },
   { version: 57, apply: oneReader },
+  { version: 58, apply: pullRequestLifecycle },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -805,4 +806,22 @@ function pullRequestOverviews(db: Database): void {
  */
 function oneReader(db: Database): void {
   db.exec("ALTER TABLE pr_user_state DROP COLUMN changes_viewer");
+}
+
+/**
+ * Move a PR's GitHub state and closure time from `inbox_tracked_prs` to `prs`, and add its merge time.
+ *
+ * They are GitHub's facts about the PR, not the inbox's bookkeeping. `closed_at_ms` used to hold
+ * GitHub's `mergedAt ?? closedAt`, and GitHub closes a PR when it merges it. So a merged PR's
+ * saved closure time is also its merge time.
+ */
+function pullRequestLifecycle(db: Database): void {
+  db.exec(`ALTER TABLE prs ADD COLUMN state TEXT CHECK(state IN ('OPEN','CLOSED','MERGED'));
+    ALTER TABLE prs ADD COLUMN closed_at_ms INTEGER;
+    ALTER TABLE prs ADD COLUMN merged_at_ms INTEGER;
+    UPDATE prs SET state=t.state, closed_at_ms=t.closed_at_ms,
+      merged_at_ms=CASE WHEN t.state='MERGED' THEN t.closed_at_ms END
+      FROM inbox_tracked_prs t WHERE t.id=prs.id;
+    ALTER TABLE inbox_tracked_prs DROP COLUMN state;
+    ALTER TABLE inbox_tracked_prs DROP COLUMN closed_at_ms;`);
 }

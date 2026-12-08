@@ -282,6 +282,8 @@ export class FakeGitHub implements GitHubClient {
         status: this.statusOf(pr),
         state: pr.state,
         ...(pr.closedAt === undefined ? {} : { closedAt: pr.closedAt }),
+        // GitHub closes a PR when it merges it, so both times match.
+        ...(pr.state === "MERGED" && pr.closedAt !== undefined ? { mergedAt: pr.closedAt } : {}),
         tab: pr.tab,
       };
     });

@@ -337,7 +337,8 @@ export class GhClient implements GitHubClient {
         results.push({
           ...pullRequestRead(pr, viewer, requestedAt),
           state: pr.state,
-          closedAt: pr.mergedAt ?? pr.closedAt,
+          closedAt: pr.closedAt,
+          mergedAt: pr.mergedAt,
           tab: pr.author?.login === viewer ? "authored" : "requested",
         });
       }
