@@ -74,6 +74,7 @@ describe("migrations", () => {
       { version: 55 },
       { version: 56 },
       { version: 57 },
+      { version: 58 },
     ]);
   });
 
@@ -171,6 +172,7 @@ describe("migrations", () => {
       { version: 55 },
       { version: 56 },
       { version: 57 },
+      { version: 58 },
       { version: 999 },
     ]);
   });
@@ -472,7 +474,7 @@ describe("migrations", () => {
           .query("SELECT name FROM pragma_table_info('inbox_tracked_prs') ORDER BY cid")
           .all()
           .map((column) => (column as { name: string }).name),
-      ).toEqual(["id", "view", "state", "closed_at_ms", "auto_archived_at_ms", "checked_at_ms"]);
+      ).toEqual(["id", "view", "auto_archived_at_ms", "checked_at_ms"]);
     } finally {
       db.close();
     }
@@ -981,6 +983,33 @@ describe("migrations", () => {
       // Then the saved overview and its refresh time keep their values
       expect(db.query("SELECT overview_json,overview_refreshed_at_ms FROM prs").all()).toEqual([
         { overview_json: '{"title":"Saved"}', overview_refreshed_at_ms: 1000 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the lifecycle upgrade moves a merged PR's state and closure time to prs", () => {
+    // Given a version-57 database
+    const db = new Database(":memory:");
+    try {
+      createSchema(db);
+      migrate(
+        db,
+        schemaMigrations.filter((migration) => migration.version < 58),
+      );
+      // And a PR the inbox saw merge, whose closure time was GitHub's merge time
+      db.exec(`INSERT INTO repositories (id) VALUES ('acme/app');
+        INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at)
+        VALUES ('acme/app/12',12,'Saved','','acme/app','author',0,'');
+        INSERT INTO inbox_tracked_prs (id,view,state,closed_at_ms) VALUES ('acme/app/12','requested','MERGED',1000)`);
+
+      // When the lifecycle migration runs
+      migrate(db);
+
+      // Then the PR keeps its state, and its closure time is also its merge time
+      expect(db.query("SELECT state,closed_at_ms,merged_at_ms FROM prs").all()).toEqual([
+        { state: "MERGED", closed_at_ms: 1000, merged_at_ms: 1000 },
       ]);
     } finally {
       db.close();

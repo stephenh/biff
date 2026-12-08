@@ -72,6 +72,9 @@ describe("inboxPersistence", () => {
         refresh_attempted_at_ms: null,
         refresh_error: "offline",
         review_requested_at_ms: null,
+        state: null,
+        closed_at_ms: null,
+        merged_at_ms: null,
       },
     ]);
   });

@@ -528,7 +528,7 @@ describe("githubClient", () => {
     const [result] = await service.trackedPullRequests(["example/project/12"]);
 
     // Then later comments cannot reset the retention clock
-    expect(result.closedAt).toBe("2026-10-01T00:00:00Z");
+    expect(result.mergedAt).toBe("2026-10-01T00:00:00Z");
   });
 
   test("the inbox discussion metadata lookup returns the current PR head", async () => {

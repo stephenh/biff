@@ -29,6 +29,10 @@ export interface PullRequestRow {
   conversation_viewer: string | null;
   refresh_attempted_at_ms: number | null;
   refresh_error: string | null;
+  /** Null until the inbox first reads the PR's state from GitHub. */
+  state: "OPEN" | "CLOSED" | "MERGED" | null;
+  closed_at_ms: number | null;
+  merged_at_ms: number | null;
 }
 
 /** A review GitHub has for the PR, as Biff saved it. */
@@ -159,6 +163,22 @@ export function updateStatus(
     status.checks,
     at,
     viewer,
+    pr,
+  );
+}
+
+/** Save whether the PR is open, closed or merged, and when it closed and merged. */
+export function updateLifecycle(
+  db: Database,
+  pr: string,
+  state: "OPEN" | "CLOSED" | "MERGED",
+  closedAtMs: number | null,
+  mergedAtMs: number | null,
+): void {
+  db.query("UPDATE prs SET state=?,closed_at_ms=?,merged_at_ms=? WHERE id=?").run(
+    state,
+    closedAtMs,
+    mergedAtMs,
     pr,
   );
 }

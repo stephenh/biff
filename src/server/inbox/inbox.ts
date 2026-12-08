@@ -37,6 +37,7 @@ import {
   updateStatus,
   storeSummary,
   queryViewerRequestedAt,
+  updateLifecycle,
 } from "../pullRequests/pullRequestStore";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
@@ -197,10 +198,7 @@ export class Inbox {
   async track(repo: string, number: number): Promise<void> {
     const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
-    this.db.transaction(() => {
-      this.saveTracking(result);
-      this.saveRead(result);
-    })();
+    this.db.transaction(() => this.saveRead(result))();
     await this.refreshDetails(result);
   }
 
@@ -375,9 +373,8 @@ export class Inbox {
     const reads = [...discovered, ...retained];
     const ids = reads.map((read) => prId(read.pr));
     this.db.transaction(() => {
-      for (const read of discovered) this.saveTracking({ ...read, state: "OPEN", tab });
-      for (const result of retained) this.saveTracking({ ...result, tab });
-      for (const read of reads) this.saveRead(read);
+      for (const read of discovered) this.saveRead({ ...read, state: "OPEN", tab });
+      for (const result of retained) this.saveRead({ ...result, tab });
       // A PR the reader opened by URL may have been tracked while this refresh waited on
       // GitHub. Listing every tracked PR keeps it, rather than this older answer replacing it.
       // The queue is the PRs read now, plus every unarchived PR tracked in this tab.
@@ -448,7 +445,7 @@ export class Inbox {
     }
 
     // First-time imported reviews need a quiet comparison baseline, even without inline threads.
-    if (needsNewChangesBaseline(this.db, id) && queryTrackedPr(this.db, id)?.state === "OPEN")
+    if (needsNewChangesBaseline(this.db, id) && queryPullRequestRow(this.db, id)?.state === "OPEN")
       await this.threadSync.refresh(repo, number);
   }
 
@@ -531,7 +528,7 @@ export class Inbox {
         .map((event) => event.thread ?? event.key),
     ).size;
     const tracked = queryTrackedPr(this.db, id);
-    const state = tracked?.state ?? "OPEN";
+    const state = row.state ?? "OPEN";
     const needsReview =
       state === "OPEN" && (tracked?.view === "authored" || Boolean(status?.reviewRequested));
     const waiting =
@@ -545,7 +542,7 @@ export class Inbox {
       ...waiting,
       id,
       state,
-      closedAt: tracked?.closed_at_ms ?? undefined,
+      closedAt: row.closed_at_ms ?? undefined,
       autoArchivedAt,
       ...(status ? { status } : {}),
       personal,
@@ -562,19 +559,32 @@ export class Inbox {
     return review ? followUps(this.storage, review.id, "pr").length : 0;
   }
 
-  /** Record GitHub's closure time once; missing timestamps must not restart the clock on every poll. */
-  private saveTracking(result: TrackedPullRequest) {
-    const id = prId(result.pr);
-    const timestamp = Date.parse(result.closedAt ?? "");
+  /**
+   * Save whether the PR is open, closed or merged, and remember it in its tab. Reopening clears
+   * its automatic archive.
+   *
+   * GitHub's closure time is saved once; a missing timestamp must not restart the clock on every
+   * poll. Call it after `storeSummary`, which creates the PR's row.
+   */
+  private saveLifecycle(read: TrackedPullRequest) {
+    const id = prId(read.pr);
+    const saved = queryPullRequestRow(this.db, id);
+    const closedTime = Date.parse(read.closedAt ?? "");
     // An open PR has no closure time. A closed one uses GitHub's time when it parses.
     // Without one, keep the time saved earlier, or start the clock now the first time.
     const closedAt =
-      result.state === "OPEN"
+      read.state === "OPEN"
         ? null
-        : Number.isFinite(timestamp)
-          ? timestamp
-          : (queryTrackedPr(this.db, id)?.closed_at_ms ?? this.now());
-    upsertTrackedPr(this.db, id, result.tab, result.state, closedAt, this.now());
+        : Number.isFinite(closedTime)
+          ? closedTime
+          : (saved?.closed_at_ms ?? this.now());
+    // GitHub closes a PR when it merges it, so a merge without its own time uses the closure's.
+    const mergedTime = Date.parse(read.mergedAt ?? "");
+    const mergedAt =
+      read.state !== "MERGED" ? null : Number.isFinite(mergedTime) ? mergedTime : closedAt;
+    updateLifecycle(this.db, id, read.state, closedAt, mergedAt);
+    upsertTrackedPr(this.db, id, read.tab, this.now());
+    if (read.state === "OPEN") updateAutoArchived(this.db, id, null);
   }
 
   /**
@@ -605,12 +615,12 @@ export class Inbox {
         );
         // Closed at least seven days ago. An open PR has no closure time, and
         // `now + 7 days` is never in the past, so it is never old enough.
-        const oldEnough = this.now() >= (tracked.closed_at_ms ?? this.now()) + 7 * day;
+        const oldEnough = this.now() >= (item.closedAt ?? this.now()) + 7 * day;
         // Archive a closed PR with nothing unread, no follow-ups and no active
         // restore, once the viewer approved it or a week has passed. I.e. a PR
         // merged 3 days ago archives now if the viewer approved it, otherwise on day 7.
         const archive =
-          tracked.state !== "OPEN" &&
+          item.state !== "OPEN" &&
           item.unreadThreads === 0 &&
           item.followUpCount === 0 &&
           item.personal.restoredUntil <= this.now() &&
@@ -627,22 +637,20 @@ export class Inbox {
   }
 
   /**
-   * Save what one GitHub query returned about a PR: its summary, overview and status.
+   * Save what one GitHub query returned about a PR: its summary, overview, state and status.
    *
    * A review request newer than a manual archive wakes the PR, and ends any snooze. An outstanding
    * request is newer than any archive; see `queryViewerRequestedAt`. I.e. archived at 10:00, a request
    * at 10:05 wakes it. Replies and pushes do not.
    */
-  private saveRead(read: PullRequestRead) {
+  private saveRead(read: TrackedPullRequest) {
     const id = prId(read.pr);
     storeSummary(this.db, read.pr);
     if (read.overview)
       storeOverview(this.db, read.pr.repository.nameWithOwner, read.overview, this.now());
+    this.saveLifecycle(read);
     updateStatus(this.db, id, read.status, this.viewer, this.now());
-    if (
-      queryViewerRequestedAt(this.db, id, this.viewer) !== undefined &&
-      queryTrackedPr(this.db, id)?.state === "OPEN"
-    )
+    if (queryViewerRequestedAt(this.db, id, this.viewer) !== undefined && read.state === "OPEN")
       updateUnarchived(this.db, id);
     insertUserStateIfMissing(this.db, id);
     followLatestReview(this.db, id, this.viewer);

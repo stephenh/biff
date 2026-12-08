@@ -8,13 +8,15 @@ export interface StoredQueue {
   error: string | null;
 }
 
-/** A PR the inbox remembers in a tab, whether or not discovery still returns it. */
+/**
+ * A PR the inbox remembers in a tab, whether or not discovery still returns it.
+ *
+ * GitHub's facts about the PR, such as whether it merged, are on `prs`.
+ */
 export interface TrackedPR {
   id: string;
   /** The column keeps its original name; it holds the inbox tab. */
   view: InboxTab;
-  state: TrackedPullRequest["state"];
-  closed_at_ms: number | null;
   auto_archived_at_ms: number | null;
 }
 
@@ -121,17 +123,23 @@ export function queryTrackedPr(db: Database, id: string): TrackedPR | undefined 
   );
 }
 
-/** A tab's remembered PRs, least recently checked first. A PR never checked comes first of all. */
+/**
+ * A tab's remembered PRs with their GitHub state, least recently checked first. A PR never
+ * checked comes first of all.
+ *
+ * A PR whose state Biff hasn't saved yet counts as open, so the next refresh reads it.
+ */
 export function queryTrackedPrsByCheck(
   db: Database,
   tab: InboxTab,
-): { id: string; state: string; checked_at_ms: number | null }[] {
+): { id: string; state: TrackedPullRequest["state"]; checked_at_ms: number | null }[] {
   return db
     .query<
-      { id: string; state: string; checked_at_ms: number | null },
+      { id: string; state: TrackedPullRequest["state"]; checked_at_ms: number | null },
       [string]
-    >(`SELECT id,state,checked_at_ms
-      FROM inbox_tracked_prs WHERE view=? ORDER BY coalesce(checked_at_ms,0),id`)
+    >(`SELECT t.id,coalesce(p.state,'OPEN') AS state,t.checked_at_ms
+      FROM inbox_tracked_prs t LEFT JOIN prs p ON p.id=t.id
+      WHERE t.view=? ORDER BY coalesce(t.checked_at_ms,0),t.id`)
     .all(tab);
 }
 
@@ -145,22 +153,17 @@ export function queryUnarchivedTrackedIds(db: Database, tab: InboxTab): string[]
     .map((row) => row.id);
 }
 
-/** Remember a PR in a tab. Reopening clears its automatic archive. */
+/** Remember a PR in a tab, and when Biff last read it from GitHub. */
 export function upsertTrackedPr(
   db: Database,
   id: string,
   tab: InboxTab,
-  state: TrackedPullRequest["state"],
-  closedAtMs: number | null,
   checkedAtMs: number,
 ): void {
-  db.query(`INSERT INTO inbox_tracked_prs (id, view, state, closed_at_ms, checked_at_ms) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed_at_ms=excluded.closed_at_ms,
-      checked_at_ms=excluded.checked_at_ms, auto_archived_at_ms=CASE WHEN excluded.state='OPEN' THEN NULL ELSE inbox_tracked_prs.auto_archived_at_ms END`).run(
+  db.query(`INSERT INTO inbox_tracked_prs (id, view, checked_at_ms) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET checked_at_ms=excluded.checked_at_ms`).run(
     id,
     tab,
-    state,
-    closedAtMs,
     checkedAtMs,
   );
 }

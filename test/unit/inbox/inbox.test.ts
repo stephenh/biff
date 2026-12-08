@@ -1544,7 +1544,7 @@ describe("Inbox", () => {
   test("recently checked completed PRs do not join every routine refresh", async () => {
     // Given a completed PR whose metadata was just refreshed
     await inbox.refresh("authored");
-    storage.db.query("UPDATE inbox_tracked_prs SET state='MERGED' WHERE id=?").run(id);
+    storage.db.query("UPDATE prs SET state='MERGED' WHERE id=?").run(id);
     storage.db.query("UPDATE inbox_tracked_prs SET checked_at_ms=? WHERE id=?").run(now, id);
     // And discovery no longer returns it
     onGitHub.state = "MERGED";
@@ -1568,7 +1568,7 @@ describe("Inbox", () => {
       storage.db.query("INSERT OR IGNORE INTO repositories(id) VALUES (?)").run("example/repo");
       storage.db
         .query(
-          "INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at) VALUES (?,?,?,?,?,?,0,?)",
+          "INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,state) VALUES (?,?,?,?,?,?,0,?,'MERGED')",
         )
         .run(
           `example/repo/${number}`,
@@ -1580,7 +1580,7 @@ describe("Inbox", () => {
           saved.updatedAt,
         );
       storage.db
-        .query("INSERT INTO inbox_tracked_prs(id,view,state) VALUES (?,'authored','MERGED')")
+        .query("INSERT INTO inbox_tracked_prs(id,view) VALUES (?,'authored')")
         .run(`example/repo/${number}`);
     }
     onGitHub.state = "MERGED";
@@ -1669,6 +1669,20 @@ describe("Inbox", () => {
     await refresh;
     // Then the PR no longer needs my review
     expect(inbox.list("requested").prs[0].needsReview).toEqual(false);
+  });
+
+  test("reopening an automatically archived PR takes it out of the archive", async () => {
+    // Given a requested PR that merged eight days ago and archived itself
+    await inbox.refresh("requested");
+    merged(now - 8 * day);
+    await inbox.refresh("requested");
+    // And GitHub reopens it
+    onGitHub.state = "OPEN";
+    onGitHub.closedAt = null;
+    // When the queue refreshes
+    await inbox.refresh("requested", true);
+    // Then the PR is no longer archived
+    expect(inbox.list("requested").prs[0].autoArchivedAt).toBeUndefined();
   });
 
   /** Hold the next discovery after it reads GitHub, until `release`; `started` resolves then. */

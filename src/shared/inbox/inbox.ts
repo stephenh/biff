@@ -15,7 +15,9 @@ export interface PullRequestRead {
 }
 export interface TrackedPullRequest extends PullRequestRead {
   state: "OPEN" | "CLOSED" | "MERGED";
+  /** GitHub's closure time. GitHub also closes a PR when it merges it. */
   closedAt?: string | null;
+  mergedAt?: string | null;
   tab: InboxTab;
 }
 
