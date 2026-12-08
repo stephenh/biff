@@ -52,6 +52,8 @@ export interface PullRequestDiff {
 /** A PR's review and CI status for its current head, as Biff saved it from GitHub. */
 export interface PullRequestStatus {
   head: string;
+  /** Missing from statuses Biff saved before it read the PR's state. */
+  state?: "OPEN" | "CLOSED" | "MERGED";
   reviewDecision: string;
   /**
    * Each reviewer whose latest decision approves, from Biff's saved reviews.

@@ -4,7 +4,12 @@ import { newChangesLabel } from "../../shared/inbox/pullRequestStatus";
 
 const reReviewLabel = "Re-review requested · you previously approved";
 
-/** A pending re-review takes precedence over the previous approval in every PR surface. */
+/**
+ * The PR's status icons: closed or merged, approved or re-review requested, failing CI, and new
+ * changes.
+ *
+ * A pending re-review takes precedence over the previous approval in every PR surface.
+ */
 export function PullRequestStatusIndicators(props: {
   status?: PullRequestStatus;
   repository: string;
@@ -20,6 +25,22 @@ export function PullRequestStatusIndicators(props: {
 
   return (
     <>
+      {/* A finished PR still shows its approvals and CI, so lead with a hard-to-miss sign it's done. */}
+      {status.state === "CLOSED" && (
+        <span
+          className="pr-state-icon"
+          role="img"
+          aria-label="Closed without merging"
+          title="Closed without merging"
+        >
+          💀
+        </span>
+      )}
+      {status.state === "MERGED" && (
+        <span className="pr-state-icon" role="img" aria-label="Merged" title="Merged">
+          🚢
+        </span>
+      )}
       {status.viewerReReviewRequested ? (
         <span
           className="pr-rereview-requested"

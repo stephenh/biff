@@ -23,6 +23,7 @@ import {
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import { followLatestReview, newChangesStatus } from "../inbox/newChanges";
 import { insertUserStateIfMissing } from "../inbox/inboxStore";
+import { saveLifecycle } from "../inbox/lifecycle";
 import { autoReadComments } from "../discussions/commentReads";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { reconcileFollowUpThreads } from "../progress/followUps";
@@ -164,7 +165,12 @@ export class PullRequestReads {
       // An invalid URL need not allocate a fake PR; the overview is what first saves the PR.
       if (!queryHasPullRequest(db, alias)) return false;
       if (status.status === "fulfilled")
-        db.transaction(() => updateStatus(db, alias, status.value, viewer, now))();
+        db.transaction(() => {
+          // Save the state before `updateStatus` replaces the request that Shipped reads.
+          if (status.value.state)
+            saveLifecycle(this.storage, viewer, alias, { state: status.value.state }, now);
+          updateStatus(db, alias, status.value, viewer, now);
+        })();
       if (discussion.status === "fulfilled")
         db.transaction(() => {
           saveConversation(db, alias, discussion.value, viewer, startedAt);

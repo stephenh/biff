@@ -3,7 +3,12 @@ import { commentReadsByAlias } from "../discussions/commentReads";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { clearAbsentPrFollowUps, reconcileFollowUpThreads, followUps } from "../progress/followUps";
+import {
+  clearAbsentPrFollowUps,
+  reconcileFollowUpThreads,
+  prFollowUpCount,
+} from "../progress/followUps";
+import { saveLifecycle } from "./lifecycle";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
@@ -37,7 +42,6 @@ import {
   updateStatus,
   storeSummary,
   queryViewerRequestedAt,
-  updateLifecycle,
 } from "../pullRequests/pullRequestStore";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
@@ -70,7 +74,6 @@ import {
   type Personal,
   insertUserStateIfMissing,
   queryMissedReview,
-  updateMissedReview,
 } from "./inboxStore";
 import { errorMessage } from "../../shared/errors";
 import { forEachLimited } from "../daemon/commands";
@@ -555,43 +558,9 @@ export class Inbox {
       personal,
       needsReview,
       unreadThreads,
-      followUpCount: this.followUpCount(id),
+      followUpCount: prFollowUpCount(this.storage, id),
       refreshError: row.refresh_error ?? undefined,
     };
-  }
-
-  /** Follow-up flags visible on a PR, or none when nobody has opened it in Biff. */
-  private followUpCount(id: string): number {
-    const review = queryReviewByAlias(this.db, id);
-    return review ? followUps(this.storage, review.id, "pr").length : 0;
-  }
-
-  /**
-   * Save whether the PR is open, closed or merged, and remember it in its tab. Reopening clears
-   * its automatic archive.
-   *
-   * GitHub's closure time is saved once; a missing timestamp must not restart the clock on every
-   * poll. Call it after `storeSummary`, which creates the PR's row.
-   */
-  private saveLifecycle(read: TrackedPullRequest) {
-    const id = prId(read.pr);
-    const saved = queryPullRequestRow(this.db, id);
-    const closedTime = Date.parse(read.closedAt ?? "");
-    // An open PR has no closure time. A closed one uses GitHub's time when it parses.
-    // Without one, keep the time saved earlier, or start the clock now the first time.
-    const closedAt =
-      read.state === "OPEN"
-        ? null
-        : Number.isFinite(closedTime)
-          ? closedTime
-          : (saved?.closed_at_ms ?? this.now());
-    // GitHub closes a PR when it merges it, so a merge without its own time uses the closure's.
-    const mergedTime = Date.parse(read.mergedAt ?? "");
-    const mergedAt =
-      read.state !== "MERGED" ? null : Number.isFinite(mergedTime) ? mergedTime : closedAt;
-    updateLifecycle(this.db, id, read.state, closedAt, mergedAt);
-    upsertTrackedPr(this.db, id, read.tab, this.now());
-    if (read.state === "OPEN") updateAutoArchived(this.db, id, null);
   }
 
   /**
@@ -656,34 +625,14 @@ export class Inbox {
     storeSummary(this.db, read.pr);
     if (read.overview)
       storeOverview(this.db, read.pr.repository.nameWithOwner, read.overview, this.now());
-    insertUserStateIfMissing(this.db, id);
-    // It reads the state and request the last poll saved, so it runs before this read replaces them.
-    this.saveMissedReview(read);
-    this.saveLifecycle(read);
+    // It reads the request the last poll saved, so it runs before `updateStatus` replaces it.
+    saveLifecycle(this.storage, this.viewer, id, read, this.now());
+    upsertTrackedPr(this.db, id, read.tab, this.now());
     updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (queryViewerRequestedAt(this.db, id, this.viewer) !== undefined && read.state === "OPEN")
       updateUnarchived(this.db, id);
+    insertUserStateIfMissing(this.db, id);
     followLatestReview(this.db, id, this.viewer);
-  }
-
-  /**
-   * When a Needs Review PR has just merged, save what the reader left undone: a review request
-   * GitHub still made, and their open follow-ups. Either one puts the PR in Shipped.
-   *
-   * It reads the request from the status the last open poll saved, because GitHub may drop a
-   * request when the PR merges. So Biff misses a request and a merge that both land between polls.
-   * A manual archive removed the request, so it never counts.
-   */
-  private saveMissedReview(read: TrackedPullRequest) {
-    const id = prId(read.pr);
-    const wasOpen = queryPullRequestRow(this.db, id)?.state === "OPEN";
-    if (read.tab !== "requested" || read.state !== "MERGED" || !wasOpen) return;
-    updateMissedReview(
-      this.db,
-      id,
-      queryViewerRequestedAt(this.db, id, this.viewer) !== undefined,
-      this.followUpCount(id),
-    );
   }
 
   /** The personal choices the browser sees. */

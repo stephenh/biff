@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox } from "../../../src/server/inbox/inbox";
+import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
 import { Storage } from "../../../src/server/database/storage";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { inboxMatches, type InboxPR } from "../../../src/shared/inbox/inbox";
@@ -165,6 +166,23 @@ describe("shipped", () => {
     await completeOnGitHub("MERGED");
     // Then it isn't archived, so it stays Shipped
     expect(inboxMatches(listed(), "archived", now)).toEqual(false);
+  });
+
+  test("a PR the PR page sees merge before the inbox does is still Shipped", async () => {
+    // Given a PR that requests my review
+    await inbox.refresh("requested");
+    // And it merged, and I opened it before the inbox refreshed
+    onGitHub.state = "MERGED";
+    onGitHub.closedAt = new Date(now).toISOString();
+    onGitHub.discoverable = false;
+    await new PullRequestReads(storage, "me", source, idleThreadSync, () => now).refresh(
+      "example/repo",
+      1,
+    );
+    // When the inbox refreshes
+    await inbox.refresh("requested");
+    // Then it is Shipped
+    expect(inboxMatches(listed(), "shipped", now)).toEqual(true);
   });
 
   /** GitHub completes the PR now, its search no longer finds it, and the inbox refreshes. */
