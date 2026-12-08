@@ -21,14 +21,7 @@ export interface TrackedPullRequest extends PullRequestRead {
   tab: InboxTab;
 }
 
-export type InboxFilter =
-  | "todo"
-  | "waiting"
-  | "shipped"
-  | "follow-ups"
-  | "snoozed"
-  | "archived"
-  | "all";
+export type InboxFilter = "todo" | "waiting" | "shipped" | "snoozed" | "archived" | "all";
 /** How long a merged PR stays in Shipped, from its merge: 7 days, when unapproved PRs archive. */
 export const shippedFor = 7 * 86_400_000;
 /** A reply or review on a PR, which the server counts toward unread work. */
@@ -104,7 +97,6 @@ export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now())
   // Shipped ages out a week after the merge, without a server job, as `now` passes it.
   if (filter === "shipped")
     return Boolean(pr.shipped && pr.mergedAt !== undefined && now < pr.mergedAt + shippedFor);
-  if (filter === "follow-ups") return pr.followUpCount > 0;
   return Boolean(
     pr.needsReview ||
     pr.unreadThreads > 0 ||

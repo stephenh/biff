@@ -1,11 +1,5 @@
 import { expect, test } from "../support/server";
-import {
-  oneChange,
-  openMyPullRequest,
-  requestMyReview,
-  syncInbox,
-  flagFirstHunk,
-} from "../support/inbox";
+import { openMyPullRequest, requestMyReview, syncInbox, triage } from "../support/inbox";
 
 test.describe("Personal PR inbox", () => {
   test("Enter in the filter focuses the first matching PR", async ({ page, biff }) => {
@@ -63,15 +57,15 @@ test.describe("Personal PR inbox", () => {
   }) => {
     // Given alice's PR and bob's PR both request my review
     await requestMyReview(biff, 1, "First PR", { author: "alice" });
-    await requestMyReview(biff, 2, "Second PR", { author: "bob", files: oneChange });
-    // And I flagged a hunk in bob's PR for follow-up
-    await flagFirstHunk(biff, 2);
+    await requestMyReview(biff, 2, "Second PR", { author: "bob" });
     await syncInbox(biff);
+    // And I snoozed bob's PR
+    await triage(biff, 2, { action: "snooze" });
     await page.goto("/needs-review?author=alice");
-    await expect(page.getByRole("link", { name: "Todo 2", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Todo 1", exact: true })).toBeVisible();
 
-    // When the primary status is changed to follow-ups
-    await page.getByRole("link", { name: "Follow-ups 1", exact: true }).click();
+    // When the primary status is changed to Snoozed
+    await page.getByRole("link", { name: "Snoozed 1", exact: true }).click();
 
     // Then the secondary author list contains only the matching author
     await expect(
@@ -191,15 +185,7 @@ test.describe("Personal PR inbox", () => {
     // Then unread discussion is not presented as a separate work queue
     await expect(
       page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link"),
-    ).toHaveText([
-      "Todo 2",
-      "Waiting 0",
-      "Shipped 0",
-      "Follow-ups 0",
-      "Snoozed 0",
-      "Archived 0",
-      "All 2",
-    ]);
+    ).toHaveText(["Todo 2", "Waiting 0", "Shipped 0", "Snoozed 0", "Archived 0", "All 2"]);
   });
 
   test("old Unread links fall back to Todo", async ({ page, biff }) => {
@@ -228,5 +214,15 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/needs-review");
     // Then the preference cannot preserve the removed status
     await expect(page.locator(".inbox-filters .active")).toHaveText("Todo 2");
+  });
+
+  test("old Follow-ups links fall back to Todo", async ({ page, biff }) => {
+    // Given a bookmarked link to the removed filter
+    await requestMyReview(biff, 1, "First PR");
+    await syncInbox(biff);
+    // When the reader opens it
+    await page.goto("/needs-review?filter=follow-ups");
+    // Then Todo is selected, where PRs with follow-ups are listed
+    await expect(page.locator(".inbox-filters .active")).toHaveText("Todo 1");
   });
 });
