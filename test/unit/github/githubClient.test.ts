@@ -1138,6 +1138,41 @@ describe("githubClient", () => {
     // Then the retry returns them
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
   });
+
+  test("a PR's file sources share one merge base read", async () => {
+    // Given GitHub's compare answer, which counts how often it is asked
+    const sources = fileSourceFixture("before\n", "after\n");
+    let compares = 0;
+    const service = new GhClient(async (args) => {
+      if (args[2].includes("/compare/")) compares++;
+      return sources(args);
+    });
+    // When the PR's source is loaded twice, as it is for each of a large PR's files
+    await service.contents("example/project", head, base, "file.ts", "file.ts", false);
+    await service.contents("example/project", head, base, "file.ts", "file.ts", false);
+    // Then GitHub resolves the merge base once
+    expect(compares).toBe(1);
+  });
+
+  test("a comparison names each changed file's status and blob at head", async () => {
+    // Given a compare answer with a changed file and a submodule that has no blob SHA
+    const service = new GhClient(async () =>
+      JSON.stringify({
+        merge_base_commit: { sha: commit },
+        files: [
+          { filename: "file.ts", status: "modified", sha: "d".repeat(40) },
+          { filename: "vendor/lib", status: "modified", sha: null },
+        ],
+      }),
+    );
+    // When the PR's comparison is read
+    const comparison = await service.comparison("example/project", head, base, false);
+    // Then only the file with a blob has an identity
+    expect(comparison).toEqual({
+      before: commit,
+      blobs: { "file.ts": `modified:${"d".repeat(40)}` },
+    });
+  });
 });
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */

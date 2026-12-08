@@ -5,6 +5,7 @@ import type { ReviewId } from "../../shared/reviews/reviews";
 /** One file's index: the review, the comparison it belongs to, both paths and the indexer's version. */
 export interface SymbolIndexKey {
   reviewId: ReviewId;
+  /** The whole comparison, or the file's own old and new text when `SymbolSource.fileRevision` names it. */
   revision: string;
   path: string;
   oldPath: string;

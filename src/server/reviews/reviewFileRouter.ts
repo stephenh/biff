@@ -99,17 +99,21 @@ export const reviewFileRouter = {
       if (!base || !/^[a-f0-9]{40}$/.test(input.head) || !/^[a-f0-9]{40}$/.test(base))
         throw new Error("Invalid PR symbol comparison");
       const fileSources = options.ctx.services.fileSources;
+      const github = options.ctx.services.github;
+      const single = input.single === true;
       return symbols.read(
-        symbolSource(alias, input, (file) =>
-          fileSources.contents(
-            review.repo,
-            input.head,
-            base,
-            file.path,
-            file.oldPath,
-            input.single === true,
+        {
+          ...symbolSource(alias, input, (file) =>
+            fileSources.contents(review.repo, input.head, base, file.path, file.oldPath, single),
           ),
-        ),
+          fileRevision: async (file) => {
+            const comparison = await github.comparison(review.repo, input.head, base, single);
+            const blob = comparison.blobs[file.path];
+            // The old side is `oldPath` at `before`, and the new side is the blob, so a push that
+            // changes neither keeps this revision. I.e. `["blob", "3b4b06e…", "modified:b404e9a…"]`.
+            return blob && JSON.stringify(["blob", comparison.before, blob]);
+          },
+        },
         retry,
       );
     }),
