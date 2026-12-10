@@ -556,12 +556,6 @@ input[type="range"] {
   font-weight: 500;
   color: #c0c3cc;
 }
-.file-search {
-  position: absolute;
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-}
 .file-toolbar {
   display: flex;
   align-items: center;

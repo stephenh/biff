@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -115,9 +114,6 @@ import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 import { FileToolbarIcon } from "./FileToolbarIcon";
 
-/** Review pages host Find in their source toolbar; without one, the viewer shows Find in its diff toolbar. */
-export const SearchControlTarget = createContext<HTMLElement | null>(null);
-
 export interface ViewerProps {
   symbolSource?: ReviewSymbolSource;
   /** The review whose progress, follow-ups and comments this diff shows; absent for one commit of a PR. */
@@ -162,7 +158,6 @@ export interface ViewerComments {
  * Patch parsing stays local to the browser.
  */
 export function Viewer(props: ViewerProps) {
-  const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
@@ -1307,17 +1302,17 @@ export function Viewer(props: ViewerProps) {
                   )
                 }
               />
-              {!searchControlTarget && (
-                <div className="file-search">
-                  <FindButton onClick={openReviewSearch} />
-                </div>
-              )}
             </div>
-            {searchControlTarget &&
-              createPortal(<FindButton onClick={openReviewSearch} />, searchControlTarget)}
             <nav className="file-toolbar" aria-label="File review controls">
               <div className="file-status">
                 {/* Icons keep the bar compact; each aria-label keeps the button's full name. */}
+                <button
+                  onClick={openReviewSearch}
+                  title="Find: files and symbols (Ctrl/Cmd+F)"
+                  aria-label="Find in review"
+                >
+                  <FileToolbarIcon icon="find" />
+                </button>
                 {props.symbolSource && (
                   <button
                     onClick={() => setSymbolPicker({})}
@@ -1611,19 +1606,6 @@ export function Viewer(props: ViewerProps) {
       throw cause;
     }
   }
-}
-
-/** Open the review-wide search for files and symbols. */
-function FindButton(props: { onClick(): void }) {
-  return (
-    <button
-      onClick={props.onClick}
-      title="Find files and symbols (Ctrl/Cmd+F)"
-      aria-label="Find in review"
-    >
-      ⌕ Find
-    </button>
-  );
 }
 
 /**
