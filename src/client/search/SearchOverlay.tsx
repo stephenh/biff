@@ -229,7 +229,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
             </summary>
             {group.lines.slice(0, 200).map((line) => (
               <button
-                className="search-result"
+                className={`search-result search-result-${line.change}`}
                 data-search-result={resultKey(group.file.name, line)}
                 aria-current={
                   props.selected === resultKey(group.file.name, line) ? "true" : undefined
@@ -240,7 +240,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
                 title={line.text}
               >
                 <span className="search-line-number">
-                  {line.side === "LEFT" ? "−" : ""}
+                  {line.change === "removed" ? "−" : line.change === "added" ? "+" : ""}
                   {line.line}
                 </span>
                 <code>{highlight(snippet(line.text, needle), needle)}</code>
