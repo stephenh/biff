@@ -187,7 +187,6 @@ export function SearchOverlay(props: SearchOverlayProps) {
         ]}
       />
       <div className="search-input">
-        <span aria-hidden="true">⌕</span>
         <input
           ref={input}
           aria-label="Search files and symbols"
