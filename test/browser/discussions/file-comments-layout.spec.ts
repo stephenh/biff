@@ -8,10 +8,13 @@ test.describe("File comments", () => {
     // Given a loaded PR
     await openReview(page, biff);
     // When the file controls are shown
-    // Then symbols, freeze, follow-ups and comments keep their reading order; Reviewed and hunk progress live in the file rail
-    await expect(page.getByRole("navigation", { name: "File review controls" })).toHaveText(
-      "SymbolsFreezeFollow-ups (0)Comments (2/4)",
-    );
+    // Then find, symbols, freeze, follow-ups and comments keep their reading order; Reviewed and hunk progress live in the file rail
+    const buttons = page
+      .getByRole("navigation", { name: "File review controls" })
+      .getByRole("button");
+    await expect
+      .poll(() => buttons.evaluateAll((elements) => elements.map((e) => e.ariaLabel)))
+      .toEqual(["Find in review", "Symbols", "Freeze", "Follow-ups (0)", "Comments (2/4)"]);
   });
 
   test("replies are indented beneath their root comment", async ({ page, biff }) => {
@@ -27,7 +30,7 @@ test.describe("File comments", () => {
     expect(reply!.x).toBeGreaterThan(root!.x);
   });
 
-  test("file navigation occupies seventy percent of the shared bar", async ({ page, biff }) => {
+  test("file navigation occupies 77.5% of the shared bar", async ({ page, biff }) => {
     // Given the loaded file bar
     await openReview(page, biff);
     // When its navigation area is measured
@@ -36,8 +39,8 @@ test.describe("File comments", () => {
       .boundingBox();
     const files = await page.locator(".file-navigation").boundingBox();
 
-    // Then files occupy the left seventy percent of the available width
-    expect(files!.width / bar!.width).toBeCloseTo(0.7, 2);
+    // Then files occupy the left 77.5% of the available width
+    expect(files!.width / bar!.width).toBeCloseTo(0.775, 2);
   });
 
   test("file stats share the file selector's row", async ({ page, biff }) => {

@@ -10,7 +10,11 @@ export const NavigationTarget = createContext<
   ((target: HTMLDivElement | null) => void) | undefined
 >(undefined);
 
-/** The Biff logo, linking to the working copies; the same size and place on every page. */
+/**
+ * The Biff logo on dashboards, linking to the working copies.
+ *
+ * Reviews show `BiffMenu` in its place, at the same size and position.
+ */
 export function BiffBrand(props: { tagline?: boolean }) {
   return (
     <Link className="brand" href="/workspaces">
@@ -38,7 +42,6 @@ export function ShellNavigation(props: {
   if (props.target)
     return createPortal(
       <>
-        <BiffMenu />
         <Settings {...props.reading} trigger={false} />
         <PageShortcuts />
         <ActivityIndicator global />
@@ -59,8 +62,14 @@ export function ShellNavigation(props: {
   );
 }
 
-/** Native popover dismissal and tab navigation keep this a small navigation panel, not an application menu. */
-function BiffMenu() {
+/**
+ * The Biff logo as a review's menu of global links and Settings.
+ *
+ * Reviews have no room for the dashboard's inline links, so the wordmark opens them instead.
+ * Native popover dismissal and tab navigation keep this a small navigation panel, not an
+ * application menu.
+ */
+export function BiffMenu() {
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -70,16 +79,13 @@ function BiffMenu() {
       <button
         type="button"
         ref={trigger}
-        className="biff-menu-trigger"
+        className="brand biff-menu-trigger"
         popoverTarget="biff-menu"
         aria-label="Biff menu"
         aria-expanded={open}
+        title="Menu: My PRs, Needs Review, Working Copies, Settings"
       >
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <circle cx="4" cy="10" r="1.5" />
-          <circle cx="10" cy="10" r="1.5" />
-          <circle cx="16" cy="10" r="1.5" />
-        </svg>
+        biff
       </button>
       <section
         id="biff-menu"

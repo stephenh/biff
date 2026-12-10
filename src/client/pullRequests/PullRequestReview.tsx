@@ -116,7 +116,15 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
       title={
         <>
           <div className="pr-review-heading">
-            <strong title={data?.pr.title}>{data?.pr.title || `PR #${props.number}`}</strong>
+            <strong>
+              <button
+                className="pr-title-button"
+                onClick={() => setPanelOpen("overview")}
+                title={`${data?.pr.title ? `${data.pr.title}\n\n` : ""}Open PR overview`}
+              >
+                {data?.pr.title || `PR #${props.number}`}
+              </button>
+            </strong>
             <PullRequestStatusIndicators
               status={status.data}
               repository={repository}
@@ -166,18 +174,9 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
           </div>
         </>
       }
-      status={
-        <>
-          {data && <ActiveTime review={pr} head={data.pr.head.sha} />}
-          {data && !resource.loading && <LinkedLocalReview key={resource.version} pr={pr} />}
-        </>
-      }
-      actions={
-        <>
-          <button onClick={() => setPanelOpen("overview")}>PR overview</button>
-          <button onClick={() => setPanelOpen("comments")}>Review comments</button>
-        </>
-      }
+      activeTime={data && <ActiveTime review={pr} head={data.pr.head.sha} />}
+      status={data && !resource.loading && <LinkedLocalReview key={resource.version} pr={pr} />}
+      actions={<button onClick={() => setPanelOpen("comments")}>Review comments</button>}
       loaded={Boolean(data)}
       loading={resource.loading}
       error={resource.error}

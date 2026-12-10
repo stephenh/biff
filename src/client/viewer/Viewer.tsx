@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -113,9 +112,7 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
-
-/** Review pages host Find in their source toolbar; without one, the viewer shows Find in its diff toolbar. */
-export const SearchControlTarget = createContext<HTMLElement | null>(null);
+import { FileToolbarIcon } from "./FileToolbarIcon";
 
 export interface ViewerProps {
   symbolSource?: ReviewSymbolSource;
@@ -161,7 +158,6 @@ export interface ViewerComments {
  * Patch parsing stays local to the browser.
  */
 export function Viewer(props: ViewerProps) {
-  const searchControlTarget = useContext(SearchControlTarget);
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
@@ -1306,42 +1302,54 @@ export function Viewer(props: ViewerProps) {
                   )
                 }
               />
-              {!searchControlTarget && (
-                <div className="file-search">
-                  <FindButton onClick={openReviewSearch} />
-                </div>
-              )}
             </div>
-            {searchControlTarget &&
-              createPortal(<FindButton onClick={openReviewSearch} />, searchControlTarget)}
             <nav className="file-toolbar" aria-label="File review controls">
               <div className="file-status">
+                {/* Icons keep the bar compact; each aria-label keeps the button's full name. */}
+                <button
+                  onClick={openReviewSearch}
+                  title="Find: files and symbols (Ctrl/Cmd+F)"
+                  aria-label="Find in review"
+                >
+                  <FileToolbarIcon icon="find" />
+                </button>
                 {props.symbolSource && (
                   <button
                     onClick={() => setSymbolPicker({})}
-                    title="Find declarations in this review (Ctrl/Cmd+O)"
+                    title="Symbols: find declarations in this review (Ctrl/Cmd+O)"
+                    aria-label="Symbols"
                   >
-                    Symbols
+                    <FileToolbarIcon icon="symbols" />
                   </button>
                 )}
                 {props.historical && historicalHunkCount > 0 && (
                   <button
                     onClick={() => openHistorical()}
-                    title="Show previously seen hunks that are no longer current in this file (H)"
+                    title="Historical: previously seen hunks that are no longer current in this file (H)"
+                    aria-label={`Historical (${historicalHunkCount})`}
                     aria-pressed={Boolean(historical)}
                   >
-                    Historical ({historicalHunkCount})
+                    <FileToolbarIcon icon="historical" />
+                    {historicalHunkCount}
                   </button>
                 )}
-                <button onClick={freezeLine} title="Freeze current line in a reference pane (f)">
-                  Freeze
+                <button
+                  onClick={freezeLine}
+                  title="Freeze: pin the current line in a reference pane (f)"
+                  aria-label="Freeze"
+                >
+                  <FileToolbarIcon icon="freeze" />
                 </button>
                 {props.review && (
                   <button
                     className={followUpTargets.length ? "follow-up-active" : ""}
                     onClick={() => setFollowUpsOpen((open) => !open)}
+                    title="Follow-ups: open the list (N / P step through them)"
+                    aria-label={`Follow-ups (${followUpTargets.length})`}
                   >
-                    Follow-ups ({followUpTargets.length})
+                    <FileToolbarIcon icon="followUps" />
+                    {/* Zero is noise beside the flag; the amber color already marks when there are some. */}
+                    {followUpTargets.length > 0 && followUpTargets.length}
                   </button>
                 )}
                 {followUpIndex >= 0 && (
@@ -1352,9 +1360,11 @@ export function Viewer(props: ViewerProps) {
                 {comments?.onOpen && (
                   <button
                     onClick={() => setFileCommentsOpen(true)}
-                    title="Unresolved threads: this file / entire review (C)"
+                    title="Comments: unresolved threads in this file / the entire review (C)"
+                    aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
                   >
-                    Comments ({fileThreadCount}/{reviewThreadCount})
+                    <FileToolbarIcon icon="comments" />
+                    {fileThreadCount}/{reviewThreadCount}
                   </button>
                 )}
               </div>
@@ -1596,19 +1606,6 @@ export function Viewer(props: ViewerProps) {
       throw cause;
     }
   }
-}
-
-/** Open the review-wide search for files and symbols. */
-function FindButton(props: { onClick(): void }) {
-  return (
-    <button
-      onClick={props.onClick}
-      title="Find files and symbols (Ctrl/Cmd+F)"
-      aria-label="Find in review"
-    >
-      ⌕ Find
-    </button>
-  );
 }
 
 /**

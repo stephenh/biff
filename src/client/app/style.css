@@ -412,7 +412,8 @@ input[type="range"] {
 }
 .filebar {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%. */
+  grid-template-columns: minmax(0, 7.75fr) minmax(0, 2.25fr);
   flex-shrink: 0;
   padding: 8px 0;
   background: var(--canvas);
@@ -555,19 +556,12 @@ input[type="range"] {
   font-weight: 500;
   color: #c0c3cc;
 }
-.file-search {
-  position: absolute;
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-}
 .file-toolbar {
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   padding: 0 12px;
-  border-left: 1px solid var(--border);
 }
 .file-status {
   display: flex;
@@ -577,9 +571,22 @@ input[type="range"] {
   gap: 6px 12px;
 }
 .file-status > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 8px;
   border-color: transparent;
   background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.file-toolbar-icon {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .file-rail .viewed-file {
   color: #97a3b5;
@@ -1364,26 +1371,47 @@ textarea::placeholder {
   align-items: center;
   gap: 20px;
 }
+/*
+ * In reviews the wordmark opens the Biff menu. It must sit exactly where the dashboard's link does,
+ * so it drops the button padding and draws its hover highlight on a ::before, which takes no
+ * layout space.
+ */
 .biff-menu-trigger {
   anchor-name: --biff-menu;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 5px;
+  position: relative;
+  isolation: isolate;
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
+  line-height: inherit;
 }
-.biff-menu-trigger svg {
-  color: var(--muted);
+/*
+ * Pad the highlight 8px around the letters' ink on every side. The 34.5px line box leaves the ink
+ * about 8px below its top and 9px above its bottom, but only about 1px inside its left and right.
+ * So the highlight hugs the top, rises 1px from the bottom, and reaches 7px left and 9px right.
+ */
+.biff-menu-trigger::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -9px 1px -7px;
+  border-radius: 6px;
+}
+.biff-menu-trigger:hover:not(:disabled) {
+  border: 0;
+  background: transparent;
+}
+.biff-menu-trigger:hover::before,
+.biff-menu-trigger[aria-expanded="true"]::before {
+  background: var(--hover);
 }
 .biff-menu {
   position: fixed;
   position-anchor: --biff-menu;
   inset: auto;
   top: calc(anchor(bottom) + 10px);
-  right: anchor(right);
+  left: anchor(left);
   position-try-fallbacks: flip-block, flip-inline;
   margin: 0;
   width: min(260px, calc(100vw - 28px));
@@ -1445,6 +1473,14 @@ textarea::placeholder {
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--popover-shadow);
+}
+/* In reviews, Settings opens from the Biff menu, so it takes the menu's place under the wordmark. */
+.review-navigation .settings-popover {
+  position-anchor: --biff-menu;
+  inset: auto;
+  top: calc(anchor(bottom) + 10px);
+  left: anchor(left);
+  position-try-fallbacks: flip-block, flip-inline;
 }
 .settings-popover h2 {
   margin: 0 0 20px;
@@ -1571,6 +1607,13 @@ textarea::placeholder {
   flex-direction: column;
   gap: 3px;
 }
+.review-progress-group {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
 .review-progress-slot {
   flex: 0 1 220px;
   min-width: 140px;
@@ -1625,10 +1668,27 @@ textarea::placeholder {
   align-items: baseline;
 }
 .pr-review-heading > strong {
+  display: flex;
+  min-width: 0;
+}
+/* The title opens the PR overview, so it reads as a link rather than a toolbar button. */
+.pr-title-button {
   min-width: 0;
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.pr-title-button:hover:not(:disabled) {
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .pr-update-slot {
   display: inline-flex;
@@ -3007,11 +3067,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
     right: 60px;
     top: 17.25px;
   }
-  .biff-menu-trigger {
-    position: absolute;
-    right: 98px;
-    top: 13.25px;
-  }
   .shell-header {
     align-items: center;
   }
@@ -3041,9 +3096,12 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
-  .review-progress-slot {
+  .review-progress-group {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+  .review-progress-slot {
+    flex: 1;
     min-width: 0;
   }
   .review-progress {

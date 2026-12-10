@@ -160,7 +160,7 @@ test.describe("Shell navigation", () => {
     const buttons = page.locator(
       ".source-toolbar .review-toolbar-actions > button, .review-navigation button:visible",
     );
-    // Then global controls follow Review comments rather than the Biff wordmark
+    // Then help and activity follow Review comments; the Biff wordmark opens the menu instead
     await expect
       .poll(() =>
         buttons.evaluateAll((elements) =>
@@ -170,7 +170,7 @@ test.describe("Shell navigation", () => {
           ),
         ),
       )
-      .toEqual(["PR overview", "Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
+      .toEqual(["Review comments", "Keyboard shortcuts", "Activity"]);
   });
   test("Biff declares its SVG favicon on every application page", async ({ page }) => {
     // Given the PR dashboard
@@ -181,6 +181,16 @@ test.describe("Shell navigation", () => {
 
     // Then it uses the self-contained outlined brand mark
     await expect(icon).toHaveAttribute("href", "/favicon.svg");
+  });
+
+  test("the review's Biff wordmark opens the Biff menu", async ({ page, biff }) => {
+    // Given a working-copy review
+    await createWorkingCopy(biff);
+    await page.goto("/workspaces/fixture");
+    // When the reader clicks the wordmark
+    await page.locator(".source-toolbar > .brand").click();
+    // Then the Biff menu opens
+    await expect(page.getByRole("dialog", { name: "Biff", exact: true })).toBeVisible();
   });
 });
 

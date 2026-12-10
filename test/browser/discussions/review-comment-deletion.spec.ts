@@ -35,7 +35,7 @@ test.describe("Pending comment deletion", () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await activity(page, "Activity: Saved").waitFor();
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     // Then only the selected comment was removed from the saved draft
     expect(await biff.api.pr.pendingReview.query({ pr })).toMatchObject({
       commitId: head,
@@ -155,7 +155,7 @@ test.describe("Pending comment deletion", () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await held.waitForHeld(1);
     // And a newer summary edit made while that request is pending
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
       .fill("Keep my newer summary");
