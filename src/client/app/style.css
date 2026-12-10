@@ -1373,23 +1373,38 @@ textarea::placeholder {
 }
 /*
  * In reviews the wordmark opens the Biff menu. It must sit exactly where the dashboard's link does,
- * so it drops the button padding and draws its hover highlight with a box-shadow, which takes no
+ * so it drops the button padding and draws its hover highlight on a ::before, which takes no
  * layout space.
  */
 .biff-menu-trigger {
   anchor-name: --biff-menu;
+  position: relative;
+  isolation: isolate;
   padding: 0;
   border: 0;
-  border-radius: 4px;
   background: transparent;
   color: var(--text);
   line-height: inherit;
 }
-.biff-menu-trigger:hover:not(:disabled),
-.biff-menu-trigger[aria-expanded="true"] {
+/*
+ * Pad the highlight 8px around the letters' ink on every side. The 34.5px line box leaves the ink
+ * about 8px below its top and 9px above its bottom, but only about 1px inside its left and right.
+ * So the highlight hugs the top, rises 1px from the bottom, and reaches 7px left and 9px right.
+ */
+.biff-menu-trigger::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -9px 1px -7px;
+  border-radius: 6px;
+}
+.biff-menu-trigger:hover:not(:disabled) {
   border: 0;
+  background: transparent;
+}
+.biff-menu-trigger:hover::before,
+.biff-menu-trigger[aria-expanded="true"]::before {
   background: var(--hover);
-  box-shadow: 0 0 0 5px var(--hover);
 }
 .biff-menu {
   position: fixed;
@@ -1458,6 +1473,14 @@ textarea::placeholder {
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--popover-shadow);
+}
+/* In reviews, Settings opens from the Biff menu, so it takes the menu's place under the wordmark. */
+.review-navigation .settings-popover {
+  position-anchor: --biff-menu;
+  inset: auto;
+  top: calc(anchor(bottom) + 10px);
+  left: anchor(left);
+  position-try-fallbacks: flip-block, flip-inline;
 }
 .settings-popover h2 {
   margin: 0 0 20px;
