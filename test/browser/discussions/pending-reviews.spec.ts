@@ -88,20 +88,20 @@ test.describe("Pending reviews", () => {
     // Given a summary saved on the first head
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("First head's draft.");
     await expect.poll(() => savedSummary(biff)).toBe("First head's draft.");
     // And an independent summary on a newer head
     await push(biff, "c".repeat(40), demoPatch);
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("Second head's draft.");
     await expect.poll(() => savedSummary(biff)).toBe("Second head's draft.");
 
     // When a force-push returns the PR to the first head
     await push(biff, head, demoPatch);
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the PR-wide draft retains its latest edit rather than reverting to an older head's text
     await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(
@@ -129,7 +129,7 @@ test.describe("Pending reviews", () => {
 
     // When opening the current review
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the submitted legacy text is not offered as an unsent earlier draft
     await expect(page.locator(".older-review-drafts")).toHaveCount(0);
@@ -225,7 +225,7 @@ test.describe("Pending reviews", () => {
       .click();
     await held.release();
     await page.getByRole("link", { name: "Improve the viewer", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the saved comment is retained across the unmount
     await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
@@ -260,7 +260,7 @@ test.describe("Pending reviews", () => {
 
     // When reopening the updated PR
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the comment is included at its new line rather than stranded on the previous commit
     await expect(page.locator(".pending-comment .card-actions > span")).toHaveText([
@@ -283,7 +283,7 @@ test.describe("Pending reviews", () => {
     await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     await push(biff, "d".repeat(40), replacedPatch);
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByText("src/reviews.ts:3 · RIGHT · Needs a new location", { exact: true })
       .waitFor();
@@ -292,7 +292,7 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "Choose new line", exact: true }).click();
     await composeComment(page);
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the original text is included once at its explicitly chosen location
     await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
@@ -309,7 +309,7 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
 
     // When opening the review overview
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Pending comment 1", { exact: true }).waitFor();
 
     // Then matched comments do not ask the reader to place them again
@@ -374,7 +374,7 @@ test.describe("Pending reviews", () => {
 
     // When the reader opens the PR overview
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the summary is the server's
     await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue(

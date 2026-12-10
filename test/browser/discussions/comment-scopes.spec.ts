@@ -104,7 +104,7 @@ test.describe("Comment scopes", () => {
     // Given the discussion panel with the always-mounted settings popovers hidden
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview" }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("Keep this draft");
     // When Escape is pressed in the composer
     await page.keyboard.press("Escape");
@@ -333,7 +333,9 @@ test.describe("Comment scopes", () => {
     await page.keyboard.press("l");
 
     // Then the file count changes while the review total stays the same
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveText("Comments (1/3)");
+    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
+      "Comments (1/3)",
+    );
   });
 
   test("comment scope counts exclude resolved threads in both files", async ({ page, biff }) => {
@@ -374,7 +376,9 @@ test.describe("Comment scopes", () => {
     await page.goto("/pr/example/project/12");
 
     // Then the toolbar counts only the two unresolved threads
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveText("Comments (1/2)");
+    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
+      "Comments (1/2)",
+    );
   });
 
   test("resolving a thread updates toolbar counts before its save finishes", async ({
@@ -393,7 +397,9 @@ test.describe("Comment scopes", () => {
     await page.getByRole("button", { name: "Close file comments", exact: true }).click();
 
     // Then the toolbar immediately reflects the remaining unresolved thread
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveText("Comments (0/1)");
+    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
+      "Comments (0/1)",
+    );
     await held.waitForHeld(1);
     await held.release();
   });

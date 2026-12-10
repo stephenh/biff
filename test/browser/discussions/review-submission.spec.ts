@@ -18,7 +18,7 @@ test.describe("Review submission", () => {
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Please explain this constant.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary").fill("One question.");
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "PR overview" })).toBeHidden();
@@ -49,13 +49,13 @@ test.describe("Review submission", () => {
     await createPullRequest(biff);
     await rejectReviews(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary").fill("Keep this draft.");
 
     // When submission fails
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await activityFailure(page, "GitHub rejected this review");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the error is shown without clearing the draft
     await expect(page.getByLabel("Review summary")).toHaveValue("Keep this draft.");
@@ -65,7 +65,7 @@ test.describe("Review submission", () => {
     // Given an empty pending review
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // When the reader approves
     await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -82,7 +82,7 @@ test.describe("Review submission", () => {
     // Given a review summary
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary").fill("Please handle the empty case.");
 
     // When the reader requests changes
@@ -129,7 +129,7 @@ test.describe("Review submission", () => {
     await page.getByLabel("Inline comment", { exact: true }).fill("Current line only.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByRole("group", { name: "Submit review", exact: true })
       .getByRole("button", { name: "Comment", exact: true })
@@ -163,7 +163,7 @@ test.describe("Review submission", () => {
       .getByLabel("Inline comment", { exact: true })
       .fill("Recover this from Biff, not just my browser.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // When submission fails and the browser cache is subsequently lost
     await page
@@ -173,7 +173,7 @@ test.describe("Review submission", () => {
     await activityFailure(page, "GitHub rejected this review");
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the server still returns the unpublished text
     await expect(page.getByLabel("Pending comment 1", { exact: true })).toHaveValue(
@@ -185,7 +185,7 @@ test.describe("Review submission", () => {
     // Given a saved summary
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
     await expect.poll(() => savedSummary(biff)).toBe("The submitted summary.");
     // And a submission that the browser holds before it reaches the server
@@ -197,7 +197,7 @@ test.describe("Review submission", () => {
       .getByRole("button", { name: "Comment", exact: true })
       .click();
     await held.waitForHeld(1);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the summary cannot be edited until the publication ends
     await expect(page.getByLabel("Review summary", { exact: true })).toBeDisabled();
@@ -208,7 +208,7 @@ test.describe("Review submission", () => {
     // Given a saved summary
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
     await expect.poll(() => savedSummary(biff)).toBe("The submitted summary.");
 
@@ -218,7 +218,7 @@ test.describe("Review submission", () => {
       .getByRole("button", { name: "Comment", exact: true })
       .click();
     await expect.poll(async () => (await submittedReviews(biff)).length).toBe(1);
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the summary is empty
     await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue("");
@@ -235,7 +235,7 @@ test.describe("Review submission", () => {
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("The same saved comment.");
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByRole("group", { name: "Submit review", exact: true })
       .getByRole("button", { name: "Comment", exact: true })
@@ -246,7 +246,7 @@ test.describe("Review submission", () => {
     const held = await holdRequests(page, "pr.submitReview");
 
     // When publishing the same comment with an added summary
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByLabel("Review summary", { exact: true })
       .fill("Still reading, comments so far...");

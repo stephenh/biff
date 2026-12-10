@@ -577,9 +577,22 @@ input[type="range"] {
   gap: 6px 12px;
 }
 .file-status > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 8px;
   border-color: transparent;
   background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.file-toolbar-icon {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .file-rail .viewed-file {
   color: #97a3b5;
@@ -1571,6 +1584,13 @@ textarea::placeholder {
   flex-direction: column;
   gap: 3px;
 }
+.review-progress-group {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
 .review-progress-slot {
   flex: 0 1 220px;
   min-width: 140px;
@@ -1625,10 +1645,27 @@ textarea::placeholder {
   align-items: baseline;
 }
 .pr-review-heading > strong {
+  display: flex;
+  min-width: 0;
+}
+/* The title opens the PR overview, so it reads as a link rather than a toolbar button. */
+.pr-title-button {
   min-width: 0;
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.pr-title-button:hover:not(:disabled) {
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .pr-update-slot {
   display: inline-flex;
@@ -3041,9 +3078,12 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
-  .review-progress-slot {
+  .review-progress-group {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+  .review-progress-slot {
+    flex: 1;
     min-width: 0;
   }
   .review-progress {

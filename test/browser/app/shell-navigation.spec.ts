@@ -170,7 +170,7 @@ test.describe("Shell navigation", () => {
           ),
         ),
       )
-      .toEqual(["PR overview", "Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
+      .toEqual(["Review comments", "Biff menu", "Keyboard shortcuts", "Activity"]);
   });
   test("Biff declares its SVG favicon on every application page", async ({ page }) => {
     // Given the PR dashboard

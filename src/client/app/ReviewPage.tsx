@@ -11,7 +11,12 @@ import { SearchControlTarget } from "../viewer/Viewer";
  */
 export function ReviewPage(props: {
   title: ReactNode;
-  /** Shown before the Find control, such as active time. */
+  /**
+   * Shown left of the progress bar. The time's width grows as it ticks, so placing it on the far
+   * side keeps the bar from shifting.
+   */
+  activeTime?: ReactNode;
+  /** Shown before the Find control, such as the linked local review. */
   status?: ReactNode;
   /** Shown after the Find control, such as panel buttons. */
   actions?: ReactNode;
@@ -29,7 +34,10 @@ export function ReviewPage(props: {
           <div className="source-toolbar">
             <BiffBrand />
             <div className="review-title">{props.title}</div>
-            <div className="review-progress-slot" ref={setReviewProgressTarget} />
+            <div className="review-progress-group">
+              {props.activeTime}
+              <div className="review-progress-slot" ref={setReviewProgressTarget} />
+            </div>
             <div className="review-toolbar-actions">
               {props.status}
               <span ref={setSearchControlTarget} />

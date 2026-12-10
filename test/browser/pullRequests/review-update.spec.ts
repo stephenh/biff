@@ -95,7 +95,7 @@ test.describe("Review update notice", () => {
     // When the reader reloads and reopens their review
     await page.getByRole("button", { name: "Update available", exact: true }).click();
     await page.locator(".pr-review-heading strong").filter({ hasText: "Updated review" }).waitFor();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the saved comment text remains available
     await expect(
@@ -109,7 +109,7 @@ test.describe("Review update notice", () => {
     await openBehind(page, biff, () => push(biff));
     // And a pending review save held in flight
     const held = await holdRequests(page, "pr.savePendingReview");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
       .fill("New unsaved summary");
@@ -135,7 +135,7 @@ test.describe("Review update notice", () => {
     await openBehind(page, biff, () => push(biff));
     // And a held pending review save
     const held = await holdRequests(page, "pr.savePendingReview");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page
       .getByRole("combobox", { name: "Review summary", exact: true })
       .fill("New saved summary");
@@ -194,7 +194,7 @@ test.describe("Review update notice", () => {
     await openBehind(page, biff, () => push(biff));
     // And a server that rejects draft saves
     await failRequests(page, "pr.savePendingReview", "Draft save unavailable");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // When a draft save fails
     await page

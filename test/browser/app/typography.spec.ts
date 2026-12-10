@@ -21,7 +21,7 @@ test.describe("Typography", () => {
     await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the summary composer appears
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     // Then summary text uses the same readable size as discussion text
     await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveCSS(
       "font-size",
@@ -37,7 +37,7 @@ test.describe("Typography", () => {
     await createPullRequest(biff);
     await page.goto("/pr/example/repo/1");
     // When the summary composer appears
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     // Then writing and reading a review share the established sans-serif face
     await expect(page.getByRole("combobox", { name: "Review summary", exact: true })).toHaveCSS(
       "font-family",
@@ -51,7 +51,7 @@ test.describe("Typography", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/pr/example/repo/1");
     // When the title must wrap beside its actions
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     const gap = await page
       .locator(".review-dialog > .modal-header > .modal-header-actions")
       .evaluate((actions) => {
@@ -90,7 +90,7 @@ test.describe("Typography", () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByLabel("Code font", { exact: true }).selectOption("JetBrains Mono");
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     // Then inline code uses the preference rather than a separate UI font
     await expect(page.locator(".markdown-body p code")).toHaveCSS(
       "font-family",
@@ -107,7 +107,7 @@ test.describe("Typography", () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByLabel("Code font", { exact: true }).selectOption("JetBrains Mono");
     await page.getByRole("button", { name: "Close settings", exact: true }).click();
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     // Then block code uses the same font as the diff
     await expect(page.locator(".markdown-body pre code")).toHaveCSS(
       "font-family",

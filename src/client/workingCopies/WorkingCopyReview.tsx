@@ -73,7 +73,7 @@ export function WorkingCopyReviewView(props: {
   return (
     <ReviewPage
       title={<WorkingCopyReviewTitle id={props.id} revision={revision} data={data} />}
-      status={data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
+      activeTime={data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
       actions={
         <>
           {props.controls}

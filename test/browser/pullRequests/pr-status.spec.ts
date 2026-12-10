@@ -76,7 +76,7 @@ test.describe("PR header status", () => {
     await createPullRequest(biff);
     const hold = await biff.fakes.githubHolds.create.mutate({ method: "submitReview" });
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     const submitted = page.waitForRequest((request) => request.url().includes("/pr.submitReview"));
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await submitted;
@@ -112,7 +112,7 @@ test.describe("PR header status", () => {
     await createPullRequest(biff);
     await biff.fakes.githubHolds.create.mutate({ method: "submitReview" });
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     const submitted = page.waitForRequest((request) => request.url().includes("/pr.submitReview"));
 
     // When the overview closes while publication is pending
@@ -316,7 +316,7 @@ test.describe("PR header status", () => {
     await page.getByRole("img", { name: "Re-review requested", exact: true }).waitFor();
 
     // When opening the overview
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the prior approval does not obscure the new request
     await expect(page.getByRole("dialog").locator(".pr-rereview-notice")).toHaveText(
@@ -336,7 +336,7 @@ test.describe("PR header status", () => {
     await page.getByRole("img", { name: "Re-review requested", exact: true }).waitFor();
 
     // When the re-review is published
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     // Then the acknowledged review restores the completed check without a reload
@@ -421,7 +421,7 @@ test.describe("PR header status", () => {
 
     // When opening the overview
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then the fourth action makes its local-only behavior visible
     await expect(
@@ -437,7 +437,7 @@ test.describe("PR header status", () => {
 
     // When opening the overview
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // Then new changes are handled by the action instead of a top-level notice
     await expect(page.getByRole("dialog").locator(".pr-rereview-notice")).toHaveCount(0);
@@ -452,7 +452,7 @@ test.describe("PR header status", () => {
     // And acknowledgments of new changes are held
     const held = await holdRequests(page, "inbox.acknowledgeChanges");
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // When changes are acknowledged and the overview is closed before the save finishes
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
@@ -473,7 +473,7 @@ test.describe("PR header status", () => {
     // And acknowledgments fail at first
     const failing = await failRequests(page, "inbox.acknowledgeChanges", "Save unavailable");
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
 
     // When the save fails, the overview closes, and the retained operation is retried
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
@@ -497,7 +497,7 @@ test.describe("PR header status", () => {
     // And an acknowledgment of that version, held in flight
     const held = await holdRequests(page, "inbox.acknowledgeChanges");
     await page.goto("/pr/example/repo/22");
-    await page.getByRole("button", { name: "PR overview", exact: true }).click();
+    await page.locator(".pr-title-button").click();
     await page.getByRole("button", { name: "Mark Reviewed", exact: true }).click();
     await page.keyboard.press("Escape");
 
