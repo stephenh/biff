@@ -3254,6 +3254,19 @@ html:has(.review-dialog[open], .file-comments[open]) {
   font-size: 11px;
   color: #888;
 }
+/* Shade changed lines like the diff, lightly enough that the match highlight still stands out. */
+.search-result-added {
+  background: rgb(46 160 67 / 0.12);
+}
+.search-result-added .search-line-number {
+  color: #6caa87;
+}
+.search-result-removed {
+  background: rgb(248 81 73 / 0.12);
+}
+.search-result-removed .search-line-number {
+  color: #e5848a;
+}
 .search-hidden {
   margin-left: auto;
   font-size: 10px;

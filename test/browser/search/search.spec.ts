@@ -252,6 +252,16 @@ test.describe("Review search", () => {
       page.getByRole("main", { name: "Diff reading surface" }).locator("[data-biff-focused]"),
     ).toHaveText("const useFeature = 2;");
   });
+
+  test("marks added and removed lines in their line numbers", async ({ page, biff }) => {
+    // Given a review where first.ts adds useFeature and second.ts swaps oldFeature for useFeature
+    await openReview(page, biff);
+    // When the search matches both features
+    await page.keyboard.press("Control+f");
+    await page.getByRole("textbox", { name: "Search files and symbols" }).fill("Feature");
+    // Then added lines show a plus and the removed line shows a minus
+    await expect(page.locator(".search-line-number")).toHaveText(["+1", "−1", "+1"]);
+  });
 });
 
 /**

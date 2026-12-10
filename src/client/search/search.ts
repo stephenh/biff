@@ -4,6 +4,8 @@ import type { ReviewLine } from "../../shared/discussions/discussion";
 export interface SearchLine extends ReviewLine {
   text: string;
   hidden: boolean;
+  /** How the diff changed this line. Context lines and lines outside the patch are "unchanged". */
+  change: "added" | "removed" | "unchanged";
 }
 
 /** Search new/context lines once and retain removed symbols on the old side. */
@@ -23,6 +25,7 @@ export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFil
             line: newLine++,
             text: file.additionLines[content.additionLineIndex + offset],
             hidden: false,
+            change: "unchanged",
           });
           oldLine++;
         }
@@ -34,6 +37,7 @@ export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFil
             line: oldLine++,
             text: file.deletionLines[content.deletionLineIndex + offset],
             hidden: false,
+            change: "removed",
           });
         for (let offset = 0; offset < content.additions; offset++) {
           visible.add(newLine);
@@ -43,6 +47,7 @@ export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFil
             line: newLine++,
             text: file.additionLines[content.additionLineIndex + offset],
             hidden: false,
+            change: "added",
           });
         }
       }
@@ -55,7 +60,14 @@ export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFil
     if (lines.at(-1) === "") lines.pop();
     lines.forEach((text, index) => {
       if (!visible.has(index + 1))
-        rows.push({ path: file.name, side: "RIGHT", line: index + 1, text, hidden: true });
+        rows.push({
+          path: file.name,
+          side: "RIGHT",
+          line: index + 1,
+          text,
+          hidden: true,
+          change: "unchanged",
+        });
     });
   }
   return rows.sort((a, b) => a.line - b.line || a.side.localeCompare(b.side));
