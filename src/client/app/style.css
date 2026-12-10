@@ -1371,26 +1371,32 @@ textarea::placeholder {
   align-items: center;
   gap: 20px;
 }
+/*
+ * In reviews the wordmark opens the Biff menu. It must sit exactly where the dashboard's link does,
+ * so it drops the button padding and draws its hover highlight with a box-shadow, which takes no
+ * layout space.
+ */
 .biff-menu-trigger {
   anchor-name: --biff-menu;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 5px;
+  padding: 0;
   border: 0;
+  border-radius: 4px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
+  line-height: inherit;
 }
-.biff-menu-trigger svg {
-  color: var(--muted);
+.biff-menu-trigger:hover:not(:disabled),
+.biff-menu-trigger[aria-expanded="true"] {
+  border: 0;
+  background: var(--hover);
+  box-shadow: 0 0 0 5px var(--hover);
 }
 .biff-menu {
   position: fixed;
   position-anchor: --biff-menu;
   inset: auto;
   top: calc(anchor(bottom) + 10px);
-  right: anchor(right);
+  left: anchor(left);
   position-try-fallbacks: flip-block, flip-inline;
   margin: 0;
   width: min(260px, calc(100vw - 28px));
@@ -3037,11 +3043,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
     position: absolute;
     right: 60px;
     top: 17.25px;
-  }
-  .biff-menu-trigger {
-    position: absolute;
-    right: 98px;
-    top: 13.25px;
   }
   .shell-header {
     align-items: center;

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ReviewProgressTarget } from "../progress/ReviewProgress";
-import { BiffBrand, ReviewNavigation } from "./ShellNavigation";
+import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
 
 /**
  * Lay out a review page: the toolbar with its title, progress, and actions, then the review itself.
@@ -29,7 +29,7 @@ export function ReviewPage(props: {
     <ReviewProgressTarget.Provider value={reviewProgressTarget}>
       <section className="review-page">
         <div className="source-toolbar">
-          <BiffBrand />
+          <BiffMenu />
           <div className="review-title">{props.title}</div>
           <div className="review-progress-group">
             {props.activeTime}
