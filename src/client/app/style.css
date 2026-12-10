@@ -412,7 +412,8 @@ input[type="range"] {
 }
 .filebar {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%. */
+  grid-template-columns: minmax(0, 7.75fr) minmax(0, 2.25fr);
   flex-shrink: 0;
   padding: 8px 0;
   background: var(--canvas);
@@ -567,7 +568,6 @@ input[type="range"] {
   justify-content: center;
   min-width: 0;
   padding: 0 12px;
-  border-left: 1px solid var(--border);
 }
 .file-status {
   display: flex;
