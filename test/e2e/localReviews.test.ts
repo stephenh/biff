@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, expect as browserExpect, type Browser } from "@playwright/test";
+import { chromium, expect as browserExpect, type Browser, type Page } from "@playwright/test";
 import { createApi } from "../../src/server/daemon/api";
 import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
 import { WorkingCopies } from "../../src/server/workingCopies/workingCopies";
@@ -12,6 +12,7 @@ import { forwardFeedback, type FeedbackPrompt } from "../../src/integrations/fee
 import { biffClient } from "../../src/cli/client";
 import { stopServices, type Services } from "../../src/server/daemon/services";
 import { testServices } from "../support/testServices";
+import { holdRequests } from "../browser/support/requests";
 
 describe("localReviews", () => {
   let directory: string;
@@ -750,4 +751,171 @@ describe("localReviews", () => {
       ),
     ).toEqual(["Please explain this value", "Fixed the boundary"]);
   });
+
+  test("the reader can finish a comment after the agent moves the line", async () => {
+    // Given a half-written comment on the added line
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      // When the agent inserts a line above it and the reader finishes the comment
+      await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor({ timeout: 3000 });
+      await page.keyboard.type(" this value?");
+      await page.getByRole("button", { name: "Save locally" }).click();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      // Then the agent receives the complete comment on the new line
+      const session = await biff.agentSessions.get.query({ id: review.id });
+      expect(session.threads).toMatchObject([
+        { anchor: { line: 2, side: "RIGHT" }, messages: [{ body: "Why this value?" }] },
+      ]);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("the reader can move a draft when the agent replaces its code", async () => {
+    // Given a draft whose original line disappeared
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      // And the new code occupies the same line number
+      await writeFile(join(repo, "example.ts"), "export const replacement = 3;\n");
+      review = await biff.agentSessions.refresh.mutate({ id: review.id });
+      // And another thread already occupies the replacement line
+      await comment("A different comment");
+      await page.locator("[data-biff-comments]").waitFor({ state: "attached" });
+      // When the reader chooses the replacement line
+      await page.getByRole("button", { name: "Choose new line" }).click({ timeout: 3000 });
+      await page.locator('[data-content] > [data-line-type="change-addition"]').click();
+      await page.keyboard.press("c");
+      // Then the draft is ready to finish at the chosen line
+      await browserExpect(page.getByLabel("Inline comment")).toHaveValue("Why");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("closing a moved draft keeps its text at the new location", async () => {
+    // Given a draft that followed its code to line 2
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor();
+      // When the reader closes the dialog and opens it again at line 2
+      await page.keyboard.press("Escape");
+      await page
+        .locator('[data-content] > [data-line="2"][data-line-type="change-addition"]')
+        .click();
+      await page.keyboard.press("c");
+      // Then the draft reopens with its original text
+      await browserExpect(page.getByLabel("Inline comment")).toHaveValue("Why");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("a saved session comment follows its line in the gutter", async () => {
+    // Given a comment saved before the agent's next edit
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      await page.getByRole("button", { name: "Save locally" }).click();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      // When the agent moves the line
+      await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      // Then the comment appears beside the code on line 2
+      await browserExpect(page.getByRole("button", { name: /comments? on line 2$/ })).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("refreshing a session keeps focus in the File comments reply box", async () => {
+    // Given the reader is replying inside the file's comments dialog
+    const page = await browser.newPage();
+    try {
+      await comment();
+      await page.goto(
+        `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+      );
+      await page.getByRole("button", { name: "Comments (1/1)", exact: true }).click();
+      await page.locator(".file-comment-thread").click();
+      const reply = page.getByLabel("Thread reply", { exact: true });
+      await reply.fill("Why");
+      // When the agent changes the snapshot in the middle of the reply
+      await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
+      const refreshed = await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByTitle(refreshed.snapshot.selected.commit_id, { exact: true }).waitFor();
+      await page.keyboard.type(" again?");
+      // Then typing continues in the same reply box
+      await browserExpect(reply).toHaveValue("Why again?");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("reopening an unmatched draft still requires a new location", async () => {
+    // Given the agent replaces the line under an open draft
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      await writeFile(join(repo, "example.ts"), "export const replacement = 3;\n");
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByRole("button", { name: "Choose new line" }).waitFor();
+      // When the reader closes the dialog and opens a comment at the same coordinates
+      await page.keyboard.press("Escape");
+      await page.locator('[data-content] > [data-line-type="change-addition"]').click();
+      await page.keyboard.press("c");
+      // Then the reader must choose where to put the old draft
+      await browserExpect(page.getByRole("button", { name: "Choose new line" })).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("Retry clears a draft that moved after a failed save", async () => {
+    // Given a failed comment save
+    const page = await browser.newPage();
+    try {
+      await openDraft(page);
+      const held = await holdRequests(page, "review.createThread");
+      await page.getByRole("button", { name: "Save locally" }).click();
+      await held.waitForHeld(1);
+      await held.fail("Try again");
+      // And the agent moves the line before the reader retries
+      await page.locator(".activity-failure").first().waitFor({ state: "attached" });
+      await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor();
+      // When the reader retries the original save
+      await page
+        .getByRole("button", { name: /Activity: .*attention/ })
+        .first()
+        .click({ timeout: 3000 });
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page.getByLabel("Inline comment").waitFor({ state: "detached" });
+      // Then the browser no longer holds the submitted text as a draft
+      expect(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter(
+            (key) => key.startsWith("biff-local-comment:") && localStorage.getItem(key) === "Why",
+          ),
+        ),
+      ).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  /** Start a comment on the new version of example.ts, with the caret after the first word. */
+  async function openDraft(page: Page) {
+    await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`);
+    await page.locator('[data-content] > [data-line-type="change-addition"]').click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment").fill("Why");
+  }
 });

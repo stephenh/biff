@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
 import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
@@ -50,7 +50,9 @@ export function WorkingCopyReviewView(props: {
   discussion?: WorkingCopyReviewRef;
 }) {
   const [, navigate] = useLocation();
-  const data = props.data;
+  // The viewer owns File comments. Replacing it while the dialog is open would drop the reply box.
+  const [pinned, setPinned] = useState<LocalSnapshot>();
+  const data = pinned ?? props.data;
   const revision = props.revision;
   // Progress belongs to the logical review, or to the change itself before it has one.
   const review: WorkingCopyReviewRef | undefined = data && {
@@ -62,7 +64,11 @@ export function WorkingCopyReviewView(props: {
   // A working copy's review has no PR conversation to name the reader's GitHub login.
   const local = useLocalDiscussion(
     props.discussion ?? logical,
-    { commitId: data?.selected.commit_id, baseCommitId: data?.base?.commit_id },
+    {
+      commitId: data?.selected.commit_id,
+      baseCommitId: data?.base?.commit_id,
+      session: props.discussion ? data : undefined,
+    },
     undefined,
   );
 
@@ -72,7 +78,7 @@ export function WorkingCopyReviewView(props: {
 
   return (
     <ReviewPage
-      title={<WorkingCopyReviewTitle id={props.id} revision={revision} data={data} />}
+      title={<WorkingCopyReviewTitle id={props.id} revision={revision} data={props.data} />}
       activeTime={data && logical && <ActiveTime review={logical} head={data.selected.commit_id} />}
       actions={
         <>
@@ -107,6 +113,11 @@ export function WorkingCopyReviewView(props: {
             threads: local.allThreads,
             content: local.activeThreadId && <BiffThreadComposer local={local} />,
             activeId: local.activeThreadId,
+            choosingLine: local.active?.choosing,
+            onFileCommentsChange: (open) => {
+              if (props.discussion) setPinned(open ? data : undefined);
+              if (!open && local.activeThreadId) local.close();
+            },
             onRead: local.markRead,
             onResolve: local.resolveThread,
             activityKeys: [local.activityKey],

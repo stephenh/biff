@@ -66,6 +66,8 @@ The incremental progress tracking works especially well for "I've reviewed 90% o
 
 There is also a `/biff` skill/command, which will have the agent poll your local review for comments, and instantly respond.
 
+You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
+
 As a bonus, if you use Jujutsu, after you've reviewed your change locally, and publish it to GitHub, Biff can realize "this is the same change", and will merge the local-review & GitHub-review so all of your progress tracking is kept.
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
@@ -131,7 +133,7 @@ biff @ --no-open      # print a review URL without opening the browser
 
 The CLI starts or reuses a local Bun daemon at **http://127.0.0.1:4567**. It serves the built React SPA and runs `jj`/`git`/`gh` directly. Credentials remain with `gh`.
 
-Git-only repositories and linked Git worktrees work without JJ installed. Colocated repositories continue to use JJ. In Git, `biff @` reviews staged, unstaged, and non-ignored untracked files against HEAD; `biff @-` reviews HEAD itself. You can also pass a Git ref or commit ID. The default branch review uses the merge base with `origin/HEAD`, `main`, or `master`; `biff review start --bookmark feature/name` selects a Git branch explicitly. Git working-tree reviews are live: file modification times and sizes, HEAD, and the index are checked before loading context or saving comments. Stale requests ask you to refresh. Biff does not create Git commits, objects, refs, or private indexes. A Git branch's review lasts until you start a new review or its linked PR closes.
+Git-only repositories and linked Git worktrees work without JJ installed. Colocated repositories continue to use JJ. In Git, `biff @` reviews staged, unstaged, and non-ignored untracked files against HEAD; `biff @-` reviews HEAD itself. You can also pass a Git ref or commit ID. The default branch review uses the merge base with `origin/HEAD`, `main`, or `master`; `biff review start --bookmark feature/name` selects a Git branch explicitly. Git working-tree reviews are live: file modification times and sizes, HEAD, and the index are checked before loading context or saving comments. If the file has changed, an agent session can still save a comment on lines in its captured patch. Other stale requests ask you to refresh. Biff does not create Git commits, objects, refs, or private indexes. A Git branch's review lasts until you start a new review or its linked PR closes.
 
 - `BIFF_PORT` overrides port 4567.
 - `BIFF_PUBLIC_ORIGIN=https://biff.draconian.app` opts the daemon into one additional HTTPS origin behind a reverse proxy. It does not change the loopback listener or CLI URLs. See [Caddy and systemd deployment](deploy/README.md) for the Tailscale-only setup, security requirements, and daemon handover commands.

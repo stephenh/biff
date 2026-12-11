@@ -65,6 +65,7 @@ export const reviewDiscussionRouter = {
         side: "'LEFT' | 'RIGHT'",
         commitId: CommentText,
         "baseCommitId?": CommentText,
+        "snapshotId?": /^[a-f0-9-]{36}$/,
         body: CommentText,
         ...RequiredSubmissionId,
       }),
@@ -79,6 +80,7 @@ export const reviewDiscussionRouter = {
         side: input.side,
         commitId: input.commitId,
         baseCommitId: input.baseCommitId,
+        snapshotId: input.snapshotId,
         body: input.body,
         submissionId: input.submissionId,
       };

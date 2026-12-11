@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
 import type { ReviewRef } from "../../server/trpc/refs";
 import type { CommentSelection, LineThread } from "./lineComments";
@@ -12,6 +12,7 @@ import { CommentMessages } from "./CommentMessages";
 import { EditableComment } from "./EditableComment";
 import { FollowUpButton } from "../progress/FollowUpButton";
 import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
+import { useStableCallback } from "../ui/reactHooks";
 
 /**
  * Show one Biff thread with a reply composer, for local reviews, PR views, and agent sessions.
@@ -33,6 +34,9 @@ export function BiffThreadDialog(props: {
   /** The reader's GitHub login, which tells their messages from other people's GitHub replies. */
   viewer?: string;
   outdated: boolean;
+  choosing?: boolean;
+  locating?: boolean;
+  onChooseLine?(): void;
   followUpReview?: ReviewRef;
   /** Reviews that can publish pass the PR to publish to, which is missing until the PR is open in Biff. */
   publication?: { pr?: string; onPublish(): Promise<void> };
@@ -45,7 +49,9 @@ export function BiffThreadDialog(props: {
   onDelete(messageId: string): Promise<void>;
 }) {
   const composer = useRef<HTMLTextAreaElement>(null);
-  const key = props.draftKey;
+  // Retry belongs to the same Activity entry even when the draft moves to another storage key.
+  const [activityKey] = useState(props.draftKey);
+  const [key, setKey] = useState(props.draftKey);
   const [body, setBody] = useState(() => {
     try {
       return localStorage.getItem(key) ?? "";
@@ -55,13 +61,37 @@ export function BiffThreadDialog(props: {
   });
   const [draftError, setDraftError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Reopening the same line number must not silently accept replacement code.
+  useLayoutEffect(() => {
+    if (props.thread || props.locating || props.choosing) return;
+    writeJson(`${key}:needsLine`, props.outdated && body ? true : undefined);
+  }, [key, props.thread, props.locating, props.choosing, props.outdated, Boolean(body)]);
+
+  // Move the saved text with the open dialog. Keep the old key during a save so its response
+  // clears the right draft, and never overwrite another draft the reader left at the new line.
+  useLayoutEffect(() => {
+    const next = props.draftKey;
+    if (busy || props.locating || props.outdated || next === key) return;
+    try {
+      if (localStorage.getItem(next)) return;
+      if (body) localStorage.setItem(next, body);
+      const submission = localStorage.getItem(`${key}:submission`);
+      if (submission) localStorage.setItem(`${next}:submission`, submission);
+      clearDraft(key);
+      setKey(next);
+    } catch {
+      setDraftError("Draft could not be saved in this browser. Keep the dialog open until saving.");
+    }
+  }, [key, props.draftKey, props.locating, props.outdated, busy, body]);
+
   const pending = props.thread?.messages.filter((message) => !message.published).length ?? 0;
   const followUp = props.thread && props.followUpReview && (
     <FollowUpButton review={props.followUpReview} thread={`local:${props.thread.id}`} />
   );
   // The dialog's header shows this thread's saves, edits, reads, and follow-up flags.
   const threadActivityKeys = [
-    key,
+    activityKey,
     props.reads.activityKey,
     ...(props.thread?.messages ?? []).map((message) =>
       activityKeys.commentEdit(props.alias, message.id),
@@ -71,14 +101,27 @@ export function BiffThreadDialog(props: {
       : undefined,
   ];
 
+  // A retry sends the original request, but must clear the draft at its current location.
+  const saved = useStableCallback((text: string) => {
+    if (body !== text) return;
+    setBody("");
+    try {
+      clearDraft(key);
+    } catch {
+      /* The durable save already succeeded. */
+    }
+    props.onClose();
+    props.selection.onSubmitted?.();
+  });
+
   /** Failed saves/publications keep the Biff thread and draft available; Activity offers Retry. */
   function act(action: "save" | "publish") {
     const thread = props.readThread;
     const text = body;
     const submissionId = submissionFor(key, text);
     backgroundWrite({
-      id: key,
-      activityKey: key,
+      id: activityKey,
+      activityKey,
       label:
         action === "publish"
           ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
@@ -92,15 +135,7 @@ export function BiffThreadDialog(props: {
             // A failed reply marks nothing read; a saved one marks the displayed messages read.
             // Marking them read is a separate save, so retrying it can't post the reply twice.
             if (thread) props.reads.markRead(thread);
-            setBody("");
-            try {
-              localStorage.removeItem(key);
-              localStorage.removeItem(`${key}:submission`);
-            } catch {
-              /* The durable save already succeeded. */
-            }
-            props.onClose();
-            props.selection.onSubmitted?.();
+            saved(text);
           }
         } finally {
           setBusy(false);
@@ -109,6 +144,8 @@ export function BiffThreadDialog(props: {
     });
   }
 
+  // Keep the textarea's state while the reader uses the diff to pick another line.
+  if (props.choosing) return null;
   return (
     <CommentFrame
       selection={props.selection}
@@ -138,6 +175,15 @@ export function BiffThreadDialog(props: {
         }
       />
       <div className="comment-body">
+        {props.locating && <p role="status">Finding this line in the updated diff…</p>}
+        {props.onChooseLine && (
+          <p role="status">
+            The diff changed and Biff couldn't identify this line.{" "}
+            <button disabled={busy} onClick={props.onChooseLine}>
+              Choose new line
+            </button>
+          </p>
+        )}
         {props.outdated && props.thread && (
           <pre className="review-excerpt">{props.thread.anchor.excerpt}</pre>
         )}
@@ -185,7 +231,7 @@ export function BiffThreadDialog(props: {
         <div className="comment-actions">
           <button
             className="primary"
-            disabled={busy || !body.trim() || (!props.thread && props.outdated)}
+            disabled={busy || props.locating || !body.trim() || (!props.thread && props.outdated)}
             onClick={() => act("save")}
           >
             Save locally
@@ -222,6 +268,18 @@ export function BiffThreadDialog(props: {
       </div>
     </CommentFrame>
   );
+}
+
+/** A draft on replaced code still needs a new line after the reader closes the dialog. */
+export function draftNeedsLine(key: string) {
+  return readJson(`${key}:needsLine`, (value): value is true => value === true);
+}
+
+/** Remove the saved draft and its retry and location information together. */
+function clearDraft(key: string) {
+  localStorage.removeItem(key);
+  localStorage.removeItem(`${key}:submission`);
+  localStorage.removeItem(`${key}:needsLine`);
 }
 
 /**

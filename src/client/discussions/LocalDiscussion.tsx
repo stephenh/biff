@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Discussion, ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
+import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
+import {
+  anchorComment,
+  commentHunks,
+  followComment,
+  needsSessionMatch,
+  sessionThread,
+  type CommentHunks,
+} from "../../shared/discussions/commentHunks";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
@@ -14,6 +23,7 @@ import {
   BiffThreadDialog,
   ThreadPublication,
   biffLineThread,
+  draftNeedsLine,
   messageAuthor,
 } from "./BiffThreadDialog";
 import { Markdown } from "../ui/Markdown";
@@ -21,6 +31,14 @@ import { Markdown } from "../ui/Markdown";
 interface Snapshot {
   commitId?: string;
   baseCommitId?: string;
+  session?: LocalSnapshot;
+}
+
+interface OpenComment extends CommentSelection {
+  /** Keep matching from the code the reader chose, even across several agent edits. */
+  source?: LocalSnapshot;
+  choosing?: boolean;
+  unmatched?: boolean;
 }
 
 export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
@@ -28,7 +46,8 @@ export type LocalDiscussion = ReturnType<typeof useLocalDiscussion>;
 /**
  * Load and change a review's Biff threads, which a local review and its PR share.
  *
- * Thread anchors stay on their recorded snapshot; the drawer keeps outdated threads accessible.
+ * In an agent session, the reader's draft and saved threads follow their code across snapshots.
+ * The drawer keeps outdated threads accessible when the code no longer matches.
  * `LocalDiscussionButton`, `LocalDiscussionPanel`, and `BiffThreadComposer` render what this
  * hook loads. `viewer` is the reader's GitHub login, from the PR's conversation. It tells the
  * reader's published messages apart from other people's GitHub replies; a working copy's review
@@ -52,26 +71,47 @@ export function useLocalDiscussion(
       : null,
     { reconcile: latestDiscussion },
   );
-  const [active, setActive] = useState<CommentSelection>();
+  const [active, setActive] = useState<OpenComment>();
   const [panelOpen, setPanelOpen] = useState(false);
   const allData = resource.data;
+  const session = snapshot.session;
+  const moved =
+    active?.source &&
+    session &&
+    !active.threadId &&
+    (active.source.selected.commit_id !== snapshot.commitId ||
+      active.source.base?.commit_id !== snapshot.baseCommitId);
+  const original = useCommentHunks(moved ? active.source?.patch : undefined);
+  const current = useCommentHunks(
+    session && (moved || needsSessionMatch(allData?.threads ?? [], session))
+      ? session.patch
+      : undefined,
+  );
   const data = useMemo(
     () =>
       allData
         ? {
             ...allData,
-            threads: allData.threads.filter(
-              (thread) => thread.kind === "biff" && !thread.discarded,
-            ),
+            threads: allData.threads
+              .filter((thread) => thread.kind === "biff" && !thread.discarded)
+              .map((thread) => (session ? sessionThread(thread, session, current) : thread)),
           }
         : undefined,
-    [allData],
+    [allData, session, current],
   );
   const thread = data?.threads.find((entry) => `local:${entry.id}` === active?.threadId);
+  const locating = moved && (original === undefined || current === undefined);
+  const followed =
+    moved && original && current
+      ? followComment(current, anchorComment(original, { ...active.line, body: "" }))
+      : undefined;
+  const needsLine = Boolean(active?.unmatched || (moved && !locating && !followed));
+  const line = thread ? threadLocation(thread) : (followed ?? active?.line);
 
+  // Close the dialog when the reader changes reviews, not when the agent refreshes this one.
   useEffect(() => {
     setActive(undefined);
-  }, [alias, snapshot.commitId, snapshot.baseCommitId]);
+  }, [alias, session ? undefined : snapshot.commitId, session ? undefined : snapshot.baseCommitId]);
   useEffect(() => {
     if (!review) return;
     const unsubscribe = subscribeDiscussion(review, resource.setData);
@@ -104,9 +144,12 @@ export function useLocalDiscussion(
     await mutate((ref) =>
       trpc.review.createThread.mutate({
         review: ref,
-        ...selection.line,
+        path: selection.line.path,
+        side: selection.line.side,
+        line: selection.line.line,
         commitId,
         baseCommitId: snapshot.baseCommitId,
+        snapshotId: session?.snapshotId,
         body,
         submissionId,
       }),
@@ -121,8 +164,14 @@ export function useLocalDiscussion(
 
   /** Existing Biff threads always use their own composer, even in a PR view. */
   function open(selection: CommentSelection) {
+    if (active?.choosing && selection.threadId) return;
     setPanelOpen(false);
-    setActive(selection);
+    // Only an explicit choice lets a draft on replaced code start from a new snapshot.
+    const unmatched =
+      !selection.threadId &&
+      !active?.choosing &&
+      draftNeedsLine(draftKey(data?.identity?.id ?? alias, selection));
+    setActive({ ...selection, source: unmatched ? undefined : session, unmatched });
   }
 
   /**
@@ -162,7 +211,7 @@ export function useLocalDiscussion(
   /** Outdated anchors remain readable without focusing an unrelated line in the current snapshot. */
   function openFromList(entry: ReviewThread) {
     const selection = {
-      line: entry.attachment?.matched ? entry.attachment : entry.anchor,
+      line: threadLocation(entry),
       threadId: `local:${entry.id}`,
     };
     if (onOpenFromList && !isOutdated(entry, snapshot)) onOpenFromList(selection);
@@ -187,6 +236,8 @@ export function useLocalDiscussion(
 
   /** Reply to the open thread, or start a thread at the open selection. */
   function save(selection: CommentSelection, body: string, submissionId: string): Promise<void> {
+    if (locating || needsLine) throw new Error("Choose a line on the current diff before saving.");
+    if (selection.threadId && !thread) throw new Error("Comment thread not found");
     return thread
       ? mutate((ref) =>
           trpc.review.replyToThread.mutate({
@@ -243,7 +294,7 @@ export function useLocalDiscussion(
       (data?.threads ?? []).map((entry) =>
         biffLineThread(entry, {
           id: `local:${entry.id}`,
-          location: entry.attachment?.matched ? entry.attachment : entry.anchor,
+          location: threadLocation(entry),
           outdated: isOutdated(entry, snapshot),
           canResolve: true,
           author: (message) => localAuthor(message, entry, viewer),
@@ -279,6 +330,10 @@ export function useLocalDiscussion(
     data,
     reads,
     active,
+    line,
+    locating,
+    needsLine,
+    chooseLine: (choosing: boolean) => setActive((entry) => entry && { ...entry, choosing }),
     thread,
     outdated,
     panelOpen,
@@ -328,21 +383,30 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
                 Select a diff line and press <kbd>c</kbd> to leave a local comment.
               </p>
             )}
-            {local.data?.threads.map((entry) => (
-              <section className="discussion-comment" key={entry.id}>
-                <button onClick={() => local.openFromList(entry)}>
-                  {entry.anchor.path}:{entry.anchor.line} · {entry.resolved ? "Resolved" : "Open"}
-                  {local.outdated(entry) ? " · Outdated snapshot" : ""}
-                </button>
-                <ThreadPublication thread={entry} />
-                <FollowUpButton review={review} thread={`local:${entry.id}`} />
-                <button className="comment-preview" onClick={() => local.openFromList(entry)}>
-                  <Markdown body={entry.messages[0].body} preview />
-                </button>
-              </section>
-            ))}
+            {local.data?.threads.map((entry) => {
+              const location = threadLocation(entry);
+              return (
+                <section className="discussion-comment" key={entry.id}>
+                  <button onClick={() => local.openFromList(entry)}>
+                    {location.path}:{location.line} · {entry.resolved ? "Resolved" : "Open"}
+                    {local.outdated(entry) ? " · Outdated snapshot" : ""}
+                  </button>
+                  <ThreadPublication thread={entry} />
+                  <FollowUpButton review={review} thread={`local:${entry.id}`} />
+                  <button className="comment-preview" onClick={() => local.openFromList(entry)}>
+                    <Markdown body={entry.messages[0].body} preview />
+                  </button>
+                </section>
+              );
+            })}
           </section>
         </DiscussionDrawer>
+      )}
+      {local.active?.choosing && (
+        <p role="status">
+          Select a new line and press <kbd>c</kbd> to move your draft.{" "}
+          <button onClick={() => local.chooseLine(false)}>Back to draft</button>
+        </p>
       )}
       {!local.active?.embedded && <BiffThreadComposer local={local} />}
     </>
@@ -355,29 +419,67 @@ export function BiffThreadComposer(props: { local: LocalDiscussion }) {
   const review = local.review;
   const active = local.active;
   const thread = local.thread;
-  if (!review || !active) return null;
+  if (!review || !active || !local.line) return null;
+  const selection = { ...active, line: local.line };
   const alias = reviewAlias(review);
   const reviewId = local.data?.identity?.id ?? alias;
   return (
     <BiffThreadDialog
-      key={`${alias}:${active.threadId ?? JSON.stringify(active.line)}`}
+      key={`${alias}:${active.threadId ?? "new"}`}
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
-      draftKey={`biff-local-comment:${reviewId}:${thread?.id ?? JSON.stringify(active.line)}`}
+      draftKey={draftKey(reviewId, selection)}
       alias={alias}
-      selection={active}
+      selection={selection}
+      choosing={active.choosing}
+      locating={local.locating}
+      onChooseLine={local.needsLine ? () => local.chooseLine(true) : undefined}
       thread={thread}
       viewer={local.viewer}
-      outdated={Boolean(thread && local.outdated(thread))}
+      outdated={local.needsLine || Boolean(thread && local.outdated(thread))}
       followUpReview={review}
       publication={{ pr: local.data?.identity?.pr, onPublish: local.publish }}
       onClose={local.close}
-      onSave={(body, submissionId) => local.save(active, body, submissionId)}
+      onSave={(body, submissionId) => local.save(selection, body, submissionId)}
       onResolve={local.toggleResolved}
       onEdit={local.editMessage}
       onDelete={local.deleteMessage}
     />
   );
+}
+
+/** Replies follow the thread ID. New drafts follow the selected line. */
+function draftKey(reviewId: string | undefined, selection: CommentSelection) {
+  const { path, line, side } = selection.line;
+  const target = selection.threadId?.slice("local:".length) ?? JSON.stringify({ path, line, side });
+  return `biff-local-comment:${reviewId}:${target}`;
+}
+
+/** An outdated thread still shows where the reader first commented. */
+function threadLocation(thread: ReviewThread) {
+  return thread.attachment?.matched ? thread.attachment : thread.anchor;
+}
+
+/**
+ * Ignore earlier results if the agent refreshes again while Biff hashes the patch.
+ *
+ * `undefined` means still loading. If parsing fails, `null` lets the reader choose a line.
+ */
+function useCommentHunks(patch: string | undefined) {
+  const [result, setResult] = useState<{ patch: string; diff: CommentHunks | null }>();
+  useEffect(() => {
+    if (patch === undefined) return;
+    let cancelled = false;
+    void commentHunks(patch)
+      .catch(() => null)
+      .then((diff) => {
+        if (!cancelled) setResult({ patch, diff });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [patch]);
+  return result?.patch === patch ? result?.diff : undefined;
 }
 
 /**
@@ -389,7 +491,7 @@ function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
   return attachment
     ? !attachment.matched ||
         attachment.commitId !== snapshot.commitId ||
-        attachment.baseCommitId !== snapshot.baseCommitId
+        attachment.baseCommitId !== (snapshot.baseCommitId ?? "")
     : thread.anchor.commitId !== snapshot.commitId ||
         thread.anchor.baseCommitId !== snapshot.baseCommitId;
 }
