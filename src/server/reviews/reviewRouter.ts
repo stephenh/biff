@@ -7,9 +7,14 @@ import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
 import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
 import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
-import { queryPrFileReviewed } from "../progress/hunkStore";
+import {
+  queryPrFileReviewed,
+  queryComparisonHunks,
+  queryHunkHistory,
+  querySeenHunks,
+} from "../progress/hunkStore";
+import { approvedPredecessors } from "../progress/approvedPredecessors";
 import { seeHunk } from "../progress/hunkHistory";
-import { queryHunkHistory, querySeenHunks } from "../progress/hunkStore";
 import {
   reviewReconciliation,
   waitForReviewComparison,
@@ -231,6 +236,23 @@ export const reviewRouter = router({
         head: options.input.head,
         base: options.input.base,
       });
+    }),
+
+  /** Compare only the open file, after the viewer has received the complete comparison. */
+  approvedPredecessors: procedure
+    .input(type({ review: ReviewRef, path: "0 < string <= 65000" }).and(Comparison))
+    .query(async (options) => {
+      const input = options.input;
+      const alias = await requestAlias(options.ctx, input.review);
+      const reviewId = await findAliasReviewId(options.ctx, alias);
+      if (!reviewId) return [];
+      const rows = queryComparisonHunks(
+        options.ctx.services.storage.db,
+        reviewId,
+        input.path,
+        input,
+      );
+      return approvedPredecessors(rows, input.head);
     }),
 
   /** Earlier versions of one file's hunks, optionally relative to the displayed comparison. */
