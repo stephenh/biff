@@ -51,3 +51,14 @@ export interface LocalSnapshot {
   followWorkingCopy?: boolean;
   workingTree?: GitWorkingTree;
 }
+
+/** A working-copy text file as it is on disk, with the hash a later write must present. */
+export interface WorkingFile {
+  contents: string;
+  hash: string;
+}
+
+/** What a write did: it saved the file, or it wrote nothing because the file on disk had changed. */
+export type WorkingFileWrite =
+  | { saved: true; hash: string }
+  | { saved: false; current: WorkingFile };

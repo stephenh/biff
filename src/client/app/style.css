@@ -3446,3 +3446,29 @@ html:has(.review-dialog[open], .file-comments[open]) {
 .message-read[aria-disabled="true"] {
   color: var(--muted);
 }
+
+/* A file edit the server did not write, with the reader's choices. */
+.file-edit-notice {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: min(900px, calc(100vw - 40px));
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning, #f0c77a);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.file-edit-notice + .file-edit-notice {
+  bottom: 76px;
+}
+.file-editing {
+  color: var(--color-warning, #f0c77a);
+  font-size: 12px;
+}

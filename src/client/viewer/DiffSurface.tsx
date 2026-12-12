@@ -1,5 +1,6 @@
-import type { JSX } from "react";
-import { FileDiff, VirtualizerContext } from "@pierre/diffs/react";
+import { useEffect, useRef, type JSX } from "react";
+import { EditProvider, FileDiff, VirtualizerContext } from "@pierre/diffs/react";
+import type { Editor, EditorOptions, EditorType } from "@pierre/diffs/edit";
 import type {
   FileDiffLoadedFiles,
   FileDiffMetadata,
@@ -8,7 +9,7 @@ import type {
   Virtualizer,
 } from "@pierre/diffs";
 import { diffHighlightOptions } from "../../shared/preferences";
-import { fullSourceDiff } from "./fullSourceDiff";
+import { editableDiff, fullSourceDiff } from "./fullSourceDiff";
 import type { ReviewFile } from "./patches";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
@@ -22,6 +23,32 @@ interface DiffSurfaceProps {
   options: FileDiffOptions<undefined, undefined>;
   /** The Activity key of a failed copy, for a pane whose dialog header claims it. */
   copyActivityKey?: string;
+  /** Present while the reader edits the new file's lines in the diff. */
+  edit?: DiffEdit;
+}
+
+/** One edit session on the diff's new file. */
+export interface DiffEdit {
+  /** The new-file line that receives the caret; the first visible line when omitted. */
+  line?: number;
+  /**
+   * Receive the new file's text from before and after the session, when it ends.
+   *
+   * Return true to keep showing the edited text until the saved diff replaces it.
+   */
+  onComplete(path: string, original: string, contents: string): boolean;
+}
+
+/** Pierre's editor class, once `loadDiffEditor` has fetched it. */
+let DiffEditor: typeof Editor | undefined;
+
+/**
+ * Fetch the editor's code on first use, so reading a diff does not load it.
+ *
+ * Resolve this before passing `edit` to `DiffSurface`.
+ */
+export async function loadDiffEditor() {
+  DiffEditor ??= (await import("@pierre/diffs/edit")).Editor;
 }
 
 /**
@@ -38,34 +65,123 @@ interface DiffSurfaceProps {
 export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
   const selection = useDiffTextSelection(props.copyActivityKey);
   const symbols = useDiffSymbols();
+  // The new file's text when the session started, which decides whether there is anything to save.
+  const original = useRef("");
+  const host = useRef<HTMLElement>(undefined);
+  const editor = useRef<Editor<"file-diff">>(undefined);
+  // The session's callbacks outlive the render that ended it, so keep the last `edit`.
+  const edit = useRef(props.edit);
+  if (props.edit) edit.current = props.edit;
+  const editing = Boolean(props.edit);
+
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
     void
   >((node, instance, phase) => {
+    host.current = phase === "unmount" ? undefined : node;
     selection.onRender(node, instance, phase);
     symbols(node, instance, phase);
     props.options.onPostRender?.(node, instance, phase);
   });
+
+  useEffect(() => {
+    if (!editing) return;
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+
+    /** A reload or tab close would discard text that has not been saved. */
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      if (editor.current && editor.current.getText() !== original.current) event.preventDefault();
+    }
+  }, [editing]);
+
+  useEffect(() => {
+    const element = host.current;
+    if (!editing || !element) return;
+    element.addEventListener("click", selectWholeLine);
+    return () => element.removeEventListener("click", selectWholeLine);
+
+    /**
+     * Extend a clicked line number's selection over its line break.
+     *
+     * The editor selects only the line's text, so Backspace would leave an empty line behind.
+     * The last line has no line break after it.
+     */
+    function selectWholeLine(event: MouseEvent) {
+      const origin = event.composedPath()[0];
+      const selections = editor.current?.getViewState().selections;
+      if (!(origin instanceof Element) || !origin.closest("[data-gutter]")) return;
+      if (event.shiftKey || selections?.length !== 1) return;
+
+      const selection = selections[0];
+      const start = selection.start;
+      const lines = editor.current!.getText().split("\n");
+      const wholeText =
+        start.line === selection.end.line &&
+        start.character === 0 &&
+        selection.end.character === lines[start.line]?.length;
+      if (!wholeText || start.line >= lines.length - 1) return;
+
+      editor.current!.setSelections([
+        { start, end: { line: start.line + 1, character: 0 }, direction: "forward" },
+      ]);
+    }
+  }, [editing]);
+
   return (
-    <VirtualizerContext.Provider value={props.virtualizer}>
-      <FileDiff
-        fileDiff={fullSourceDiff(props.file.original, props.contents)}
-        metrics={props.metrics}
-        options={{
-          ...diffHighlightOptions,
-          themeType: "dark",
-          diffStyle: "unified",
-          diffIndicators: "bars",
-          overflow: "wrap",
-          disableFileHeader: true,
-          hunkSeparators: "line-info",
-          ...props.options,
-          onPostRender: onRender,
-        }}
-      />
-      {selection.status}
-    </VirtualizerContext.Provider>
+    <EditProvider createEditor={createEditor}>
+      <VirtualizerContext.Provider value={props.virtualizer}>
+        <FileDiff
+          fileDiff={
+            props.edit
+              ? editableDiff(props.file.original, props.contents)
+              : fullSourceDiff(props.file.original, props.contents)
+          }
+          metrics={props.metrics}
+          edit={editing}
+          editorOptions={{ onAttach: startEditing }}
+          onEditComplete={(event) =>
+            event.newFile &&
+            edit.current?.onComplete(event.newFile.name, original.current, event.newFile.contents)
+              ? "accept"
+              : "reject"
+          }
+          options={{
+            ...diffHighlightOptions,
+            themeType: "dark",
+            diffStyle: "unified",
+            diffIndicators: "bars",
+            overflow: "wrap",
+            disableFileHeader: true,
+            hunkSeparators: "line-info",
+            ...props.options,
+            onPostRender: onRender,
+          }}
+        />
+        {selection.status}
+      </VirtualizerContext.Provider>
+    </EditProvider>
   );
+
+  /** Remember the text the session starts from, and put the caret after the line's indentation. */
+  function startEditing(attached: Editor<"file-diff">) {
+    editor.current = attached;
+    original.current = attached.getText();
+
+    const line = edit.current?.line;
+    if (!line) return attached.focus({ lineNumber: "first-visible" });
+    const indentation = /^\s*/.exec(original.current.split("\n")[line - 1] ?? "")![0];
+    attached.focus({ lineNumber: line, character: indentation.length });
+  }
+}
+
+/** Build Pierre's editor for `EditProvider`; `loadDiffEditor` has fetched its class by then. */
+function createEditor<Type extends EditorType>(
+  type: Type,
+  options: EditorOptions<Type, undefined, undefined>,
+  key?: string,
+) {
+  return new DiffEditor!(type, options, key);
 }
 
 /**

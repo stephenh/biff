@@ -85,6 +85,10 @@ export const activityKeys = {
   newReview(alias: string) {
     return `new-review:${alias}`;
   },
+  /** Saving files the reader edited in a working copy's diff. */
+  fileEdits(workingCopy: string) {
+    return `file-edits:${workingCopy}`;
+  },
   /** Adding or discovering working copies. */
   workingCopies() {
     return "working-copies:update";

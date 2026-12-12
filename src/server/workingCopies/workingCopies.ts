@@ -3,10 +3,13 @@ import type {
   GitWorkingTree,
   LocalSnapshot,
   WorkingCopy,
+  WorkingFile,
+  WorkingFileWrite,
 } from "../../shared/workingCopies/workingCopies";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkingCopyProvider } from "./localWorkingCopyProvider";
 import type { WorkingCopyProvider } from "./workingCopyProvider";
+import { readWorkingFile, writeWorkingFile } from "./workingFiles";
 import {
   deleteWorkingCopy,
   queryWorkingCopies,
@@ -105,6 +108,21 @@ export class WorkingCopies {
       : undefined;
     const workingTree = json === undefined ? undefined : (JSON.parse(json) as GitWorkingTree);
     return this.provider.contents(this.workingCopy(id), commit, path, base, workingTree);
+  }
+
+  /** The text of one file as it is on disk now, for the in-browser editor. */
+  async readFile(id: string, path: string): Promise<WorkingFile> {
+    return readWorkingFile(this.workingCopy(id), path);
+  }
+
+  /** Overwrite one file on disk, unless it no longer has the contents with `hash`. */
+  async writeFile(
+    id: string,
+    path: string,
+    contents: string,
+    hash: string,
+  ): Promise<WorkingFileWrite> {
+    return writeWorkingFile(this.workingCopy(id), path, contents, hash);
   }
 
   /** A request selects a registered identity, never an arbitrary provider path. */

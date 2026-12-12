@@ -100,7 +100,8 @@ import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
-import { DiffSurface } from "./DiffSurface";
+import { DiffSurface, loadDiffEditor } from "./DiffSurface";
+import { canEditDiff, canLoadDiffSource } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
@@ -137,6 +138,12 @@ export interface ViewerProps {
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; one commit of a PR shows none. */
   comments?: ViewerComments;
+  /**
+   * Save a file the reader edited in the diff; present when the diff shows files on disk.
+   *
+   * It receives the new file's text from before and after the edit session.
+   */
+  onSaveFile?: (path: string, original: string, contents: string) => void;
 }
 
 /** A review's comment threads and what the viewer may do with them; the review owns every change. */
@@ -289,6 +296,27 @@ export function Viewer(props: ViewerProps): JSX.Element {
     (thread) => thread.location.path === file.name || thread.location.path === file.prevName,
   ).length;
   const reviewThreadCount = unresolvedThreads.length;
+
+  // The file whose new side the reader is editing in the diff, and the line the caret starts on.
+  const [editing, setEditing] = useState<{ file: FileDiffMetadata; line?: number }>();
+  const [editError, setEditError] = useState("");
+  const discardEdit = useRef(false);
+  const completeEdit = useStableCallback((path: string, original: string, contents: string) => {
+    const discard = discardEdit.current;
+    discardEdit.current = false;
+    if (discard || contents === original || !props.onSaveFile) return false;
+    props.onSaveFile(path, original, contents);
+    return true;
+  });
+  // Opening another file or receiving a reloaded diff ends the session, which saves its text.
+  const fileEdit = useMemo(
+    () => (editing?.file === file ? { line: editing.line, onComplete: completeEdit } : undefined),
+    [editing, file, completeEdit],
+  );
+  useEffect(() => {
+    if (editing && editing.file !== file) setEditing(undefined);
+  }, [editing, file]);
+  useEffect(() => setEditError(""), [file]);
 
   const activeDiff = useRef(file.original);
   const cursorScroll = useCursorScroll({
@@ -791,6 +819,40 @@ export function Viewer(props: ViewerProps): JSX.Element {
     viewport.current?.focus({ preventScroll: true });
   }
 
+  /**
+   * Make the open file's new-side lines editable in the diff, with the caret on the focused line.
+   *
+   * A focused deleted line has no position in the file on disk, so the caret starts on the first
+   * visible line instead. The editor needs its own code and the file's full source; if either
+   * fails to load, the diff stays read-only.
+   */
+  async function editFile() {
+    if (!props.onSaveFile || !canEditDiff(file)) return;
+    const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
+    const location = row ? lineLocation(file, rowLineIndex(row)) : undefined;
+    const target = file;
+    setEditError("");
+
+    try {
+      await loadDiffEditor();
+      if (canLoadDiffSource(target) && !sources.contentsOf(target))
+        await sources.fetchSource(target);
+    } catch (cause) {
+      setEditError(`Could not load ${target.name} for editing: ${errorMessage(cause)}`);
+      return;
+    }
+
+    discardEdit.current = false;
+    setEditing({ file: target, line: location?.side === "RIGHT" ? location.line : undefined });
+  }
+
+  /** End the edit session, which saves its text unless `discard` is set. */
+  function finishEditing(discard = false) {
+    discardEdit.current = discard;
+    setEditing(undefined);
+    viewport.current?.focus({ preventScroll: true });
+  }
+
   /** Capture source identity and reveal state without handing review focus to the reference. */
   function freezeLine() {
     const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
@@ -1094,8 +1156,28 @@ export function Viewer(props: ViewerProps): JSX.Element {
     showFileComments(open);
   }
 
+  // Escape and Mod+S end the edit session from inside the diff; other panels keep their own Escape.
   useEffect(() => {
-    if (!viewport.current) return;
+    if (!editing) return;
+    window.addEventListener("keydown", finishOnKey, true);
+    return () => window.removeEventListener("keydown", finishOnKey, true);
+
+    /** The editor's own find field closes on Escape, so a press from an input is left to it. */
+    function finishOnKey(event: KeyboardEvent) {
+      const path = event.composedPath();
+      const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      const save = mod && event.key.toLowerCase() === "s";
+      if (event.isComposing || (!save && event.key !== "Escape")) return;
+      if (path[0] instanceof HTMLInputElement || !path.includes(viewport.current!)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finishEditing();
+    }
+  }, [editing]);
+
+  useEffect(() => {
+    // While editing, a click belongs to the editor: selecting a row here would take its focus.
+    if (!viewport.current || editing) return;
     return installClickSelection(
       viewport.current,
       (lineIndex) => {
@@ -1103,7 +1185,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       },
       openDeletion,
     );
-  }, [file]);
+  }, [file, editing]);
 
   /**
    * Put the cursor on a clicked strip's first deleted line, which opens that strip.
@@ -1144,6 +1226,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     comments: Boolean(comments?.onOpen),
     historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
     closable: Boolean(frozen || historical || fileSearchOpen),
+    edit: Boolean(props.onSaveFile),
   };
   const shortcuts = viewerShortcutList(features);
   // Each command does its own work; viewerKeyCommand decides which one a key press means.
@@ -1163,6 +1246,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     closeFileSearch: always(closeFileSearch),
     closeReference: always(closeFrozen),
     freezeLine: once(freezeLine),
+    editFile: once(() => void editFile()),
     copyLine: once(() => void yankLine()),
     flagFollowUp: once(followUpHunk),
     nextFollowUp: once(() => moveFollowUp(1)),
@@ -1216,6 +1300,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         ),
         searchOpen,
         followUpsOpen,
+        editing: Boolean(editing),
         fileSearchOpen,
         referenceOpen: Boolean(frozen || historical),
         overlays: {
@@ -1393,6 +1478,41 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     {historicalHunkCount}
                   </button>
                 )}
+                {props.onSaveFile && !fileEdit && (
+                  <button
+                    onClick={() => void editFile()}
+                    disabled={!canEditDiff(file)}
+                    title="Edit: change this file in the diff, starting at the focused line (e)"
+                    aria-label="Edit"
+                  >
+                    <FileToolbarIcon icon="edit" />
+                  </button>
+                )}
+                {editError && (
+                  <span className="error" role="alert">
+                    {editError}
+                  </span>
+                )}
+                {fileEdit && (
+                  <>
+                    <span className="file-editing" role="status">
+                      Editing
+                    </span>
+                    <button
+                      className="primary"
+                      onClick={() => finishEditing()}
+                      title="Save your edits and return to the review (Escape or Ctrl/Cmd+S)"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={() => finishEditing(true)}
+                      title="Leave the file as it is on disk"
+                    >
+                      Discard
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={freezeLine}
                   title="Freeze: pin the current line in a reference pane (f)"
@@ -1543,8 +1663,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
                       contents={sources.contentsOf(file)}
                       virtualizer={virtualizer}
                       metrics={virtualMetrics}
+                      edit={fileEdit}
                       options={{
-                        resolveFoldedRanges,
+                        // The renderer rejects folded ranges while its rows are editable.
+                        resolveFoldedRanges: fileEdit ? undefined : resolveFoldedRanges,
                         getLayoutAnchor,
                         expandUnchanged: reveal.unmodified || reveal.unmodifiedPeek,
                         loadDiffFiles: props.loadDiffFiles ? loadDiffContents : undefined,

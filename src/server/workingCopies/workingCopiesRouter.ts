@@ -4,7 +4,12 @@ import { findOrCreateLocalReview } from "../reviews/reviews";
 import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "../trpc/init";
-import type { LocalSnapshot, WorkingCopy } from "../../shared/workingCopies/workingCopies";
+import type {
+  LocalSnapshot,
+  WorkingCopy,
+  WorkingFile,
+  WorkingFileWrite,
+} from "../../shared/workingCopies/workingCopies";
 import type { ReviewIdentity } from "../../shared/reviews/reviews";
 
 /** A filesystem path the reader typed, such as `~/homebound/graphql-service`. */
@@ -48,6 +53,39 @@ export const workingCopiesRouter = router({
         input.commit,
         input.path,
         input.base,
+      );
+    }),
+
+  /** One file's text as it is on disk now, with the hash a write of it must present. */
+  file: procedure
+    .input(type({ id: "0 < string <= 200", path: PathOrRevision }))
+    .query((options): Promise<WorkingFile> =>
+      options.ctx.services.workingCopies.readFile(options.input.id, options.input.path),
+    ),
+
+  /**
+   * Overwrite one file on disk with text edited in the browser.
+   *
+   * `hash` names the contents the edit started from. If the file on disk has other contents, this
+   * writes nothing and returns them, so the reader decides which version to keep.
+   */
+  writeFile: procedure
+    .input(
+      type({
+        id: "0 < string <= 200",
+        path: PathOrRevision,
+        // An empty file is a valid edit.
+        contents: "string",
+        hash: /^[a-f0-9]{64}$/,
+      }),
+    )
+    .mutation((options): Promise<WorkingFileWrite> => {
+      const input = options.input;
+      return options.ctx.services.workingCopies.writeFile(
+        input.id,
+        input.path,
+        input.contents,
+        input.hash,
       );
     }),
 

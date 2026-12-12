@@ -6,6 +6,7 @@ import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { Viewer, type ViewerProps } from "../viewer/Viewer";
 import { LocalReviewOptions } from "./LocalReviewOptions";
+import { useFileEdits } from "./useFileEdits";
 import { useDocumentTitle } from "../ui/reactHooks";
 import {
   LocalDiscussionButton,
@@ -33,6 +34,7 @@ export function WorkingCopyReview(props: { id: string }) {
       data={resource.data}
       loading={resource.loading}
       error={resource.error}
+      onEdited={resource.refreshQuiet}
     />
   );
 }
@@ -44,6 +46,8 @@ export function WorkingCopyReviewView(props: {
   data?: LocalSnapshot;
   loading?: boolean;
   error?: string;
+  /** Reload the diff after the reader edits a file in it; without it, the diff is read-only. */
+  onEdited?: () => void;
   controls?: ReactNode;
   children?: ReactNode;
   /** The review whose local discussion to show, such as an agent session's review of a single commit. */
@@ -59,6 +63,13 @@ export function WorkingCopyReviewView(props: {
     workingCopy: props.id,
     id: data.reviewKey || data.selected.change_id,
   };
+  const fileEdits = useFileEdits(props.id, () => props.onEdited?.());
+  // Only the live working copy has files on disk that match the diff's new side.
+  const editable = Boolean(
+    data &&
+    props.onEdited &&
+    (data.workingTree || (data.workingCopy.vcs !== "git" && revision === "@")),
+  );
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;
   // A working copy's review has no PR conversation to name the reader's GitHub login.
@@ -129,6 +140,7 @@ export function WorkingCopyReviewView(props: {
           }}
           review={review}
           progressHead={data.selected.commit_id}
+          onSaveFile={editable ? fileEdits.save : undefined}
           patch={data.patch}
           loadDiffFiles={(file) =>
             trpc.workingCopies.contents.mutate({
@@ -141,6 +153,7 @@ export function WorkingCopyReviewView(props: {
         />
       )}
       <LocalDiscussionPanel local={local} />
+      {fileEdits.notice}
       {props.children}
     </ReviewPage>
   );
