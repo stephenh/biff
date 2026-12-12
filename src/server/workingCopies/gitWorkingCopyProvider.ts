@@ -22,8 +22,13 @@ const diffOptions = [
   "--ignore-all-space",
   "--unified=5",
 ];
-const staleWorkingTree =
-  "The Git working copy changed. Refresh the review before loading context or commenting.";
+/** The working tree no longer matches the snapshot the reader saw. */
+export class StaleWorkingTree extends Error {
+  constructor() {
+    super("The Git working copy changed. Refresh the review before loading context or commenting.");
+  }
+}
+
 // Even read commands can refresh the index or fetch missing objects in a partial clone.
 const gitReadEnvironment = { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" };
 
@@ -39,7 +44,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
     if (revision === "@" || revision === workingTreeReviewKey(workingCopy)) {
       const working = await this.workingReview(workingCopy, head?.commit_id);
       if (working.workingTree.head !== head?.commit_id || working.workingTree.branch !== bookmark)
-        throw new Error(staleWorkingTree);
+        throw new StaleWorkingTree();
       return { ...working, revisions, bookmark };
     }
     const selected = await this.revision(
@@ -116,7 +121,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       working &&
       (working.workingTree.head !== head?.commit_id || working.workingTree.branch !== current)
     )
-      throw new Error(staleWorkingTree);
+      throw new StaleWorkingTree();
     const revisions = working ? [working.selected, ...commits] : commits;
     const tip = working?.selected ?? bookmarkTip!;
     const selected =
@@ -180,7 +185,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
         workingVersion(workingTree) !== commit ||
         (base && base !== workingTree.base)
       )
-        throw new Error(staleWorkingTree);
+        throw new StaleWorkingTree();
       return this.workingContents(workingCopy, workingTree, path);
     }
     if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("Invalid commit");
@@ -430,10 +435,10 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       (await this.branch(workingCopy)) !== workingTree.branch ||
       !sameStamp(await this.indexStamp(workingCopy), workingTree.index)
     )
-      throw new Error(staleWorkingTree);
+      throw new StaleWorkingTree();
     for (const path of paths) {
       if (!sameStamp(await fileStamp(join(workingCopy.path, path)), workingTree.files[path].stamp))
-        throw new Error(staleWorkingTree);
+        throw new StaleWorkingTree();
     }
   }
 

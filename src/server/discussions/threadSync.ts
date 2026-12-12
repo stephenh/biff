@@ -11,6 +11,7 @@ import {
   anchorComment,
   commentHunks,
   followComment,
+  threadAttachment,
   type CommentHunks,
 } from "../../shared/discussions/commentHunks";
 import type { CommentAttachment, GitHubComment } from "../../shared/discussions/githubComments";
@@ -305,23 +306,11 @@ export class ThreadSync {
           /* Keep unavailable historical anchors visible and available for manual re-anchoring. */
         }
       }
-      const followed = hunk
-        ? followComment(current, { ...thread.anchor, body: "", anchor: hunk })
-        : undefined;
-      const matched = Boolean(followed);
       changes.push({
         id: thread.id,
         original: JSON.stringify(thread.anchor),
         hunk,
-        attachment: {
-          path: followed?.path ?? thread.anchor.path,
-          side: thread.anchor.side,
-          line: followed?.line ?? thread.anchor.line,
-          endLine: followed ? followed.line + (hunk?.lineCount ?? 1) - 1 : thread.anchor.endLine,
-          commitId: pr.head.sha,
-          baseCommitId: pr.base.sha,
-          matched,
-        },
+        attachment: threadAttachment(current, thread.anchor, hunk, pr.head.sha, pr.base.sha),
       });
     }
     const latest = await this.github.pullRequest(repo, number);

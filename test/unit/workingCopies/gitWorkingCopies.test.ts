@@ -739,4 +739,32 @@ describe("gitWorkingCopies", () => {
     // Then it is rejected, as a standalone comment would be
     await expect(created).rejects.toThrow("Line outside reviewed file");
   });
+
+  test("a Git session follows code the agent moved before the reader saved", async () => {
+    // Given a draft on the first line in a session's saved patch
+    await writeFile(join(repo, "example.ts"), "reviewed edit\n");
+    const caller = createCaller(services);
+    const session = await caller.agentSessions.start({ path: repo });
+    const snapshot = session.snapshot;
+    // And the agent inserts a line before the browser sends the comment
+    await writeFile(join(repo, "example.ts"), "another line\nreviewed edit\n");
+    // When the reader saves and the agent refreshes
+    await caller.review.createThread({
+      submissionId: crypto.randomUUID(),
+      review: { workingCopy: snapshot.workingCopy.id, id: session.reviewId },
+      snapshotId: snapshot.snapshotId,
+      path: "example.ts",
+      side: "RIGHT",
+      line: 1,
+      commitId: snapshot.selected.commit_id,
+      baseCommitId: snapshot.base?.commit_id,
+      body: "Explain this edit",
+    });
+    const current = await caller.agentSessions.refresh({ id: session.id });
+    // Then the original excerpt survives and the agent sees the current location
+    expect(current.threads[0]).toMatchObject({
+      anchor: { line: 1, excerpt: "reviewed edit" },
+      attachment: { line: 2, matched: true, commitId: current.snapshot.selected.commit_id },
+    });
+  });
 });

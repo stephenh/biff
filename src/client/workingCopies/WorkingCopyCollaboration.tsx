@@ -76,6 +76,7 @@ export function WorkingCopyCollaboration(props: { id: string; workingCopyId: str
     return <p role="alert">This review belongs to a different working copy.</p>;
   return (
     <WorkingCopyReviewView
+      key={session.reviewId}
       id={snapshot.workingCopy.id}
       revision={snapshot.selected.change_id}
       data={snapshot}

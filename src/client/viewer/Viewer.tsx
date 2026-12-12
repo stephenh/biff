@@ -140,6 +140,9 @@ export interface ViewerComments {
   /** The open thread, which file comments hosts inside its dialog. */
   content?: ReactNode;
   activeId?: string;
+  /** A live review keeps this diff mounted while File comments owns the reader's focus. */
+  onFileCommentsChange?(open: boolean): void;
+  choosingLine?: boolean;
   /** Activity keys of the resources that own the threads, so their failures show in file comments. */
   activityKeys?: string[];
   onRead?: (thread: LineThread) => void;
@@ -224,7 +227,7 @@ export function Viewer(props: ViewerProps) {
     () => ({ lookup, navigate: navigateSymbol }),
     [lookup, navigateSymbol],
   );
-  const [fileCommentsOpen, setFileCommentsOpen] = useState(false);
+  const [fileCommentsOpen, showFileComments] = useState(false);
   const [lineThreadPicker, setLineThreadPicker] = useState<CommentSelection>();
   const [searchQuery, setSearchQuery] = useState("");
   const [searchSelection, setSearchSelection] = useState<string>();
@@ -1048,6 +1051,12 @@ export function Viewer(props: ViewerProps) {
     requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }));
   }
 
+  /** Notify the review when File comments opens or closes, including a jump back to code. */
+  function setFileCommentsOpen(open: boolean) {
+    comments?.onFileCommentsChange?.(open);
+    showFileComments(open);
+  }
+
   useEffect(() => {
     if (!viewport.current) return;
     return installClickSelection(
@@ -1229,7 +1238,8 @@ export function Viewer(props: ViewerProps) {
       root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
     const button = gutter?.querySelector<HTMLButtonElement>("[data-biff-comments]");
-    if (button) button.click();
+    // Moving a draft always selects the row, even if it already has a thread.
+    if (button && !comments?.choosingLine) button.click();
     else comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row) });
   }
 

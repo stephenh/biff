@@ -12,6 +12,8 @@ import {
   type StoredDiscussion,
 } from "./discussionThreads";
 import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
+import { readSnapshot } from "../reviews/reviewSnapshots";
+import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
 import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/githubClient";
@@ -32,6 +34,8 @@ export interface NewThread {
   side: "LEFT" | "RIGHT";
   commitId: string;
   baseCommitId?: string;
+  /** Agent sessions retain the patch even after a live Git file changes. */
+  snapshotId?: string;
   body: string;
   /** Makes a retry after a lost response return the saved thread instead of creating another. */
   submissionId?: string;
@@ -61,16 +65,31 @@ export async function createThread(
   const endLine = commentEndLine(line, input.endLine);
 
   // Read the exact file versions the reader commented on, from the working copy or from GitHub.
-  let contents: FileDiffLoadedFiles;
+  let contents: FileDiffLoadedFiles | undefined;
   let hunk: ReviewThread["hunk"];
-  if ("workingCopy" in source)
-    contents = await services.workingCopies.contents(
-      source.workingCopy,
-      commitId,
-      path,
-      baseCommitId,
-    );
-  else {
+  if ("workingCopy" in source) {
+    if (input.snapshotId) {
+      const snapshot = readSnapshot(storage.db, input.snapshotId);
+      if (
+        snapshot.workingCopy.id !== source.workingCopy ||
+        snapshot.selected.commit_id !== commitId ||
+        snapshot.base?.commit_id !== baseCommitId
+      )
+        throw new Error("The saved patch belongs to another comparison.");
+      hunk = anchorComment(await commentHunks(snapshot.patch), input, endLine).anchor;
+    }
+    try {
+      contents = await services.workingCopies.contents(
+        source.workingCopy,
+        commitId,
+        path,
+        baseCommitId,
+      );
+    } catch (error) {
+      // Git can't read the old file. The saved patch must contain every selected line.
+      if (!(error instanceof StaleWorkingTree) || !hunk) throw error;
+    }
+  } else {
     const review = await services.github.pullRequestDiff(source.repo, source.number, "all");
     if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId)
       throw new Error("The PR changed. Refresh before saving this comment.");
@@ -100,9 +119,13 @@ export async function createThread(
     endLine,
     commitId,
     baseCommitId,
-    oldPath: contents.oldFile.name,
-    fileHash: fileHash(contents),
-    excerpt: commentExcerpt(contents, side, line, endLine),
+    ...(contents
+      ? {
+          oldPath: contents.oldFile?.name ?? path,
+          fileHash: fileHash(contents),
+          excerpt: commentExcerpt(contents, side, line, endLine),
+        }
+      : { excerpt: hunk!.text.replace(/\n$/, "") }),
   };
   return updateDiscussion(storage, source.alias, (discussion) => {
     // Two copies of one submission can both pass the check above; the second finds the first here.

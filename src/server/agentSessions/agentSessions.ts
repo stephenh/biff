@@ -6,6 +6,12 @@ import { deleteUnreferencedSnapshots } from "../reviews/reviewSnapshotStore";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../shared/discussions/discussion";
+import {
+  commentHunks,
+  needsSessionMatch,
+  sessionThread,
+  type CommentHunks,
+} from "../../shared/discussions/commentHunks";
 import type { AgentSession } from "../../shared/agentSession";
 import { reviewAlias } from "../../shared/reviewAlias";
 import {
@@ -42,6 +48,7 @@ const snapshotGraceMs = 86400_000;
  */
 export class AgentSessions {
   private listeners = new Set<() => void>();
+  private latestPatch?: { id: string; hunks: Promise<CommentHunks> };
 
   /** Discussion changes wake waiting agents and session streams. */
   constructor(private storage: Storage) {
@@ -118,10 +125,21 @@ export class AgentSessions {
         threads: JSON.parse(row.finished_threads) as ReviewThread[],
       };
     const discussion = await readDiscussion(this.storage, sessionAlias(row));
+    const threads = discussion.threads.filter(
+      (thread) => thread.kind === "biff" && !thread.discarded,
+    );
+    const snapshot = session.snapshot;
+    // Every discussion update wakes waiting agents. Hash the latest patch once for all of them.
+    let diff: CommentHunks | undefined;
+    if (needsSessionMatch(threads, snapshot)) {
+      if (this.latestPatch?.id !== row.snapshot_id)
+        this.latestPatch = { id: row.snapshot_id, hunks: commentHunks(snapshot.patch) };
+      diff = await this.latestPatch.hunks;
+    }
     return {
       ...session,
       humanChangeVersion: discussion.humanChangeVersion,
-      threads: discussion.threads.filter((thread) => thread.kind === "biff" && !thread.discarded),
+      threads: threads.map((thread) => sessionThread(thread, snapshot, diff)),
     };
   }
 

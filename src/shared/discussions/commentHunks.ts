@@ -8,6 +8,8 @@ import {
 import { hideWhitespace } from "../diffs/hideWhitespace";
 import { splitSemanticChanges } from "../diffs/semanticChanges";
 import type { PendingComment } from "./pendingReview";
+import type { ReviewThread } from "./discussion";
+import type { LocalSnapshot } from "../workingCopies/workingCopies";
 
 export interface CommentHunks {
   files: FileDiffMetadata[];
@@ -111,6 +113,69 @@ export function followComment(
     diff,
     { ...comment, path: hunk.path, line },
     line + (anchor.lineCount ?? 1) - 1,
+  );
+}
+
+/**
+ * Place a thread on a comparison without changing the lines the reader originally selected.
+ *
+ * I.e. a two-line selection that moves to line 40 ends at 41. An unmatched thread keeps its
+ * original range so the reader can still see where it started.
+ */
+export function threadAttachment(
+  diff: CommentHunks,
+  original: ReviewThread["anchor"],
+  hunk: ReviewThread["hunk"],
+  commitId: string,
+  baseCommitId: string,
+): NonNullable<ReviewThread["attachment"]> {
+  const followed = followComment(diff, { ...original, body: "", anchor: hunk });
+  return {
+    path: followed?.path ?? original.path,
+    side: original.side,
+    line: followed?.line ?? original.line,
+    endLine: followed ? followed.line + (hunk?.lineCount ?? 1) - 1 : original.endLine,
+    commitId,
+    baseCommitId,
+    matched: Boolean(followed),
+  };
+}
+
+/** Only parse a session's patch when a saved thread can follow its code from another snapshot. */
+export function needsSessionMatch(threads: ReviewThread[], snapshot: LocalSnapshot): boolean {
+  return threads.some(
+    (thread) =>
+      thread.kind === "biff" && !thread.discarded && thread.hunk && !onSnapshot(thread, snapshot),
+  );
+}
+
+/** Show a thread on the session's diff without overwriting its location on a linked PR. */
+export function sessionThread(
+  thread: ReviewThread,
+  snapshot: LocalSnapshot,
+  diff?: CommentHunks | null,
+): ReviewThread {
+  // An exact snapshot needs no match, even for lines outside the patch in expanded context.
+  if (!diff || !thread.hunk || onSnapshot(thread, snapshot))
+    return { ...thread, attachment: undefined };
+  // A root commit has no base. Local comparisons use the empty string for its base ID.
+  return {
+    ...thread,
+    attachment: threadAttachment(
+      diff,
+      thread.anchor,
+      thread.hunk,
+      snapshot.selected.commit_id,
+      snapshot.base?.commit_id ?? "",
+    ),
+  };
+}
+
+/** Both sides of the original comparison must match before we can reuse a line number. */
+function onSnapshot(thread: ReviewThread, snapshot: LocalSnapshot) {
+  return (
+    thread.anchor.commitId === snapshot.selected.commit_id &&
+    thread.anchor.baseCommitId === snapshot.base?.commit_id
   );
 }
 

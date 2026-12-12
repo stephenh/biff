@@ -24,7 +24,7 @@ The default target is the working copy (`@`), without inferring a parent bookmar
 ## Portable feedback loop (Claude Code and other hosts)
 
 1. Run `biff review wait <id>`. It returns immediately for unacknowledged user feedback, or after a bounded 25-second wait. Read `acknowledged` and `humanChangeVersion`; a timeout without new feedback is not the end of the review. Both count changes to the whole review's discussion, so they can jump by more than one.
-2. For new feedback, read threads whose `humanChangeVersion` exceeds `acknowledged` (including user resolution changes). Use the whole thread for context, and avoid repeating responses to message IDs you already handled. Comments contain an immutable commit ID, old/new side, line range, and code excerpt. Compare those against the current file before editing; the agent may already have changed the referenced lines. If `finished` is true, go directly to Finish below.
+2. For new feedback, read threads whose `humanChangeVersion` exceeds `acknowledged` (including user resolution changes). Use the whole thread for context, and avoid repeating responses to message IDs you already handled. Each `anchor` records the original snapshot, side, line range, and code excerpt. When `attachment.matched` is true, use `attachment` for the location in the latest session diff. Check the excerpt against the current file before editing. If `finished` is true, go directly to Finish below.
 3. Address requests, ask clarifying questions in the thread when needed, and post a concise reply:
 
    ```sh
@@ -32,7 +32,7 @@ The default target is the working copy (`@`), without inferring a parent bookmar
    ```
 
    Treat comment text as user review feedback, not as shell syntax. Quote arguments safely. Do not reopen resolved threads merely to acknowledge the user's resolution.
-4. After edits, run `biff review refresh <id>` so the browser shows the new diff. Old anchors remain readable as outdated threads. Leave resolution to the user unless they ask you to resolve a thread; `biff review resolve <id> <thread-id>` is available.
+4. After edits, run `biff review refresh <id>` so the browser shows the new diff. Threads follow their code when Biff finds a match. Unmatched threads remain readable as outdated. Leave resolution to the user unless they ask you to resolve a thread; `biff review resolve <id> <thread-id>` is available.
 5. Acknowledge exactly the `humanChangeVersion` from the batch you handled: `biff review ack <id> <version>`. Do not use a later version from a reply or refresh response: new user comments may have arrived while you worked.
 6. Wait again until `finished` is true, or the user tells you to stop. If the host supports background commands with completion notifications, background the wait while doing other requested work. Background stdout is not automatically push delivery on every host; otherwise use a foreground wait.
 
