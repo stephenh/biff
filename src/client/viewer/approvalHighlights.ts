@@ -18,11 +18,24 @@ export const approvalCSS = `
 `;
 
 /**
- * Paint only mounted additions. The struck text is CSS content, so selecting, searching
- * and commenting still use the current source columns.
+ * Paint edits since approval on the addition rows Pierre has mounted in its shadow DOM.
  *
- * Pierre can replace rows after highlighting or scrolling. Keep existing strikes in place
- * across renders so a native selection never loses its anchor.
+ * Two paths lead here, in either order:
+ * - **Rows change:** Pierre chooses the render range (viewport plus overscan) and mounts those
+ *   rows. `DiffSurface` forwards Pierre's `onPostRender` to `Viewer.onRender`, which repaints
+ *   after scrolling or syntax highlighting replaces rows.
+ * - **Edits change:** `useApprovalEdits` supplies a map for the whole open file, keyed by
+ *   new-side line number. A layout effect in `Viewer` repaints the existing rows when the
+ *   comparison arrives, the reader approves a hunk, or an approval rolls back.
+ *
+ * The row query below is where the two meet. Walk the mounted additions and look up each
+ * `data-line` in the map. Scrolling doesn't diff the file again or scan all its edits.
+ *
+ * Pierre owns the rows and syntax spans. Biff sets an attribute on new rows and uses CSS
+ * highlights for changed characters. Only a strike needs extra space. I.e. for 3 → 5,
+ * `Range.insertNode` puts an empty `<span data-approved-text="3"></span>` before the 5.
+ * CSS draws the struck 3 with `::before`, so selection, search and comments still see only 5.
+ * Reuse unchanged spans so repainting a mounted row doesn't disturb the browser's selection.
  */
 export function paintApprovalEdits(container: HTMLElement, edits?: Map<number, ApprovalEdit>) {
   const root = container.shadowRoot;
@@ -36,6 +49,7 @@ export function paintApprovalEdits(container: HTMLElement, edits?: Map<number, A
   // A search hit should remain visible on top of the approval highlight.
   highlight.priority = -1;
   let restore: ReturnType<typeof captureLineAnchor>;
+  // Include rows with no edit now: approving a hunk must clear its old marks.
   for (const row of root.querySelectorAll<HTMLElement>(
     '[data-content] > [data-line][data-line-type="change-addition"]',
   )) {

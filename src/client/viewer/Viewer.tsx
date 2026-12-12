@@ -479,6 +479,7 @@ export function Viewer(props: ViewerProps) {
     const location = latestNav.current.request ?? latestNav.current.cursor;
     return readLineAnchor(diffRoot(), diff, location);
   });
+  /** `DiffSurface` forwards Pierre's `onPostRender` here, including after a virtual scroll. */
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
     void
@@ -528,6 +529,7 @@ export function Viewer(props: ViewerProps) {
     if (container) syncReviewedStyle(container);
   }, [reviewedCSS, followUps.items, file]);
 
+  // Approval data can change without Pierre rendering. Repaint the window it already mounted.
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
     if (container) paintApprovalEdits(container, approvalEdits);
