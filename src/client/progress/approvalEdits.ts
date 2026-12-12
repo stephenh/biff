@@ -1,4 +1,4 @@
-import { diffArrays, diffChars } from "diff";
+import { diffArrays, diffChars, type ArrayChange } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
 
 /**
@@ -75,7 +75,7 @@ function replacementEdits(old: string[], after: string[], start: number, count: 
   let paired = 0;
   for (let i = 0; i < count; i++) {
     const offset = start + i;
-    const changes = characterEdits(hasInsertions ? old[0] : old[i], after[offset]);
+    const changes = characterEdits(hasInsertions ? old[0] : old[i], after[offset], hasInsertions);
     if (changes) {
       if (hasInsertions && paired) return;
       paired++;
@@ -89,33 +89,121 @@ function replacementEdits(old: string[], after: string[], start: number, count: 
 }
 
 /**
- * Express a small edit in current DOM columns, leaving an empty range for a pure deletion.
+ * Align whole words and symbols before refining individual replacements.
  *
- * I.e. `x = 10` to `x = 5` strikes "10" at column 4 and highlights [4,5). Count UTF-16
- * units rather than diff tokens because a single emoji can take two DOM columns.
+ * Keep the stricter similarity check when several lines could replace one old line.
+ * With a known pairing, a renamed word can take up most of a short line.
+ * I.e. `x = 10` to `x = 5` strikes "10" at column 4 and highlights [4,5).
+ * A pure deletion has an empty range at the column where the old text belongs.
  */
-function characterEdits(old: string, line: string) {
+function characterEdits(old: string, line: string, needsPairing: boolean) {
   const current = normalizeIndentation(line);
+  // Replacing a token or a character costs two edits. Cap both comparisons at 16 replacements.
+  const limit = 32;
+  const parts = diffArrays(tokens(old), tokens(current), { maxEditLength: limit });
+  if (!parts) return;
+
+  // Use character distance only to reject rewrites, never to choose the visible spans.
+  // The stricter budget allows two edits per three columns of the longer line.
+  // I.e. at 12 columns, allow eight insertions or deletions, or four replacements.
+  // At 48 columns that budget already reaches 32, so skip the word check.
+  const strictLimit = Math.floor((Math.max(old.length, current.length) * 2) / 3);
+  const maxEditLength =
+    strictLimit < limit && (needsPairing || !hasWordContext(parts)) ? strictLimit : limit;
+  if (!diffChars(old, current, { maxEditLength })) return;
+
   // Restore the current indentation. I.e. two leading spaces put the first token at column 2.
   let column = line.length - current.length;
-  // Too many strikes obscure the code. Replacing a character costs two edits, so allow
-  // about a third of a line to change, capped at 16 replacements even for long lines.
-  const budget = Math.min(32, Math.floor((Math.max(old.length, current.length) * 2) / 3));
-  const parts = diffChars(old, current, { maxEditLength: budget });
-  if (!parts) return;
   const edits: CharacterEdit[] = [];
-  for (const part of parts) {
-    if (part.removed) {
-      edits.push({ start: column, end: column, removed: part.value });
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part.added && !part.removed) {
+      // DOM columns count UTF-16 units, so one emoji can advance the column by two.
+      column += part.value.join("").length;
       continue;
     }
-    const end = column + part.value.length;
-    if (part.added) {
-      const last = edits.at(-1);
-      if (last?.start === column) last.end = end;
-      else edits.push({ start: column, end, removed: "" });
+
+    // A replacement is one removal followed by one addition. Pair equal token counts
+    // in order so each part of a camelCase identifier can have its own edit.
+    let removed = part.removed ? part.value : [];
+    let added = part.added ? part.value : [];
+    if (part.removed && parts[i + 1]?.added) added = parts[++i].value;
+    if (removed.length !== added.length) {
+      // Treat an unmatched run as one phrase. I.e. `username` → `user_name` is one
+      // character insertion even though the underscore splits the word into three tokens.
+      removed = [removed.join("")];
+      added = [added.join("")];
     }
-    column = end;
+    for (let j = 0; j < added.length; j++) {
+      edits.push(refineEdit(removed[j], added[j], column));
+      column += added[j].length;
+    }
   }
   return edits;
+}
+
+/**
+ * Recognize a single token swap or a phrase with two unchanged words.
+ *
+ * I.e. `Repaint` → `Update` is one swap. Changing `Repaint the window it already mounted.`
+ * to `Update the mounted rows.` keeps `the` and `mounted`. Shared punctuation alone
+ * (e.g. the `();` in two unrelated statements) doesn't qualify.
+ */
+function hasWordContext(parts: ArrayChange<string>[]) {
+  let sharedWords = 0;
+  let changedTokens = 0;
+  let replacement = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part.added || part.removed) {
+      changedTokens += part.count;
+      if (part.removed && parts[i + 1]?.added) replacement = true;
+    } else {
+      for (const token of part.value) if (/\p{L}/u.test(token)) sharedWords++;
+      if (sharedWords >= 2) return true;
+    }
+  }
+  return replacement && changedTokens === 2;
+}
+
+/**
+ * Preserve whitespace and split identifiers at underscores, case changes and digits.
+ *
+ * I.e. `loadHTTPServer` becomes `load`, `HTTP`, `Server`. Treat `===` as a single
+ * operator so changing it to `!==` replaces the first `=` rather than deleting the last.
+ */
+function tokens(line: string) {
+  return (
+    line.match(
+      /\p{Lu}+(?=\p{Lu}\p{Ll})|\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+|[\p{L}\p{M}]+|\p{N}+|[<>=!&|?+*%^~/-]+|\s+|./gu,
+    ) ?? []
+  );
+}
+
+/**
+ * Show at most one changed span per token or phrase. Never weave together matching interior letters.
+ *
+ * Prefer the prefix when letters repeat: `mesage` → `message` adds the second `s`.
+ * Compare code points so a partial match never splits an emoji's surrogate pair.
+ */
+function refineEdit(before: string, after: string, column: number): CharacterEdit {
+  const whole = { start: column, end: column + after.length, removed: before };
+  if (!before || !after) return whole;
+
+  const a = [...before];
+  const b = [...after];
+  const shorter = Math.min(a.length, b.length);
+  let prefix = 0;
+  while (prefix < shorter && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < shorter - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix])
+    suffix++;
+
+  // Show a single-character fix or preserve a prefix covering at least half the longer word.
+  // I.e. `retries` → `retry` keeps `retr`, but `enabled` → `disabled` shares only a suffix.
+  const longer = Math.max(a.length, b.length);
+  if (longer - prefix - suffix > 1 && prefix * 2 < longer) return whole;
+  const start = column + b.slice(0, prefix).join("").length;
+  const end = column + b.slice(0, b.length - suffix).join("").length;
+  return { start, end, removed: a.slice(prefix, a.length - suffix).join("") };
 }

@@ -467,6 +467,28 @@ test.describe("Historical diff", () => {
     // Then only the previous timeout has a strike
     await expect(page.locator("[data-approved-text]")).toHaveCount(1);
   });
+
+  test("a reworded comment strikes the old words without interleaving letters", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved the original comment
+    await createPullRequest(biff, {
+      "example.ts": change("// Repaint the window it already mounted."),
+    });
+    await approveFirstHunk(biff);
+    // When I open the revised comment
+    await push(biff, { "example.ts": change("// Update the mounted rows.") });
+    await page.goto("/pr/example/repo/1");
+    // Then I can read the previous wording in two pieces
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-approved-text]")
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-approved-text"))),
+      )
+      .toEqual(["Repaint", "window it already "]);
+  });
 });
 
 const alias = "example/repo/1";

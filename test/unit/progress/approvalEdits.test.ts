@@ -134,4 +134,84 @@ describe("approvalEdits", () => {
       { offset: 1, changes: [{ start: 9, end: 10, removed: "4" }] },
     ]);
   });
+
+  for (const [before, after, expected] of [
+    ["Repaint", "Update", "~~Repaint~~**Update**"],
+    ["foo", "food", "foo**d**"],
+    ["mesage", "message", "mes**s**age"],
+    ["retries", "retry", "retr~~ies~~**y**"],
+    ["getUser", "getAccount", "get~~User~~**Account**"],
+    ["enabled", "disabled", "~~enabled~~**disabled**"],
+    ["timeout: 300", "timeout: 500", "timeout: ~~3~~**5**00"],
+    ["if (valid)", "if (!valid)", "if (**!**valid)"],
+    ["===", "!==", "~~=~~**!**=="],
+    [
+      "Repaint the window it already mounted.",
+      "Update the mounted rows.",
+      "~~Repaint~~**Update** the ~~window it already ~~mounted** rows**.",
+    ],
+    ["getUserName()", "getAccountName()", "get~~User~~**Account**Name()"],
+    ["loadHTTPServer()", "loadHTTPSClient()", "loadHTTP**S**~~Server~~**Client**()"],
+    ["is_enabled", "is_disabled", "is_~~enabled~~**disabled**"],
+    ["username", "user_name", "user**_**name"],
+    ["user_name", "username", "user~~_~~name"],
+    ["username", "userName", "user~~n~~**N**ame"],
+    ["const active = true;", "const active = false;", "const active = ~~true~~**false**;"],
+    ["x === 300", "x !== 500", "x ~~=~~**!**== ~~3~~**5**00"],
+    ["notify('🥳 Repaint')", "  notify('🥳 Update')", "  notify('🥳 ~~Repaint~~**Update**')"],
+  ]) {
+    test(`show ${before} → ${after} as ${expected}`, () => {
+      // Given one approved line
+      const approved = [before];
+      // When the author edits it
+      const edits = approvalEdits(approved, [after]);
+      // Then Biff strikes out deletions and highlights additions
+      expect(markedLine(after, edits)).toEqual(expected);
+    });
+  }
+
+  test("an unrelated inserted word doesn't compete with a spelling correction", () => {
+    // Given I approved one word
+    const before = ["foo"];
+    // When the author fixes the spelling and inserts another word
+    const edits = approvalEdits(before, ["food", "other"]);
+    // Then only the second line is entirely new
+    expect(edits).toEqual([
+      { offset: 0, changes: [{ start: 3, end: 4, removed: "" }] },
+      { offset: 1 },
+    ]);
+  });
+
+  test("two insertions around a single word don't count as a word replacement", () => {
+    // Given a line with a single value
+    const before = ["x"];
+    // When two long tokens surround it
+    const edits = approvalEdits(before, ["12345x67890"]);
+    // Then the full rewrite stays unmarked
+    expect(edits).toEqual([]);
+  });
+
+  test("a big rewrite doesn't get an overlay just because it preserves two words", () => {
+    // Given a short instruction
+    const before = ["Update the mounted rows."];
+    // When the author adds a long explanation
+    const edits = approvalEdits(before, [
+      "Update the mounted rows and every previous version of the file in the history pane.",
+    ]);
+    // Then Biff keeps the regular diff
+    expect(edits).toEqual([]);
+  });
 });
+
+/** Show strikes and highlights in Markdown so the examples read like the diff. */
+function markedLine(line: string, edits: ReturnType<typeof approvalEdits>) {
+  let result = "";
+  let column = 0;
+  for (const change of edits[0]?.changes ?? []) {
+    result += line.slice(column, change.start);
+    if (change.removed) result += `~~${change.removed}~~`;
+    if (change.end > change.start) result += `**${line.slice(change.start, change.end)}**`;
+    column = change.end;
+  }
+  return result + line.slice(column);
+}
