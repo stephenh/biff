@@ -566,11 +566,11 @@ test.describe("Historical diff", () => {
       ),
     });
     await page.goto("/pr/example/repo/1");
-    // Then the viewer strikes the original explanation
-    await expect(page.locator("[data-approved-text]")).toHaveAttribute(
-      "data-approved-text",
-      "which only the editor loads",
-    );
+    // Then the viewer strikes out the original explanation
+    const original = page.getByLabel("Previously approved: which only the editor loads", {
+      exact: true,
+    });
+    await expect(original).toHaveCSS("text-decoration-line", "line-through", { pseudo: "before" });
   });
 });
 
