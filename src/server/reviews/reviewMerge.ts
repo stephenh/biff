@@ -15,7 +15,7 @@ import { updateMergedSessions } from "../agentSessions/agentSessionStore";
 import { invalidateHunkGenerations } from "../progress/hunkGenerations";
 
 /**
- * Link each local review to the PR whose head is its bookmark tip, merging the PR's review into it.
+ * Merge a PR's review into the local review that recorded its head as a tip.
  *
  * It runs inside the caller's transaction. `findOrCreateLocalReview` and `recordPullRequest` call
  * it after they record new commits, so the merge commits or rolls back with those commits.

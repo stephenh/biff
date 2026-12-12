@@ -653,4 +653,61 @@ describe("reviewIdentity", () => {
     // Then the server has no job for the viewer to poll
     expect(reviewReconciliation(storage, `jj/${id}/${snapshot.reviewKey}`)).toBeUndefined();
   });
+
+  test("a PR inherits approvals from an empty unbookmarked @ above its head", async () => {
+    // Given an empty @ above a feature that has no bookmark yet
+    await jj("bookmark", "delete", "feature");
+    await jj("new");
+    // And the reader approved the feature in the working-copy diff
+    const snapshot = await caller().workingCopies.openDiff({ id, bookmark: "" });
+    const [hunk] = await identifyHunks(parsePatch(snapshot.patch));
+    await caller().review.saveApprovals({
+      review: localRef(snapshot),
+      head: snapshot.selected.commit_id,
+      changes: [{ identity: hunk, reviewed: true }],
+    });
+    // When the author bookmarks @- and the reader opens its PR
+    await jj("bookmark", "create", "feature", "-r", "@-");
+    await caller().pr.openDiff({ pr: pullRequest });
+    const records = await caller().review.approvals({ review: pullRequest });
+    // Then the PR shows the approval saved against @
+    expect(records.map((record) => record.hash)).toEqual([hunk.hash]);
+  });
+
+  test("an edited unbookmarked @ stays separate from its parent's PR", async () => {
+    // Given an unbookmarked commit on GitHub
+    await jj("bookmark", "delete", "feature");
+    // And a working copy with another edit above it
+    await jj("new");
+    await writeFile(`${directory}/child.ts`, "child();\n");
+    await caller().workingCopies.openDiff({ id, bookmark: "" });
+    // When the reader opens the parent's PR
+    await caller().pr.openDiff({ pr: pullRequest });
+    // Then Biff keeps the working-copy review independent
+    expect((await caller().review.findOrCreate({ review: pullRequest })).local).toBeUndefined();
+  });
+
+  test("an empty @ above a bookmarked base stays separate from the base's PR", async () => {
+    // Given an explicit WIP review whose diff starts after the feature bookmark
+    await jj("new");
+    await caller().workingCopies.openDiff({ id, bookmark: "" });
+    // When the reader opens the feature PR
+    await caller().pr.openDiff({ pr: pullRequest });
+    // Then the PR stays separate from the empty WIP review
+    expect((await caller().review.findOrCreate({ review: pullRequest })).local).toBeUndefined();
+  });
+
+  test("an empty merge does not link the working copy to a parent's PR", async () => {
+    // Given two unbookmarked branches with independent edits
+    await jj("bookmark", "delete", "feature");
+    await jj("new", "main");
+    await writeFile(`${directory}/other.ts`, "other();\n");
+    // And a working copy that merges them without further edits
+    await jj("new", remote.selected.commit_id, "@");
+    await caller().workingCopies.openDiff({ id, bookmark: "" });
+    // When the reader opens one parent's PR
+    await caller().pr.openDiff({ pr: pullRequest });
+    // Then the merge stays separate from that PR
+    expect((await caller().review.findOrCreate({ review: pullRequest })).local).toBeUndefined();
+  });
 });

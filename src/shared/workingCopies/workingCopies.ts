@@ -41,6 +41,8 @@ export interface LocalSnapshot {
   baseLabel?: string;
   tip?: Revision;
   bookmarkTip?: Revision;
+  /** The commit ID of the parent Biff can also match to a PR head when JJ leaves @ empty. */
+  emptyWorkingCopyParent?: string;
   changes?: string;
   baseOverride?: string;
   /** The last part of the local review's alias, `jj/<workingCopy>/<reviewKey>`. */

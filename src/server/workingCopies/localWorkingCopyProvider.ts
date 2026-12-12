@@ -345,6 +345,19 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
         : "";
     const baseLabel = baseOverride || parentNames || "trunk";
     const commits = await revisions(`${base.commit_id}..${tip.commit_id}`);
+
+    // `jj commit` leaves an empty @. A reviewer can approve the whole stack before
+    // the author creates a bookmark on @- and pushes it. Keep @ as the tip, but let
+    // that exact parent identify the PR too. A one-commit range excludes the parent.
+    let emptyWorkingCopyParent: string | undefined;
+    if (!bookmark && commits.length > 1) {
+      // A merge has no single parent to publish. A bookmark or trunk marks a separate review boundary.
+      const [parent] = await revisions(
+        `parents(${working.commit_id} & empty() ~ merges() ~ bookmarks()) ~ bookmarks() ~ ancestors(trunk())`,
+      );
+      emptyWorkingCopyParent = parent?.commit_id;
+    }
+
     const selected =
       changes === "all"
         ? tip
@@ -390,6 +403,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
       baseLabel,
       tip,
       bookmarkTip,
+      emptyWorkingCopyParent,
       changes,
       baseOverride,
       reviewKey,

@@ -34,7 +34,8 @@ export function findOrCreateReview(storage: Storage, alias: string): Promise<Sto
  *
  * In JJ, reusing a bookmark name doesn't keep the review. The bookmark gets a new review when its
  * changes and commits share nothing with the old ones, or when the old review has ended. A local
- * review links to a PR only when its recorded bookmark tip is a PR head Biff has seen.
+ * review links to a PR only when Biff has seen its tip as a PR head. For an empty, unbookmarked
+ * JJ working commit, Biff also records its parent as a tip if it belongs to the same review.
  */
 export function findOrCreateLocalReview(
   storage: Storage,
@@ -51,7 +52,7 @@ export function findOrCreateLocalReview(
 }
 
 /**
- * Record a PR's commits, then link it to the local review whose bookmark tip is its head.
+ * Record a PR's commits, then link it to the local review that recorded its head as a tip.
  *
  * Linking happens only when exactly one local review matches, and it commits with the commits.
  */
