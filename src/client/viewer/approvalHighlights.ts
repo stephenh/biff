@@ -3,8 +3,8 @@ import { textRange } from "../search/fileSearchMatches";
 import { captureLineAnchor } from "./lineAnchor";
 
 export const approvalCSS = `
-  [data-added-since-approval] { background-color: #205437 !important; }
-  ::highlight(biff-approval) { background-color: #f1c36c; color: #201909; }
+  [data-added-since-approval],
+  ::highlight(biff-approval) { background-color: #205437 !important; }
   [data-approved-text]::before {
     content: attr(data-approved-text);
     text-decoration: line-through;
