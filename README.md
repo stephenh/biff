@@ -86,7 +86,9 @@ When a small edit reopens a hunk, the main diff compares it with the **last vers
 
 Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
 
-Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed. In a new file, Biff can still recognize a paragraph after a rebase by its distinctive lines or phrases.
+Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
+
+If Biff saw an approved hunk unchanged after a rebase, it can use the hunk's new position to compare later edits. In a new file, distinctive lines or phrases can identify a paragraph even if the author edited it during the rebase.
 
 If Biff can't confidently match the versions or show the entire edit inline (for example, a whole line of code disappeared), you get the regular diff. Press `H` to see the historical hunks you've encountered in this file, grouped by overlapping line numbers:
 

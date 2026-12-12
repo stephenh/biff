@@ -545,6 +545,33 @@ test.describe("Historical diff", () => {
       )
       .toEqual(["large", "white"]);
   });
+
+  test("a comment edited after a rebase still shows the wording I approved", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved a function and its documentation
+    const approved = change(
+      "/**\n * Exported so callers can read the settings, which only the editor loads automatically.\n */\nexport function readSettings() {}",
+    );
+    await createPullRequest(biff, { "settings.ts": approved });
+    await approveFirstHunk(biff);
+    // And Biff saw the same change after the author rebased
+    await biff.fakes.pullRequests.update.mutate({ alias, base: "d".repeat(40) });
+    await push(biff, { "settings.ts": approved });
+    // When the author clarifies the reason for exporting the function
+    await push(biff, {
+      "settings.ts": change(
+        "/**\n * Exported so callers can read the settings, since scripts don't load them automatically.\n */\nexport function readSettings() {}",
+      ),
+    });
+    await page.goto("/pr/example/repo/1");
+    // Then the viewer strikes the original explanation
+    await expect(page.locator("[data-approved-text]")).toHaveAttribute(
+      "data-approved-text",
+      "which only the editor loads",
+    );
+  });
 });
 
 const alias = "example/repo/1";

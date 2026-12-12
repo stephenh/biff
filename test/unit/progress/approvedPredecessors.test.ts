@@ -86,8 +86,7 @@ describe("approvedPredecessors", () => {
 
   test("a rebase invalidates the original coordinates", async () => {
     // Given I approved the same line on a different base
-    const [identity] = await record(first, replacement("3"), "e".repeat(40));
-    await updateHunkApprovals(storage, id, [{ identity, reviewed: true }], first);
+    await approve(first, replacement("3"), "e".repeat(40));
     // When the same location changes after a rebase
     const matches = await compare(replacement("5"));
     // Then line numbers alone can't establish a match
@@ -277,8 +276,7 @@ describe("approvedPredecessors", () => {
   test("a new GraphQL input keeps its approval baseline across a rebase", async () => {
     // Given I approved the input before the base changed
     const input = "@@ -0,0 +1,3 @@\n+input BookSearchFilter {\n";
-    const [identity] = await record(first, `${input}+  book: ID\n+}\n`, "e".repeat(40));
-    await updateHunkApprovals(storage, id, [{ identity, reviewed: true }], first);
+    await approve(first, `${input}+  book: ID\n+}\n`, "e".repeat(40));
     // When the author changes the field after rebasing
     const matches = await compare(`${input}+  book: ID!\n+}\n`);
     // Then the input name identifies the approved definition
@@ -394,6 +392,55 @@ describe("approvedPredecessors", () => {
     expect(matches.map((match) => match.before[0])).toEqual(["The table groups the rows by cost."]);
   });
 
+  test("Biff matches later edits at the approved hunk's new position after a rebase", async () => {
+    // Given I approved three retries on line 5 of the original base
+    await approve(first, "@@ -5 +5 @@\n-original\n+retries: 3,\n", "e".repeat(40));
+    // And Biff saw that exact change on line 10 after the rebase
+    await record(second, replacement("3"));
+    // When the author edits the setting again
+    const matches = await compare(replacement("5"));
+    // Then Biff uses the approved value at its new position
+    expect(matches).toMatchObject([{ before: ["retries: 3,"] }]);
+  });
+
+  test("Biff counts an approved insertion once across repeated pushes after a rebase", async () => {
+    // Given I approved an insertion in the middle of the file
+    const patch = "@@ -9,0 +10,2 @@\n+// Save the current settings.\n+saveSettings();\n";
+    await approve(first, patch, "e".repeat(40));
+    // And Biff saw it after base line 9 on two pushes, even though its displayed line moved
+    await record(second, patch);
+    await record("f".repeat(40), patch.replace("+10,2", "+12,2"));
+    // When the author rewrites the comment
+    const matches = await compare(patch.replace("current", "updated"));
+    // Then seeing the approved version twice doesn't make it ambiguous
+    expect(matches).toMatchObject([
+      { before: ["// Save the current settings.", "saveSettings();"] },
+    ]);
+  });
+
+  test("a different version on the new base cannot locate an approval", async () => {
+    // Given I approved three retries before the rebase
+    await approve(first, replacement("3"), "e".repeat(40));
+    // And Biff only saw four retries after the rebase
+    await record(second, replacement("4"));
+    // When the author edits that same line again
+    const matches = await compare(replacement("5"));
+    // Then neither the old line number nor the unapproved edit supplies a baseline
+    expect(matches).toEqual([]);
+  });
+
+  test("Biff skips an approval when the edit appears at different base lines after a rebase", async () => {
+    // Given I approved an edit before the rebase
+    await approve(first, replacement("3"), "e".repeat(40));
+    // And the same edit appeared at two different base lines on later pushes
+    await record(second, replacement("3"));
+    await record("f".repeat(40), "@@ -20 +20 @@\n-original\n+retries: 3,\n");
+    // When one of those lines changes
+    const matches = await compare(replacement("5"));
+    // Then Biff doesn't guess which position I reviewed
+    expect(matches).toEqual([]);
+  });
+
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
   async function record(
     version: string,
@@ -418,8 +465,8 @@ describe("approvedPredecessors", () => {
   }
 
   /** Pin approval times so successive writes in the same millisecond stay ordered. */
-  async function approve(version: string, patch: string) {
-    const units = await record(version, patch);
+  async function approve(version: string, patch: string, parent = base) {
+    const units = await record(version, patch, parent);
     await updateHunkApprovals(
       storage,
       id,
