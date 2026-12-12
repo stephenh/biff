@@ -131,6 +131,7 @@ export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, h
   return {
     hunks,
     metadata,
+    approvals: saved,
     reviewed,
     save,
     saveMatching,

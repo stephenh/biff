@@ -209,7 +209,7 @@ function savedChange(hunk: HunkObservation): LineChange {
  * that section. I.e. a section starting at line 40 with index 100, and a change at index 103, start
  * at line 43. Its old line works the same way on the deletion side.
  */
-function currentChanges(file: FileDiffMetadata): LineChange[] {
+export function currentChanges(file: FileDiffMetadata): LineChange[] {
   return file.hunks.flatMap((section) =>
     section.hunkContent.flatMap((content) =>
       content.type === "change"
