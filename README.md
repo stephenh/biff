@@ -81,7 +81,9 @@ Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your
 
 The incremental progress tracking works especially well for "I've reviewed 90% of the agent's output, prompt to make a small change ... now what _really_ do I need to re-review"?
 
-There is also a `/biff` skill/command, which will have the agent poll your local review for comments, and instantly respond.
+With the OpenCode plugin, `/biff` sends a review link to the conversation and forwards your comments to that session. Other hosts can use the `/biff` skill to poll for comments.
+
+For a phone or tablet, set `BIFF_BROWSER_ORIGIN` in the OpenCode service's environment to the HTTPS origin of your [private Biff deployment](deploy/README.md#cli-and-browser-urls). Open **Working Copies** to resume recent agent reviews and see unread replies. On touch screens, tap a line and then the comment button. **Mark reviewed** advances to the next unreviewed hunk. The arrows skip between hunks without approving them. Tap the filename to pick another file.
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 

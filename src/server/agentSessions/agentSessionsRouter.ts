@@ -26,6 +26,10 @@ const ThreadRef = SessionRef.and({ threadId: "0 < string <= 200" });
  * `humanChangeVersion`, which agents wait past and acknowledge.
  */
 export const agentSessionsRouter = router({
+  dashboard: procedure.query((options) =>
+    options.ctx.services.agentSessions.dashboard(options.ctx.services.workingCopies),
+  ),
+
   /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
   list: procedure
     .input(type({ workingCopy: Text }))

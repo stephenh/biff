@@ -1,4 +1,15 @@
 import { readDiscussion, subscribeDiscussion } from "../discussions/discussionThreads";
+import { hunkApprovals } from "../progress/logicalHunks";
+import { queryReviewByAlias } from "../reviews/reviewStore";
+import { identifyPatchHunks, matchesHunk } from "../../shared/diffs/hunkIdentity";
+import {
+  findImportGroups,
+  importSourceMayHelp,
+  type ImportGroup,
+} from "../../shared/diffs/importGroups";
+import { reviewableTextHunks } from "../../shared/progress/hunkProgress";
+import { forEachLimited } from "../daemon/commands";
+import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
@@ -17,6 +28,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import {
   deleteSessionsBefore,
   insertSession,
+  queryActiveSessions,
   queryOpenSessionIds,
   queryResumableSessionIds,
   querySession,
@@ -53,6 +65,52 @@ export class AgentSessions {
   /** Discussion changes wake waiting agents and session streams. */
   constructor(private storage: Storage) {
     subscribeDiscussion(storage, () => this.wake());
+  }
+
+  /**
+   * Summarize saved sessions without sending patches or thread bodies to the dashboard.
+   *
+   * Read one snapshot at a time so large reviews don't all occupy memory together.
+   * Match approvals against the captured patch, since a review also retains old hunks.
+   */
+  async dashboard(workingCopies: WorkingCopies) {
+    const db = this.storage.db;
+    const summaries = [];
+    for (const row of queryActiveSessions(
+      db,
+      new Date(Date.now() - sessionExpiryMs).toISOString(),
+    )) {
+      const snapshot = readSnapshot(db, row.snapshot_id);
+      const reviewable = await dashboardHunks(snapshot, workingCopies);
+      // For a single commit, Biff saves approvals on the change and discussion on the session.
+      const alias = reviewAlias({
+        workingCopy: row.working_copy_id,
+        id: snapshot.reviewKey || snapshot.selected.change_id,
+      });
+      const review = queryReviewByAlias(db, alias);
+      const approved = review ? await hunkApprovals(this.storage, review.id) : [];
+      const discussion = await readDiscussion(this.storage, sessionAlias(row));
+      const reads = new Set(discussion.commentReads);
+      const unread = discussion.threads
+        .filter((thread) => thread.kind === "biff" && !thread.discarded)
+        .flatMap((thread) => thread.messages)
+        .filter((message) => message.author === "agent" && !reads.has(`local:${message.id}`));
+
+      summaries.push({
+        id: row.id,
+        workingCopy: row.working_copy_id,
+        title:
+          snapshot.bookmark ||
+          snapshot.selected.description.split("\n")[0] ||
+          snapshot.selected.change_id,
+        updatedAt: row.updated_at,
+        unread: unread.length,
+        total: reviewable.length,
+        reviewed: reviewable.filter((hunk) => approved.some((record) => matchesHunk(record, hunk)))
+          .length,
+      });
+    }
+    return summaries;
   }
 
   /**
@@ -269,6 +327,27 @@ export class AgentSessions {
   private wake(): void {
     for (const wake of this.listeners) wake();
   }
+}
+
+/** A patch can start midway through an import. Read those files with the same concurrency limit as PR classification. */
+async function dashboardHunks(snapshot: LocalSnapshot, workingCopies: WorkingCopies) {
+  const { files, hunks } = await identifyPatchHunks(snapshot.patch);
+  const groups: ImportGroup[][] = [];
+  await forEachLimited(files, 3, async (file, index) => {
+    // A stale Git working tree may no longer serve this snapshot. The viewer also falls back to patch context.
+    const contents = importSourceMayHelp(file)
+      ? await workingCopies
+          .contents(
+            snapshot.workingCopy.id,
+            snapshot.selected.commit_id,
+            file.name,
+            snapshot.changes === "all" ? snapshot.base?.commit_id : undefined,
+          )
+          .catch(() => undefined)
+      : undefined;
+    groups[index] = findImportGroups(file, contents);
+  });
+  return reviewableTextHunks(hunks, groups);
 }
 
 /** The alias of a session's review, which every local review answers to, such as `jj/<workingCopy>/<review>`. */

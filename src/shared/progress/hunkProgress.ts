@@ -1,5 +1,13 @@
 import { autoReviewedFiles } from "../preferences";
-import type { HunkIdentity } from "../diffs/hunkIdentity";
+import { isImportOnly, type HunkIdentity, type RenderedHunk } from "../diffs/hunkIdentity";
+import type { ImportGroup } from "../diffs/importGroups";
+
+/** The dashboard and viewer count the same edits, excluding generated files and folded imports. */
+export function reviewableTextHunks(hunks: RenderedHunk[], groups: ImportGroup[][]) {
+  return hunks.filter(
+    (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
+  );
+}
 
 export interface ReviewedHunk extends HunkIdentity {
   head: string;

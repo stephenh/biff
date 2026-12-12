@@ -3051,32 +3051,26 @@ html:has(.review-dialog[open], .file-comments[open]) {
   :root {
     --shell-header-height: 136px;
   }
-  .shell-header,
-  .source-toolbar {
+  .shell-header {
     position: relative;
     padding: 56px 14px 12px;
+    align-items: center;
   }
-  .shell-header > .brand,
-  .source-toolbar > .brand {
+  .shell-header > .brand {
     position: absolute;
     left: 14px;
     top: 12px;
     margin: 0;
   }
-  .shell-nav > .activity-slot,
-  .review-navigation > .activity-slot {
+  .shell-nav > .activity-slot {
     position: absolute;
     right: 14px;
     top: 13.25px;
   }
-  .shell-header .page-shortcuts,
-  .review-navigation .page-shortcuts {
+  .shell-header .page-shortcuts {
     position: absolute;
     right: 60px;
     top: 17.25px;
-  }
-  .shell-header {
-    align-items: center;
   }
   .shell-nav {
     justify-content: flex-start;
@@ -3085,20 +3079,28 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   .source-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
+    height: auto;
+    min-height: 0;
+    padding: 6px 12px 8px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 10px;
     align-content: center;
   }
   .review-navigation {
-    display: contents;
+    grid-column: 3;
+    grid-row: 1;
+    gap: 8px;
   }
   .review-title {
-    grid-column: 1;
+    grid-column: 2;
     grid-row: 1;
   }
   .review-toolbar-actions {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: 100%;
+    margin: 0;
+    justify-content: space-between;
     gap: 6px;
   }
   .review-toolbar-actions > button {
@@ -3106,7 +3108,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   .review-progress-group {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
   }
   .review-progress-slot {
     flex: 1;
@@ -3124,6 +3126,77 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-progress-track {
     flex: 1;
   }
+}
+.agent-reviews {
+  margin-bottom: 32px;
+}
+.agent-reviews h2 {
+  font-size: 17px;
+  margin: 0 0 8px;
+}
+.agent-reviews a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 16px 0;
+  color: var(--muted);
+  text-decoration: none;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.agent-reviews strong,
+.agent-reviews progress {
+  grid-column: 1 / -1;
+}
+.agent-reviews strong {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.agent-reviews a:hover strong,
+.agent-reviews b {
+  color: var(--accent);
+}
+.agent-reviews span {
+  overflow-wrap: anywhere;
+}
+.agent-reviews progress {
+  width: 100%;
+  height: 6px;
+  margin-top: 6px;
+  accent-color: var(--accent);
+}
+.touch-hunks {
+  display: none;
+}
+@media (max-width: 950px), (any-pointer: coarse) {
+  .working-copies {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .working-copies > * {
+    flex: none;
+    margin-block: 0;
+  }
+  .working-copies .registration {
+    order: 1;
+  }
+  .working-copies .working-copy-card {
+    padding: 16px;
+    overflow-wrap: anywhere;
+  }
+  .working-copies .card-actions {
+    padding: 0;
+    margin-top: 12px;
+  }
+  .working-copies button,
+  .working-copies .card-actions a {
+    min-height: 44px;
+    align-content: center;
+  }
   .review-metadata {
     flex-wrap: nowrap;
     overflow: auto;
@@ -3131,6 +3204,93 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   .review-metadata > * {
     flex-shrink: 0;
+  }
+  .filebar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    align-items: center;
+    padding: 2px 8px;
+  }
+  .file-position {
+    display: none;
+  }
+  .file-navigation > .file-review-toggle {
+    width: 44px;
+    height: 44px;
+  }
+  .touch-file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 44px;
+    background: transparent;
+    border: none;
+    padding-inline: 6px;
+    color: var(--muted);
+  }
+  .touch-file strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text);
+    font: 14px var(--biff-code-font);
+  }
+  .file-toolbar {
+    padding: 0;
+    max-width: 46vw;
+    justify-content: end;
+  }
+  .file-status {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 0;
+    overflow-x: auto;
+  }
+  .file-status > button,
+  .touch-hunks > button {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .touch-hunks {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--border);
+  }
+  .touch-hunks button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .touch-hunks button:first-child,
+  .touch-hunks button:last-child {
+    font-size: 21px;
+    width: clamp(44px, 12vw, 72px);
+  }
+  .touch-hunks .primary {
+    flex: 1;
+    max-width: 320px;
+  }
+  .touch-hunks .primary:disabled {
+    opacity: 1;
+    color: var(--muted);
+    background: var(--surface);
+    border-color: var(--border);
+  }
+}
+@media (max-width: 700px) {
+  .file-status > .file-comments-button {
+    order: -1;
+  }
+  .touch-hunks button {
+    font-size: 14px;
+    padding-inline: 4px;
   }
 }
 /* Search floats above the review so opening it preserves the reading position. */
