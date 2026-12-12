@@ -170,11 +170,11 @@ export function storeLocalSnapshot(
     ).run(workingCopyBookmark, newId);
   }
   addCommits(db, review.id, "commit_position", commits);
-  // Only the bookmark's tip counts as a bookmark tip. Other commits in the range don't, including
-  // commits an agent added above the bookmark without moving it.
-  addCommits(db, review.id, "bookmark_tip_position", [
-    (snapshot.bookmarkTip ?? snapshot.tip ?? snapshot.selected).commit_id,
-  ]);
+  // A named bookmark identifies the PR even if an agent edited @ above it.
+  // For unbookmarked JJ work, the author can push either @ or its parent when @ is empty.
+  const tips = [(snapshot.bookmarkTip ?? snapshot.tip ?? snapshot.selected).commit_id];
+  if (snapshot.emptyWorkingCopyParent) tips.push(snapshot.emptyWorkingCopyParent);
+  addCommits(db, review.id, "bookmark_tip_position", tips);
   for (const change of changes)
     db.query(`INSERT INTO review_changes (review_id,change_id,position)
       SELECT ?,?,COALESCE(max(position)+1,0) FROM review_changes WHERE review_id=? ON CONFLICT(review_id,change_id) DO NOTHING`).run(
@@ -353,7 +353,7 @@ export function updateReconciledHeadsCleared(db: Database, reviewId: ReviewId): 
 export function queryLinkCandidates(db: Database): LinkCandidate[] {
   // Each pair joins a remote review `r` to a local review `l`:
   // - `r` has a PR, no working copy, is open, and has no JJ changes.
-  // - `rh` is one of `r`'s PR heads; `lh` is a bookmark tip of `l` with the same SHA.
+  // - `rh` is one of `r`'s PR heads; `lh` is a recorded tip of `l` with the same SHA.
   // - `l` has a working copy, no PR yet, and is open.
   return db
     .query<LinkCandidate, []>(`SELECT DISTINCT l.id AS local,r.id AS remote

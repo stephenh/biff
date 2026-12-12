@@ -68,7 +68,7 @@ There is also a `/biff` skill/command, which will have the agent poll your local
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 
-As a bonus, if you use Jujutsu, after you've reviewed your change locally, and publish it to GitHub, Biff can realize "this is the same change", and will merge the local-review & GitHub-review so all of your progress tracking is kept.
+With Jujutsu, Biff carries your local approvals into the PR review when the bookmark you reviewed points to the PR head. You can also review before creating a bookmark. If `jj commit` left an empty `@` above your unbookmarked work, you can review `@` and then publish `@-`. If several local reviews match the same PR, Biff keeps them separate.
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
 
