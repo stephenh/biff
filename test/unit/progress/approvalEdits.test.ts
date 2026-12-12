@@ -201,6 +201,92 @@ describe("approvalEdits", () => {
     // Then Biff keeps the regular diff
     expect(edits).toEqual([]);
   });
+
+  test("Biff highlights changed phrases in a long GraphQL description", () => {
+    // Given the approved description on an input field
+    const before = '  " Omit for every book title listed in the catalogs "';
+    // When the author clarifies which listings count
+    const after =
+      '  " Omit it to get every book title with an active listing in any of the catalogs "';
+    const edits = approvalEdits([before], [after]);
+    // Then whole phrases change without striking the words in between
+    expect(markedLine(after, edits)).toEqual(
+      '  " Omit ~~for~~**it to get** every book title ~~listed~~**with an active listing** in **any of **the catalogs "',
+    );
+  });
+
+  test("a Markdown rewrite can move words across lines without marking them changed", () => {
+    // Given a paragraph with a hard wrap
+    const before = ["An optional backsplash made of the same slab, and an", "optional hood.", ""];
+    // When shortening the phrase pulls a word onto the first line
+    const after = ["An optional backsplash in the same slab, and an optional", "hood.", ""];
+    const edits = approvalEdits(before, after);
+    // Then only the replacement gets an inline mark
+    expect(edits).toEqual([{ offset: 0, changes: [{ start: 23, end: 25, removed: "made of" }] }]);
+  });
+
+  test("a phrase spanning two current rows strikes the old phrase only once", () => {
+    // Given a short approved sentence
+    const before = ["Each option includes a small slab in the price."];
+    // When the replacement wraps onto an indented second row
+    const after = ["Each option includes a large", "  white slab in the price."];
+    const edits = approvalEdits(before, after);
+    // Then each highlight uses its own row's columns
+    expect(edits).toEqual([
+      { offset: 0, changes: [{ start: 23, end: 28, removed: "small" }] },
+      { offset: 1, changes: [{ start: 2, end: 7, removed: "" }] },
+    ]);
+  });
+
+  test("a Markdown code fence still rejects a deleted guard", () => {
+    // Given a code sample in a document
+    const before = ["```ts", "if (!valid) return;", "save(input);", "```"];
+    // When the guard disappears
+    const edits = approvalEdits(before, ["```ts", "save(input);", "```"]);
+    // Then the viewer falls back to the ordinary diff
+    expect(edits).toEqual([]);
+  });
+
+  test("removing a final sentence puts its strike before the blank separator", () => {
+    // Given the blank line belongs to the paragraph's hunk
+    const before = ["The price includes the slab.", "It also includes delivery.", ""];
+    // When only the first sentence remains
+    const edits = approvalEdits(before, ["The price includes the slab.", ""]);
+    // Then the old sentence is still visible on a row with text
+    expect(edits).toEqual([
+      { offset: 0, changes: [{ start: 28, end: 28, removed: " It also includes delivery." }] },
+    ]);
+  });
+
+  test("a GraphQL field between two descriptions isn't a paragraph", () => {
+    // Given two fields with block descriptions
+    const before = [
+      '"""',
+      "First",
+      '"""',
+      "first: ID",
+      "other: ID",
+      "third: ID",
+      '"""',
+      "Last",
+      '"""',
+    ];
+    // When a rewrite removes one of the fields
+    const after = ['"""', "First", '"""', "first: ID!", "third: ID!", '"""', "Last", '"""'];
+    // Then prose comparison cannot hide the missing row
+    expect(approvalEdits(before, after)).toEqual([]);
+  });
+
+  test("a phrase can identify prose even when no line has four words", () => {
+    // Given a sentence wrapped every three words
+    const before = ["The price includes", "a small slab", "for each kitchen."];
+    // When the author changes one word and moves both breaks
+    const after = ["The price", "includes a large", "slab for each", "kitchen."];
+    // Then only the adjective changes on the second row
+    expect(approvalEdits(before, after)).toEqual([
+      { offset: 1, changes: [{ start: 11, end: 16, removed: "small" }] },
+    ]);
+  });
 });
 
 /** Show strikes and highlights in Markdown so the examples read like the diff. */

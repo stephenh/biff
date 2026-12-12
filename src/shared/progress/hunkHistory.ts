@@ -186,6 +186,24 @@ interface LineChange {
 }
 
 /**
+ * Only compare across line breaks when the text reads like a sentence.
+ *
+ * Look for four consecutive words across line breaks. Allow a short line like
+ * "slab.", but keep statements, assignments and field declarations line-based.
+ * I.e. a long description inside a type doesn't turn the entire type into prose.
+ */
+export function isProse(lines: string[]): boolean {
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text) continue;
+    if (/[{}=|]|;$/.test(text)) return false;
+    // Accept a pair of adjacent words or one word on a line of its own.
+    if (!/[\p{L}\p{N}] +\p{L}/u.test(text) && !/^\p{L}+[.,!?]?$/u.test(text)) return false;
+  }
+  return /\p{L}(?:\s+\p{L}+){3}/u.test(lines.join(" "));
+}
+
+/**
  * A saved hunk's deleted and added lines.
  *
  * `diffText` holds only `-` and `+` lines, plus a `\` marker after a line without a final newline,

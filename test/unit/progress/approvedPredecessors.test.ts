@@ -274,6 +274,126 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
+  test("a new GraphQL input keeps its approval baseline across a rebase", async () => {
+    // Given I approved the input before the base changed
+    const input = "@@ -0,0 +1,3 @@\n+input BookSearchFilter {\n";
+    const [identity] = await record(first, `${input}+  book: ID\n+}\n`, "e".repeat(40));
+    await updateHunkApprovals(storage, id, [{ identity, reviewed: true }], first);
+    // When the author changes the field after rebasing
+    const matches = await compare(`${input}+  book: ID!\n+}\n`);
+    // Then the input name identifies the approved definition
+    expect(matches).toMatchObject([{ before: ["input BookSearchFilter {", "  book: ID", "}"] }]);
+  });
+
+  test("Biff matches a rewrapped paragraph to its latest approved version", async () => {
+    // Given I approved two versions of a paragraph
+    await approve(
+      first,
+      "@@ -0,0 +1,2 @@\n+The table holds one row for each\n+available option in the group.\n",
+    );
+    await approve(
+      second,
+      "@@ -0,0 +1,2 @@\n+The table has one row for each\n+available option in the group.\n",
+    );
+    // When I open a rewrite next to another paragraph
+    const matches = await compare(
+      "@@ -0,0 +1,4 @@\n+The table has one row for\n+each available option in this group.\n+\n+Another paragraph.\n",
+    );
+    // Then the shared phrase identifies the newer wording
+    expect(matches).toMatchObject([
+      { before: ["The table has one row for each", "available option in the group."] },
+    ]);
+  });
+
+  test("an unrelated removed paragraph does not invalidate every match in a new document", async () => {
+    // Given I approved two paragraphs together
+    await approve(
+      first,
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+Choose a color.\n",
+    );
+    // When one changes and another disappears
+    const matches = await compare(
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by price.\n+\n+See the examples.\n",
+    );
+    // Then the remaining paragraph still has a unique match
+    expect(matches.map((match) => match.before[0])).toEqual(["The table groups the rows by cost."]);
+  });
+
+  test("a shared phrase cannot choose between two paragraphs", async () => {
+    // Given I approved a description of a table
+    await approve(first, "@@ -0,0 +1 @@\n+The table groups the rows by color.\n");
+    // When two descriptions share its opening
+    const matches = await compare(
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+The table groups the rows by size.\n",
+    );
+    // Then neither paragraph inherits the old description
+    expect(matches).toEqual([]);
+  });
+
+  test("a later unmatched guard still rules out older code in a multi-hunk file", async () => {
+    // Given I approved an operation before and after adding a guard and renaming it
+    await approve(first, "@@ -0,0 +1,2 @@\n+function saveInput() {\n+  save(3);\n");
+    await approve(
+      second,
+      "@@ -0,0 +1,3 @@\n+function saveValidInput() {\n+  if (!valid) return;\n+  save(3);\n",
+    );
+    // When the original name returns without the guard alongside unrelated code
+    const matches = await compare(
+      "@@ -0,0 +1,4 @@\n+function saveInput() {\n+  save(5);\n+\n+startServer();\n",
+    );
+    // Then Biff skips the comparison rather than hiding the deleted guard
+    expect(matches).toEqual([]);
+  });
+
+  test("a sentence in a standalone comment can identify an edit in a source file", async () => {
+    // Given an approved comment between two functions
+    const sample =
+      "@@ -0,0 +1,5 @@\n+start();\n+\n+// The table groups the rows by cost.\n+\n+finish();\n";
+    await approve(first, sample);
+    // When the last word changes
+    const matches = await compare(sample.replace("by cost", "by price"));
+    // Then the phrase identifies the comment without matching either function
+    expect(matches.map((match) => match.before[0])).toEqual([
+      "// The table groups the rows by cost.",
+    ]);
+  });
+
+  test("a shared phrase inside an assignment is not a paragraph match", async () => {
+    // Given a string assigned to a setting
+    await approve(first, '@@ -0,0 +1 @@\n+const label = "The table groups the rows by cost.";\n');
+    // When another setting uses a similar label
+    const matches = await compare(
+      '@@ -0,0 +1 @@\n+const title = "The table groups the rows by availability.";\n',
+    );
+    // Then a matching phrase alone cannot pair two statements
+    expect(matches).toEqual([]);
+  });
+
+  test("a later approved rewrite rules out the original paragraph even if its wording returns", async () => {
+    // Given I approved a description and then an entirely different explanation
+    await approve(first, "@@ -0,0 +1 @@\n+The table groups the rows by cost.\n");
+    await approve(second, "@@ -0,0 +1 @@\n+Choose a category to see the available options.\n");
+    // When a third version resembles only the first
+    const matches = await compare("@@ -0,0 +1 @@\n+The table groups the rows by price.\n");
+    // Then Biff does not skip over the last approval
+    expect(matches).toEqual([]);
+  });
+
+  test("two paragraphs can be approved on different pushes and still be independent", async () => {
+    // Given I approved one paragraph
+    await approve(first, "@@ -0,0 +1,2 @@\n+The table groups the rows by cost.\n+\n");
+    // And I approved another while the first was still present
+    const [, other] = await record(
+      second,
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+Choose a color.\n",
+    );
+    await updateHunkApprovals(storage, id, [{ identity: other, reviewed: true }], second);
+    // When the first changes and the second disappears
+    const matches = await compare("@@ -0,0 +1 @@\n+The table groups the rows by price.\n");
+    // Then the second approval does not supersede the first
+    expect(matches.map((match) => match.before[0])).toEqual(["The table groups the rows by cost."]);
+  });
+
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
   async function record(
     version: string,

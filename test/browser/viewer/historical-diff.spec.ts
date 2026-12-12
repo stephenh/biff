@@ -489,6 +489,62 @@ test.describe("Historical diff", () => {
       )
       .toEqual(["Repaint", "window it already "]);
   });
+
+  test("an approved GraphQL description keeps its strikes after a rebase", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved an input in a new schema file
+    const path = "schema/books.graphql";
+    const before =
+      'input BookSearchFilter {\n  " Omit for every book title listed in the catalogs "\n  book: ID\n}\n';
+    await createPullRequest(biff, { [path]: { after: before } });
+    await approveFirstHunk(biff);
+    // And the author rebased and rewrote the description
+    await biff.fakes.pullRequests.update.mutate({ alias, base: "d".repeat(40) });
+    const after = before.replace(
+      "for every book title listed in",
+      "it to get every book title with an active listing in any of",
+    );
+    await push(biff, { [path]: { after } });
+    // When I open the rebased PR
+    await page.goto("/pr/example/repo/1");
+    // Then both deleted words appear on the description row
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-line="2"] [data-approved-text]')
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-approved-text"))),
+      )
+      .toEqual(["for", "listed"]);
+  });
+
+  test("a rewritten Markdown phrase highlights the words on both sides of a wrap", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved an entire paragraph
+    await createPullRequest(biff, {
+      "guide.md": { after: "Each option includes a small slab in the price of the kitchen.\n" },
+    });
+    await approveFirstHunk(biff);
+    // And the new phrase wraps onto an indented line
+    await push(biff, {
+      "guide.md": {
+        after: "Each option includes a large\n  white slab in the price of the kitchen.\n",
+      },
+    });
+    // When I open the updated document
+    await page.goto("/pr/example/repo/1");
+    // Then rewrapping the rest of the sentence adds no highlights
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Array.from(CSS.highlights.get("biff-approval") ?? [], (range) => range.toString()),
+        ),
+      )
+      .toEqual(["large", "white"]);
+  });
 });
 
 const alias = "example/repo/1";
