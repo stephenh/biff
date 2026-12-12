@@ -14,7 +14,7 @@ import type { useHunkProgress } from "./useHunkProgress";
  * The server matches hunk hashes to approved text. `approvalEdits` compares that text with
  * the displayed additions, so its character offsets include the current indentation.
  * Convert each hunk-relative line offset to a source line here. I.e. offset 2 in a hunk starting
- * at line 40 becomes key 42. `paintApprovalEdits` looks up that key whenever Pierre mounts
+ * at line 40 becomes key 42. `syncApprovalEditsInDOM` looks up that key whenever Pierre mounts
  * `data-line="42"`, even if the row was offscreen when the comparison arrived.
  *
  * Only approved hunks missing from the current file can be predecessors. Approving a current

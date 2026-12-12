@@ -18,14 +18,14 @@ export const approvalCSS = `
 `;
 
 /**
- * Paint edits since approval on the addition rows Pierre has mounted in its shadow DOM.
+ * Insert or remove strike spans, toggle row attributes and update CSS highlights in Pierre's shadow DOM.
  *
  * Two paths lead here, in either order:
  * - **Rows change:** Pierre chooses the render range (viewport plus overscan) and mounts those
- *   rows. `DiffSurface` forwards Pierre's `onPostRender` to `Viewer.onRender`, which repaints
+ *   rows. `DiffSurface` forwards Pierre's `onPostRender` to `Viewer.onRender`, which restores the marks
  *   after scrolling or syntax highlighting replaces rows.
  * - **Edits change:** `useApprovalEdits` supplies a map for the whole open file, keyed by
- *   new-side line number. A layout effect in `Viewer` repaints the existing rows when the
+ *   new-side line number. A layout effect in `Viewer` updates the existing rows when the
  *   comparison arrives, the reader approves a hunk, or an approval rolls back.
  *
  * The row query below is where the two meet. Walk the mounted additions and look up each
@@ -35,9 +35,9 @@ export const approvalCSS = `
  * highlights for changed characters. Only a strike needs extra space. I.e. for 3 → 5,
  * `Range.insertNode` puts an empty `<span data-approved-text="3"></span>` before the 5.
  * CSS draws the struck 3 with `::before`, so selection, search and comments still see only 5.
- * Reuse unchanged spans so repainting a mounted row doesn't disturb the browser's selection.
+ * Reuse unchanged spans so updating a mounted row doesn't disturb the browser's selection.
  */
-export function paintApprovalEdits(container: HTMLElement, edits?: Map<number, ApprovalEdit>) {
+export function syncApprovalEditsInDOM(container: HTMLElement, edits?: Map<number, ApprovalEdit>) {
   const root = container.shadowRoot;
   CSS.highlights.delete("biff-approval");
   if (

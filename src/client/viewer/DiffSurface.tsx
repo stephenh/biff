@@ -31,7 +31,7 @@ interface DiffSurfaceProps {
  *
  * Decorate those rows in `onPostRender` below or in the pane's forwarded callback.
  * Query the shadow DOM on each pass: Pierre can replace rows without a React render.
- * See `paintApprovalEdits` for how the main viewer handles data arriving after a render.
+ * See `syncApprovalEditsInDOM` for how the main viewer handles data arriving after a render.
  */
 export function DiffSurface(props: DiffSurfaceProps) {
   const selection = useDiffTextSelection(props.copyActivityKey);

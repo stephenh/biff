@@ -77,7 +77,7 @@ import { useStableCallback } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useApprovalEdits } from "../progress/useApprovalEdits";
-import { approvalCSS, paintApprovalEdits } from "./approvalHighlights";
+import { approvalCSS, syncApprovalEditsInDOM } from "./approvalHighlights";
 import { useReconciliation } from "../progress/useReconciliation";
 import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import { SearchOverlay } from "../search/SearchOverlay";
@@ -491,7 +491,7 @@ export function Viewer(props: ViewerProps) {
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
       syncReviewedStyle(node);
       highlightMovedLines(node, file);
-      paintApprovalEdits(node, approvalEdits);
+      syncApprovalEditsInDOM(node, approvalEdits);
       syncLineComments(
         node,
         file,
@@ -529,10 +529,10 @@ export function Viewer(props: ViewerProps) {
     if (container) syncReviewedStyle(container);
   }, [reviewedCSS, followUps.items, file]);
 
-  // Approval data can change without Pierre rendering. Repaint the window it already mounted.
+  // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
-    if (container) paintApprovalEdits(container, approvalEdits);
+    if (container) syncApprovalEditsInDOM(container, approvalEdits);
     return () => {
       CSS.highlights.delete("biff-approval");
     };

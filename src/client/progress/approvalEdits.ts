@@ -1,6 +1,12 @@
 import { diffArrays, diffChars } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
 
+/**
+ * One line added or edited since approval. A hunk can have several `ApprovalEdit` entries.
+ *
+ * Changing `set(1, 2)` to `set(3, 4)` produces one entry with two character edits.
+ * Unchanged lines have no entry.
+ */
 export interface ApprovalEdit {
   /** Zero-based offset among the current hunk's additions. */
   offset: number;
