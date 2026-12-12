@@ -14,8 +14,27 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 
+export interface HunkProgress {
+  hunks: RenderedHunk[];
+  metadata: HunkIdentity[];
+  approvals: ReviewedHunk[] | undefined;
+  reviewed(unit: HunkIdentity): boolean;
+  save(hunk: RenderedHunk, value: boolean, remember?: boolean): boolean;
+  saveMatching(hunk: RenderedHunk): RenderedHunk[];
+  saveFile(fileIndex: number, value: boolean): boolean;
+  undo: { hunk: RenderedHunk; reviewed: boolean } | undefined;
+  activityKey: string;
+  ready: boolean;
+  error: string | undefined;
+  retry(): void;
+}
+
 /** Show approvals immediately; saves run in the background and never hold up navigation. */
-export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, head?: string) {
+export function useHunkProgress(
+  files: FileDiffMetadata[],
+  review?: ReviewRef,
+  head?: string,
+): HunkProgress {
   const alias = review && reviewAlias(review);
   const resource = useResource<ReviewedHunk[]>(
     review
@@ -31,7 +50,7 @@ export function useHunkProgress(files: FileDiffMetadata[], review?: ReviewRef, h
   const [identified, setIdentified] = useState(false);
   const saved = resource.data;
   const [error, setError] = useState("");
-  const [undo, setUndo] = useState<{ hunk: RenderedHunk; reviewed: boolean }>();
+  const [undo, setUndo] = useState<HunkProgress["undo"]>();
   const units = useMemo(() => [...hunks, ...metadata], [hunks, metadata]);
 
   useEffect(() => {

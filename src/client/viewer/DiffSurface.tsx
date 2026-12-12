@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { FileDiff, VirtualizerContext } from "@pierre/diffs/react";
 import type {
   FileDiffLoadedFiles,
@@ -33,7 +34,7 @@ interface DiffSurfaceProps {
  * Query the shadow DOM on each pass: Pierre can replace rows without a React render.
  * See `syncApprovalEditsInDOM` for how the main viewer handles data arriving after a render.
  */
-export function DiffSurface(props: DiffSurfaceProps) {
+export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
   const selection = useDiffTextSelection(props.copyActivityKey);
   const symbols = useDiffSymbols();
   const onRender = useStableCallback<

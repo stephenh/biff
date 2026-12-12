@@ -14,7 +14,7 @@ type Predecessor = { hash: string; before: string[] };
  * A replacement must have the same latest approval on every base line it touches.
  * Insertions have no base lines, so match paragraphs separately at each gap.
  */
-export function approvedPredecessors(rows: ComparisonHunk[], head: string) {
+export function approvedPredecessors(rows: ComparisonHunk[], head: string): Predecessor[] {
   const { replacements, byLine, gaps, skipped } = indexHunks(rows, head);
   const result: Predecessor[] = [];
   for (const target of replacements) {

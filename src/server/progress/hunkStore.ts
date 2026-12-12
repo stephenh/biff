@@ -564,7 +564,7 @@ export function queryComparisonHunks(
   review: ReviewId,
   path: string,
   comparison: Comparison,
-) {
+): ComparisonHunk[] {
   return db
     .query<ComparisonHunk, [string, string, string, string, string, string]>(`
     SELECT h.hash,h.duplicate,h.reviewed_at AS reviewedAt,h.diff_text AS diffText,

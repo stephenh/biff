@@ -6,7 +6,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { approvalEdits, type ApprovalEdit } from "./approvalEdits";
-import type { useHunkProgress } from "./useHunkProgress";
+import type { HunkProgress } from "./useHunkProgress";
 
 /**
  * Load only the open file's predecessors. Never make rendering or navigation wait for them.
@@ -26,8 +26,8 @@ export function useApprovalEdits(
   head: string | undefined,
   base: string,
   file: FileDiffMetadata,
-  progress: ReturnType<typeof useHunkProgress>,
-) {
+  progress: HunkProgress,
+): Map<number, ApprovalEdit> | undefined {
   const path = file.name;
   const hunks = useMemo(
     () => progress.hunks.filter((hunk) => hunk.path === path),

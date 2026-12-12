@@ -37,7 +37,10 @@ export const approvalCSS = `
  * CSS draws the struck 3 with `::before`, so selection, search and comments still see only 5.
  * Reuse unchanged spans so updating a mounted row doesn't disturb the browser's selection.
  */
-export function syncApprovalEditsInDOM(container: HTMLElement, edits?: Map<number, ApprovalEdit>) {
+export function syncApprovalEditsInDOM(
+  container: HTMLElement,
+  edits?: Map<number, ApprovalEdit>,
+): void {
   const root = container.shadowRoot;
   CSS.highlights.delete("biff-approval");
   if (

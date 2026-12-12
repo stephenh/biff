@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type JSX,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -162,7 +163,7 @@ export interface ViewerComments {
  *
  * Patch parsing stays local to the browser.
  */
-export function Viewer(props: ViewerProps) {
+export function Viewer(props: ViewerProps): JSX.Element {
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
