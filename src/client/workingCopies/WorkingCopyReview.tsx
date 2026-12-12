@@ -116,7 +116,6 @@ export function WorkingCopyReviewView(props: {
             choosingLine: local.active?.choosing,
             onFileCommentsChange: (open) => {
               if (props.discussion) setPinned(open ? data : undefined);
-              if (!open && local.activeThreadId) local.close();
             },
             onRead: local.markRead,
             onResolve: local.resolveThread,
