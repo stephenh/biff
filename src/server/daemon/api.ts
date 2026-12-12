@@ -1,6 +1,6 @@
 import { join, resolve, sep } from "node:path";
 import type { Services } from "./services";
-import { apiVersion, configuredOrigin } from "./daemonConfig";
+import { apiVersion, parseOrigin } from "./daemonConfig";
 import { handleTrpc } from "../trpc/router";
 import { errorMessage } from "../../shared/errors";
 
@@ -14,7 +14,7 @@ import { errorMessage } from "../../shared/errors";
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
 export function createApi(services: Services, publicOrigin?: string) {
-  const publicUrl = configuredOrigin("BIFF_PUBLIC_ORIGIN", publicOrigin);
+  const publicUrl = parseOrigin("BIFF_PUBLIC_ORIGIN", publicOrigin);
   return async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);

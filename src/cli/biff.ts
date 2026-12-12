@@ -4,10 +4,10 @@ import { join, resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
 import {
   apiVersion,
-  configuredOrigin,
   daemonOrigin,
   daemonPort,
   dataDirectory,
+  parseOrigin,
 } from "../server/daemon/daemonConfig";
 import { TRPCClientError } from "@trpc/client";
 import { biffClient } from "./client";
@@ -21,8 +21,7 @@ if (args.includes("--help")) {
 } else {
   try {
     const browserOrigin =
-      configuredOrigin("BIFF_BROWSER_ORIGIN", process.env.BIFF_BROWSER_ORIGIN)?.origin ??
-      daemonOrigin;
+      parseOrigin("BIFF_BROWSER_ORIGIN", process.env.BIFF_BROWSER_ORIGIN)?.origin ?? daemonOrigin;
     await ensureDaemon();
     if (args[0] === "review") {
       await reviewCommand(args.slice(1), browserOrigin);

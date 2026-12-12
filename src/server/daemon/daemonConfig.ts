@@ -26,7 +26,7 @@ export const dataDirectory =
 export const apiVersion = 2;
 
 /** Fail early for invalid origins. The CLI's link destination never grants access to the daemon. */
-export function configuredOrigin(setting: string, value?: string): URL | undefined {
+export function parseOrigin(setting: string, value?: string): URL | undefined {
   if (value === undefined) return;
   const url = URL.canParse(value) ? new URL(value) : undefined;
   if (
