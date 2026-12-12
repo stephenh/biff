@@ -34,38 +34,52 @@ export function approvalEdits(before: string[], after: string[]): ApprovalEdit[]
   let offset = 0;
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index];
-    if (part.removed) {
-      // I.e. -2,+1 would silently lose one previously approved row.
-      const next = parts[++index];
-      if (!next?.added || next.count < part.count) return [];
-      if (next.count > part.count) {
-        // An edit beside an insertion looks like -1,+2. Only pair the old line if exactly
-        // one of the new lines resembles it. Larger mixed runs need more than a local guess.
-        if (part.count !== 1) return [];
-        let paired = false;
-        for (let i = 0; i < next.count; i++) {
-          const changes = characterEdits(part.value[0], after[offset]);
-          if (changes && paired) return [];
-          if (changes) paired = true;
-          edits.push(changes ? { offset, changes } : { offset });
-          offset++;
-        }
-        if (!paired) return [];
-        continue;
+    if (!part.removed) {
+      if (part.added) {
+        for (let line = 0; line < part.count; line++) edits.push({ offset: offset + line });
       }
-      for (const old of part.value) {
-        const changes = characterEdits(old, after[offset]);
-        if (!changes) return [];
-        edits.push({ offset, changes });
-        offset++;
-      }
-    } else if (part.added) {
-      for (let line = 0; line < part.count; line++) edits.push({ offset: offset++ });
-    } else {
       offset += part.count;
+      continue;
     }
+
+    // A replacement is a removal followed by additions. I.e. -2,+1 would silently
+    // lose one approved row, so we need at least as many new lines as old ones.
+    const next = parts[++index];
+    if (!next?.added || next.count < part.count) return [];
+    const replacement = replacementEdits(part.value, after, offset, next.count);
+    if (!replacement) return [];
+    edits.push(...replacement);
+    offset += next.count;
   }
   return edits;
+}
+
+/**
+ * When both runs have the same number of lines, pair them in order.
+ *
+ * With extra lines, accept only one old line and one plausible match.
+ * I.e. for -1,+2, either new line might be the edit. If both resemble the old line,
+ * we can't tell which one to mark as a new row.
+ */
+function replacementEdits(old: string[], after: string[], start: number, count: number) {
+  const hasInsertions = count > old.length;
+  if (hasInsertions && old.length !== 1) return;
+
+  const edits: ApprovalEdit[] = [];
+  let paired = 0;
+  for (let i = 0; i < count; i++) {
+    const offset = start + i;
+    const changes = characterEdits(hasInsertions ? old[0] : old[i], after[offset]);
+    if (changes) {
+      if (hasInsertions && paired) return;
+      paired++;
+      edits.push({ offset, changes });
+    } else {
+      if (!hasInsertions) return;
+      edits.push({ offset });
+    }
+  }
+  if (paired === old.length) return edits;
 }
 
 /**

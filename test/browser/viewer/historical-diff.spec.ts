@@ -443,6 +443,30 @@ test.describe("Historical diff", () => {
     // Then only the guard is marked new
     await expect(page.locator("[data-added-since-approval]")).toHaveText(["if (!valid) return;"]);
   });
+
+  test("reverting to an approved retry limit leaves only the timeout struck out", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved three retries
+    const before = "old limit\nkeep();\nold timeout\n";
+    await createPullRequest(biff, {
+      "example.ts": { before, after: "retries: 3,\nkeep();\nold timeout\n" },
+    });
+    await approveFirstHunk(biff);
+    // And I approved five retries and a timeout
+    await push(biff, { "example.ts": { before, after: "retries: 5,\nkeep();\ntimeout: 8,\n" } });
+    await page.goto("/pr/example/repo/1");
+    await page.locator('[data-approved-text="3"]').waitFor({ state: "attached" });
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    await expect.poll(() => biff.api.review.approvals.query({ review: pr })).toHaveLength(3);
+    // When the author restores three retries and raises the timeout
+    await push(biff, { "example.ts": { before, after: "retries: 3,\nkeep();\ntimeout: 9,\n" } });
+    await page.reload();
+    await page.locator('[data-approved-text="8"]').waitFor({ state: "attached" });
+    // Then only the previous timeout has a strike
+    await expect(page.locator("[data-approved-text]")).toHaveCount(1);
+  });
 });
 
 const alias = "example/repo/1";

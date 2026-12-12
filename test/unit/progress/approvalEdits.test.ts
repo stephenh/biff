@@ -110,4 +110,28 @@ describe("approvalEdits", () => {
       expect(edits).toEqual([]);
     });
   }
+
+  test("a new line before a replacement shifts the highlight to the edited line", () => {
+    // Given I approved the retry limit
+    const before = ["start();", "retries: 3,"];
+    // When a push inserts a setting before the new limit
+    const edits = approvalEdits(before, ["start();", "backoff: true,", "retries: 5,"]);
+    // Then the strike belongs to the third line
+    expect(edits).toEqual([
+      { offset: 1 },
+      { offset: 2, changes: [{ start: 9, end: 10, removed: "3" }] },
+    ]);
+  });
+
+  test("adjacent replacements pair each line with its own approved value", () => {
+    // Given two approved settings
+    const before = ["retries: 3,", "timeout: 4,"];
+    // When both values change together
+    const edits = approvalEdits(before, ["retries: 5,", "timeout: 6,"]);
+    // Then each line strikes its previous value
+    expect(edits).toEqual([
+      { offset: 0, changes: [{ start: 9, end: 10, removed: "3" }] },
+      { offset: 1, changes: [{ start: 9, end: 10, removed: "4" }] },
+    ]);
+  });
 });
