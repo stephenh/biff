@@ -155,18 +155,21 @@ function characterEdits(old: string, line: string, needsPairing: boolean) {
 function hasWordContext(parts: ArrayChange<string>[]) {
   let sharedWords = 0;
   let changedTokens = 0;
-  let replacement = false;
+  let hasReplacement = false;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (part.added || part.removed) {
       changedTokens += part.count;
-      if (part.removed && parts[i + 1]?.added) replacement = true;
+      // `diffArrays` represents a replacement as a removal immediately followed by an addition.
+      if (part.removed && parts[i + 1]?.added) hasReplacement = true;
     } else {
       for (const token of part.value) if (/\p{L}/u.test(token)) sharedWords++;
       if (sharedWords >= 2) return true;
     }
   }
-  return replacement && changedTokens === 2;
+  // One swap counts twice: remove `Repaint` and add `Update`. Two insertions also
+  // change two tokens, but they don't replace anything.
+  return hasReplacement && changedTokens === 2;
 }
 
 /**
