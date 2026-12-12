@@ -96,7 +96,7 @@ function replacementEdits(old: string[], after: string[], start: number, count: 
  * I.e. `x = 10` to `x = 5` strikes "10" at column 4 and highlights [4,5).
  * A pure deletion has an empty range at the column where the old text belongs.
  */
-function characterEdits(old: string, line: string, needsPairing: boolean) {
+function characterEdits(old: string, line: string, hasCompetingLines: boolean) {
   const current = normalizeIndentation(line);
   // Replacing a token or a character costs two edits. Cap both comparisons at 16 replacements.
   const limit = 32;
@@ -107,12 +107,17 @@ function characterEdits(old: string, line: string, needsPairing: boolean) {
   // Don't display that diff: matching the `p`, `a` and `t` in `Repaint` → `Update` would split
   // one word replacement into four fragments.
   //
-  // The stricter budget allows two edits per three columns of the longer line.
+  // By default, allow two edits per three columns of the longer line.
   // I.e. at 12 columns, allow eight insertions or deletions, or four replacements.
-  // At 48 columns that budget already reaches 32, so skip the word check.
-  const strictLimit = Math.floor((Math.max(old.length, current.length) * 2) / 3);
-  const maxEditLength =
-    strictLimit < limit && (needsPairing || !hasWordContext(parts)) ? strictLimit : limit;
+  const columns = Math.max(old.length, current.length);
+  let maxEditLength = Math.min(limit, Math.floor((columns * 2) / 3));
+
+  // A readable rename can change most of a short line. Allow it up to the full 32 edits
+  // only when we already know which lines correspond. Otherwise an unrelated insertion
+  // could look like a second plausible replacement. At 48 columns the limit is already 32.
+  if (!hasCompetingLines && maxEditLength < limit && canRelaxCharacterLimit(parts)) {
+    maxEditLength = limit;
+  }
   if (!diffChars(old, current, { maxEditLength })) return;
 
   // Restore the current indentation. I.e. two leading spaces put the first token at column 2.
@@ -146,13 +151,17 @@ function characterEdits(old: string, line: string, needsPairing: boolean) {
 }
 
 /**
- * Recognize a single token swap or a phrase with two unchanged words.
+ * Allow a larger character edit when the line swaps one token or keeps at least two words.
  *
- * I.e. `Repaint` → `Update` is one swap. Changing `Repaint the window it already mounted.`
- * to `Update the mounted rows.` keeps `the` and `mounted`. Shared punctuation alone
+ * I.e. `Repaint` → `Update` needs seven character edits, above the default limit of four.
+ * It qualifies as one swap. Changing `Repaint the window it already mounted.` to
+ * `Update the mounted rows.` keeps `the` and `mounted`. Shared punctuation alone
  * (e.g. the `();` in two unrelated statements) doesn't qualify.
+ *
+ * Returning false keeps the default limit. I.e. `const foo = 1;` → `const bar = 2;`
+ * swaps two tokens but needs only eight character edits, within the default limit of nine.
  */
-function hasWordContext(parts: ArrayChange<string>[]) {
+function canRelaxCharacterLimit(parts: ArrayChange<string>[]) {
   let sharedWords = 0;
   let changedTokens = 0;
   let hasReplacement = false;
