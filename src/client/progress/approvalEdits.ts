@@ -91,10 +91,16 @@ function replacementEdits(old: string[], after: string[], start: number, count: 
 /**
  * Align whole words and symbols before refining individual replacements.
  *
- * Keep the stricter similarity check when several lines could replace one old line.
- * With a known pairing, a renamed word can take up most of a short line.
- * I.e. `x = 10` to `x = 5` strikes "10" at column 4 and highlights [4,5).
- * A pure deletion has an empty range at the column where the old text belongs.
+ * `hasCompetingLines` means `replacementEdits` is choosing which of several new lines
+ * replaced one approved line. Keep the stricter character limit so an insertion won't
+ * look like a second match. I.e. for `retries: 3,`, return edits for `retries: 5,`
+ * and `undefined` for `backoff: true,`. The latter is a new line.
+ *
+ * When lines already pair by position, we can relax the limit for a rename that
+ * changes most of a short line.
+ *
+ * Return ranges in current DOM columns. I.e. `x = 10` to `x = 5` strikes "10" at column 4
+ * and highlights [4,5). A pure deletion has an empty range where the old text belongs.
  */
 function characterEdits(old: string, line: string, hasCompetingLines: boolean) {
   const current = normalizeIndentation(line);
