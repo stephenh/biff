@@ -76,6 +76,7 @@ describe("migrations", () => {
       { version: 57 },
       { version: 58 },
       { version: 59 },
+      { version: 60 },
     ]);
   });
 
@@ -175,6 +176,7 @@ describe("migrations", () => {
       { version: 57 },
       { version: 58 },
       { version: 59 },
+      { version: 60 },
       { version: 999 },
     ]);
   });
@@ -1016,6 +1018,100 @@ describe("migrations", () => {
     } finally {
       db.close();
     }
+  });
+
+  test("an approved replacement stays approved when its paragraphs split", async () => {
+    // Given a cached PR with one approved replacement and no final newline
+    const db = storage.db;
+    const text = "-old\n+first\n+  \n+second\n+\n+third\n\\ No newline at end of file\n";
+    db.exec(`DELETE FROM schema_migrations WHERE version=60;
+      INSERT INTO reviews (id,pr_reconciled_head,pr_reconciled_base) VALUES ('review','head','base');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,pr_head,diff_text,reviewed_head,reviewed_at,since_review)
+        VALUES ('original','review','README.md','old',10,10,0,'head','${text}','head','2026-11-01','existing');
+      INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,old_line,new_line)
+        VALUES ('original','head','base',10,10)`);
+    // When Biff upgrades the saved hunk and opens the same patch
+    migrate(db);
+    const files = parsePatch(
+      `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -10 +10,5 @@\n${text}`,
+    );
+    const hunks = await identifyHunks(files);
+    const texts = captureHunkTexts(files, hunks);
+    // Then each approved hunk matches the viewer's text, hash, and position
+    expect(
+      db
+        .query(`SELECT h.hash,h.diff_text AS diffText,o.old_line AS oldLine,o.new_line AS newLine
+      FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
+      WHERE h.reviewed_head='head' AND h.since_review='existing' AND h.pr_head='head'
+      ORDER BY o.new_line`)
+        .all(),
+    ).toEqual(hunks.map((hunk) => ({ hash: hunk.hash, ...texts.get(hunk) })));
+  });
+
+  test("splitting a replacement does not approve an identical paragraph elsewhere", () => {
+    // Given two replacements in one file that end with the same paragraph
+    const db = storage.db;
+    db.exec(`DELETE FROM schema_migrations WHERE version=60;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text) VALUES
+        ('a','review','file.ts','a',1,1,0,'-old\n+one\n+\n+end\n'),
+        ('b','review','file.ts','b',5,7,0,'-old\n+two\n+\n+end\n')`);
+    // And I approved only the first replacement
+    db.exec("UPDATE logical_hunks SET reviewed_head='head',reviewed_at='2026-11-01' WHERE id='a'");
+    // When Biff splits the saved replacements
+    migrate(db);
+    // Then Biff marks both copies as duplicates and keeps the approval on the first
+    expect(
+      db
+        .query(
+          "SELECT new_line,duplicate,reviewed_head FROM logical_hunks WHERE diff_text='+end\n' ORDER BY new_line",
+        )
+        .all(),
+    ).toEqual([
+      { new_line: 3, duplicate: 1, reviewed_head: "head" },
+      { new_line: 9, duplicate: 1, reviewed_head: null },
+    ]);
+  });
+
+  test("comments stay on their original lines when a replacement splits", () => {
+    // Given a replacement that adds three paragraphs starting at line 10
+    const db = storage.db;
+    db.exec(`DELETE FROM schema_migrations WHERE version=60;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
+        VALUES ('original','review','file.ts','old',8,10,0,'-old\n+one\n+\n+two\n+\n+three\n+four\n')`);
+    // And a comment on line 15, the second line of the last paragraph
+    db.exec(`INSERT INTO review_threads (id,review_id,resolved,human_change_version) VALUES ('thread','review',0,0);
+      INSERT INTO thread_anchors (thread_id,hunk_id,path,side,line,end_line,commit_id,excerpt,line_offset,hunk_old_line,hunk_new_line)
+        VALUES ('thread','original','file.ts','RIGHT',15,15,'head','four',5,8,10)`);
+    // When the upgrade splits the replacement
+    migrate(db);
+    // Then the comment still points to line 15, now one line into the hunk starting at 14
+    expect(
+      db
+        .query(`SELECT h.diff_text,a.line,a.line_offset,a.hunk_old_line,a.hunk_new_line
+      FROM thread_anchors a JOIN logical_hunks h ON h.id=a.hunk_id`)
+        .get(),
+    ).toEqual({
+      diff_text: "+three\n+four\n",
+      line: 15,
+      line_offset: 1,
+      hunk_old_line: 9,
+      hunk_new_line: 14,
+    });
+  });
+
+  test("a missing newline after trailing spaces does not create another hunk", () => {
+    // Given a replacement that ends with a blank line and two spaces
+    const db = storage.db;
+    db.exec(`DELETE FROM schema_migrations WHERE version=60;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
+        VALUES ('original','review','file.ts','old',1,1,0,'-old\n+one\n+\n+  \n\\ No newline at end of file\n')`);
+    // When Biff upgrades the saved hunk
+    migrate(db);
+    // Then the trailing whitespace stays in the original hunk
+    expect(db.query("SELECT id FROM logical_hunks").all()).toEqual([{ id: "original" }]);
   });
 });
 

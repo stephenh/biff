@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { hunkHashInput } from "../../shared/diffs/hunkIdentity";
+import { hunkBreaks } from "../../shared/diffs/semanticChanges";
+import { hunkLineCounts } from "../../shared/diffs/hunkText";
 
 interface Migration {
   version: number;
@@ -53,6 +55,7 @@ export const schemaMigrations: Migration[] = [
   { version: 57, apply: oneReader },
   { version: 58, apply: pullRequestLifecycle },
   { version: 59, apply: missedReviews },
+  { version: 60, apply: shortReplacements },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -176,15 +179,20 @@ function indentationInsensitiveHunks(db: Database): void {
     )
     .all();
   const update = db.query("UPDATE logical_hunks SET hash=? WHERE id=?");
-  for (const row of rows) {
-    const hash = createHash("sha256").update(storedHunkHashInput(row.diff_text)).digest("hex");
-    update.run(hash, row.id);
-  }
+  for (const row of rows) update.run(storedHunkHash(row.diff_text), row.id);
 
   const collisions = db
     .query<{ review_id: string; path: string; hash: string }, []>(`SELECT review_id,path,hash
     FROM logical_hunks WHERE kind='' GROUP BY review_id,path,hash HAVING count(*)>1`)
     .all();
+  resolveHunkCollisions(db, collisions);
+}
+
+/** Merge edits at the same position. Reviewers must approve identical edits elsewhere separately. */
+function resolveHunkCollisions(
+  db: Database,
+  collisions: { review_id: string; path: string; hash: string }[],
+): void {
   for (const collision of collisions) {
     const candidates = db
       .query<{ id: string; old_line: number; new_line: number }, [string, string, string]>(
@@ -195,7 +203,7 @@ function indentationInsensitiveHunks(db: Database): void {
     for (const candidate of candidates) {
       const position = `${candidate.old_line}:${candidate.new_line}`;
       const existing = positions.get(position);
-      if (existing) mergeIndentationHunks(db, candidate.id, existing);
+      if (existing) mergeHunksAtSamePosition(db, candidate.id, existing);
       else positions.set(position, candidate.id);
     }
     if (positions.size < 2) continue;
@@ -211,8 +219,8 @@ function indentationInsensitiveHunks(db: Database): void {
   }
 }
 
-/** Recover source lines, including absent final newlines, from captureHunkTexts' standalone body. */
-function storedHunkHashInput(text: string): string {
+/** Hash the original source lines, including absent final newlines, from captureHunkTexts' standalone body. */
+function storedHunkHash(text: string): string {
   const deleted: string[] = [];
   const added: string[] = [];
   let previous: string[] | undefined;
@@ -224,11 +232,11 @@ function storedHunkHashInput(text: string): string {
       previous[previous.length - 1] = previous[previous.length - 1].replace(/\n$/, "");
     }
   }
-  return hunkHashInput(deleted, added);
+  return createHash("sha256").update(hunkHashInput(deleted, added)).digest("hex");
 }
 
-/** Combine same-position indentation variants while preserving all dependent evidence. */
-function mergeIndentationHunks(db: Database, from: string, to: string): void {
+/** Merge the hunks without losing their review state, comments, or observations. */
+function mergeHunksAtSamePosition(db: Database, from: string, to: string): void {
   db.query(`UPDATE logical_hunks AS target SET
     follow_up=max(target.follow_up,source.follow_up),duplicate=max(target.duplicate,source.duplicate),
     seen_at=coalesce(min(target.seen_at,source.seen_at),target.seen_at,source.seen_at),
@@ -837,4 +845,99 @@ function pullRequestLifecycle(db: Database): void {
 function missedReviews(db: Database): void {
   db.exec(`ALTER TABLE pr_user_state ADD COLUMN missed_request INTEGER NOT NULL DEFAULT 0 CHECK(missed_request IN (0,1));
     ALTER TABLE pr_user_state ADD COLUMN missed_follow_ups INTEGER NOT NULL DEFAULT 0;`);
+}
+
+/**
+ * Split saved replacements at the same blank lines as the viewer.
+ *
+ * Keep the original row and its follow-up on the first paragraph. Each added paragraph
+ * inherits the approval and all observed positions, including those before a rebase.
+ * The comparison itself hasn't changed, so neither the PR nor the local review needs a refresh.
+ */
+function shortReplacements(db: Database): void {
+  // Limit each read to 100 bodies. New rows contain only additions and won't match this query.
+  const replacements = db.query<
+    { rowid: number; id: string; review_id: string; path: string; diff_text: string },
+    [number]
+  >(`
+    SELECT rowid,id,review_id,path,diff_text FROM logical_hunks
+    WHERE rowid>? AND kind='' AND diff_text GLOB '-*\n+*' ORDER BY rowid LIMIT 100`);
+  let cursor = 0;
+  while (true) {
+    const rows = replacements.all(cursor);
+    if (!rows.length) break;
+    const changed = [];
+    for (const row of rows) {
+      cursor = row.rowid;
+      // Cut between the newline and the next + so each missing-newline marker stays with its source line.
+      const [removed, ...added] = row.diff_text.split(/(?<=\n)(?=\+)/);
+      const deleted = hunkLineCounts(removed).old;
+      // The patch always ends each source line with a newline. Ignore the + and any marker after it
+      // when testing for blank lines, but keep both in the saved text and hash input.
+      const cuts = hunkBreaks(
+        added.map((line) => line.slice(1, line.indexOf("\n"))),
+        deleted,
+      );
+      if (!cuts.length) continue;
+
+      // Work backwards so each comment moves at most once, even when it starts a paragraph.
+      let end = added.length;
+      for (const start of cuts.reverse()) {
+        const hash = insertParagraph(db, row.id, added.slice(start, end).join(""), deleted, start);
+        changed.push({ review_id: row.review_id, path: row.path, hash });
+        end = start;
+      }
+      const first = removed + added.slice(0, end).join("");
+      const hash = storedHunkHash(first);
+      db.query("UPDATE logical_hunks SET hash=?,diff_text=? WHERE id=?").run(hash, first, row.id);
+      changed.push({ review_id: row.review_id, path: row.path, hash });
+    }
+    // A paragraph can now match an edit that was already a standalone hunk in this file.
+    resolveHunkCollisions(db, changed);
+  }
+}
+
+/**
+ * Copy the parent replacement's review state to a paragraph that is now a pure addition.
+ *
+ * I.e. replacing old line 10 with "a", a blank, then "b" puts "b" at offset 2.
+ * Its identity points at the next old line (11), but its patch header names the gap after 10.
+ * Apply those offsets to each observation separately because a rebase can move the replacement.
+ */
+function insertParagraph(
+  db: Database,
+  parent: string,
+  text: string,
+  deleted: number,
+  start: number,
+): string {
+  const id = crypto.randomUUID();
+  const hash = storedHunkHash(text);
+  db.query(`INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,local_head,pr_head,
+    reviewed_head,reviewed_at,pr_reviewable,since_review,diff_text,seen_at)
+    SELECT ?,review_id,path,?,old_line+?,new_line+?,duplicate,local_head,pr_head,
+      reviewed_head,reviewed_at,pr_reviewable,since_review,?,seen_at FROM logical_hunks WHERE id=?`).run(
+    id,
+    hash,
+    deleted,
+    start,
+    text,
+    parent,
+  );
+  db.query(`INSERT INTO logical_hunk_observations
+    (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
+    SELECT ?,comparison_head_sha,comparison_base_sha,observed_at,old_line+?,new_line+?
+    FROM logical_hunk_observations WHERE logical_hunk_id=?`).run(id, deleted - 1, start, parent);
+  // Left-side comments stay with the removed lines in the first hunk.
+  db.query(`UPDATE thread_anchors SET hunk_id=?,hunk_old_line=hunk_old_line+?,
+    hunk_new_line=hunk_new_line+?,line_offset=line_offset-?
+    WHERE hunk_id=? AND side='RIGHT' AND line_offset>=?`).run(
+    id,
+    deleted,
+    start,
+    start,
+    parent,
+    start,
+  );
+  return hash;
 }

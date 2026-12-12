@@ -69,7 +69,7 @@ test.describe("Hunk progress", () => {
     // Then Space has already advanced, and the failed hunk is unreviewed again for retry
     await expect(page.getByLabel("Hunk review progress")).toHaveAttribute(
       "aria-valuetext",
-      "0 of 3 hunks reviewed",
+      "0 of 4 hunks reviewed",
     );
   });
 
@@ -143,7 +143,7 @@ test.describe("Hunk progress", () => {
     await page.goto("/pr/example/project/12");
     await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "0 of 3 hunks reviewed",
+      "0 of 4 hunks reviewed",
     );
     await page.locator("[data-biff-focused]").waitFor();
     // When the reader flags the first hunk and reloads
@@ -158,7 +158,7 @@ test.describe("Hunk progress", () => {
     await expect(page.getByRole("status").filter({ hasText: "Follow-up 1 of 1" })).toBeVisible();
     await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
       "aria-valuetext",
-      "1 of 3 hunks reviewed",
+      "1 of 4 hunks reviewed",
     );
   });
 
@@ -539,7 +539,7 @@ test.describe("Hunk progress", () => {
   });
 
   test("N wraps from the last follow-up to the first", async ({ page, biff }) => {
-    // Given the first two of three hunks are flagged and the reader is on the third
+    // Given the reader flagged the first two hunks and moved to the third
     await flagTwoHunks(page, biff);
     // And follow-up navigation has reached the second follow-up
     await page.keyboard.press("N");
@@ -555,7 +555,7 @@ test.describe("Hunk progress", () => {
   });
 
   test("P wraps from the first follow-up to the last", async ({ page, biff }) => {
-    // Given the first two of three hunks are flagged
+    // Given the reader flagged the first two hunks
     await flagTwoHunks(page, biff);
     // And follow-up navigation has reached the first follow-up
     await page.keyboard.press("N");
@@ -572,12 +572,34 @@ test.describe("Hunk progress", () => {
     page,
     biff,
   }) => {
-    // Given the first two of three hunks are flagged and the reader is on the third
+    // Given the reader flagged the first two hunks and moved to the third
     await flagTwoHunks(page, biff);
     // When the reader moves to the previous follow-up
     await page.keyboard.press("P");
     // Then the second follow-up, the nearest one above, is selected
     await expect(page.getByRole("status").filter({ hasText: "Follow-up 2 of 2" })).toBeVisible();
+  });
+
+  test("approving a rewritten paragraph leaves later paragraphs unreviewed", async ({
+    page,
+    biff,
+  }) => {
+    // Given a PR that replaces one line with three paragraphs
+    await createPullRequest(biff, {
+      "README.md": {
+        before: "Open the desktop app.\n",
+        after: "Open the reader.\n\nPick a file.\n\nReview the changes.\n",
+      },
+    });
+    // And I open the first paragraph
+    await page.goto("/pr/example/project/12");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When I approve the first paragraph
+    await page.keyboard.press("Space");
+    // Then only one of the three paragraphs counts as reviewed
+    await expect(
+      page.getByRole("progressbar", { name: "Overall review progress" }),
+    ).toHaveAttribute("aria-valuetext", "1 of 3 hunks reviewed");
   });
 });
 
@@ -635,8 +657,8 @@ async function openWorkingCopy(
  * Open my PR 12, "Improve the viewer", with two commits that each change `files`.
  *
  * The first commit is `b…b`, and a push adds the head `a…a`. GitHub serves `patch` as the diff when
- * given. The demo tests need it: a diff regenerated from `demoFiles` moves `reviewLabel`'s closing
- * brace, and that splits its change into two hunks.
+ * given. Regenerating the demo patch from `demoFiles` moves `reviewLabel`'s closing brace
+ * and changes where the next hunk starts.
  */
 async function createPullRequest(
   biff: Biff,
@@ -683,7 +705,7 @@ async function flagTwoHunks(page: Page, biff: Biff): Promise<void> {
   await page.goto("/pr/example/project/12");
   await expect(page.getByRole("progressbar", { name: "Hunk review progress" })).toHaveAttribute(
     "aria-valuetext",
-    "0 of 3 hunks reviewed",
+    "0 of 4 hunks reviewed",
   );
   await page.locator('.file-stage[aria-busy="false"]').waitFor();
   await page.keyboard.press("!");

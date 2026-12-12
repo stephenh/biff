@@ -1,13 +1,10 @@
 import type { ChangeContent, ContextContent, FileDiffMetadata } from "@pierre/diffs";
 
-// A replacement splits only when it reads as "a small edit, then a large new tail":
-// at most 4 deleted rows and at least 20 added rows. These are tuning values, not
-// derived limits. Every other replacement stays one hunk.
+// Keep replacements with more than four removals in one hunk. Four is a heuristic.
 const maxReplacementDeletions = 4;
-const minReplacementAdditions = 20;
 
 /**
- * Partition one-sided changes and large added tails at blank lines before navigation,
+ * Partition one-sided changes and small replacements at blank lines before navigation,
  * rendering, and hashing see them.
  *
  * Keep all removed rows with the first chunk of a mixed change. Cutting only
@@ -36,12 +33,6 @@ function splitContent(
 ): (ContextContent | ChangeContent)[] {
   if (content.type !== "change") return [content];
   const mixed = content.additions > 0 && content.deletions > 0;
-  // The size thresholds apply only to replacements; pure additions and deletions split at any size.
-  if (
-    mixed &&
-    (content.deletions > maxReplacementDeletions || content.additions < minReplacementAdditions)
-  )
-    return [content];
 
   // Split the side that has rows; a replacement splits its additions.
   const side = content.additions > 0 ? "addition" : "deletion";
@@ -50,13 +41,11 @@ function splitContent(
 
   // Keep edge whitespace attached to changed content rather than creating a
   // whitespace-only review stop before the first paragraph or after the last.
-  const cuts = paragraphStarts(file[`${side}Lines`].slice(start, start + count));
-  // A cut inside the paired rows would push the remaining additions down in split view.
-  // Split view pairs deletion n with addition n, so a replacement drops cuts below
-  // `deletions`. `ends` holds each chunk's exclusive end offset, with `count` last.
-  const ends = [...cuts.filter((line) => !mixed || line >= content.deletions), count];
-  // No cuts survived, so the hunk stays whole.
-  if (ends.length === 1) return [content];
+  const lines = file[`${side}Lines`].slice(start, start + count);
+  const cuts = hunkBreaks(lines, mixed ? content.deletions : 0);
+  if (!cuts.length) return [content];
+  // Each chunk ends just before the next one starts. The last runs to the end of the change.
+  const ends = [...cuts, count];
 
   return ends.map((end, index) => {
     // Each chunk runs from the previous chunk's end, or 0, up to its own end.
@@ -73,20 +62,21 @@ function splitContent(
 }
 
 /**
- * The rows where a new paragraph starts, so a split keeps each blank line with the text before it.
+ * Find paragraph starts where Biff can split a hunk without shifting rows in split view.
  *
- * Returns each non-blank row that follows one or more blank rows, after the first
- * non-blank row. I.e. ["a", "", "b", "c", "", "", "d"] returns [2, 6]. Leading
- * blanks never start a paragraph, so they stay with the first chunk.
+ * Split view pairs deletion n with addition n. Keep all those rows in the first hunk.
+ * I.e. ["a", "", "b", "c", "", "", "d"] splits at [2, 6] for a pure addition,
+ * but only at [6] if it replaces three lines. One-sided changes have no paired rows.
  */
-function paragraphStarts(lines: string[]): number[] {
+export function hunkBreaks(lines: string[], pairedRows: number): number[] {
+  if (pairedRows > maxReplacementDeletions || pairedRows >= lines.length) return [];
   const starts: number[] = [];
   // The index of the last non-blank row so far, or -1 before the first one.
   let previousContent = -1;
   for (let line = 0; line < lines.length; line++) {
     if (!lines[line].trim()) continue;
-    // There is earlier content, and at least one blank row sits between it and this row.
-    if (previousContent >= 0 && previousContent < line - 1) starts.push(line);
+    // A blank line stays with the preceding paragraph. Leading blanks never start a hunk.
+    if (line >= pairedRows && previousContent >= 0 && previousContent < line - 1) starts.push(line);
     previousContent = line;
   }
   return starts;

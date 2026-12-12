@@ -692,14 +692,18 @@ describe("semanticChanges", () => {
     ]);
   });
 
-  test("a replacement just under twenty additions stays together", () => {
-    // Given four removals and nineteen additions with room for an aligned cut
-    const added = "setup();\nconfigure();\nload();\n\n" + "emit(value);\n".repeat(15);
-    const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, added);
+  test("a short replacement splits after the last paired row", () => {
+    // Given four removed lines and three new calls separated by blank lines
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      smallRemoval,
+      replacementPrefix + "run();\n",
+    );
     // When partitioning the replacement
     const hunks = changedText(parsePatch(patch)[0]);
-    // Then the blank line does not split a small edit
-    expect(hunks).toEqual([smallRemoval + added]);
+    // Then the first two calls stay with the removals and the last call stands alone
+    expect(hunks).toEqual([smallRemoval + replacementPrefix, "run();\n"]);
   });
 
   test("five removals stay together even with a long added tail", () => {
