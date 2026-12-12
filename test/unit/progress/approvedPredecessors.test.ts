@@ -219,6 +219,61 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
+  test("an approved deletion rules out an older value when the setting returns", async () => {
+    // Given I approved three retries
+    await approve(first, replacement("3"));
+    // And I approved removing the setting
+    await approve(second, "@@ -10 +9,0 @@\n-original\n");
+    // When the author restores it with a new value
+    const matches = await compare(replacement("5"));
+    // Then Biff doesn't compare five retries against the older approval of three
+    expect(matches).toEqual([]);
+  });
+
+  test("a newer approval covering more base lines rules out an older exact match", async () => {
+    // Given I approved a change to one setting
+    await approve(first, replacement("3"));
+    // And I approved removing the next line in the same edit
+    await approve(second, "@@ -10,2 +10 @@\n-original\n-check();\n+retries: 4,\n");
+    // When the edit covers just the setting again
+    const matches = await compare(replacement("5"));
+    // Then Biff doesn't skip the second approval to find a match
+    expect(matches).toEqual([]);
+  });
+
+  test("a newer replacement supersedes an older approved deletion", async () => {
+    // Given I approved removing a setting
+    await approve(first, "@@ -10 +9,0 @@\n-original\n");
+    // And I approved restoring it
+    await approve(second, replacement("4"));
+    // When the author raises the limit
+    const matches = await compare(replacement("5"));
+    // Then Biff compares against the restored setting
+    expect(matches).toMatchObject([{ before: ["retries: 4,"] }]);
+  });
+
+  test("an approved deletion starting one line earlier still covers the setting", async () => {
+    // Given I approved three retries on line 10
+    await approve(first, replacement("3"));
+    // And I approved deleting lines 9 and 10 together
+    await approve(second, "@@ -9,2 +8,0 @@\n-check();\n-original\n");
+    // When a new edit replaces only line 10
+    const matches = await compare(replacement("5"));
+    // Then the old value stays out of the comparison
+    expect(matches).toEqual([]);
+  });
+
+  test("a newer approval inside a larger edit rules out the earlier comparison", async () => {
+    // Given I approved a replacement spanning two lines
+    await approve(first, "@@ -9,2 +9 @@\n-check();\n-original\n+retries: 3,\n");
+    // And I approved a change to just the second line
+    await approve(second, replacement("4"));
+    // When both lines change again
+    const matches = await compare("@@ -9,2 +9 @@\n-check();\n-original\n+retries: 5,\n");
+    // Then Biff won't skip over the more recent approval
+    expect(matches).toEqual([]);
+  });
+
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
   async function record(
     version: string,

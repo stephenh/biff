@@ -191,7 +191,7 @@ interface LineChange {
  * `diffText` holds only `-` and `+` lines, plus a `\` marker after a line without a final newline,
  * which carries no code and is skipped.
  */
-function savedChange(hunk: HunkObservation): LineChange {
+export function savedChange(hunk: HunkText): LineChange {
   const lines = hunk.diffText.split("\n");
   return {
     deleted: lines.filter((line) => line.startsWith("-")).map((line) => line.slice(1)),
