@@ -1,6 +1,6 @@
 import { join, resolve, sep } from "node:path";
 import type { Services } from "./services";
-import { apiVersion } from "./daemonConfig";
+import { apiVersion, configuredOrigin } from "./daemonConfig";
 import { handleTrpc } from "../trpc/router";
 import { errorMessage } from "../../shared/errors";
 
@@ -14,7 +14,7 @@ import { errorMessage } from "../../shared/errors";
  * The public origin is deployment configuration, never a value inferred from request headers.
  */
 export function createApi(services: Services, publicOrigin?: string) {
-  const publicUrl = configuredPublicOrigin(publicOrigin);
+  const publicUrl = configuredOrigin("BIFF_PUBLIC_ORIGIN", publicOrigin);
   return async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -76,25 +76,4 @@ function json(value: unknown): Response {
 }
 function failure(error: string, status: number): Response {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
-}
-
-/** Fail startup rather than silently broadening an invalid public-origin setting. */
-function configuredPublicOrigin(value?: string): URL | undefined {
-  if (value === undefined) return;
-  const url = URL.canParse(value) ? new URL(value) : undefined;
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash ||
-    url.hostname.includes("*")
-  ) {
-    throw new Error(
-      "BIFF_PUBLIC_ORIGIN must be an HTTPS origin without credentials, a path, query, fragment, or wildcard",
-    );
-  }
-  return url;
 }

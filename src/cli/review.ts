@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentSession } from "../shared/agentSession";
 import { runCommand } from "../server/daemon/commands";
+import { daemonOrigin } from "../server/daemon/daemonConfig";
 import { biffClient } from "./client";
 
 /**
@@ -12,8 +13,8 @@ import { biffClient } from "./client";
  * reply twice adds it once. I.e. `biff review reply <id> <thread> --body "Fixed"` prints the
  * session with the new reply.
  */
-export async function reviewCommand(args: string[], origin: string) {
-  const biff = biffClient(origin).agentSessions;
+export async function reviewCommand(args: string[], browserOrigin: string) {
+  const biff = biffClient(daemonOrigin).agentSessions;
   const action = args[0];
   const id = args[1];
   let session: AgentSession;
@@ -24,7 +25,7 @@ export async function reviewCommand(args: string[], origin: string) {
       bookmark: option(args, "--bookmark"),
       agentSession: option(args, "--session"),
     });
-    const url = `${origin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
+    const url = `${browserOrigin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
     console.log(JSON.stringify({ ...session, url }));
     if (!args.includes("--no-open"))
       await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);

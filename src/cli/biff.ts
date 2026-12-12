@@ -2,7 +2,13 @@
 import { mkdir, open } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
-import { apiVersion, daemonOrigin, daemonPort, dataDirectory } from "../server/daemon/daemonConfig";
+import {
+  apiVersion,
+  configuredOrigin,
+  daemonOrigin,
+  daemonPort,
+  dataDirectory,
+} from "../server/daemon/daemonConfig";
 import { TRPCClientError } from "@trpc/client";
 import { biffClient } from "./client";
 import { reviewCommand } from "./review";
@@ -14,9 +20,12 @@ if (args.includes("--help")) {
   );
 } else {
   try {
+    const browserOrigin =
+      configuredOrigin("BIFF_BROWSER_ORIGIN", process.env.BIFF_BROWSER_ORIGIN)?.origin ??
+      daemonOrigin;
     await ensureDaemon();
     if (args[0] === "review") {
-      await reviewCommand(args.slice(1), daemonOrigin);
+      await reviewCommand(args.slice(1), browserOrigin);
     } else {
       let path = args.includes("--prs") ? "/prs" : "/workspaces";
       if (!args.includes("--dashboard") && !args.includes("--prs")) {
@@ -26,7 +35,7 @@ if (args.includes("--help")) {
         const revision = args.find((arg) => !arg.startsWith("--"));
         path = `/workspaces/${result.id}${revision ? `?rev=${encodeURIComponent(revision)}` : ""}`;
       }
-      const url = daemonOrigin + path;
+      const url = browserOrigin + path;
       console.log(url);
       if (!args.includes("--no-open"))
         await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);

@@ -280,28 +280,36 @@ describe("api", () => {
     expect(() => createApi(services, origin)).toThrow("BIFF_PUBLIC_ORIGIN must be an HTTPS origin");
   });
 
-  test("CLI reuses the daemon and keeps browser URLs local with a public origin configured", async () => {
-    // Given a running local daemon that also permits the public origin
-    const api = createApi(services, publicOrigin);
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: api });
+  test.each([undefined, "https://biff.example:8443/"])(
+    "the CLI uses browser origin %s for dashboard links and keeps API calls local",
+    async (browserOrigin) => {
+      // Given a running local daemon that also permits the public origin
+      const api = createApi(services, publicOrigin);
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: api });
 
-    try {
-      // When the CLI is run with the public-origin setting too
-      const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
-      const child = Bun.spawn([process.execPath, cli, "--dashboard", "--no-open"], {
-        env: { ...process.env, BIFF_PORT: String(server.port), BIFF_PUBLIC_ORIGIN: publicOrigin },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const output = await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+      try {
+        // When the CLI is run with the public-origin setting too
+        const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+        const child = Bun.spawn([process.execPath, cli, "--dashboard", "--no-open"], {
+          env: {
+            ...process.env,
+            BIFF_PORT: String(server.port),
+            BIFF_PUBLIC_ORIGIN: publicOrigin,
+            BIFF_BROWSER_ORIGIN: browserOrigin,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const output = await new Response(child.stdout).text();
+        if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
 
-      // Then the browser URL still uses loopback, without requiring Caddy or DNS
-      expect(output.trim()).toBe(`${server.url.origin}/workspaces`);
-    } finally {
-      await server.stop(true);
-    }
-  });
+        // Then only the browser setting overrides the local link
+        expect(output.trim()).toBe(new URL("/workspaces", browserOrigin ?? server.url).href);
+      } finally {
+        await server.stop(true);
+      }
+    },
+  );
 
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a PR on GitHub

@@ -41,8 +41,8 @@ Any supplied Origin must exactly match the requested authority's expected origin
 `biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon, whether started by the CLI or systemd. If no Biff daemon answers, it starts `src/server/daemon/index.ts` using the CLI's Bun executable, inherits the CLI environment, and appends logs to `$BIFF_DATA_DIR/daemon.log`.
 
 - API calls, working copy registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
-- Printed/opened browser URLs also **stay on loopback**, including `biff review start`'s JSON `url`. `BIFF_PUBLIC_ORIGIN` is a server-side security setting, not a URL-generation setting. For a remote browser, replace `http://127.0.0.1:4567` with `https://biff.draconian.app`, preserving the entire path and query.
-- Setting the variable in a CLI shell does **not** reconfigure a daemon it reuses. Restart the daemon with the setting. The CLI and service must use the same `BIFF_PORT`.
+- Browser links default to loopback. Set `BIFF_BROWSER_ORIGIN=https://biff.draconian.app` in the environment running the CLI or OpenCode service to print and open HTTPS links instead. The OpenCode plugin runs `biff review start --no-open` and asks the agent to return the review link in chat. `BIFF_BROWSER_ORIGIN` does not grant API access, and `BIFF_PUBLIC_ORIGIN` does not change links.
+- Setting `BIFF_PUBLIC_ORIGIN` in a CLI shell does **not** reconfigure a daemon it reuses. Restart the daemon with that setting. The CLI and service must use the same `BIFF_PORT`.
 - If the service is stopped, running `biff` can start a CLI-owned daemon again. Avoid CLI/agent commands while a deploy restarts the service. Once systemd owns the listener again, the CLI simply reuses it.
 - Browser local storage is origin-specific. Server-side SQLite state is shared, but unsent browser drafts and display preferences do not move from localhost to the HTTPS origin automatically. Save important drafts before switching.
 

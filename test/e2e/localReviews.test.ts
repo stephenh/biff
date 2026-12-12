@@ -911,6 +911,21 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("the CLI links a remote browser to the same local agent session", async () => {
+    // Given a local daemon and a configured HTTPS browser origin
+    const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
+    const origin = "https://biff.example:8443";
+    // When the CLI resumes the review with --no-open
+    const output = await runCommand(
+      [process.execPath, cli, "review", "start", "--no-open", "--session", review.agentSession],
+      { cwd: repo, env: { BIFF_PORT: String(server.port), BIFF_BROWSER_ORIGIN: origin } },
+    );
+    // Then the HTTPS link preserves both the working copy and the session
+    expect(JSON.parse(output).url).toBe(
+      `${origin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
+    );
+  });
+
   /** Start a comment on the new version of example.ts, with the caret after the first word. */
   async function openDraft(page: Page) {
     await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`);

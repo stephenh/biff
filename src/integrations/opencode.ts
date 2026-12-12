@@ -30,16 +30,25 @@ export default Plugin.define({
           const target = input.prompt.text.trim();
           const args = target && target !== "@" ? ["--bookmark", target] : [];
           const output = await runCommand(
-            ["bun", cli, "review", "start", "--session", `opencode:${input.sessionID}`, ...args],
+            [
+              "bun",
+              cli,
+              "review",
+              "start",
+              "--no-open",
+              "--session",
+              `opencode:${input.sessionID}`,
+              ...args,
+            ],
             { cwd: session.location.directory },
           );
-          // Use the URL the CLI opened. OpenCode runs outside the browser and has no global origin.
+          // The reader may be on a different device from the OpenCode service.
           const started: AgentSession & { url: string } = JSON.parse(output);
           await ctx.session.prompt({
             ...input.prompt,
             sessionID: input.sessionID,
             delivery: input.delivery,
-            text: `Biff review ${started.id} is open at ${started.url}. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
+            text: `Biff review ${started.id} is ready. Include [Review in Biff](${started.url}) in your response. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
           });
           watch(started);
         },
