@@ -103,7 +103,10 @@ function characterEdits(old: string, line: string, needsPairing: boolean) {
   const parts = diffArrays(tokens(old), tokens(current), { maxEditLength: limit });
   if (!parts) return;
 
-  // Use character distance only to reject rewrites, never to choose the visible spans.
+  // A typo and a full rename can both replace one token. Count character edits to reject large rewrites.
+  // Don't display that diff: matching the `p`, `a` and `t` in `Repaint` → `Update` would split
+  // one word replacement into four fragments.
+  //
   // The stricter budget allows two edits per three columns of the longer line.
   // I.e. at 12 columns, allow eight insertions or deletions, or four replacements.
   // At 48 columns that budget already reaches 32, so skip the word check.
