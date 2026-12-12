@@ -151,9 +151,9 @@ test.describe("Touch review", () => {
     await page.goto(`/mobile/${session.id}`);
     // When the reviewer comments on the removed line and opens Threads
     await page.locator("[data-content] [data-line]").filter({ hasText: "five" }).tap();
-    await page.locator("dialog textarea").fill("Why remove this?");
-    await page.getByRole("button", { name: "Save locally" }).tap();
-    await page.locator(".comment-overlay").waitFor({ state: "hidden" });
+    await page.getByLabel("Inline comment").fill("Why remove this?");
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await page.getByLabel("Inline comment").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: /Threads ·/ }).tap();
     // Then the discussion identifies line five in the original file
     await expect(page.getByRole("button", { name: /list.txt:5.*Why remove this/ })).toBeVisible();
@@ -259,5 +259,84 @@ test.describe("Touch review", () => {
     await expect(
       page.locator("[data-content] [data-line]").filter({ hasText: "second" }),
     ).toBeInViewport({ ratio: 1 });
+  });
+  test("keeps the tapped line above the composer when the viewport shrinks", async ({
+    page,
+    biff,
+  }) => {
+    // Given a line near the bottom of a long diff
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "list.txt": { after: "one\n".repeat(40) } },
+    });
+    // And an open review
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    const line = page.locator('[data-content] [data-line="30"]');
+    // When the reviewer taps the line and the viewport shrinks
+    await line.tap();
+    await page.getByLabel("Inline comment").fill("Why?");
+    await page.setViewportSize({ width: 390, height: 390 });
+    // Then the selected line stays visible in the scrollable code pane
+    await expect(page.locator('[data-content] [data-line="30"][data-biff-pinned]')).toBeInViewport({
+      ratio: 1,
+    });
+  });
+
+  test("the inline composer replaces the review controls", async ({ page, biff }) => {
+    // Given a review on a phone
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "let a = 1;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer starts a comment
+    await page.locator("[data-content] [data-line]").tap();
+    await page.getByLabel("Inline comment").waitFor();
+    // Then neither a modal nor the review toolbar occupies the screen
+    await expect(page.locator("dialog[open], .mobile-controls:visible")).toHaveCount(0);
+  });
+
+  test("closing the composer and reopening the same line restores the draft", async ({
+    page,
+    biff,
+  }) => {
+    // Given an open review
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "a.ts": { after: "let a = 1;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // And an unsent comment
+    const line = page.locator("[data-content] [data-line]");
+    await line.tap();
+    const composer = page.getByLabel("Inline comment");
+    await composer.fill("Why use let?");
+    // When the reviewer closes the composer and returns to the line
+    await page.getByRole("button", { name: "Close comment thread" }).tap();
+    await page.getByRole("button", { name: "Mark hunk reviewed" }).waitFor();
+    await line.tap();
+    // Then the original draft is ready to send
+    await expect(composer).toHaveValue("Why use let?");
+  });
+
+  test("keeps Send visible for multiline drafts on short screens", async ({ page, biff }) => {
+    // Given an open review with a short visual viewport
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "a.ts": { after: "let a = 1;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    await page.locator("[data-content] [data-line]").tap();
+    await page.setViewportSize({ width: 640, height: 230 });
+    // When the reviewer types more lines than fit in the composer
+    await page.getByLabel("Inline comment").fill("one\ntwo\nthree\nfour\nfive\nsix");
+    // Then Send remains fully visible
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
   });
 });

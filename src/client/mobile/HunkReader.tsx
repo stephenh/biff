@@ -12,7 +12,7 @@ import { importGroups } from "../folds/importFolds";
 import { lineLocation, rowOf } from "../navigation/navigation";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { trpc } from "../resources/trpc";
-import { rowLineIndex } from "../viewer/diffViewport";
+import { diffContainer, findDiffLine, rowLineIndex } from "../viewer/diffViewport";
 import { parsePatch } from "../viewer/patches";
 import { useDiffSources } from "../viewer/useDiffSources";
 
@@ -126,6 +126,7 @@ function SnapshotReader(
   const position = stops.indexOf(current);
   const reviewed = progress.reviewed(current);
   const remaining = pending.length;
+  const composing = Boolean(props.local.active && !props.local.active.choosing);
 
   /** Select the visible hunk without changing the scroll position. */
   function selectHere(stop: HunkIdentity) {
@@ -158,7 +159,7 @@ function SnapshotReader(
   return (
     <>
       <progress aria-label="Review progress" value={stops.length - remaining} max={stops.length} />
-      <div className="mobile-position">
+      <div className="mobile-position" hidden={composing}>
         <label>
           <strong>{current.path.split("/").at(-1)} ▾</strong>
           <select
@@ -179,7 +180,9 @@ function SnapshotReader(
           Hunk {position + 1} of {stops.length}
         </span>
       </div>
-      {current.path.includes("/") && <div className="mobile-path">{current.path}</div>}
+      {!composing && current.path.includes("/") && (
+        <div className="mobile-path">{current.path}</div>
+      )}
       <section
         className="mobile-edit"
         key={current.path}
@@ -199,7 +202,7 @@ function SnapshotReader(
                 aria-current={selected ? "step" : undefined}
                 onClick={() => selectHere(stop)}
               >
-                <button className="mobile-hunk-label" aria-pressed={selected}>
+                <button className="mobile-hunk-label" aria-pressed={selected} disabled={composing}>
                   Hunk {i + 1}
                   {progress.reviewed(stop) && <span>✓ Reviewed</span>}
                 </button>
@@ -212,39 +215,41 @@ function SnapshotReader(
             );
           })}
         </div>
-        <p className="mobile-hint">Tap a line to comment</p>
+        {!composing && <p className="mobile-hint">Tap a line to comment</p>}
         <Link className="mobile-desktop" href={`/workspaces/${id}?review=${props.session.id}`}>
           Open full diff
         </Link>
       </section>
-      <nav className="mobile-controls" aria-label="Hunk navigation">
-        <span role="status">
-          {remaining === 0
-            ? "All hunks reviewed"
-            : `Hunk ${position + 1} · ${remaining} left to review`}
-        </span>
-        <button
-          aria-label="Previous hunk"
-          disabled={!position}
-          onClick={() => props.select(stops[position - 1])}
-        >
-          ←
-        </button>
-        <button
-          aria-label={reviewed ? "Mark hunk unreviewed" : "Mark hunk reviewed"}
-          className={reviewed ? "" : "primary"}
-          onClick={toggle}
-        >
-          {reviewed ? "Undo review" : remaining === 1 ? "Mark reviewed" : "Review & next"}
-        </button>
-        <button
-          aria-label="Next hunk"
-          disabled={position === stops.length - 1}
-          onClick={() => props.select(stops[position + 1])}
-        >
-          →
-        </button>
-      </nav>
+      {!composing && (
+        <nav className="mobile-controls" aria-label="Hunk navigation">
+          <span role="status">
+            {remaining === 0
+              ? "All hunks reviewed"
+              : `Hunk ${position + 1} · ${remaining} left to review`}
+          </span>
+          <button
+            aria-label="Previous hunk"
+            disabled={!position}
+            onClick={() => props.select(stops[position - 1])}
+          >
+            ←
+          </button>
+          <button
+            aria-label={reviewed ? "Mark hunk unreviewed" : "Mark hunk reviewed"}
+            className={reviewed ? "" : "primary"}
+            onClick={toggle}
+          >
+            {reviewed ? "Undo review" : remaining === 1 ? "Mark reviewed" : "Review & next"}
+          </button>
+          <button
+            aria-label="Next hunk"
+            disabled={position === stops.length - 1}
+            onClick={() => props.select(stops[position + 1])}
+          >
+            →
+          </button>
+        </nav>
+      )}
     </>
   );
 }
@@ -260,6 +265,36 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
     [props.path, props.text],
   );
   const local = props.local;
+  const diff = useRef<HTMLDivElement>(null);
+  const line =
+    local.active?.choosing ||
+    local.needsLine ||
+    local.locating ||
+    (local.thread && local.outdated(local.thread))
+      ? undefined
+      : local.line;
+  useLayoutEffect(() => {
+    const element = diff.current;
+    if (!element || line?.path !== props.path || rowOf(file, line) === undefined) return;
+    const pane = element.closest(".mobile-edit");
+    if (!pane) return;
+
+    // Recheck after keyboard and composer resizes. Manual scrolling still works between resizes.
+    const observer = new ResizeObserver(() => {
+      const row = findDiffLine(diffContainer(element)?.shadowRoot, file, line);
+      if (!row || !pane.clientHeight) return;
+      row.setAttribute("data-biff-pinned", "");
+      row.scrollIntoView({ block: "center" });
+    });
+    observer.observe(pane);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      diffContainer(element)
+        ?.shadowRoot?.querySelector("[data-biff-pinned]")
+        ?.removeAttribute("data-biff-pinned");
+    };
+  }, [file, line?.path, line?.line, line?.side, props.path]);
   const threads = local.threads.filter(
     (thread) => thread.location.path === props.path && rowOf(file, thread.location) !== undefined,
   );
@@ -267,7 +302,10 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
     <>
       <div
         className="mobile-diff"
+        ref={diff}
         onClick={(event) => {
+          // A tap while typing must not move the draft to a different line.
+          if (local.active && !local.active.choosing) return;
           if (window.getSelection()?.isCollapsed === false) return;
           const origin = event.nativeEvent.composedPath()[0];
           const row = origin instanceof Element && origin.closest<HTMLElement>("[data-line-index]");
@@ -285,7 +323,8 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
             disableFileHeader: true,
             overflow: "wrap",
             hunkSeparators: "simple",
-            unsafeCSS: "[data-line-index] { cursor: pointer }",
+            unsafeCSS:
+              "[data-line-index] { cursor: pointer } [data-biff-pinned] { box-shadow: inset 0 0 0 2px #a7e6bf; }",
           }}
         />
       </div>
@@ -293,6 +332,7 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
         {threads.map((thread) => (
           <button
             key={thread.id}
+            disabled={Boolean(local.active)}
             onClick={() => local.open({ line: thread.location, threadId: thread.id })}
           >
             <span>

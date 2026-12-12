@@ -15,8 +15,7 @@ import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
 export const EmbeddedThreadActions = createContext<ReactNode>(null);
 
 /**
- * A comment thread and its composer, shown in its own line dialog or as a page inside file
- * comments.
+ * Show a thread in a dialog, inside file comments, or below the mobile diff.
  *
  * Embedded threads use the outer dialog's focus boundary and Back navigation, not a second modal.
  */
@@ -103,10 +102,11 @@ export function CommentFrame(props: {
     };
   }, []);
 
-  if (embedded)
+  if (embedded || props.selection.docked)
     return (
       <section
         className="comment-detail"
+        data-modal-scope={props.selection.docked ? "" : undefined}
         aria-label={props.label}
         aria-busy={props.busy}
         onKeyDown={(event) => {

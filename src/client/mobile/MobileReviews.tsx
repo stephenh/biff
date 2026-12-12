@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { AgentSession } from "../../shared/agentSession";
 import { BiffThreadComposer, useLocalDiscussion } from "../discussions/LocalDiscussion";
@@ -75,9 +75,29 @@ export function MobileReviews() {
 export function MobileSession(props: { id: string }) {
   const { session, error } = useAgentSession(props.id);
   const [discussion, setDiscussion] = useState(false);
+  const reader = useRef<HTMLElement>(null);
   useDocumentTitle(session?.snapshot.workingCopy.name ?? "Agent review");
+
+  // Mobile keyboards can shrink and pan only the visual viewport, leaving 100dvh unchanged.
+  useLayoutEffect(() => {
+    function fit() {
+      const screen = window.visualViewport;
+      if (!reader.current || screen?.scale !== 1) return;
+      reader.current.style.height = `${screen.height}px`;
+      reader.current.style.top = `${screen.offsetTop}px`;
+    }
+    const screen = window.visualViewport;
+    if (!screen) return;
+    fit();
+    screen.addEventListener("resize", fit);
+    screen.addEventListener("scroll", fit);
+    return () => {
+      screen.removeEventListener("resize", fit);
+      screen.removeEventListener("scroll", fit);
+    };
+  }, []);
   return (
-    <main className="mobile-reviews mobile-reader">
+    <main ref={reader} className="mobile-reviews mobile-reader">
       <div className="mobile-bar">
         <Link href="/mobile">‹ Reviews</Link>
         <strong>{session?.snapshot.workingCopy.name}</strong>
@@ -124,7 +144,7 @@ function SessionReview(props: { session: AgentSession; discussion: boolean }) {
         </p>
       )}
       {showThreads && (
-        <section className="mobile-threads">
+        <section className="mobile-threads" inert={Boolean(local.active)}>
           <h2>Threads</h2>
           {!local.allThreads.length && <p>Tap a line in the diff to start a thread.</p>}
           {local.allThreads.map((thread) => (
@@ -145,7 +165,7 @@ function SessionReview(props: { session: AgentSession; discussion: boolean }) {
       <div className="mobile-code" hidden={showThreads}>
         <HunkReader session={session} local={local} />
       </div>
-      <BiffThreadComposer local={local} />
+      <BiffThreadComposer local={local} docked />
     </>
   );
 }
