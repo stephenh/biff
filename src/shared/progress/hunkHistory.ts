@@ -186,6 +186,33 @@ interface LineChange {
 }
 
 /**
+ * Only compare across line breaks when the text reads like a sentence.
+ *
+ * Look for four consecutive words across line breaks. Allow a short line like
+ * "slab.", but keep statements, assignments and field declarations line-based.
+ * I.e. a long description inside a type doesn't turn the entire type into prose.
+ */
+export function isProse(lines: string[]): boolean {
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text) continue;
+
+    // A brace, equals sign or pipe anywhere, or a semicolon at the end, suggests code.
+    if (/[{}=|]|;$/.test(text)) return false;
+
+    // Look for a space between words: a Unicode letter (\p{L}) or number (\p{N}),
+    // then one or more spaces and a letter. I.e. "2 options" matches at "2 o".
+    // Also accept a whole line of letters with optional punctuation, like "slab."
+    if (!/[\p{L}\p{N}] +\p{L}/u.test(text) && !/^\p{L}+[.,!?]?$/u.test(text)) return false;
+  }
+
+  // Look for four words across line breaks. The first \p{L} matches only the last
+  // letter of the first word. (?:...) groups whitespace (\s+) and letters (\p{L}+)
+  // so {3} repeats that pair three times. I.e. ["one row", "per option"] matches "e row per option".
+  return /\p{L}(?:\s+\p{L}+){3}/u.test(lines.join(" "));
+}
+
+/**
  * A saved hunk's deleted and added lines.
  *
  * `diffText` holds only `-` and `+` lines, plus a `\` marker after a line without a final newline,

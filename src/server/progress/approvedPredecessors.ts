@@ -1,7 +1,7 @@
 import { diffChars } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
 import { hunkLineCounts } from "../../shared/diffs/hunkText";
-import { savedChange } from "../../shared/progress/hunkHistory";
+import { isProse, savedChange } from "../../shared/progress/hunkHistory";
 import type { ComparisonHunk } from "./hunkStore";
 
 type Candidate = ComparisonHunk & ReturnType<typeof savedChange>;
@@ -87,29 +87,33 @@ function indexHunks(rows: ComparisonHunk[], head: string) {
 /**
  * Match paragraphs inserted at the same gap. In a new file every paragraph starts at gap zero.
  *
- * A line identifies one current paragraph, or null if it appears in several.
+ * A line or phrase identifies one current paragraph, or null if it appears in several.
  * I.e. two paragraphs ending with `return true;` can't use that line to tell them apart.
  */
 function matchInsertions(current: Candidate[], approved: Approval[]) {
   const owners = new Map<string, Candidate | null>();
   for (const row of current) {
-    for (const line of anchors(row)) owners.set(line, owners.has(line) ? null : row);
+    for (const anchor of anchors(row)) owners.set(anchor, owners.has(anchor) ? null : row);
   }
 
   const matches = new Map<Candidate, Approval[]>();
   let ambiguousSince = "";
+  const unmatched = new Map<string, string>();
   for (const old of approved) {
-    const targets = new Set(
-      anchors(old)
-        .map((line) => owners.get(line))
-        .filter((row) => !!row),
-    );
-    // Without a unique matching line, accept a close spelling match only for a single inserted line.
+    const keys = [...anchors(old)];
+    const targets = new Set(keys.map((anchor) => owners.get(anchor)).filter((row) => !!row));
+    // Without a unique line or phrase, accept a spelling match only for a single inserted line.
     if (!targets.size && current.length === 1 && sameSpelling(old, current[0]))
       targets.add(current[0]);
+    if (!targets.size && !keys.some((key) => owners.has(key))) {
+      // Several paragraphs can disappear from the same push. Keep its last approval time.
+      const comparison = `${old.head}:${old.base}`;
+      if (old.reviewedAt > (unmatched.get(comparison) ?? ""))
+        unmatched.set(comparison, old.reviewedAt);
+      continue;
+    }
     const [target] = targets;
     if (targets.size !== 1 || target.duplicate || old.duplicate) {
-      // A newer unmatched approval might be the real predecessor, e.g. one with a removed guard.
       if (old.reviewedAt > ambiguousSince) ambiguousSince = old.reviewedAt;
       continue;
     }
@@ -119,12 +123,22 @@ function matchInsertions(current: Candidate[], approved: Approval[]) {
   }
 
   const result: Predecessor[] = [];
+  // Newest first, so we can stop at the first push that didn't contain the candidate.
+  const missing = [...unmatched].sort((a, b) => b[1].localeCompare(a[1]));
   for (const [target, candidates] of matches) {
     const latest = latestApproval(candidates);
-    // An unmatched approval on Tuesday rules out every Monday or tied candidate at this
-    // base position. A Wednesday approval can still identify the paragraph.
-    if (latest && latest.reviewedAt > ambiguousSince)
-      result.push({ hash: target.hash, before: latest.added });
+    if (!latest || latest.reviewedAt <= ambiguousSince) continue;
+    // A newer unmatched approval might be the real predecessor, e.g. a removed guard.
+    // If Monday's paragraph was still present when we approved Tuesday's, they were
+    // separate paragraphs. Only gap zero is stable enough to prove this across rebases.
+    if (missing.length && latest.reviewedAt <= missing[0][1]) {
+      // At other gaps we have no evidence that the two approvals were independent.
+      if (!latest.comparisons) continue;
+      const present = new Set(latest.comparisons.split(","));
+      const conflict = missing.find(([comparison]) => !present.has(comparison));
+      if (conflict && conflict[1] >= latest.reviewedAt) continue;
+    }
+    result.push({ hash: target.hash, before: latest.added });
   }
   return result;
 }
@@ -144,15 +158,28 @@ function latestApproval(candidates: Approval[] | undefined) {
   return latest;
 }
 
-/** Ignore short boilerplate and punctuation, even if it happens to be unique today. */
+/**
+ * Index distinctive lines and phrases that survive a change in wrapping.
+ *
+ * Six consecutive words can identify a sentence even if every line changed.
+ * I.e. "one row for each available option" still matches after a break before "each".
+ * Index each phrase once per paragraph so repeating it there doesn't make it ambiguous.
+ */
 function anchors(row: Candidate) {
-  return [
-    ...new Set(
+  const anchors = new Set(
+    row.added
+      .map((line) => line.trim())
+      .filter((line) => line.length > 10 && /[\p{L}\p{N}]/u.test(line)),
+  );
+  if (isProse(row.added)) {
+    const words =
       row.added
-        .map((line) => line.trim())
-        .filter((line) => line.length > 10 && /[\p{L}\p{N}]/u.test(line)),
-    ),
-  ];
+        .join(" ")
+        .toLowerCase()
+        .match(/[\p{L}\p{N}]+/gu) ?? [];
+    for (let end = 6; end <= words.length; end++) anchors.add(words.slice(end - 6, end).join(" "));
+  }
+  return anchors;
 }
 
 /** Permit a small typo on a single inserted line: up to a fifth of its length, at most eight edits. */

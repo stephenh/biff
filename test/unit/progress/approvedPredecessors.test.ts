@@ -86,8 +86,7 @@ describe("approvedPredecessors", () => {
 
   test("a rebase invalidates the original coordinates", async () => {
     // Given I approved the same line on a different base
-    const [identity] = await record(first, replacement("3"), "e".repeat(40));
-    await updateHunkApprovals(storage, id, [{ identity, reviewed: true }], first);
+    await approve(first, replacement("3"), "e".repeat(40));
     // When the same location changes after a rebase
     const matches = await compare(replacement("5"));
     // Then line numbers alone can't establish a match
@@ -274,6 +273,174 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
+  test("a new GraphQL input keeps its approval baseline across a rebase", async () => {
+    // Given I approved the input before the base changed
+    const input = "@@ -0,0 +1,3 @@\n+input BookSearchFilter {\n";
+    await approve(first, `${input}+  book: ID\n+}\n`, "e".repeat(40));
+    // When the author changes the field after rebasing
+    const matches = await compare(`${input}+  book: ID!\n+}\n`);
+    // Then the input name identifies the approved definition
+    expect(matches).toMatchObject([{ before: ["input BookSearchFilter {", "  book: ID", "}"] }]);
+  });
+
+  test("Biff matches a rewrapped paragraph to its latest approved version", async () => {
+    // Given I approved two versions of a paragraph
+    await approve(
+      first,
+      "@@ -0,0 +1,2 @@\n+The table holds one row for each\n+available option in the group.\n",
+    );
+    await approve(
+      second,
+      "@@ -0,0 +1,2 @@\n+The table has one row for each\n+available option in the group.\n",
+    );
+    // When I open a rewrite next to another paragraph
+    const matches = await compare(
+      "@@ -0,0 +1,4 @@\n+The table has one row for\n+each available option in this group.\n+\n+Another paragraph.\n",
+    );
+    // Then the shared phrase identifies the newer wording
+    expect(matches).toMatchObject([
+      { before: ["The table has one row for each", "available option in the group."] },
+    ]);
+  });
+
+  test("an unrelated removed paragraph does not invalidate every match in a new document", async () => {
+    // Given I approved two paragraphs together
+    await approve(
+      first,
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+Choose a color.\n",
+    );
+    // When one changes and another disappears
+    const matches = await compare(
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by price.\n+\n+See the examples.\n",
+    );
+    // Then the remaining paragraph still has a unique match
+    expect(matches.map((match) => match.before[0])).toEqual(["The table groups the rows by cost."]);
+  });
+
+  test("a shared phrase cannot choose between two paragraphs", async () => {
+    // Given I approved a description of a table
+    await approve(first, "@@ -0,0 +1 @@\n+The table groups the rows by color.\n");
+    // When two descriptions share its opening
+    const matches = await compare(
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+The table groups the rows by size.\n",
+    );
+    // Then neither paragraph inherits the old description
+    expect(matches).toEqual([]);
+  });
+
+  test("a later unmatched guard still rules out older code in a multi-hunk file", async () => {
+    // Given I approved an operation before and after adding a guard and renaming it
+    await approve(first, "@@ -0,0 +1,2 @@\n+function saveInput() {\n+  save(3);\n");
+    await approve(
+      second,
+      "@@ -0,0 +1,3 @@\n+function saveValidInput() {\n+  if (!valid) return;\n+  save(3);\n",
+    );
+    // When the original name returns without the guard alongside unrelated code
+    const matches = await compare(
+      "@@ -0,0 +1,4 @@\n+function saveInput() {\n+  save(5);\n+\n+startServer();\n",
+    );
+    // Then Biff skips the comparison rather than hiding the deleted guard
+    expect(matches).toEqual([]);
+  });
+
+  test("a sentence in a standalone comment can identify an edit in a source file", async () => {
+    // Given an approved comment between two functions
+    const sample =
+      "@@ -0,0 +1,5 @@\n+start();\n+\n+// The table groups the rows by cost.\n+\n+finish();\n";
+    await approve(first, sample);
+    // When the last word changes
+    const matches = await compare(sample.replace("by cost", "by price"));
+    // Then the phrase identifies the comment without matching either function
+    expect(matches.map((match) => match.before[0])).toEqual([
+      "// The table groups the rows by cost.",
+    ]);
+  });
+
+  test("a shared phrase inside an assignment is not a paragraph match", async () => {
+    // Given a string assigned to a setting
+    await approve(first, '@@ -0,0 +1 @@\n+const label = "The table groups the rows by cost.";\n');
+    // When another setting uses a similar label
+    const matches = await compare(
+      '@@ -0,0 +1 @@\n+const title = "The table groups the rows by availability.";\n',
+    );
+    // Then a matching phrase alone cannot pair two statements
+    expect(matches).toEqual([]);
+  });
+
+  test("a later approved rewrite rules out the original paragraph even if its wording returns", async () => {
+    // Given I approved a description and then an entirely different explanation
+    await approve(first, "@@ -0,0 +1 @@\n+The table groups the rows by cost.\n");
+    await approve(second, "@@ -0,0 +1 @@\n+Choose a category to see the available options.\n");
+    // When a third version resembles only the first
+    const matches = await compare("@@ -0,0 +1 @@\n+The table groups the rows by price.\n");
+    // Then Biff does not skip over the last approval
+    expect(matches).toEqual([]);
+  });
+
+  test("two paragraphs can be approved on different pushes and still be independent", async () => {
+    // Given I approved one paragraph
+    await approve(first, "@@ -0,0 +1,2 @@\n+The table groups the rows by cost.\n+\n");
+    // And I approved another while the first was still present
+    const [, other] = await record(
+      second,
+      "@@ -0,0 +1,3 @@\n+The table groups the rows by cost.\n+\n+Choose a color.\n",
+    );
+    await updateHunkApprovals(storage, id, [{ identity: other, reviewed: true }], second);
+    // When the first changes and the second disappears
+    const matches = await compare("@@ -0,0 +1 @@\n+The table groups the rows by price.\n");
+    // Then the second approval does not supersede the first
+    expect(matches.map((match) => match.before[0])).toEqual(["The table groups the rows by cost."]);
+  });
+
+  test("Biff matches later edits at the approved hunk's new position after a rebase", async () => {
+    // Given I approved three retries on line 5 of the original base
+    await approve(first, "@@ -5 +5 @@\n-original\n+retries: 3,\n", "e".repeat(40));
+    // And Biff saw that exact change on line 10 after the rebase
+    await record(second, replacement("3"));
+    // When the author edits the setting again
+    const matches = await compare(replacement("5"));
+    // Then Biff uses the approved value at its new position
+    expect(matches).toMatchObject([{ before: ["retries: 3,"] }]);
+  });
+
+  test("Biff counts an approved insertion once across repeated pushes after a rebase", async () => {
+    // Given I approved an insertion in the middle of the file
+    const patch = "@@ -9,0 +10,2 @@\n+// Save the current settings.\n+saveSettings();\n";
+    await approve(first, patch, "e".repeat(40));
+    // And Biff saw it after base line 9 on two pushes, even though its displayed line moved
+    await record(second, patch);
+    await record("f".repeat(40), patch.replace("+10,2", "+12,2"));
+    // When the author rewrites the comment
+    const matches = await compare(patch.replace("current", "updated"));
+    // Then seeing the approved version twice doesn't make it ambiguous
+    expect(matches).toMatchObject([
+      { before: ["// Save the current settings.", "saveSettings();"] },
+    ]);
+  });
+
+  test("a different version on the new base cannot locate an approval", async () => {
+    // Given I approved three retries before the rebase
+    await approve(first, replacement("3"), "e".repeat(40));
+    // And Biff only saw four retries after the rebase
+    await record(second, replacement("4"));
+    // When the author edits that same line again
+    const matches = await compare(replacement("5"));
+    // Then neither the old line number nor the unapproved edit supplies a baseline
+    expect(matches).toEqual([]);
+  });
+
+  test("Biff skips an approval when the edit appears at different base lines after a rebase", async () => {
+    // Given I approved an edit before the rebase
+    await approve(first, replacement("3"), "e".repeat(40));
+    // And the same edit appeared at two different base lines on later pushes
+    await record(second, replacement("3"));
+    await record("f".repeat(40), "@@ -20 +20 @@\n-original\n+retries: 3,\n");
+    // When one of those lines changes
+    const matches = await compare(replacement("5"));
+    // Then Biff doesn't guess which position I reviewed
+    expect(matches).toEqual([]);
+  });
+
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
   async function record(
     version: string,
@@ -298,8 +465,8 @@ describe("approvedPredecessors", () => {
   }
 
   /** Pin approval times so successive writes in the same millisecond stay ordered. */
-  async function approve(version: string, patch: string) {
-    const units = await record(version, patch);
+  async function approve(version: string, patch: string, parent = base) {
+    const units = await record(version, patch, parent);
     await updateHunkApprovals(
       storage,
       id,
