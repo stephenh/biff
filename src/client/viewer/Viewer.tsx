@@ -89,11 +89,7 @@ import { useFollowUps } from "../progress/useFollowUps";
 import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
 import { placeFollowUps } from "../progress/FollowUpList";
 import { FollowUpList } from "../progress/FollowUpList";
-import {
-  fileReviewed,
-  isAutoReviewedFile,
-  reviewableTextHunks,
-} from "../../shared/progress/hunkProgress";
+import { fileReviewed, isAutoReviewedFile } from "../../shared/progress/hunkProgress";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
@@ -372,7 +368,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
   );
   const reviewableHunks = useMemo(() => {
     const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
-    return reviewableTextHunks(progress.hunks, groups);
+    return progress.hunks.filter(
+      (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
+    );
   }, [files, progress.hunks, sources.version]);
   const fileHunks = useMemo(
     () => reviewableHunks.filter((hunk) => hunk.fileIndex === index),
@@ -643,7 +641,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     navigateTo(moveHunk(latestNav.current, structure, direction));
   }
 
-  /** Space and the touch controls advance without waiting for persistence. */
+  /** Space previews completion and advances without waiting for persistence. */
   function completeHunk(matching = false) {
     if (!currentHunk || !progress.ready || !sourceReady) return;
     if (isImportOnly(currentHunk, fileImportGroups)) {
@@ -1178,7 +1176,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     completeHunk: once(() => completeHunk(false)),
     completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
-    openLineComments: once(commentOnFocusedLine),
+    openLineComments: commentOnFocusedLine,
     toggleDeletions: once(() =>
       update((current) => updateReveal(current, { deletions: !current.reveal.deletions })),
     ),
@@ -1276,11 +1274,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
   });
 
   /** Open the focused line's threads, or start a comment there; without a focused line, c does nothing. */
-  function commentOnFocusedLine() {
+  function commentOnFocusedLine(event: KeyboardEvent) {
     const root = diffRoot();
     const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
     const location = row && lineLocation(file, rowLineIndex(row));
     if (!row || !location) return;
+    event.preventDefault();
+    if (event.repeat) return;
     const gutter = Array.from(
       root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
@@ -1327,7 +1327,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 </span>
               </div>
               <FileRail
-                onPick={() => setFilePickerOpen(true)}
                 entries={entries}
                 index={index}
                 reviewedPaths={reviewedPaths}
@@ -1426,7 +1425,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 )}
                 {comments?.onOpen && (
                   <button
-                    className="file-comments-button"
                     onClick={() => setFileCommentsOpen(true)}
                     title="Comments: unresolved threads in this file / the entire review (C)"
                     aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
@@ -1571,40 +1569,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
               </main>
             </div>
           </DiffPanes>
-          <nav className="touch-hunks" aria-label="Hunk navigation">
-            <button aria-label="Previous hunk" onClick={() => moveToHunk(-1)}>
-              ↑
-            </button>
-            {comments?.onOpen && (
-              <button
-                aria-label="Comment on selected line"
-                onClick={commentOnFocusedLine}
-                disabled={!sourceReady}
-              >
-                <FileToolbarIcon icon="comments" />
-                {selectedLocation?.line}
-              </button>
-            )}
-            {props.review && (
-              <button
-                className="primary"
-                aria-label="Mark hunk reviewed"
-                disabled={
-                  !currentHunk ||
-                  !fileHunks.includes(currentHunk) ||
-                  !progress.ready ||
-                  !sourceReady ||
-                  progress.reviewed(currentHunk)
-                }
-                onClick={() => completeHunk()}
-              >
-                {currentHunk && progress.reviewed(currentHunk) ? "✓ Reviewed" : "Mark reviewed"}
-              </button>
-            )}
-            <button aria-label="Next hunk" onClick={() => moveToHunk(1)}>
-              ↓
-            </button>
-          </nav>
         </div>
 
         {filePickerOpen && (

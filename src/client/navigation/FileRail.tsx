@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { FileEntry } from "./fileOrder";
 import { FileChangeTag } from "../viewer/FileChangeTag";
@@ -13,37 +13,11 @@ interface Props {
   currentProgress?: ReactNode;
   currentReviewToggle?: ReactNode;
   onOpenComments(index: number): void;
-  onPick(): void;
   onSelect(index: number): void;
 }
 
-/** Show a file picker on narrow or touch screens. Otherwise, center the current file in the rail. */
+/** Center the current basename while adjacent files slide through the rail. */
 export function FileRail(props: Props) {
-  const [compact] = useState(() => matchMedia("(max-width: 950px), (any-pointer: coarse)"));
-  const [showPicker, setShowPicker] = useState(compact.matches);
-  useEffect(() => {
-    function resize() {
-      setShowPicker(compact.matches);
-    }
-    compact.addEventListener("change", resize);
-    return () => compact.removeEventListener("change", resize);
-  }, [compact]);
-
-  if (showPicker) {
-    const path = props.entries[props.index].file.name;
-    return (
-      <>
-        {props.currentReviewToggle}
-        <button className="touch-file" aria-label={`Choose file, ${path}`} onClick={props.onPick}>
-          <span>
-            {props.index + 1}/{props.entries.length}
-          </span>
-          <strong>{basename(path)}</strong>
-          <span aria-hidden="true">▾</span>
-        </button>
-      </>
-    );
-  }
   return (
     <div className="file-rail">
       <div className="file-rail-track" style={{ "--file-index": props.index } as CSSProperties}>

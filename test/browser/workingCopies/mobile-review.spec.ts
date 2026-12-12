@@ -19,14 +19,13 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     // And a slow approval save
     const held = await holdRequests(page, "review.saveApprovals");
-    await page.goto("/workspaces");
+    await page.goto("/mobile");
     // When the reviewer opens the session and approves the first hunk
-    await page.locator(`a[href$="?review=${session.id}"]`).tap();
-    await page.locator("[data-biff-focused]").waitFor();
+    await page.locator(`a[href="/mobile/${session.id}"]`).tap();
     await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
     await held.waitForHeld(1);
     // Then the next file's change is selected before the save completes
-    await expect(page.locator("[data-biff-focused]")).toHaveText("const b = 2;");
+    await expect(page.locator("[data-content] [data-line]")).toHaveText(["const b = 2;"]);
     await held.release();
   });
 
@@ -37,11 +36,11 @@ test.describe("Touch review", () => {
       id: "fixture",
       files: { "a.ts": { after: "const a = 1;\nconst b = 2;\n" } },
     });
-    await page.goto("/workspaces/fixture");
-    await page.locator("[data-biff-focused]").waitFor();
-    // When the reviewer taps the second line and starts a comment
+    // And an open agent review
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer taps the second line
     await page.locator('[data-content] [data-line="2"]').tap();
-    await page.getByRole("button", { name: "Comment on selected line" }).tap();
     // Then the composer targets the second line
     await expect(page.locator(".comment-coordinate")).toHaveText(":L2");
   });
@@ -57,7 +56,7 @@ test.describe("Touch review", () => {
       files: { "review.ts": { after: "const a = 1;\n\nconst b = 2;\n" } },
     });
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
-    await page.goto(`/workspaces/fixture?review=${session.id}`);
+    await page.goto(`/mobile/${session.id}`);
     const saved = page.waitForResponse(
       (response) => response.url().includes("review.saveApprovals") && response.ok(),
     );
@@ -69,7 +68,7 @@ test.describe("Touch review", () => {
       hasTouch: true,
     });
     try {
-      await tablet.goto(`${biff.origin}/workspaces`);
+      await tablet.goto(`${biff.origin}/mobile`);
       // Then the review link shows the persisted approval
       await expect(tablet.getByRole("link", { name: /1 of 2 hunks reviewed/ })).toBeVisible();
     } finally {
@@ -84,12 +83,13 @@ test.describe("Touch review", () => {
       files: { "run.sh": { before: "echo ok\n", after: "echo ok\n" } },
       patch: "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n",
     });
-    await page.goto("/workspaces/fixture");
-    // When the reviewer taps the file toggle
-    const toggle = page.getByRole("button", { name: "File reviewed", exact: true });
-    await toggle.tap();
-    // Then the file is marked reviewed
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // And an open agent review
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer approves the mode change
+    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    // Then the review is complete
+    await expect(page.getByText("All hunks reviewed")).toBeVisible();
   });
 
   test("excludes import-only edits when the import starts outside the patch", async ({
@@ -106,8 +106,158 @@ test.describe("Touch review", () => {
     // And an active session for that edit
     await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     // When the dashboard opens
-    await page.goto("/workspaces");
+    await page.goto("/mobile");
     // Then the import does not need review
     await expect(page.getByText("No reviewable hunks")).toBeVisible();
+  });
+
+  test("keeps both edits in reading order when advancing to the second hunk", async ({
+    page,
+    biff,
+  }) => {
+    // Given two functions in a newly added file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "function first() {}\n\nfunction second() {}\n" } },
+    });
+    // And a review open on the first function
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer skips ahead
+    await page.getByRole("button", { name: "Next hunk" }).tap();
+    // Then both functions are still in reading order
+    await expect(page.locator("[data-content]")).toHaveText([
+      "function first() {}",
+      "function second() {}",
+    ]);
+  });
+
+  test("a comment on a deletion keeps its original line in the session discussion", async ({
+    page,
+    biff,
+  }) => {
+    // Given a deletion with more leading context than the mobile reader shows
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "list.txt": {
+          before: "one\ntwo\nthree\nfour\nfive\nsix\n",
+          after: "one\ntwo\nthree\nfour\nsix\n",
+        },
+      },
+    });
+    // And a phone showing the edit
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer comments on the removed line and opens Threads
+    await page.locator("[data-content] [data-line]").filter({ hasText: "five" }).tap();
+    await page.locator("dialog textarea").fill("Why remove this?");
+    await page.getByRole("button", { name: "Save locally" }).tap();
+    await page.locator(".comment-overlay").waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: /Threads ·/ }).tap();
+    // Then the discussion identifies line five in the original file
+    await expect(page.getByRole("button", { name: /list.txt:5.*Why remove this/ })).toBeVisible();
+  });
+
+  test("the inbox updates when an approval finishes after leaving the reader", async ({
+    page,
+    biff,
+  }) => {
+    // Given a review with an approval still in flight
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "const answer = 42;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    const held = await holdRequests(page, "review.saveApprovals");
+    await page.goto(`/mobile/${session.id}`);
+    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await held.waitForHeld(1);
+    // When the reviewer returns to the inbox before the server saves the approval
+    await page.getByRole("link", { name: "‹ Reviews" }).tap();
+    await page.getByText("0 of 1 hunk reviewed").waitFor();
+    await held.release();
+    // Then the inbox shows the saved approval without a manual refresh
+    await expect(page.getByText("1 of 1 hunk reviewed")).toBeVisible();
+  });
+
+  test("the bottom button approves the hunk selected in the file", async ({ page, biff }) => {
+    // Given two edits in the same file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "const a = 1;\n\nconst b = 2;\n" } },
+    });
+    // And a review open on the first edit
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer selects the second hunk and approves it
+    await page.getByRole("button", { name: "Hunk 2", exact: true }).tap();
+    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    // Then only the second hunk has a checkmark
+    await expect(page.getByRole("button", { name: /^Hunk \d/ })).toHaveText([
+      "Hunk 1",
+      "Hunk 2✓ Reviewed",
+    ]);
+  });
+  test("neighboring hunks show their shared context only once", async ({ page, biff }) => {
+    // Given two changes separated by a single unchanged line
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "list.txt": { before: "one\nmiddle\nthree\n", after: "first\nmiddle\nlast\n" } },
+    });
+    // And a review of the file
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    // When the reviewer opens the file
+    await page.goto(`/mobile/${session.id}`);
+    // Then the unchanged line appears once between the edits
+    await expect(page.locator("[data-content] [data-line]")).toHaveText([
+      "one",
+      "first",
+      "middle",
+      "three",
+      "last",
+    ]);
+  });
+
+  test("scrolling past a long hunk selects the visible edit for review", async ({ page, biff }) => {
+    // Given two hunks taller than the phone screen
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "list.txt": { after: "one\n".repeat(40) + "\n" + "two\n".repeat(40) } },
+    });
+    // And the first hunk selected
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer scrolls to the end of the file
+    await page.locator("[data-content] [data-line]").last().scrollIntoViewIfNeeded();
+    // Then the bottom toolbar targets the second hunk
+    await expect(page.getByRole("navigation").getByRole("status")).toHaveText(
+      "Hunk 2 · 2 left to review",
+    );
+  });
+
+  test("resuming a file reveals the first unreviewed hunk below a long edit", async ({
+    page,
+    biff,
+  }) => {
+    // Given a long edit followed by a shorter one
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "list.txt": { after: "first\n".repeat(40) + "\nsecond\n" } },
+    });
+    // And the first edit already reviewed
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    const saved = page.waitForResponse(
+      (response) => response.url().includes("review.saveApprovals") && response.ok(),
+    );
+    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await saved;
+    // When the reviewer reloads the session
+    await page.reload();
+    // Then the next edit is on screen above the toolbar
+    await expect(
+      page.locator("[data-content] [data-line]").filter({ hasText: "second" }),
+    ).toBeInViewport({ ratio: 1 });
   });
 });

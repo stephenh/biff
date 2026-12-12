@@ -6,13 +6,12 @@ import { subscribeAgentSession } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 
 /**
- * An agent session's page: the review the agent is working on, updated as it edits code and
- * replies.
+ * Load the saved agent session and follow updates as the agent edits code and replies.
  *
  * The session supplies the snapshot to show, which the agent refreshes as it edits. Threads belong
  * to the session's review, so the page comments through that review's local discussion like any other.
  */
-export function WorkingCopyCollaboration(props: { id: string; workingCopyId: string }) {
+export function useAgentSession(id: string) {
   const [session, setSession] = useState<AgentSession>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -26,7 +25,7 @@ export function WorkingCopyCollaboration(props: { id: string; workingCopyId: str
   useEffect(() => {
     const controller = new AbortController();
     const unsubscribe = subscribeAgentSession(
-      props.id,
+      id,
       (next) => {
         acceptSession(next);
         setError("");
@@ -35,17 +34,14 @@ export function WorkingCopyCollaboration(props: { id: string; workingCopyId: str
     );
 
     trpc.agentSessions.get
-      .query({ id: props.id }, { signal: controller.signal })
+      .query({ id }, { signal: controller.signal })
       .then(async (current) => {
         // Show the saved diff without waiting for the stream or a fresh working-copy capture.
         acceptSession(current);
         // Reloading the working copy picks up edits; finished sessions keep their final snapshot.
         if (!current.finished && !controller.signal.aborted) {
           acceptSession(
-            await trpc.agentSessions.refresh.mutate(
-              { id: props.id },
-              { signal: controller.signal },
-            ),
+            await trpc.agentSessions.refresh.mutate({ id }, { signal: controller.signal }),
           );
         }
       })
@@ -63,8 +59,13 @@ export function WorkingCopyCollaboration(props: { id: string; workingCopyId: str
       setSession((current) => (!current || next.updatedAt >= current.updatedAt ? next : current));
       if (next.finished) unsubscribe();
     }
-  }, [props.id, attempt]);
+  }, [id, attempt]);
+  return { session, error };
+}
 
+/** Show the session inside the full working-copy viewer. */
+export function WorkingCopyCollaboration(props: { id: string; workingCopyId: string }) {
+  const { session, error } = useAgentSession(props.id);
   if (!session)
     return (
       <p className="muted">

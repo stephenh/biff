@@ -1,0 +1,307 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FileDiff } from "@pierre/diffs/react";
+import { Link } from "wouter";
+import type { AgentSession } from "../../shared/agentSession";
+import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
+import { importSourceMayHelp } from "../../shared/diffs/importGroups";
+import { diffHighlightOptions } from "../../shared/preferences";
+import { mobileReviewStops } from "../../shared/progress/hunkProgress";
+import type { LocalDiscussion } from "../discussions/LocalDiscussion";
+import { importGroups } from "../folds/importFolds";
+import { lineLocation, rowOf } from "../navigation/navigation";
+import { useHunkProgress } from "../progress/useHunkProgress";
+import { trpc } from "../resources/trpc";
+import { rowLineIndex } from "../viewer/diffViewport";
+import { parsePatch } from "../viewer/patches";
+import { useDiffSources } from "../viewer/useDiffSources";
+
+interface ReaderProps {
+  session: AgentSession;
+  local: LocalDiscussion;
+}
+
+/** Remember the edit, not its position. New snapshots can move a hunk into a different slot. */
+export function HunkReader(props: ReaderProps) {
+  const [selected, select] = useState<HunkIdentity>();
+  const snapshot = props.session.snapshot;
+  if (!snapshot.patch.trim()) return <p>No changes in this review.</p>;
+  return (
+    <SnapshotReader key={snapshot.snapshotId} {...props} selected={selected} select={select} />
+  );
+}
+
+/**
+ * Show every reviewable hunk in the current file. The toolbar acts on the selected hunk.
+ *
+ * On first open, or if an edit disappears, start at the first unreviewed stop.
+ * Previous and next browse every stop so a reader can revisit an approval.
+ */
+function SnapshotReader(
+  props: ReaderProps & { selected?: HunkIdentity; select(unit: HunkIdentity): void },
+) {
+  const snapshot = props.session.snapshot;
+  const id = snapshot.workingCopy.id;
+  const head = snapshot.selected.commit_id;
+  const [files] = useState(() => parsePatch(snapshot.patch));
+  const progress = useHunkProgress(
+    files,
+    { workingCopy: id, id: snapshot.reviewKey || snapshot.selected.change_id },
+    head,
+  );
+  // The reader renders from the patch. Only ambiguous imports need full source.
+  const imports = useMemo(() => files.filter(importSourceMayHelp), [files]);
+  const sources = useDiffSources({
+    files: imports,
+    index: 0,
+    file: imports[0] ?? files[0],
+    load: imports.length
+      ? (file) =>
+          trpc.workingCopies.contents.mutate({
+            id,
+            commit: head,
+            path: file.name,
+            base: snapshot.changes === "all" ? snapshot.base?.commit_id : undefined,
+          })
+      : undefined,
+  });
+  const stops = useMemo(
+    () =>
+      mobileReviewStops(
+        progress.hunks,
+        files.map((file) => importGroups(file, sources.contentsOf(file))),
+        progress.metadata,
+      ),
+    [files, progress.hunks, progress.metadata, sources.version],
+  );
+  // Show up to three unchanged lines on each side, sharing context between nearby edits.
+  const texts = useMemo(() => {
+    const visible = new Set(stops);
+    return captureHunkTexts(
+      files,
+      progress.hunks.filter((hunk) => visible.has(hunk)),
+      progress.metadata,
+      3,
+    );
+  }, [files, progress.hunks, progress.metadata, stops]);
+  const viewport = useRef<HTMLElement>(null);
+  const active = useRef<HTMLElement>(null);
+  const touched = useRef<HunkIdentity>(undefined);
+  const pending = stops.filter((unit) => !progress.reviewed(unit));
+  const selected = props.selected;
+  const current =
+    (selected && stops.find((stop) => matchesHunk(selected, stop))) ?? pending[0] ?? stops[0];
+
+  useLayoutEffect(() => {
+    const pane = viewport.current;
+    const article = active.current;
+    if (!pane || !article) return;
+    // Arrows, approvals and the picker reveal the destination. A swipe or tap keeps its place.
+    if (current !== touched.current) article.scrollIntoView({ block: "start" });
+    touched.current = undefined;
+
+    // Pierre fills in the rows after mount. Earlier hunks can push the destination offscreen,
+    // including when the reader reappears after a snapshot update in Threads.
+    const resize = new ResizeObserver(() => {
+      const bounds = pane.getBoundingClientRect();
+      const edit = article.getBoundingClientRect();
+      if (bounds.height && (edit.bottom <= bounds.top || edit.top >= bounds.bottom))
+        article.scrollIntoView({ block: "start" });
+    });
+    resize.observe(pane);
+    resize.observe(article.parentElement!);
+    return () => resize.disconnect();
+  }, [current, progress.ready, sources.loads]);
+
+  if (progress.error && !progress.ready)
+    return (
+      <p role="alert">
+        {progress.error} <button onClick={progress.retry}>Retry</button>
+      </p>
+    );
+  // Wait for classification so a late import fold cannot move the approval target.
+  if (!progress.ready || sources.loads) return <p role="status">Preparing hunks…</p>;
+  if (!stops.length) return <p>No reviewable hunks</p>;
+
+  const position = stops.indexOf(current);
+  const reviewed = progress.reviewed(current);
+  const remaining = pending.length;
+
+  /** Select the visible hunk without changing the scroll position. */
+  function selectHere(stop: HunkIdentity) {
+    if (stop === current) return;
+    touched.current = stop;
+    props.select(stop);
+  }
+
+  /** Keep the selection until it leaves the pane, then pick the hunk under the pane's midpoint. */
+  function followScroll() {
+    if (!viewport.current || !active.current) return;
+    const pane = viewport.current.getBoundingClientRect();
+    const hunk = active.current.getBoundingClientRect();
+    if (hunk.bottom > pane.top && hunk.top < pane.bottom) return;
+    const target = document.elementFromPoint(
+      pane.left + pane.width / 2,
+      pane.top + pane.height / 2,
+    );
+    const article = target?.closest<HTMLElement>("[data-mobile-hunk]");
+    if (article) selectHere(stops[Number(article.dataset.mobileHunk)]);
+  }
+
+  /** Advance optimistically, wrapping to any hunk skipped earlier. Stay on the last approval for undo. */
+  function toggle() {
+    if (!progress.save(current, !reviewed)) return;
+    const next = stops.slice(position + 1).find((stop) => !progress.reviewed(stop));
+    props.select(reviewed || remaining === 1 ? current : (next ?? pending[0]));
+  }
+
+  return (
+    <>
+      <progress aria-label="Review progress" value={stops.length - remaining} max={stops.length} />
+      <div className="mobile-position">
+        <label>
+          <strong>{current.path.split("/").at(-1)} ▾</strong>
+          <select
+            aria-label="Jump to hunk"
+            value={position}
+            onChange={(event) => props.select(stops[Number(event.target.value)])}
+          >
+            {stops.map((stop, i) => (
+              <option key={i} value={i}>
+                {progress.reviewed(stop) ? "✓ " : ""}
+                {i + 1}. {stop.path}
+                {stop.kind ? " · File change" : `:${stop.newLine || stop.oldLine}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span aria-live="polite">
+          Hunk {position + 1} of {stops.length}
+        </span>
+      </div>
+      {current.path.includes("/") && <div className="mobile-path">{current.path}</div>}
+      <section
+        className="mobile-edit"
+        key={current.path}
+        aria-label="File hunks"
+        ref={viewport}
+        onScroll={followScroll}
+      >
+        <div>
+          {stops.map((stop, i) => {
+            if (stop.path !== current.path) return null;
+            const selected = stop === current;
+            return (
+              <article
+                key={i}
+                data-mobile-hunk={i}
+                ref={selected ? active : null}
+                aria-current={selected ? "step" : undefined}
+                onClick={() => selectHere(stop)}
+              >
+                <button className="mobile-hunk-label" aria-pressed={selected}>
+                  Hunk {i + 1}
+                  {progress.reviewed(stop) && <span>✓ Reviewed</span>}
+                </button>
+                {stop.kind === "metadata" ? (
+                  <pre>{texts.get(stop)?.diffText || "File metadata changed"}</pre>
+                ) : (
+                  <HunkDiff path={stop.path} text={texts.get(stop)!} local={props.local} />
+                )}
+              </article>
+            );
+          })}
+        </div>
+        <p className="mobile-hint">Tap a line to comment</p>
+        <Link className="mobile-desktop" href={`/workspaces/${id}?review=${props.session.id}`}>
+          Open full diff
+        </Link>
+      </section>
+      <nav className="mobile-controls" aria-label="Hunk navigation">
+        <span role="status">
+          {remaining === 0
+            ? "All hunks reviewed"
+            : `Hunk ${position + 1} · ${remaining} left to review`}
+        </span>
+        <button
+          aria-label="Previous hunk"
+          disabled={!position}
+          onClick={() => props.select(stops[position - 1])}
+        >
+          ←
+        </button>
+        <button
+          aria-label={reviewed ? "Mark hunk unreviewed" : "Mark hunk reviewed"}
+          className={reviewed ? "" : "primary"}
+          onClick={toggle}
+        >
+          {reviewed ? "Undo review" : remaining === 1 ? "Mark reviewed" : "Review & next"}
+        </button>
+        <button
+          aria-label="Next hunk"
+          disabled={position === stops.length - 1}
+          onClick={() => props.select(stops[position + 1])}
+        >
+          →
+        </button>
+      </nav>
+    </>
+  );
+}
+
+/**
+ * Render only this edit, retaining its original old and new line numbers for comments.
+ *
+ * The renderer puts both the code and the gutter in a shadow root.
+ */
+function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion }) {
+  const file = useMemo(
+    () => parsePatch(renderHunkTexts(props.path, [props.text]))[0],
+    [props.path, props.text],
+  );
+  const local = props.local;
+  const threads = local.threads.filter(
+    (thread) => thread.location.path === props.path && rowOf(file, thread.location) !== undefined,
+  );
+  return (
+    <>
+      <div
+        className="mobile-diff"
+        onClick={(event) => {
+          if (window.getSelection()?.isCollapsed === false) return;
+          const origin = event.nativeEvent.composedPath()[0];
+          const row = origin instanceof Element && origin.closest<HTMLElement>("[data-line-index]");
+          const line = row && lineLocation(file, rowLineIndex(row));
+          if (line) local.open({ line });
+        }}
+      >
+        <FileDiff
+          fileDiff={file}
+          options={{
+            ...diffHighlightOptions,
+            themeType: "dark",
+            diffStyle: "unified",
+            diffIndicators: "bars",
+            disableFileHeader: true,
+            overflow: "wrap",
+            hunkSeparators: "simple",
+            unsafeCSS: "[data-line-index] { cursor: pointer }",
+          }}
+        />
+      </div>
+      <div className="mobile-threads">
+        {threads.map((thread) => (
+          <button
+            key={thread.id}
+            onClick={() => local.open({ line: thread.location, threadId: thread.id })}
+          >
+            <span>
+              Line {thread.location.line} · {thread.resolved ? "Resolved" : "Open"}
+            </span>
+            <strong>{thread.comments.at(-1)?.body}</strong>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}

@@ -1,13 +1,13 @@
 import { readDiscussion, subscribeDiscussion } from "../discussions/discussionThreads";
 import { hunkApprovals } from "../progress/logicalHunks";
 import { queryReviewByAlias } from "../reviews/reviewStore";
-import { identifyPatchHunks, matchesHunk } from "../../shared/diffs/hunkIdentity";
+import { identifyPatchHunks, identifyMetadata, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import {
   findImportGroups,
   importSourceMayHelp,
   type ImportGroup,
 } from "../../shared/diffs/importGroups";
-import { reviewableTextHunks } from "../../shared/progress/hunkProgress";
+import { mobileReviewStops } from "../../shared/progress/hunkProgress";
 import { forEachLimited } from "../daemon/commands";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
@@ -76,10 +76,13 @@ export class AgentSessions {
   async dashboard(workingCopies: WorkingCopies) {
     const db = this.storage.db;
     const summaries = [];
+    const registered = new Set((await workingCopies.list()).map((copy) => copy.id));
     for (const row of queryActiveSessions(
       db,
       new Date(Date.now() - sessionExpiryMs).toISOString(),
     )) {
+      // Removing a working copy keeps its history, but the reader can no longer refresh it.
+      if (!registered.has(row.working_copy_id)) continue;
       const snapshot = readSnapshot(db, row.snapshot_id);
       const reviewable = await dashboardHunks(snapshot, workingCopies);
       // For a single commit, Biff saves approvals on the change and discussion on the session.
@@ -98,7 +101,7 @@ export class AgentSessions {
 
       summaries.push({
         id: row.id,
-        workingCopy: row.working_copy_id,
+        name: snapshot.workingCopy.name,
         title:
           snapshot.bookmark ||
           snapshot.selected.description.split("\n")[0] ||
@@ -347,7 +350,11 @@ async function dashboardHunks(snapshot: LocalSnapshot, workingCopies: WorkingCop
       : undefined;
     groups[index] = findImportGroups(file, contents);
   });
-  return reviewableTextHunks(hunks, groups);
+  return mobileReviewStops(
+    hunks,
+    groups,
+    await identifyMetadata(files, snapshot.selected.commit_id),
+  );
 }
 
 /** The alias of a session's review, which every local review answers to, such as `jj/<workingCopy>/<review>`. */

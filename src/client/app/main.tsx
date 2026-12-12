@@ -11,6 +11,7 @@ import { useNavigationShortcuts } from "../navigation/useNavigationShortcuts";
 import { NavigationTarget, ShellNavigation } from "./ShellNavigation";
 import { pullRequestRoute, workingCopyRoute } from "../navigation/fileRoute";
 import "./style.css";
+import { MobileReviews, MobileSession } from "../mobile/MobileReviews";
 
 /** A plain SPA shell: every review has a normal URL and browser history. */
 function App() {
@@ -106,4 +107,22 @@ function WorkingCopyRoute(props: { id: string }) {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Switch>
+    <Route path="/mobile">
+      <ErrorBoundary>
+        <MobileReviews />
+      </ErrorBoundary>
+    </Route>
+    <Route path="/mobile/:id">
+      {(params) => (
+        <ErrorBoundary key={params.id}>
+          <MobileSession id={params.id!} />
+        </ErrorBoundary>
+      )}
+    </Route>
+    <Route>
+      <App />
+    </Route>
+  </Switch>,
+);

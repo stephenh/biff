@@ -81,9 +81,13 @@ Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your
 
 The incremental progress tracking works especially well for "I've reviewed 90% of the agent's output, prompt to make a small change ... now what _really_ do I need to re-review"?
 
-With the OpenCode plugin, `/biff` sends a review link to the conversation and forwards your comments to that session. Other hosts can use the `/biff` skill to poll for comments.
+With the OpenCode plugin, `/biff` offers links to the mobile reader and the full diff. It forwards your comments to that session. Other hosts can use the `/biff` skill to poll for comments.
 
-For a phone or tablet, set `BIFF_BROWSER_ORIGIN` in the OpenCode service's environment to the HTTPS origin of your [private Biff deployment](deploy/README.md#cli-and-browser-urls). Open **Working Copies** to resume recent agent reviews and see unread replies. On touch screens, tap a line and then the comment button. **Mark reviewed** advances to the next unreviewed hunk. The arrows skip between hunks without approving them. Tap the filename to pick another file.
+For a phone or tablet, set `BIFF_BROWSER_ORIGIN` in the OpenCode service's environment to the HTTPS origin of your [private Biff deployment](deploy/README.md#cli-and-browser-urls). Open `/mobile` to resume recent agent reviews and see unread replies.
+
+To hide the browser controls, open `/mobile` and choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. Launch Biff from its icon to open the inbox. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
+
+The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to jump to another hunk. **Review & next** approves the selected edit and advances to the next unreviewed hunk. The arrows browse without approving. **Open full diff** switches to the desktop view with the same progress and discussion.
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 

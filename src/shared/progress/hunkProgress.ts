@@ -2,11 +2,16 @@ import { autoReviewedFiles } from "../preferences";
 import { isImportOnly, type HunkIdentity, type RenderedHunk } from "../diffs/hunkIdentity";
 import type { ImportGroup } from "../diffs/importGroups";
 
-/** The dashboard and viewer count the same edits, excluding generated files and folded imports. */
-export function reviewableTextHunks(hunks: RenderedHunk[], groups: ImportGroup[][]) {
-  return hunks.filter(
+/** Each mobile stop covers one text edit or a file change such as a rename. */
+export function mobileReviewStops(
+  hunks: RenderedHunk[],
+  groups: ImportGroup[][],
+  metadata: HunkIdentity[],
+) {
+  const text = hunks.filter(
     (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
   );
+  return [...text, ...metadata.filter((unit) => !isAutoReviewedFile(unit.path))];
 }
 
 export interface ReviewedHunk extends HunkIdentity {
