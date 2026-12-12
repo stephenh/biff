@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
-import { holdRequests } from "../support/requests";
+import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Historical diff", () => {
@@ -293,10 +293,219 @@ test.describe("Historical diff", () => {
         .locator('[data-line-type="change-addition"][data-line]'),
     ).toHaveText("previous");
   });
+
+  test("the approved value stays struck out when I move off the edited line", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved three retries
+    await createPullRequest(biff, { "example.ts": change("retries: 3,\ntimeout: 10,") });
+    await approveFirstHunk(biff);
+    // And a push raised the limit
+    await push(biff, { "example.ts": change("retries: 5,\ntimeout: 10,\nbackoff: true,") });
+    await page.goto("/pr/example/repo/1");
+    const strike = page.locator('[data-approved-text="3"]');
+    await strike.waitFor({ state: "attached" });
+    // When I read the next line
+    await page.keyboard.press("j");
+    await expect(page.locator("[data-biff-focused]")).toHaveText("timeout: 10,");
+    // Then the old value remains visible with a strike
+    expect(
+      await strike.evaluate((node) => getComputedStyle(node, "::before").textDecorationLine),
+    ).toEqual("line-through");
+  });
+
+  test("selecting code excludes the struck text", async ({ page, biff }) => {
+    // Given I approved a guard
+    await createPullRequest(biff, { "example.ts": change("if (!valid) return;") });
+    await approveFirstHunk(biff);
+    // And the author removed the negation
+    await push(biff, { "example.ts": change("if (valid) return;") });
+    await page.goto("/pr/example/repo/1");
+    await page.locator('[data-approved-text="!"]').waitFor({ state: "attached" });
+    // When I select the whole line
+    const selection = await page.locator("[data-biff-focused]").evaluate((row) => {
+      const range = document.createRange();
+      range.selectNodeContents(row);
+      window.getSelection()!.addRange(range);
+      return window.getSelection()!.toString().trim();
+    });
+    // Then the selection contains only the current code
+    expect(selection).toEqual("if (valid) return;");
+  });
+
+  test("approving a file hides its inline comparison before the save completes", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved three retries
+    await createPullRequest(biff, { "example.ts": change("retries: 3,") });
+    await approveFirstHunk(biff);
+    // And the limit changed
+    await push(biff, { "example.ts": change("retries: 5,") });
+    await page.goto("/pr/example/repo/1");
+    const strike = page.locator("[data-approved-text]");
+    await strike.waitFor({ state: "attached" });
+    // And approval saves are slow
+    const held = await holdRequests(page, "review.saveApprovals");
+    // When I approve the file
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    await held.waitForHeld(1);
+    // Then the old value is gone immediately
+    await expect(strike).toHaveCount(0);
+    await held.release();
+  });
+
+  test("I can open the next file while the approval comparison loads", async ({ page, biff }) => {
+    // Given a previously approved change
+    await createPullRequest(biff, { "example.ts": change("retries: 3,") });
+    await approveFirstHunk(biff);
+    // And the updated file is waiting for its predecessor
+    await push(biff, { "example.ts": change("retries: 5,"), "second.ts": change("second") });
+    const held = await holdRequests(page, "review.approvedPredecessors");
+    await page.goto("/pr/example/repo/1");
+    await held.waitForHeld(1);
+    await expect(page.locator("[data-biff-focused]")).toHaveText("retries: 5,");
+    // When I leave without waiting
+    await page.keyboard.press("l");
+    // Then the second file takes focus
+    await expect(page.locator("[data-biff-focused]")).toHaveText("second");
+  });
+
+  test("scrolling away and back restores the inline edit on the mounted row", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved a change at the start of a long file
+    await createPullRequest(biff, {
+      "example.ts": distant("retries: 3,", "beforeFar", "beforeFar"),
+    });
+    await approveFirstHunk(biff);
+    // And I expand the whole file after a push
+    await push(biff, { "example.ts": distant("retries: 5,", "beforeFar", "beforeFar") });
+    await page.goto("/pr/example/repo/1");
+    const strike = page.locator("[data-approved-text]");
+    await strike.waitFor({ state: "attached" });
+    await page.keyboard.press("u");
+    const viewport = page.getByLabel("Diff reading surface", { exact: true });
+    await page.locator('[data-line="6"]').waitFor();
+    // When Pierre replaces the first window of rows and then remounts it
+    await viewport.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await strike.waitFor({ state: "detached" });
+    await viewport.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    // Then the current character is highlighted exactly once
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Array.from(CSS.highlights.get("biff-approval") ?? [], (range) => range.toString()),
+        ),
+      )
+      .toEqual(["5"]);
+  });
+
+  test("retrying a failed approval hides the restored comparison", async ({ page, biff }) => {
+    // Given an approved value changed
+    await createPullRequest(biff, { "example.ts": change("retries: 3,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("retries: 5,") });
+    await page.goto("/pr/example/repo/1");
+    const strike = page.locator('[data-approved-text="3"]');
+    await strike.waitFor({ state: "attached" });
+    // And the failed approval rolls back
+    const failing = await failRequests(page, "review.saveApprovals", "Progress unavailable");
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    await page
+      .getByRole("button", { name: /Activity: .*attention/ })
+      .first()
+      .click();
+    await strike.waitFor({ state: "attached" });
+    await failing.stop();
+    // When I retry the original approval
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    // Then the comparison disappears
+    await expect(strike).toHaveCount(0);
+  });
+
+  test("a new row gets extra emphasis without brightening approved neighbours", async ({
+    page,
+    biff,
+  }) => {
+    // Given two approved lines
+    await createPullRequest(biff, { "example.ts": change("start();\nfinish();") });
+    await approveFirstHunk(biff);
+    // When I open a push that adds a guard
+    await push(biff, { "example.ts": change("start();\nif (!valid) return;\nfinish();") });
+    await page.goto("/pr/example/repo/1");
+    // Then only the guard is marked new
+    await expect(page.locator("[data-added-since-approval]")).toHaveText(["if (!valid) return;"]);
+  });
+
+  test("reverting to an approved retry limit leaves only the timeout struck out", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved three retries
+    const before = "old limit\nkeep();\nold timeout\n";
+    await createPullRequest(biff, {
+      "example.ts": { before, after: "retries: 3,\nkeep();\nold timeout\n" },
+    });
+    await approveFirstHunk(biff);
+    // And I approved five retries and a timeout
+    await push(biff, { "example.ts": { before, after: "retries: 5,\nkeep();\ntimeout: 8,\n" } });
+    await page.goto("/pr/example/repo/1");
+    await page.locator('[data-approved-text="3"]').waitFor({ state: "attached" });
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    await expect.poll(() => biff.api.review.approvals.query({ review: pr })).toHaveLength(3);
+    // When the author restores three retries and raises the timeout
+    await push(biff, { "example.ts": { before, after: "retries: 3,\nkeep();\ntimeout: 9,\n" } });
+    await page.reload();
+    await page.locator('[data-approved-text="8"]').waitFor({ state: "attached" });
+    // Then only the previous timeout has a strike
+    await expect(page.locator("[data-approved-text]")).toHaveCount(1);
+  });
+
+  test("a reworded comment strikes the old words without interleaving letters", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved the original comment
+    await createPullRequest(biff, {
+      "example.ts": change("// Repaint the window it already mounted."),
+    });
+    await approveFirstHunk(biff);
+    // When I open the revised comment
+    await push(biff, { "example.ts": change("// Update the mounted rows.") });
+    await page.goto("/pr/example/repo/1");
+    // Then I can read the previous wording in two pieces
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-approved-text]")
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-approved-text"))),
+      )
+      .toEqual(["Repaint", "window it already "]);
+  });
 });
 
 const alias = "example/repo/1";
 const pr = { repo: "example/repo", number: 1 };
+
+/** Approve the first hunk through the review API. */
+async function approveFirstHunk(biff: Biff) {
+  const github = await biff.fakes.pullRequests.read.query({ alias });
+  const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);
+  const [hunk] = await identifyHunks(files);
+  const { path, hash, oldLine, newLine, duplicate } = hunk;
+  await biff.api.review.saveApprovals.mutate({
+    review: pr,
+    head: github.activity.head,
+    changes: [{ identity: { path, hash, oldLine, newLine, duplicate }, reviewed: true }],
+  });
+}
 
 /** The earliest version of the PR. The overlapping-version tests open the PR with it, then push `previous`. */
 const older: Record<string, FileChange> = { "example.ts": change("older") };

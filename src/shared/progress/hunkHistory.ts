@@ -191,7 +191,7 @@ interface LineChange {
  * `diffText` holds only `-` and `+` lines, plus a `\` marker after a line without a final newline,
  * which carries no code and is skipped.
  */
-function savedChange(hunk: HunkObservation): LineChange {
+export function savedChange(hunk: HunkText): LineChange {
   const lines = hunk.diffText.split("\n");
   return {
     deleted: lines.filter((line) => line.startsWith("-")).map((line) => line.slice(1)),
@@ -209,7 +209,7 @@ function savedChange(hunk: HunkObservation): LineChange {
  * that section. I.e. a section starting at line 40 with index 100, and a change at index 103, start
  * at line 43. Its old line works the same way on the deletion side.
  */
-function currentChanges(file: FileDiffMetadata): LineChange[] {
+export function currentChanges(file: FileDiffMetadata): LineChange[] {
   return file.hunks.flatMap((section) =>
     section.hunkContent.flatMap((content) =>
       content.type === "change"

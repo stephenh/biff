@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type JSX,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -76,6 +77,8 @@ import { semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
+import { useApprovalEdits } from "../progress/useApprovalEdits";
+import { approvalCSS, syncApprovalEditsInDOM } from "./approvalHighlights";
 import { useReconciliation } from "../progress/useReconciliation";
 import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import { SearchOverlay } from "../search/SearchOverlay";
@@ -160,7 +163,7 @@ export interface ViewerComments {
  *
  * Patch parsing stays local to the browser.
  */
-export function Viewer(props: ViewerProps) {
+export function Viewer(props: ViewerProps): JSX.Element {
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
   const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
@@ -243,6 +246,13 @@ export function Viewer(props: ViewerProps) {
     undefined,
   );
   const file = files[index];
+  const approvalEdits = useApprovalEdits(
+    props.historical && reconciliation.complete ? props.review : undefined,
+    props.progressHead,
+    props.comparisonBase ?? "",
+    file,
+    progress,
+  );
   const navigation = useReviewNavigation({
     opening,
     files,
@@ -470,6 +480,7 @@ export function Viewer(props: ViewerProps) {
     const location = latestNav.current.request ?? latestNav.current.cursor;
     return readLineAnchor(diffRoot(), diff, location);
   });
+  /** `DiffSurface` forwards Pierre's `onPostRender` here, including after a virtual scroll. */
   const onRender = useStableCallback<
     Parameters<NonNullable<FileDiffOptions<undefined, undefined>["onPostRender"]>>,
     void
@@ -481,6 +492,7 @@ export function Viewer(props: ViewerProps) {
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
       syncReviewedStyle(node);
       highlightMovedLines(node, file);
+      syncApprovalEditsInDOM(node, approvalEdits);
       syncLineComments(
         node,
         file,
@@ -517,6 +529,15 @@ export function Viewer(props: ViewerProps) {
     const container = diffContainer(viewport.current);
     if (container) syncReviewedStyle(container);
   }, [reviewedCSS, followUps.items, file]);
+
+  // Approval data can change without Pierre rendering. Update the mounted rows.
+  useLayoutEffect(() => {
+    const container = diffContainer(viewport.current);
+    if (container) syncApprovalEditsInDOM(container, approvalEdits);
+    return () => {
+      CSS.highlights.delete("biff-approval");
+    };
+  }, [approvalEdits, file]);
 
   /** Include layout-effect updates as well as the renderer's post-processing callback. */
   function syncReviewedStyle(container: HTMLElement) {
@@ -1500,6 +1521,7 @@ export function Viewer(props: ViewerProps) {
                         loadDiffFiles: props.loadDiffFiles ? loadDiffContents : undefined,
                         // Comment previews occupy the row's bottom padding; outline only its source text.
                         unsafeCSS: `${dividerCSS}
+              ${approvalCSS}
               [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; }
               [data-biff-focused][data-biff-comment-row] { outline: none; box-shadow: none; }
               [data-biff-focused][data-biff-comment-row]::before { content: ""; position: absolute; inset: 0 0 var(--biff-comment-height); outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; pointer-events: none; }

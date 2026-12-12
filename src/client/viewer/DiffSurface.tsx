@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { FileDiff, VirtualizerContext } from "@pierre/diffs/react";
 import type {
   FileDiffLoadedFiles,
@@ -22,8 +23,18 @@ interface DiffSurfaceProps {
   copyActivityKey?: string;
 }
 
-/** Render the same prepared diff and token options in the main and frozen reading windows. */
-export function DiffSurface(props: DiffSurfaceProps) {
+/**
+ * Render the same prepared diff and token options in the main and frozen reading windows.
+ *
+ * `useDiffVirtualizer` attaches Pierre's virtualizer to the pane's scroll container.
+ * `VirtualizerContext` tells `FileDiff` to use it. Pierre's `VirtualizedFileDiff` chooses
+ * the rows to mount in `computeRenderRangeFromWindow`, including the overscan buffer.
+ *
+ * Decorate those rows in `onPostRender` below or in the pane's forwarded callback.
+ * Query the shadow DOM on each pass: Pierre can replace rows without a React render.
+ * See `syncApprovalEditsInDOM` for how the main viewer handles data arriving after a render.
+ */
+export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
   const selection = useDiffTextSelection(props.copyActivityKey);
   const symbols = useDiffSymbols();
   const onRender = useStableCallback<

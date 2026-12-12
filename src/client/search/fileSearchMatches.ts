@@ -65,12 +65,19 @@ function literalMatches(text: string, pattern: RegExp): MatchRange[] {
 }
 
 /** A symbol can span multiple syntax spans; DOM ranges preserve their original styling. */
-function textRange(nodes: Text[], match: MatchRange): Range {
+export function textRange(nodes: Text[], match: MatchRange): Range {
   const range = document.createRange();
   let offset = 0;
   for (const node of nodes) {
     const end = offset + node.length;
-    if (match.start >= offset && match.start < end) range.setStart(node, match.start - offset);
+    if (match.start >= offset && match.start <= end) {
+      range.setStart(node, match.start - offset);
+      // A pure deletion has a position but no current characters, even at the end of a row.
+      if (match.start === match.end) {
+        range.collapse(true);
+        break;
+      }
+    }
     if (match.end > offset && match.end <= end) {
       range.setEnd(node, match.end - offset);
       break;

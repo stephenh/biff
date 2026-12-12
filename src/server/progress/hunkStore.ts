@@ -545,6 +545,42 @@ export function storeHunkObservation(
   );
 }
 
+/** A text hunk at its observed coordinates, which can differ from the first time it appeared. */
+export interface ComparisonHunk extends HunkText {
+  hash: string;
+  head: string;
+  reviewedAt: string | null;
+  duplicate: number;
+}
+
+/**
+ * Read the current hunks and previously approved hunks that no longer appear in this file.
+ *
+ * Approvals record the head but not the base. If the same hunk was observed against two bases
+ * at that head, we can't tell which coordinates the reader approved. Skip that comparison.
+ */
+export function queryComparisonHunks(
+  db: Database,
+  review: ReviewId,
+  path: string,
+  comparison: Comparison,
+): ComparisonHunk[] {
+  return db
+    .query<ComparisonHunk, [string, string, string, string, string, string]>(`
+    SELECT h.hash,h.duplicate,h.reviewed_at AS reviewedAt,h.diff_text AS diffText,
+      o.comparison_head_sha AS head,o.old_line AS oldLine,o.new_line AS newLine
+    FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
+    WHERE h.review_id=? AND h.path=? AND h.kind='' AND h.diff_text IS NOT NULL
+      AND o.comparison_base_sha=? AND o.comparison_head_sha IN (?, h.reviewed_head)
+      AND (o.comparison_head_sha=? OR NOT EXISTS (
+        SELECT 1 FROM logical_hunk_observations other WHERE other.logical_hunk_id=h.id
+          AND (other.comparison_head_sha=? AND other.comparison_base_sha=o.comparison_base_sha
+            OR other.comparison_head_sha=h.reviewed_head AND other.comparison_base_sha<>o.comparison_base_sha)
+      ))
+    ORDER BY o.new_line`)
+    .all(review, path, comparison.base, comparison.head, comparison.head, comparison.head);
+}
+
 /** Earlier versions of one file's hunks, for the history pane. Other files' text isn't loaded. */
 export function queryHunkHistory(
   db: Database,
