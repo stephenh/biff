@@ -39,7 +39,7 @@ describe("approvedPredecessors", () => {
     // When I open the third version
     const matches = await compare(replacement("5"));
     // Then I compare 5 to 3
-    expect(matches).toMatchObject([{ before: ["retries: 3,"] }]);
+    expect(matches).toMatchObject([{ before: ["retries: 3,"], source: "approved" }]);
   });
 
   test("the latest approval wins even when the first version is more similar", async () => {
@@ -74,13 +74,12 @@ describe("approvedPredecessors", () => {
     expect(matches).toMatchObject([{ before: ["retries: 3,"] }]);
   });
 
-  test("an observed hunk alone doesn't establish approval", async () => {
-    // Given I read the old version
-    const [identity] = await record(first, replacement("3"));
-    await seeHunk(storage, id, identity, { head: first, base });
+  test("Biff ignores unread versions when comparing hunks", async () => {
+    // Given Biff recorded the old version without me reading it
+    await record(first, replacement("3"));
     // When the author edits it
     const matches = await compare(replacement("5"));
-    // Then there is no approval to compare against
+    // Then there is no version to compare against
     expect(matches).toEqual([]);
   });
 
@@ -441,6 +440,74 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
+  test("Biff uses the latest seen version when I haven't approved the hunk", async () => {
+    // Given I read the first version without approving it
+    await readFirstSetting();
+    // And I read the second version later
+    const [middle] = await record(second, replacement("4"));
+    await seeHunk(storage, id, middle, { head: second, base });
+    // When the author pushes a third version
+    const matches = await compare(replacement("5"));
+    // Then the comparison uses the second value without calling it approved
+    expect(matches).toMatchObject([{ before: ["retries: 4,"], source: "seen" }]);
+  });
+
+  test("Biff chooses an approved or seen version separately for each paragraph", async () => {
+    // Given I approved the first paragraph but only read the second
+    const patch =
+      "@@ -0,0 +1,5 @@\n+function one() {\n+  return 1;\n+\n+function two() {\n+  return 2;\n";
+    const [one, two] = await record(first, patch);
+    await updateHunkApprovals(storage, id, [{ identity: one, reviewed: true }], first);
+    await seeHunk(storage, id, two, { head: first, base });
+    // And I read a new version of the first paragraph without approving it
+    const [edited] = await record(second, patch.replace("return 1", "return 3"));
+    await seeHunk(storage, id, edited, { head: second, base });
+    // When both paragraphs change
+    const matches = await compare(
+      patch.replace("return 1", "return 4").replace("return 2", "return 5"),
+    );
+    // Then the first comparison uses the approval and the second uses the version I read
+    expect(matches).toMatchObject([
+      { before: ["function one() {", "  return 1;", ""], source: "approved" },
+      { before: ["function two() {", "  return 2;"], source: "seen" },
+    ]);
+  });
+
+  test("approving a deletion rules out a value I read before the deletion", async () => {
+    // Given I read the original setting
+    await readFirstSetting();
+    // And I approved removing it
+    await approve(second, "@@ -10 +9,0 @@\n-original\n");
+    // When the author restores the setting with a different value
+    const matches = await compare(replacement("5"));
+    // Then Biff doesn't compare the restored setting with the discarded value
+    expect(matches).toEqual([]);
+  });
+
+  test("Biff skips a seen edit that moved between two positions on the same base", async () => {
+    // Given the reader has line 10 open while a background refresh moves the edit to line 20
+    const [old] = await record(first, replacement("3"));
+    await record(second, "@@ -20 +20 @@\n-original\n+retries: 3,\n");
+    // And the reader focuses the original line
+    await seeHunk(storage, id, old, { head: first, base });
+    // When a different value appears on line 20
+    const matches = await compare("@@ -20 +20 @@\n-original\n+retries: 5,\n");
+    // Then the time of the refresh cannot identify which line the reader saw
+    expect(matches).toEqual([]);
+  });
+
+  /** Pin the first encounter before the next approval, even when both writes land in the same millisecond. */
+  async function readFirstSetting() {
+    const [old] = await record(first, replacement("3"));
+    await seeHunk(storage, id, old, { head: first, base });
+    storage.db.query("UPDATE logical_hunks SET seen_at='2026-01-01' WHERE hash=?").run(old.hash);
+    storage.db
+      .query(
+        "UPDATE logical_hunk_observations SET observed_at='2026-01-01' WHERE comparison_head_sha=?",
+      )
+      .run(first);
+  }
+
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
   async function record(
     version: string,
@@ -479,12 +546,13 @@ describe("approvedPredecessors", () => {
     return units;
   }
 
-  /** Fetch approved predecessors for the new head. */
+  /** Fetch the inline comparisons for the new head. */
   async function compare(body: string) {
     await record(head, body);
     return createCaller(testServices(storage)).review.approvedPredecessors({
       review,
       path,
+      includeSeen: true,
       head,
       base,
     });

@@ -572,6 +572,36 @@ test.describe("Historical diff", () => {
     });
     await expect(original).toHaveCSS("text-decoration-line", "line-through", { pseudo: "before" });
   });
+
+  test("a file with no approvals shows what changed since I read it", async ({ page, biff }) => {
+    // Given I read a type in a new file and skipped it
+    const after = "export type ConfigRuleInputs = {\n  groupsWithStep: string[];\n};\n";
+    await createPullRequest(biff, { "configRules.ts": { after } });
+    await seeEveryHunk(biff);
+    // When the author renames a field and I reopen the PR
+    await push(biff, { "configRules.ts": { after: after.replace("WithStep", "ToDecide") } });
+    await page.goto("/pr/example/repo/1");
+    // Then the viewer strikes out the removed text and labels it as previously seen
+    await expect(page.getByLabel("Previously seen: With", { exact: true })).toHaveCSS(
+      "text-decoration-line",
+      "line-through",
+      { pseudo: "before" },
+    );
+  });
+
+  test("approving an insertion clears the hint about the version I saw", async ({ page, biff }) => {
+    // Given I read a setting and the author added a digit
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    await seeEveryHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 50,") });
+    await page.goto("/pr/example/repo/1");
+    const hint = page.getByTitle("Changed since you saw this hunk");
+    await hint.waitFor();
+    // When I approve the new value
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    // Then the hint disappears along with the highlight
+    await expect(hint).toHaveCount(0);
+  });
 });
 
 const alias = "example/repo/1";

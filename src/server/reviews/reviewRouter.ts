@@ -238,9 +238,13 @@ export const reviewRouter = router({
       });
     }),
 
-  /** Compare only the open file, after the viewer has received the complete comparison. */
+  /** Older viewers label every strike as approved. Only send seen versions to viewers that request them. */
   approvedPredecessors: procedure
-    .input(type({ review: ReviewRef, path: "0 < string <= 65000" }).and(Comparison))
+    .input(
+      type({ review: ReviewRef, path: "0 < string <= 65000", "includeSeen?": "boolean" }).and(
+        Comparison,
+      ),
+    )
     .query(async (options) => {
       const input = options.input;
       const alias = await requestAlias(options.ctx, input.review);
@@ -251,6 +255,7 @@ export const reviewRouter = router({
         reviewId,
         input.path,
         input,
+        input.includeSeen,
       );
       return approvedPredecessors(rows, input.head);
     }),

@@ -246,12 +246,17 @@ export function Viewer(props: ViewerProps): JSX.Element {
     undefined,
   );
   const file = files[index];
+  const previousHunks = useMemo(
+    () => history.data?.hunks.filter((unit) => unit.path === file.name && !unit.present) ?? [],
+    [history.data, file.name],
+  );
   const approvalEdits = useApprovalEdits(
     props.historical && reconciliation.complete ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? "",
     file,
     progress,
+    previousHunks,
   );
   const navigation = useReviewNavigation({
     opening,
@@ -335,9 +340,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   });
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
-  const historicalHunkCount = (history.data?.hunks ?? []).filter(
-    (unit) => unit.path === file.name && !unit.present,
-  ).length;
+  const historicalHunkCount = previousHunks.length;
   const fileImportGroups = importGroups(file, sources.contentsOf(file));
   const selectedLocation = nav.cursor;
   const deletions = useDeletionFolds(

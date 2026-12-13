@@ -82,7 +82,9 @@ Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Line
 
 ### 8. Historical Hunks
 
-When a small edit reopens a hunk, the main diff compares it with the **last version you approved**, even if you read other versions in between. Biff strikes out the old text and highlights new words and lines in brighter green. The whole hunk still needs your approval.
+When a small edit reopens a hunk, the main diff compares it with the **last version you approved**, even if you read other versions in between. If there's no matching approval, Biff uses a version you saw before. It prefers the most recent one, counting each version the first time you saw it. Hover over a highlighted line to see which comparison you're looking at.
+
+Biff strikes out the old text and highlights new words and lines in brighter green. The whole hunk still needs your approval.
 
 Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
 

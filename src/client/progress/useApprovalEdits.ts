@@ -1,25 +1,26 @@
 import { useMemo, useRef } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewRef } from "../../server/trpc/refs";
-import { currentChanges } from "../../shared/progress/hunkHistory";
+import { currentChanges, type SeenHunk } from "../../shared/progress/hunkHistory";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { approvalEdits, type ApprovalEdit } from "./approvalEdits";
 import type { HunkProgress } from "./useHunkProgress";
 
+export type InlineEdit = ApprovalEdit & { source: "approved" | "seen" };
+
 /**
  * Load only the open file's predecessors. Never make rendering or navigation wait for them.
  *
- * The server matches hunk hashes to approved text. `approvalEdits` compares that text with
+ * The server matches hunk hashes to approved or previously seen text. `approvalEdits` compares it with
  * the displayed additions, so its character offsets include the current indentation.
  * Convert each hunk-relative line offset to a source line here. I.e. offset 2 in a hunk starting
  * at line 40 becomes key 42. `syncApprovalEditsInDOM` looks up that key whenever Pierre mounts
  * `data-line="42"`, even if the row was offscreen when the comparison arrived.
  *
- * Only approved hunks missing from the current file can be predecessors. Approving a current
- * hunk hides its marks without invalidating its neighbours. Approving an older version in
- * another tab changes the lookup key.
+ * Only versions missing from the current file contribute to the cache key. Reading or approving
+ * the current hunk doesn't reload its neighbours. Reading an older version in another tab can.
  */
 export function useApprovalEdits(
   review: ReviewRef | undefined,
@@ -27,7 +28,8 @@ export function useApprovalEdits(
   base: string,
   file: FileDiffMetadata,
   progress: HunkProgress,
-): Map<number, ApprovalEdit> | undefined {
+  previousHunks: SeenHunk[],
+): Map<number, InlineEdit> | undefined {
   const path = file.name;
   const hunks = useMemo(
     () => progress.hunks.filter((hunk) => hunk.path === path),
@@ -35,36 +37,41 @@ export function useApprovalEdits(
   );
   const baseline = useMemo(() => {
     const present = new Set(hunks.map((hunk) => hunk.hash));
-    return progress.approvals
-      ?.filter((row) => row.path === path && !row.kind && !present.has(row.hash))
-      .map((row) => `${row.hash}:${row.head}:${row.reviewedAt}`)
-      .join(",");
-  }, [progress.approvals, hunks, path]);
-  const cache = useRef(new Map<string, Map<string, ApprovalEdit[]>>());
+    const approvals = (progress.approvals ?? [])
+      .filter((row) => row.path === path && !row.kind && !present.has(row.hash))
+      .map((row) => `${row.hash}:${row.head}:${row.reviewedAt}`);
+    const seen = previousHunks.filter((row) => !row.kind).map((row) => `${row.hash}:${row.seenAt}`);
+    return approvals.concat(seen).join(",");
+  }, [progress.approvals, hunks, path, previousHunks]);
+  const cache = useRef(new Map<string, Map<string, InlineEdit[]>>());
   const key =
     review && head && baseline && hunks.length
       ? `${reviewAlias(review)}/predecessors/${head}/${base}/${encodeURIComponent(path)}/${baseline}`
       : undefined;
-  const resource = useResource<Map<string, ApprovalEdit[]>>(
+  const resource = useResource<Map<string, InlineEdit[]>>(
     key && review && head
       ? {
           key,
-          label: `Compare approvals · ${path}`,
+          label: `Compare earlier versions · ${path}`,
           load: async (signal) => {
             const cached = cache.current.get(key);
             if (cached) return cached;
             const matches = await trpc.review.approvedPredecessors.query(
-              { review, path, head, base },
+              { review, path, head, base, includeSeen: true },
               { signal },
             );
-            const edits = new Map<string, ApprovalEdit[]>();
+            const edits = new Map<string, InlineEdit[]>();
             if (matches.length) {
               const changes = currentChanges(file);
               const byHash = new Map(hunks.map((hunk) => [hunk.hash, hunk]));
               for (const match of matches) {
                 const hunk = byHash.get(match.hash);
                 if (!hunk || hunk.duplicate) continue;
-                edits.set(hunk.hash, approvalEdits(match.before, changes[hunk.hunkIndex].added));
+                const lines = approvalEdits(match.before, changes[hunk.hunkIndex].added);
+                edits.set(
+                  hunk.hash,
+                  lines.map((line) => ({ ...line, source: match.source })),
+                );
               }
             }
             // Cache the last ten comparisons so reviewers can revisit files without another request.
@@ -77,7 +84,7 @@ export function useApprovalEdits(
   );
   return useMemo(() => {
     if (!resource.data?.size) return;
-    const visible = new Map<number, ApprovalEdit>();
+    const visible = new Map<number, InlineEdit>();
     for (const hunk of hunks) {
       const edits = resource.data.get(hunk.hash);
       if (!edits || progress.reviewed(hunk)) continue;

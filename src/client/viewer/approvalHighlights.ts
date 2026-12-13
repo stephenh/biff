@@ -1,4 +1,4 @@
-import type { ApprovalEdit } from "../progress/approvalEdits";
+import type { InlineEdit } from "../progress/useApprovalEdits";
 import { textRange } from "../search/fileSearchMatches";
 import { captureLineAnchor } from "./lineAnchor";
 
@@ -39,15 +39,11 @@ export const approvalCSS = `
  */
 export function syncApprovalEditsInDOM(
   container: HTMLElement,
-  edits?: Map<number, ApprovalEdit>,
+  edits?: Map<number, InlineEdit>,
 ): void {
   const root = container.shadowRoot;
   CSS.highlights.delete("biff-approval");
-  if (
-    !root ||
-    (!edits?.size && !root.querySelector("[data-approved-text],[data-added-since-approval]"))
-  )
-    return;
+  if (!root || (!edits?.size && !root.querySelector("[data-comparison-source]"))) return;
   const highlight = new Highlight();
   // A search hit should remain visible on top of the approval highlight.
   highlight.priority = -1;
@@ -57,10 +53,25 @@ export function syncApprovalEditsInDOM(
     '[data-content] > [data-line][data-line-type="change-addition"]',
   )) {
     const edit = edits?.get(Number(row.dataset.line));
+    // New lines have no strike to label. Give them the same comparison hint on hover.
+    const sourceChanged = row.dataset.comparisonSource !== edit?.source;
+    if (sourceChanged) {
+      if (edit) {
+        row.dataset.comparisonSource = edit.source;
+        row.title =
+          edit.source === "seen"
+            ? "Changed since you saw this hunk"
+            : "Changed since you approved this hunk";
+      } else {
+        delete row.dataset.comparisonSource;
+        row.removeAttribute("title");
+      }
+    }
     row.toggleAttribute("data-added-since-approval", !!edit && !edit.changes);
     const strikes = row.querySelectorAll<HTMLElement>("[data-approved-text]");
     const removed = edit?.changes?.filter((change) => change.removed) ?? [];
     const update =
+      (sourceChanged && strikes.length > 0) ||
       strikes.length !== removed.length ||
       removed.some(
         (change, i) =>
@@ -86,7 +97,7 @@ export function syncApprovalEditsInDOM(
         const strike = document.createElement("span");
         strike.dataset.approvedText = change.removed;
         strike.dataset.column = String(change.start);
-        strike.setAttribute("aria-label", `Previously approved: ${change.removed}`);
+        strike.setAttribute("aria-label", `Previously ${edit.source}: ${change.removed}`);
         range.insertNode(strike);
       }
     }
