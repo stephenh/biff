@@ -86,7 +86,7 @@ When a small edit reopens a hunk, the main diff compares it with the **last vers
 
 Without a matching approval, Biff compares against a version you saw before. Focusing a changed line counts as seeing its hunk. Submitting a review in Biff counts every hunk in that comparison as seen. Biff orders versions by when you first saw them, so if you read A, then B, then A again, Biff prefers B.
 
-Biff strikes out the old text and highlights new words and lines in brighter green. Hover over a highlighted line to see which comparison Biff used. The whole hunk still needs your approval.
+Biff strikes out the old text and highlights new words and lines in brighter green. The gutter shows one icon beside the first highlighted line: a check inside a history arrow for a previous approval, or an eye for a version you saw. Either way, the whole hunk still needs your approval.
 
 Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
 

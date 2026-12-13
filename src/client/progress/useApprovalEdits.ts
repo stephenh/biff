@@ -8,7 +8,7 @@ import { trpc } from "../resources/trpc";
 import { approvalEdits, type ApprovalEdit } from "./approvalEdits";
 import type { HunkProgress } from "./useHunkProgress";
 
-export type InlineEdit = ApprovalEdit & { source: "approved" | "seen" };
+export type InlineEdit = ApprovalEdit & { source: "approved" | "seen"; first: boolean };
 
 /**
  * Load only the open file's predecessors. Never make rendering or navigation wait for them.
@@ -70,7 +70,12 @@ export function useApprovalEdits(
                 const lines = approvalEdits(match.before, changes[hunk.hunkIndex].added);
                 edits.set(
                   hunk.hash,
-                  lines.map((line) => ({ ...line, source: match.source })),
+                  // Mark the first edit in the whole hunk, even when only later rows are mounted.
+                  lines.map((line, index) => ({
+                    ...line,
+                    source: match.source,
+                    first: index === 0,
+                  })),
                 );
               }
             }

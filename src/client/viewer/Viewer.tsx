@@ -274,6 +274,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const fileSearch = useFileSearch(file, () => diffContainer(viewport.current));
   const fileSearchOpen = fileSearch.open;
   const comments = props.comments;
+  // Check the whole file so the gutter stays the same width when a line with both icons scrolls offscreen.
+  const sharedGutter = useMemo(
+    () =>
+      comments?.inlineThreads.some((thread) => {
+        const { path, side, line } = thread.location;
+        return path === file.name && side === "RIGHT" && approvalEdits?.get(line)?.first;
+      }),
+    [comments?.inlineThreads, file.name, approvalEdits],
+  );
   const commentThreads = comments?.threads ?? [];
   const unreadThreadsByFile = useMemo(
     () =>
@@ -498,7 +507,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
       syncReviewedStyle(node);
       highlightMovedLines(node, file);
-      syncApprovalEditsInDOM(node, approvalEdits);
+      syncApprovalEditsInDOM(node, approvalEdits, sharedGutter);
       syncLineComments(
         node,
         file,
@@ -539,11 +548,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
-    if (container) syncApprovalEditsInDOM(container, approvalEdits);
+    if (container) syncApprovalEditsInDOM(container, approvalEdits, sharedGutter);
     return () => {
       CSS.highlights.delete("biff-approval");
     };
-  }, [approvalEdits, file]);
+  }, [approvalEdits, file, sharedGutter]);
 
   /** Include layout-effect updates as well as the renderer's post-processing callback. */
   function syncReviewedStyle(container: HTMLElement) {
