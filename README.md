@@ -34,7 +34,21 @@ Biff tracks every hunk as reviewed/not-reviewed, mark hunks reviewed with `space
 
 Biff still sets GitHub's file Viewed checkbox, derived from "have you reviewed all hunks". It never reads it back, so marks you make on github.com don't change Biff's progress.
 
-### 3. Inline Diff of Diffs
+### 3. Logical Hunk Identities
+
+Since we track per-hunk progress, it would be problematic if code above/below a hunk changing made you re-review the hunk (i.e. because it was nudged up/down a few lines in the file)
+
+To avoid this, hunk identity is `file path + hash(diff contents)`, ignoring leading spaces/tabs on each changed line and excluding line numbers. Hunks can move or be re-indented without losing review progress or flags. Identical edits in the same file use line coordinates to distinguish their occurrences.
+
+### 4. Breaking up Large Hunks
+
+A new file or a large addition can show up as one giant hunk, but really I want to read it incrementally, and only have to re-review smaller chunks of it that change while iterating.
+
+Biff splits additions and deletions at blank lines. When you replace text, Biff splits the added paragraphs and keeps all removed lines with the first one. For example, replacing five lines with three paragraphs gives you three hunks. Each hunk has its own progress:
+
+[![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
+
+### 5. Inline Diff of Diffs
 
 I already reviewed this function. The author pushed a fix, and now the whole thing is green again. _What actually changed?_
 
@@ -58,20 +72,6 @@ Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fi
 Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
 
 </details>
-
-### 4. Logical Hunk Identities
-
-Since we track per-hunk progress, it would be problematic if code above/below a hunk changing made you re-review the hunk (i.e. because it was nudged up/down a few lines in the file)
-
-To avoid this, hunk identity is `file path + hash(diff contents)`, ignoring leading spaces/tabs on each changed line and excluding line numbers. Hunks can move or be re-indented without losing review progress or flags. Identical edits in the same file use line coordinates to distinguish their occurrences.
-
-### 5. Breaking up Large Hunks
-
-A new file or a large addition can show up as one giant hunk, but really I want to read it incrementally, and only have to re-review smaller chunks of it that change while iterating.
-
-Biff splits additions and deletions at blank lines. When you replace text, Biff splits the added paragraphs and keeps all removed lines with the first one. For example, replacing five lines with three paragraphs gives you three hunks. Each hunk has its own progress:
-
-[![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
 
 ### 6. Actually Useful PR Inbox
 
