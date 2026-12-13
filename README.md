@@ -34,13 +34,38 @@ Biff tracks every hunk as reviewed/not-reviewed, mark hunks reviewed with `space
 
 Biff still sets GitHub's file Viewed checkbox, derived from "have you reviewed all hunks". It never reads it back, so marks you make on github.com don't change Biff's progress.
 
-### 3. Logical Hunk Identities
+### 3. Inline Diff of Diffs
+
+I already reviewed this function. The author pushed a fix, and now the whole thing is green again. _What actually changed?_
+
+Biff shows what changed **since you approved the hunk** right in the PR diff. It strikes out the old text and highlights the new text in brighter green.
+
+For example, [joist-orm/joist-orm#2180](https://github.com/joist-orm/joist-orm/pull/2180) added `indexName`. The [last commit](https://github.com/joist-orm/joist-orm/commit/18301ccade50eea3a8413d12c63f2525d7c63ab6) changed `return undefined` to `return name` on line 350 and dropped `| undefined` from the return type on line 347:
+
+[![Biff strikes out “| undefined” in the return type and highlights the change from “return undefined” to “return name” inside the new indexName function](docs/screenshots/diff-of-diffs.png)](docs/screenshots/diff-of-diffs.png)
+
+Look at the gutter at the start of the hunk, where `n` and `p` land. A check inside a history arrow means Biff compared against the **last version you approved**, even if you read a newer one. An eye means Biff found no matching approval and used a version you saw. Either way, the hunk still needs your approval.
+
+<details>
+<summary>How Biff picks a version and highlights changes</summary>
+
+Focusing a changed line counts as seeing its hunk. Submitting a review in Biff counts every hunk in that comparison as seen. Without a matching approval, Biff orders versions by when you first saw them, so if you read A, then B, then A again, Biff prefers B.
+
+If Biff saw an approved hunk unchanged after a rebase, it can use the hunk's new position to compare later edits. In a new file, distinctive lines or phrases can identify a paragraph even if the author edited it during the rebase.
+
+Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
+
+Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
+
+</details>
+
+### 4. Logical Hunk Identities
 
 Since we track per-hunk progress, it would be problematic if code above/below a hunk changing made you re-review the hunk (i.e. because it was nudged up/down a few lines in the file)
 
 To avoid this, hunk identity is `file path + hash(diff contents)`, ignoring leading spaces/tabs on each changed line and excluding line numbers. Hunks can move or be re-indented without losing review progress or flags. Identical edits in the same file use line coordinates to distinguish their occurrences.
 
-### 4. Breaking up Large Hunks
+### 5. Breaking up Large Hunks
 
 A new file or a large addition can show up as one giant hunk, but really I want to read it incrementally, and only have to re-review smaller chunks of it that change while iterating.
 
@@ -48,7 +73,7 @@ Biff splits additions and deletions at blank lines. When you replace text, Biff 
 
 [![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
 
-### 5. Actually Useful PR Inbox
+### 6. Actually Useful PR Inbox
 
 I've used multiple PR inboxes over the years, GitHub, Graphite, Linear, but didn't find any of them "actually useful", primarily because I could never achieve "inbox zero" against the long-tail of PRs I was never going to get to.
 
@@ -58,7 +83,7 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 [![The Needs Review inbox with triage tabs, author filters, unread reply badges, and PR review and CI status](docs/screenshots/pr-inbox.png)](docs/screenshots/pr-inbox.png)
 
-### 6. Local Reviews with Agents
+### 7. Local Reviews with Agents
 
 Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your local machine, as a `jj diff` / `git diff` replacement.
 
@@ -72,7 +97,7 @@ With Jujutsu, Biff carries your local approvals into the PR review when the book
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
 
-### 7. Vim-Style Shortcuts Everywhere
+### 8. Vim-Style Shortcuts Everywhere
 
 Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired.
 
@@ -80,37 +105,27 @@ Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Line
 
 [![Keyboard shortcut help expanded in the review, with the Ctrl+P Go to file tooltip](docs/screenshots/keyboard-navigation.png)](docs/screenshots/keyboard-navigation.png)
 
-### 8. Historical Hunks
+### 9. Historical Hunks
 
-When a small edit reopens a hunk, the main diff compares it with the **last version you approved**, even if you read other versions in between.
-
-Without a matching approval, Biff compares against a version you saw before. Focusing a changed line counts as seeing its hunk. Submitting a review in Biff counts every hunk in that comparison as seen. Biff orders versions by when you first saw them, so if you read A, then B, then A again, Biff prefers B.
-
-Biff strikes out the old text and highlights new words and lines in brighter green. The gutter shows one icon at the start of the hunk, where `n` and `p` land: a check inside a history arrow for a previous approval, or an eye for a version you saw. Either way, the whole hunk still needs your approval.
-
-Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
-
-Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
-
-If Biff saw an approved hunk unchanged after a rebase, it can use the hunk's new position to compare later edits. In a new file, distinctive lines or phrases can identify a paragraph even if the author edited it during the rebase.
-
-If Biff can't confidently match the versions or show the entire edit inline (for example, a whole line of code disappeared), you get the regular diff. Press `H` to see the historical hunks you've encountered in this file, grouped by overlapping line numbers:
+Press `H` to see the historical hunks you've encountered in this file, grouped by overlapping line numbers:
 
 [![The current diff beside historical hunks grouped by overlapping line numbers](docs/screenshots/historical-hunks.png)](docs/screenshots/historical-hunks.png)
 
-### 9. Frozen Pane
+This is especially useful when Biff can't confidently match the versions or show the entire edit inline (for example, a whole line of code disappeared). In that case you get the regular diff.
+
+### 10. Frozen Pane
 
 When viewing moved code, use `f` to open a split pane that freezes the current code, and then navigate to "where it moved to" to easily do a side-by-side _across different files & different locations_.
 
 [![The current diff beside a frozen pane showing code from another file](docs/screenshots/frozen-pane.png)](docs/screenshots/frozen-pane.png)
 
-### 10. Vim-Style Incremental Search
+### 11. Vim-Style Incremental Search
 
 Hit `/` to search the current file, with matches highlighted as you type. Use `Enter` / `Shift+Enter` to move to the next/previous match, and `Escape` to clear the search and get back to reviewing.
 
 [![Incremental search for visibl in EntityManager.visibility.test.ts, with highlighted matches and an 18-match count](docs/screenshots/incremental-search.png)](docs/screenshots/incremental-search.png)
 
-### 11. PR-Wide Full-File Search
+### 12. PR-Wide Full-File Search
 
 Hit `Ctrl+F` / `Cmd+F` to search across all files in the PR, including unchanged code outside the diff. Results are grouped by file, so you can find a reference without opening every file or expanding all the hidden lines.
 
