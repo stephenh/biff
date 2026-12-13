@@ -5,24 +5,23 @@ import { isProse, savedChange } from "../../shared/progress/hunkHistory";
 import type { ComparisonHunk } from "./hunkStore";
 
 type Candidate = ComparisonHunk & ReturnType<typeof savedChange>;
-type Baseline = Candidate & { baselineAt: string };
-type Predecessor = { hash: string; before: string[]; source: ComparisonHunk["source"] };
+type Baseline = Exclude<Candidate, { source: "current" }>;
+type Predecessor = { hash: string; before: string[]; source: Baseline["source"] };
 
 /**
  * Prefer the last approval for each hunk, even if the reader saw another version later.
  *
  * Match approvals first so an ambiguous unapproved edit can't rule out an approval.
- * For the remaining hunks, keep approvals in the search. I.e. approving a deletion
- * rules out comparing a restored setting to a value the reader saw before deleting it.
+ * For the remaining hunks, keep approvals in the search. I.e. if the reader approved a
+ * deletion, don't compare a restored setting with its earlier value.
  */
-export function approvedPredecessors(rows: ComparisonHunk[], head: string): Predecessor[] {
+export function approvedPredecessors(rows: ComparisonHunk[]): Predecessor[] {
   // Only a file with both kinds of history needs two passes.
-  const withApprovals = rows.filter((row) => row.head === head || row.source === "approved");
-  if (withApprovals.length === rows.length || !withApprovals.some((row) => row.head !== head))
-    return matchVersions(rows, head);
-  const approved = matchVersions(withApprovals, head);
+  if (!rows.some((row) => row.source === "seen") || !rows.some((row) => row.source === "approved"))
+    return matchVersions(rows);
+  const approved = matchVersions(rows.filter((row) => row.source !== "seen"));
   const matched = new Set(approved.map((match) => match.hash));
-  const fallback = matchVersions(rows, head);
+  const fallback = matchVersions(rows);
   return approved.concat(fallback.filter((match) => !matched.has(match.hash)));
 }
 
@@ -31,8 +30,8 @@ export function approvedPredecessors(rows: ComparisonHunk[], head: string): Pred
  *
  * A replacement must have the same latest version on every base line it touches.
  */
-function matchVersions(rows: ComparisonHunk[], head: string): Predecessor[] {
-  const { replacements, byLine, gaps, skipped } = indexHunks(rows, head);
+function matchVersions(rows: ComparisonHunk[]): Predecessor[] {
+  const { replacements, byLine, gaps, skipped } = indexHunks(rows);
   const result: Predecessor[] = [];
   for (const target of replacements) {
     const latest = latestVersion(byLine.get(target.oldLine));
@@ -64,7 +63,7 @@ function matchVersions(rows: ComparisonHunk[], head: string): Predecessor[] {
  * An insertion after line 10 and a replacement of line 10 share an oldLine, but they
  * describe different edits. Keep their candidates separate.
  */
-function indexHunks(rows: ComparisonHunk[], head: string) {
+function indexHunks(rows: ComparisonHunk[]) {
   const replacements: Candidate[] = [];
   const byLine = new Map<number, Baseline[]>();
   const gaps = new Map<number, { current: Candidate[]; previous: Baseline[] }>();
@@ -82,17 +81,16 @@ function indexHunks(rows: ComparisonHunk[], head: string) {
     const hunk = { ...row, ...savedChange(row) };
     if (!hunk.deleted.length) {
       const gap = gaps.get(row.oldLine) ?? { current: [], previous: [] };
-      if (row.head === head) gap.current.push(hunk);
-      else if (row.baselineAt) gap.previous.push({ ...hunk, baselineAt: row.baselineAt });
+      if (hunk.source === "current") gap.current.push(hunk);
+      else gap.previous.push(hunk);
       gaps.set(row.oldLine, gap);
-    } else if (row.head === head) {
+    } else if (hunk.source === "current") {
       if (hunk.added.length && !hunk.duplicate) replacements.push(hunk);
-    } else if (row.baselineAt) {
+    } else {
       // Index even a pure deletion. I.e. deleting lines 9–10 supersedes an edit to line 10.
-      const version = { ...hunk, baselineAt: row.baselineAt };
       for (let line = row.oldLine; line < row.oldLine + hunk.deleted.length; line++) {
         const versions = byLine.get(line) ?? [];
-        versions.push(version);
+        versions.push(hunk);
         byLine.set(line, versions);
       }
     }

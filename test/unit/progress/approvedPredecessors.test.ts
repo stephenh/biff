@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
@@ -27,6 +27,7 @@ describe("approvedPredecessors", () => {
     insertReviewIfMissing(storage.db, "example/repo/1", id);
   });
   afterEach(async () => {
+    setSystemTime();
     await storage.close();
   });
 
@@ -473,7 +474,7 @@ describe("approvedPredecessors", () => {
     ]);
   });
 
-  test("approving a deletion rules out a value I read before the deletion", async () => {
+  test("Biff skips the old value when the author restores a setting after I approved its deletion", async () => {
     // Given I read the original setting
     await readFirstSetting();
     // And I approved removing it
@@ -496,16 +497,26 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
-  /** Pin the first encounter before the next approval, even when both writes land in the same millisecond. */
+  test("older tabs that only understand approvals never receive a seen version", async () => {
+    // Given I read the original setting without approving it
+    await readFirstSetting();
+    // And the author changed it
+    await record(head, replacement("5"));
+    // When a tab opened before the upgrade omits includeSeen
+    const matches = await createCaller(testServices(storage)).review.approvedPredecessors({
+      review,
+      path,
+      head,
+      base,
+    });
+    // Then the tab has no old value to label as approved
+    expect(matches).toEqual([]);
+  });
+
+  /** Focus the original setting without approving it. */
   async function readFirstSetting() {
     const [old] = await record(first, replacement("3"));
     await seeHunk(storage, id, old, { head: first, base });
-    storage.db.query("UPDATE logical_hunks SET seen_at='2026-01-01' WHERE hash=?").run(old.hash);
-    storage.db
-      .query(
-        "UPDATE logical_hunk_observations SET observed_at='2026-01-01' WHERE comparison_head_sha=?",
-      )
-      .run(first);
   }
 
   /** Record a real patch so tests use the same coordinates and paragraph boundaries as the viewer. */
@@ -515,6 +526,8 @@ describe("approvedPredecessors", () => {
     parent = base,
     source: "local" | "pr" = "pr",
   ) {
+    // Give each push a distinct millisecond so reads and approvals on successive pushes stay ordered.
+    setSystemTime(new Date(Date.now() + 1));
     const units = await parsePatchHunks(
       `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${body}`,
       version,
@@ -531,7 +544,7 @@ describe("approvedPredecessors", () => {
     return units;
   }
 
-  /** Pin approval times so successive writes in the same millisecond stay ordered. */
+  /** Approve every hunk in one push at the same time. */
   async function approve(version: string, patch: string, parent = base) {
     const units = await record(version, patch, parent);
     await updateHunkApprovals(
@@ -540,9 +553,6 @@ describe("approvedPredecessors", () => {
       units.map((identity) => ({ identity, reviewed: true })),
       version,
     );
-    storage.db
-      .query("UPDATE logical_hunks SET reviewed_at=? WHERE reviewed_head=?")
-      .run(version === first ? "2026-01-01" : "2026-01-02", version);
     return units;
   }
 

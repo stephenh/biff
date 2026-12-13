@@ -71,7 +71,6 @@ export function syncApprovalEditsInDOM(
     const strikes = row.querySelectorAll<HTMLElement>("[data-approved-text]");
     const removed = edit?.changes?.filter((change) => change.removed) ?? [];
     const update =
-      (sourceChanged && strikes.length > 0) ||
       strikes.length !== removed.length ||
       removed.some(
         (change, i) =>
@@ -82,6 +81,9 @@ export function syncApprovalEditsInDOM(
       // Struck text can wrap a line above the cursor. Keep the focused line still.
       restore ??= captureLineAnchor(root);
       for (const strike of strikes) strike.remove();
+    } else if (sourceChanged && edit) {
+      // An approval in another tab can change the label without changing the text.
+      for (const strike of strikes) labelStrike(strike, edit.source);
     }
     if (!edit?.changes) continue;
 
@@ -97,11 +99,16 @@ export function syncApprovalEditsInDOM(
         const strike = document.createElement("span");
         strike.dataset.approvedText = change.removed;
         strike.dataset.column = String(change.start);
-        strike.setAttribute("aria-label", `Previously ${edit.source}: ${change.removed}`);
+        labelStrike(strike, edit.source);
         range.insertNode(strike);
       }
     }
   }
   if (highlight.size) CSS.highlights.set("biff-approval", highlight);
   restore?.();
+}
+
+/** Distinguish earlier approvals from versions the reader only saw. */
+function labelStrike(strike: HTMLElement, source: InlineEdit["source"]) {
+  strike.setAttribute("aria-label", `Previously ${source}: ${strike.dataset.approvedText}`);
 }

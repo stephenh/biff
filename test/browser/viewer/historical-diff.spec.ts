@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
-import { failRequests, holdRequests } from "../support/requests";
+import { failRequests, holdRequests, recordRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Historical diff", () => {
@@ -574,7 +574,7 @@ test.describe("Historical diff", () => {
   });
 
   test("a file with no approvals shows what changed since I read it", async ({ page, biff }) => {
-    // Given I read a type in a new file and skipped it
+    // Given I read a type in a new file without approving it
     const after = "export type ConfigRuleInputs = {\n  groupsWithStep: string[];\n};\n";
     await createPullRequest(biff, { "configRules.ts": { after } });
     await seeEveryHunk(biff);
@@ -599,8 +599,32 @@ test.describe("Historical diff", () => {
     await hint.waitFor();
     // When I approve the new value
     await page.getByLabel("File reviewed", { exact: true }).click();
-    // Then the hint disappears along with the highlight
+    // Then the viewer removes the comparison hint
     await expect(hint).toHaveCount(0);
+  });
+
+  test("the viewer requests one comparison when history arrives after approvals", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved one value and read a later version
+    await createPullRequest(biff, { "example.ts": change("retries: 3,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("retries: 4,") });
+    await seeEveryHunk(biff);
+    // And history loads slowly on the next push
+    await push(biff, { "example.ts": change("retries: 5,") });
+    const history = await holdRequests(page, "review.seenHunks");
+    const comparisons = recordRequests(page, "review.approvedPredecessors");
+    await page.goto("/pr/example/repo/1");
+    await history.waitForHeld(1);
+    await expect(page.locator("[data-biff-focused]")).toHaveText("retries: 5,");
+    // When history arrives and the viewer shows the approved value
+    await history.release();
+    await page.getByRole("button", { name: "Historical (1)", exact: true }).waitFor();
+    await page.getByLabel("Previously approved: 3", { exact: true }).waitFor({ state: "attached" });
+    // Then the viewer fetched the comparison only once
+    expect(comparisons).toHaveLength(1);
   });
 });
 

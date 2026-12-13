@@ -257,7 +257,7 @@ export const reviewRouter = router({
         input,
         input.includeSeen,
       );
-      return approvedPredecessors(rows, input.head);
+      return approvedPredecessors(rows);
     }),
 
   /** Earlier versions of one file's hunks, optionally relative to the displayed comparison. */

@@ -546,23 +546,21 @@ export function storeHunkObservation(
 }
 
 /** A text hunk at its observed coordinates, which can differ from the first time it appeared. */
-export interface ComparisonHunk extends HunkText {
+export type ComparisonHunk = HunkText & {
   hash: string;
   head: string;
   base: string;
   /** Head/base pairs where this addition appeared at the start of the file. */
   comparisons: string | null;
-  source: "approved" | "seen";
-  baselineAt: string | null;
   duplicate: number;
-}
+} & ({ source: "current" } | { source: "approved" | "seen"; baselineAt: string });
 
 /**
- * Read the current hunks and earlier versions the reader approved or saw in this file.
+ * Read the current hunks and earlier approved versions in this file.
  *
- * With `includeSeen`, a version the reader saw but didn't approve can also qualify.
- * Biff records the first encounter time, not the head. Take the latest observation by
- * then, but require a single position on the current base even without a rebase.
+ * With `includeSeen`, also consider versions the reader saw without approving them.
+ * Biff records when the reader first saw each version, but not its head. Use the latest
+ * observation at or before that time. Require a single position on the current base.
  * Otherwise a background refresh could move an edit while the reader has the old PR open.
  *
  * Keep the approval's original head and base. After a rebase, use the position where Biff
@@ -587,7 +585,8 @@ export function queryComparisonHunks(
     .query<ComparisonHunk, [string, string, string, string, number]>(`
     WITH current(head,base) AS (VALUES (?,?))
     SELECT h.hash,h.duplicate,h.diff_text AS diffText,
-      CASE WHEN h.reviewed_at IS NULL THEN 'seen' ELSE 'approved' END AS source,
+      CASE WHEN o.comparison_head_sha=current.head THEN 'current'
+        WHEN h.reviewed_at IS NOT NULL THEN 'approved' ELSE 'seen' END AS source,
       coalesce(h.reviewed_at,h.seen_at) AS baselineAt,
       o.comparison_head_sha AS head,o.comparison_base_sha AS base,pos.old_line AS oldLine,pos.new_line AS newLine,
       CASE WHEN o.old_line=0 AND o.comparison_head_sha<>current.head THEN (

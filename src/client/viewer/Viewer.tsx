@@ -250,8 +250,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
     () => history.data?.hunks.filter((unit) => unit.path === file.name && !unit.present) ?? [],
     [history.data, file.name],
   );
+  // Build the comparison key once both reads settle. If one fails, use the other.
+  const loadingBaselines =
+    (!history.data && !history.error) || (!progress.approvals && !progress.error);
   const approvalEdits = useApprovalEdits(
-    props.historical && reconciliation.complete ? props.review : undefined,
+    props.historical && reconciliation.complete && !loadingBaselines ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? "",
     file,
