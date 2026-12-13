@@ -48,7 +48,24 @@ Biff splits additions and deletions at blank lines. When you replace text, Biff 
 
 [![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
 
-### 5. Actually Useful PR Inbox
+### 5. Inline Diff of Diffs
+
+When iterating on either a local change with an agent, or a GitHub PR with a human/agent, it's common to ask for changes, and then when re-reviewing the hunk have to wonder "what part of the diff is actually new/changed since my last review?"
+
+Biff recognizes this scenario and automatically shows what changed **since you approved the hunk** (or even just read it), basically an inline "diff of diff". Deleted text is shown with strikethrough, and new text is a brighter green.
+
+For example, [joist-orm/joist-orm#2180](https://github.com/joist-orm/joist-orm/pull/2180) added `indexName`, and a review request on the original review was to change the return type from `string | undefined` to just `string`, which the author did, and Biff shows this was the only change from the 1st review to 2nd review:
+
+[![Biff strikes out “| undefined” in the return type and highlights the change from “return undefined” to “return name” inside the new indexName function](docs/screenshots/diff-of-diffs.png)](docs/screenshots/diff-of-diffs.png)
+
+Biff uses several heuristics to get sane/pleasant diffs, i.e.:
+
+- Keeps word replacements together (~~Repaint~~**Update** instead of a char-by-char like "remove `Re`, add `U`, keep `p`, etc.),
+- Shows truly small fixes as char-by-char diffs (i.e. foo**d** for `foo` to `food`),
+- Recognizes individual words within identifiers being renamed (i.e. get~~User~~**Account** for `getUser` to `getAccount`), and
+- Compares prose word-by-word so that rewrapping a sentence doesn't mark every line as changed.
+
+### 6. Actually Useful PR Inbox
 
 I've used multiple PR inboxes over the years, GitHub, Graphite, Linear, but didn't find any of them "actually useful", primarily because I could never achieve "inbox zero" against the long-tail of PRs I was never going to get to.
 
@@ -58,7 +75,7 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 [![The Needs Review inbox with triage tabs, author filters, unread reply badges, and PR review and CI status](docs/screenshots/pr-inbox.png)](docs/screenshots/pr-inbox.png)
 
-### 6. Local Reviews with Agents
+### 7. Local Reviews with Agents
 
 Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your local machine, as a `jj diff` / `git diff` replacement.
 
@@ -72,7 +89,7 @@ With Jujutsu, Biff carries your local approvals into the PR review when the book
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
 
-### 7. Vim-Style Shortcuts Everywhere
+### 8. Vim-Style Shortcuts Everywhere
 
 Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired.
 
@@ -80,37 +97,27 @@ Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Line
 
 [![Keyboard shortcut help expanded in the review, with the Ctrl+P Go to file tooltip](docs/screenshots/keyboard-navigation.png)](docs/screenshots/keyboard-navigation.png)
 
-### 8. Historical Hunks
+### 9. Historical Hunks
 
-When a small edit reopens a hunk, the main diff compares it with the **last version you approved**, even if you read other versions in between.
-
-Without a matching approval, Biff compares against a version you saw before. Focusing a changed line counts as seeing its hunk. Submitting a review in Biff counts every hunk in that comparison as seen. Biff orders versions by when you first saw them, so if you read A, then B, then A again, Biff prefers B.
-
-Biff strikes out the old text and highlights new words and lines in brighter green. The gutter shows one icon at the start of the hunk, where `n` and `p` land: a check inside a history arrow for a previous approval, or an eye for a version you saw. Either way, the whole hunk still needs your approval.
-
-Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
-
-Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
-
-If Biff saw an approved hunk unchanged after a rebase, it can use the hunk's new position to compare later edits. In a new file, distinctive lines or phrases can identify a paragraph even if the author edited it during the rebase.
-
-If Biff can't confidently match the versions or show the entire edit inline (for example, a whole line of code disappeared), you get the regular diff. Press `H` to see the historical hunks you've encountered in this file, grouped by overlapping line numbers:
+Press `H` to see the historical hunks you've encountered in this file, grouped by overlapping line numbers:
 
 [![The current diff beside historical hunks grouped by overlapping line numbers](docs/screenshots/historical-hunks.png)](docs/screenshots/historical-hunks.png)
 
-### 9. Frozen Pane
+This is especially useful when Biff can't confidently match the versions or show the entire edit inline (for example, a whole line of code disappeared). In that case you get the regular diff.
+
+### 10. Frozen Pane
 
 When viewing moved code, use `f` to open a split pane that freezes the current code, and then navigate to "where it moved to" to easily do a side-by-side _across different files & different locations_.
 
 [![The current diff beside a frozen pane showing code from another file](docs/screenshots/frozen-pane.png)](docs/screenshots/frozen-pane.png)
 
-### 10. Vim-Style Incremental Search
+### 11. Vim-Style Incremental Search
 
 Hit `/` to search the current file, with matches highlighted as you type. Use `Enter` / `Shift+Enter` to move to the next/previous match, and `Escape` to clear the search and get back to reviewing.
 
 [![Incremental search for visibl in EntityManager.visibility.test.ts, with highlighted matches and an 18-match count](docs/screenshots/incremental-search.png)](docs/screenshots/incremental-search.png)
 
-### 11. PR-Wide Full-File Search
+### 12. PR-Wide Full-File Search
 
 Hit `Ctrl+F` / `Cmd+F` to search across all files in the PR, including unchanged code outside the diff. Results are grouped by file, so you can find a reference without opening every file or expanding all the hidden lines.
 
