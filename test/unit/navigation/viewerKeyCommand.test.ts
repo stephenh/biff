@@ -183,6 +183,7 @@ function reading(): ViewerKeyContext {
   return {
     review: true,
     symbols: true,
+    tests: true,
     comments: true,
     historicalHunks: true,
     closable: false,

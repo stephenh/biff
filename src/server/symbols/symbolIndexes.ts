@@ -37,9 +37,10 @@ interface OutlineEntry {
   range: { start: { line: number } };
   members?: OutlineEntry[];
 }
-const astGrep = fileURLToPath(
+export const astGrep = fileURLToPath(
   new URL("ast-grep", import.meta.resolve("@ast-grep/cli/package.json")),
 );
+export const maxSourceBytes = 5_000_000;
 
 /** How many of a job's files load and parse at once. */
 const fileLimit = 4;
@@ -219,7 +220,7 @@ export async function outlineSymbols(
   ];
   // Skip oversized files, usually generated code, quietly: the reviewer can't act on an error.
   // The empty result is saved like any other, so this logs once per file and revision.
-  if (sources.some((source) => Buffer.byteLength(source.contents) > 5_000_000)) {
+  if (sources.some((source) => Buffer.byteLength(source.contents) > maxSourceBytes)) {
     console.warn(`Skipping symbols for ${file.path}: it exceeds the 5 MB symbol-indexing limit`);
     return [];
   }

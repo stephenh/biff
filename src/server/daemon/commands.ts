@@ -3,6 +3,7 @@ export interface CommandOptions {
   input?: string;
   env?: Record<string, string>;
   allowedExitCodes?: number[];
+  maxOutputBytes?: number;
 }
 export type RunCommand = (args: string[], options?: CommandOptions) => Promise<string>;
 
@@ -10,6 +11,7 @@ export type RunCommand = (args: string[], options?: CommandOptions) => Promise<s
 export async function runCommand(args: string[], options: CommandOptions = {}): Promise<string> {
   const child = Bun.spawn(args, {
     cwd: options.cwd,
+    maxBuffer: options.maxOutputBytes,
     env: {
       ...process.env,
       GH_PROMPT_DISABLED: "1",
@@ -33,6 +35,8 @@ export async function runCommand(args: string[], options: CommandOptions = {}): 
       child.exited,
     ]);
     if (timedOut) throw new Error(`${args[0]} timed out after 60 seconds`);
+    if (options.maxOutputBytes && Buffer.byteLength(output) >= options.maxOutputBytes)
+      throw new Error(`${args[0]} output exceeded ${options.maxOutputBytes} bytes`);
     if (code !== 0 && !options.allowedExitCodes?.includes(code))
       throw new Error(error.trim() || `${args[0]} exited with code ${code}`);
     return output;

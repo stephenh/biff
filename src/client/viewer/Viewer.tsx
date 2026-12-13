@@ -107,9 +107,10 @@ import { useHunkHistory } from "../progress/useHunkHistory";
 import { useSinceReview } from "../pullRequests/useSinceReview";
 import { useReviewSymbols, type ReviewSymbolSource } from "../symbols/useReviewSymbols";
 import { SymbolPicker } from "../symbols/SymbolPicker";
+import { TestPicker } from "../symbols/TestPicker";
 import { SymbolNavigationContext } from "../symbols/useDiffSymbols";
 import { symbolLookup } from "../symbols/diffSymbols";
-import type { ReviewSymbol } from "../../shared/symbols";
+import { testLanguage, type ReviewSymbol } from "../../shared/symbols";
 import { readReviewOpening, useReviewNavigation } from "../navigation/useReviewNavigation";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -215,6 +216,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [copied, setCopied] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [testPickerOpen, setTestPickerOpen] = useState(false);
   const [symbolsPainted, setSymbolsPainted] = useState(false);
   const symbols = useReviewSymbols(props.symbolSource, files, symbolsPainted);
   const [symbolPicker, setSymbolPicker] = useState<{
@@ -1141,6 +1143,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const features: ViewerFeatures = {
     review: Boolean(props.review),
     symbols: Boolean(props.symbolSource),
+    tests: Boolean(props.symbolSource && testLanguage(file.name)),
     comments: Boolean(comments?.onOpen),
     historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
     closable: Boolean(frozen || historical || fileSearchOpen),
@@ -1148,6 +1151,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const shortcuts = viewerShortcutList(features);
   // Each command does its own work; viewerKeyCommand decides which one a key press means.
   const keyCommands: Record<ViewerKeyCommand, (event: KeyboardEvent) => void> = {
+    findTest: once(() => setTestPickerOpen(true)),
     findSymbol: always(() => {
       setSearchOpen(false);
       setSymbolPicker({});
@@ -1210,7 +1214,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const origin = event.composedPath()[0];
       const command = viewerKeyCommand(event, {
         ...features,
-        pickerOpen: Boolean(filePickerOpen || fileCommentsOpen || lineThreadPicker || symbolPicker),
+        pickerOpen: Boolean(
+          filePickerOpen || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
+        ),
         searchOpen,
         followUpsOpen,
         fileSearchOpen,
@@ -1368,6 +1374,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     aria-label="Symbols"
                   >
                     <FileToolbarIcon icon="symbols" />
+                  </button>
+                )}
+                {features.tests && (
+                  <button
+                    onClick={() => setTestPickerOpen(true)}
+                    title="Find test in this file (t)"
+                    aria-label="Find test"
+                  >
+                    <FileToolbarIcon icon="tests" />
                   </button>
                 )}
                 {props.historical && historicalHunkCount > 0 && (
@@ -1562,6 +1577,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}
             onClose={() => setFilePickerOpen(false)}
+          />
+        )}
+        {testPickerOpen && props.symbolSource && (
+          <TestPicker
+            key={file.name}
+            source={props.symbolSource}
+            file={file}
+            onSelect={jumpToCode}
+            onClose={() => setTestPickerOpen(false)}
           />
         )}
         {symbolPicker && (
