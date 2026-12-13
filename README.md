@@ -50,28 +50,20 @@ Biff splits additions and deletions at blank lines. When you replace text, Biff 
 
 ### 5. Inline Diff of Diffs
 
-I already reviewed this function. The author pushed a fix, and now the whole thing is green again. _What actually changed?_
+When iterating on either a local change with an agent, or a GitHub PR with a human/agent, it's common to ask for changes, and then when re-reviewing the hunk have to wonder "what part of the diff is actually new/changed since my last review?"
 
-Biff shows what changed **since you approved the hunk** right in the PR diff. It strikes out the old text and highlights the new text in brighter green.
+Biff recognizes this scenario and automatically shows what changed **since you approved the hunk** (or even just read it), basically an inline "diff of diff". Deleted text is shown with strikethrough, and new text is a brighter green.
 
-For example, [joist-orm/joist-orm#2180](https://github.com/joist-orm/joist-orm/pull/2180) added `indexName`. The [last commit](https://github.com/joist-orm/joist-orm/commit/18301ccade50eea3a8413d12c63f2525d7c63ab6) changed `return undefined` to `return name` on line 350 and dropped `| undefined` from the return type on line 347:
+For example, [joist-orm/joist-orm#2180](https://github.com/joist-orm/joist-orm/pull/2180) added `indexName`, and a review request on the original review was to change the return type from `string | undefined` to just `string`, which the author did, and Biff shows this was the only change from the 1st review to 2nd review:
 
 [![Biff strikes out “| undefined” in the return type and highlights the change from “return undefined” to “return name” inside the new indexName function](docs/screenshots/diff-of-diffs.png)](docs/screenshots/diff-of-diffs.png)
 
-Look at the gutter at the start of the hunk, where `n` and `p` land. A check inside a history arrow means Biff compared against the **last version you approved**, even if you read a newer one. An eye means Biff found no matching approval and used a version you saw. Either way, the hunk still needs your approval.
+Biff uses several heuristics to get sane/pleasant diffs, i.e.:
 
-<details>
-<summary>How Biff picks a version and highlights changes</summary>
-
-Focusing a changed line counts as seeing its hunk. Submitting a review in Biff counts every hunk in that comparison as seen. Without a matching approval, Biff orders versions by when you first saw them, so if you read A, then B, then A again, Biff prefers B.
-
-If Biff saw an approved hunk unchanged after a rebase, it can use the hunk's new position to compare later edits. In a new file, distinctive lines or phrases can identify a paragraph even if the author edited it during the rebase.
-
-Biff keeps word replacements together (~~Repaint~~**Update**) and shows small fixes character by character (foo**d**). It also recognizes parts of identifiers, as in get~~User~~**Account**.
-
-Biff compares prose by word, so rewrapping a sentence doesn't mark every line as changed.
-
-</details>
+- Keeps word replacements together (~~Repaint~~**Update** instead of a char-by-char like "remove `Re`, add `U`, keep `p`, etc.),
+- Shows truly small fixes as char-by-char diffs (i.e. foo**d** for `foo` to `food`),
+- Recognizes individual words within identifiers being renamed (i.e. get~~User~~**Account** for `getUser` to `getAccount`), and
+- Compares prose word-by-word so that rewrapping a sentence doesn't mark every line as changed.
 
 ### 6. Actually Useful PR Inbox
 
