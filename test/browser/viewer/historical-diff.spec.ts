@@ -627,7 +627,7 @@ test.describe("Historical diff", () => {
     expect(comparisons).toHaveLength(1);
   });
 
-  test("the gutter identifies the comparison once per hunk at its first highlighted line", async ({
+  test("comparison icons mark the start of each hunk even when the edits come later", async ({
     page,
     biff,
   }) => {
@@ -641,7 +641,7 @@ test.describe("Historical diff", () => {
     const edited = after.replaceAll("1", "3").replace("2", "4");
     await push(biff, { "example.ts": { after: `${edited}\nconst other = true;\n` } });
     await page.goto("/pr/example/repo/1");
-    // Then the icons mark only the first edit in each comparison
+    // Then each icon sits beside the function declaration, above the edited body
     await expect
       .poll(() =>
         page
@@ -654,8 +654,8 @@ test.describe("Historical diff", () => {
           ),
       )
       .toEqual([
-        ["2", "Previously approved · needs review"],
-        ["7", "Previously seen · no matching approval"],
+        ["1", "Previously approved · needs review"],
+        ["6", "Previously seen · no matching approval"],
       ]);
   });
 
@@ -681,11 +681,11 @@ test.describe("Historical diff", () => {
     page,
     biff,
   }) => {
-    // Given the author changed a setting I had approved
-    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    // Given the author changed the second line of a hunk I approved
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,\nretries: 3,") });
     await approveFirstHunk(biff);
-    await push(biff, { "example.ts": change("timeout: 50,") });
-    // And another reviewer commented on the new value
+    await push(biff, { "example.ts": change("timeout: 5,\nretries: 4,") });
+    // And another reviewer commented on the first line
     await commentOnTimeout(biff);
     // When I open the new version
     await page.goto("/pr/example/repo/1");
@@ -723,6 +723,25 @@ test.describe("Historical diff", () => {
     await page.getByRole("img", { name: "Previously approved · needs review" }).waitFor();
     // Then the extra wrap above the cursor doesn't move the focused line
     expect(await focus.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  });
+
+  test("the comparison icon skips folded imports at the start of a hunk", async ({
+    page,
+    biff,
+  }) => {
+    // Given I saw a hunk that starts with an import
+    const start = 'import log from "log";\nfunction run() {';
+    await createPullRequest(biff, { "example.ts": change(`${start}\n  log(1);\n}`) });
+    await seeEveryHunk(biff);
+    // And the author changed the function body
+    await push(biff, { "example.ts": change(`${start}\n  log(2);\n}`) });
+    // When I open the review with imports folded
+    await page.goto("/pr/example/repo/1");
+    await expect(page.locator("[data-biff-focused]")).toHaveText("function run() {");
+    // Then the eye sits beside the focused declaration
+    await expect(
+      page.locator('[data-gutter] [data-column-number="2"] [data-comparison-icon="seen"]'),
+    ).toBeVisible();
   });
 });
 

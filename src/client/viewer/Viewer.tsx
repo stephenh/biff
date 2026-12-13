@@ -250,17 +250,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     () => history.data?.hunks.filter((unit) => unit.path === file.name && !unit.present) ?? [],
     [history.data, file.name],
   );
-  // Build the comparison key once both reads settle. If one fails, use the other.
-  const loadingBaselines =
-    (!history.data && !history.error) || (!progress.approvals && !progress.error);
-  const approvalEdits = useApprovalEdits(
-    props.historical && reconciliation.complete && !loadingBaselines ? props.review : undefined,
-    props.progressHead,
-    props.comparisonBase ?? "",
-    file,
-    progress,
-    previousHunks,
-  );
   const navigation = useReviewNavigation({
     opening,
     files,
@@ -274,15 +263,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const fileSearch = useFileSearch(file, () => diffContainer(viewport.current));
   const fileSearchOpen = fileSearch.open;
   const comments = props.comments;
-  // Check the whole file so the gutter stays the same width when a line with both icons scrolls offscreen.
-  const sharedGutter = useMemo(
-    () =>
-      comments?.inlineThreads.some((thread) => {
-        const { path, side, line } = thread.location;
-        return path === file.name && side === "RIGHT" && approvalEdits?.get(line)?.first;
-      }),
-    [comments?.inlineThreads, file.name, approvalEdits],
-  );
   const commentThreads = comments?.threads ?? [];
   const unreadThreadsByFile = useMemo(
     () =>
@@ -354,6 +334,28 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const expanded = folds.expanded;
   const historicalHunkCount = previousHunks.length;
   const fileImportGroups = importGroups(file, sources.contentsOf(file));
+  // Build the comparison key once both reads settle. If one fails, use the other.
+  const loadingBaselines =
+    (!history.data && !history.error) || (!progress.approvals && !progress.error);
+  const approvalEdits = useApprovalEdits(
+    props.historical && reconciliation.complete && !loadingBaselines ? props.review : undefined,
+    props.progressHead,
+    props.comparisonBase ?? "",
+    file,
+    progress,
+    previousHunks,
+    fileImportGroups,
+    expanded,
+  );
+  // Check the whole file so the gutter stays the same width when a line with both icons scrolls offscreen.
+  const sharedGutter = useMemo(
+    () =>
+      comments?.inlineThreads.some((thread) => {
+        const { path, side, line } = thread.location;
+        return path === file.name && side === "RIGHT" && approvalEdits?.icons.has(line);
+      }),
+    [comments?.inlineThreads, file.name, approvalEdits],
+  );
   const selectedLocation = nav.cursor;
   const deletions = useDeletionFolds(
     file,

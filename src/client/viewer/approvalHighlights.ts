@@ -1,4 +1,4 @@
-import type { InlineEdit } from "../progress/useApprovalEdits";
+import type { ComparisonSource, InlineComparisons } from "../progress/useApprovalEdits";
 import { textRange } from "../search/fileSearchMatches";
 import { captureLineAnchor } from "./lineAnchor";
 
@@ -43,8 +43,8 @@ export const approvalCSS = `
  * - **Rows change:** Pierre chooses the render range (viewport plus overscan) and mounts those
  *   rows. `DiffSurface` forwards Pierre's `onPostRender` to `Viewer.onRender`, which restores the marks
  *   after scrolling or syntax highlighting replaces rows.
- * - **Edits change:** `useApprovalEdits` supplies a map for the whole open file, keyed by
- *   new-side line number. A layout effect in `Viewer` updates the existing rows when the
+ * - **Edits change:** `useApprovalEdits` maps icons and edits separately by new-side line
+ *   number for the whole file. A layout effect in `Viewer` updates the existing rows when the
  *   comparison arrives, the reader approves a hunk, or an approval rolls back.
  *
  * The row query below is where the two meet. Walk the mounted additions and look up each
@@ -58,10 +58,11 @@ export const approvalCSS = `
  */
 export function syncApprovalEditsInDOM(
   container: HTMLElement,
-  edits: Map<number, InlineEdit> | undefined,
+  comparisons: InlineComparisons | undefined,
   sharedGutter = false,
 ): void {
   const root = container.shadowRoot;
+  const edits = comparisons?.edits;
   CSS.highlights.delete("biff-approval");
   if (!root || (!edits?.size && !container.dataset.comparisons)) return;
   // Widening the gutter can wrap code above the cursor before we even insert a strike.
@@ -72,7 +73,7 @@ export function syncApprovalEditsInDOM(
     if (layout) container.dataset.comparisons = layout;
     else delete container.dataset.comparisons;
   }
-  syncComparisonIcons(root, edits);
+  syncComparisonIcons(root, comparisons?.icons);
   const highlight = new Highlight();
   // A search hit should remain visible on top of the approval highlight.
   highlight.priority = -1;
@@ -137,26 +138,26 @@ export function syncApprovalEditsInDOM(
 }
 
 /**
- * Show the baseline beside the first highlighted addition in each unapproved hunk.
+ * Show the baseline where hunk navigation lands, even when the first edit is farther down.
  *
  * Pierre mounts gutter cells separately from code rows. Check only addition cells
  * because a deletion can have the same line number.
  */
-function syncComparisonIcons(root: ShadowRoot, edits?: Map<number, InlineEdit>) {
+function syncComparisonIcons(root: ShadowRoot, icons?: Map<number, ComparisonSource>) {
   for (const cell of root.querySelectorAll<HTMLElement>(
     '[data-gutter] > [data-column-number][data-line-type="change-addition"]',
   )) {
-    const edit = edits?.get(Number(cell.dataset.columnNumber));
+    const source = icons?.get(Number(cell.dataset.columnNumber));
     const icon = cell.querySelector<HTMLElement>("[data-comparison-icon]");
-    if (!edit?.first) {
+    if (!source) {
       icon?.remove();
       continue;
     }
-    if (icon?.dataset.comparisonIcon === edit.source) continue;
+    if (icon?.dataset.comparisonIcon === source) continue;
     const marker = icon ?? document.createElement("span");
-    marker.dataset.comparisonIcon = edit.source;
+    marker.dataset.comparisonIcon = source;
     marker.title =
-      edit.source === "approved"
+      source === "approved"
         ? "Previously approved · needs review"
         : "Previously seen · no matching approval";
     marker.setAttribute("role", "img");
@@ -166,6 +167,6 @@ function syncComparisonIcons(root: ShadowRoot, edits?: Map<number, InlineEdit>) 
 }
 
 /** Distinguish earlier approvals from versions the reader only saw. */
-function labelStrike(strike: HTMLElement, source: InlineEdit["source"]) {
+function labelStrike(strike: HTMLElement, source: ComparisonSource) {
   strike.setAttribute("aria-label", `Previously ${source}: ${strike.dataset.approvedText}`);
 }
