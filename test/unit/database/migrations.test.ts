@@ -1023,7 +1023,8 @@ describe("migrations", () => {
   test("an approved replacement stays approved when its paragraphs split", async () => {
     // Given a cached PR with one approved replacement and no final newline
     const db = storage.db;
-    const text = "-old\n+first\n+  \n+second\n+\n+third\n\\ No newline at end of file\n";
+    const text =
+      "-a\n-b\n-c\n-d\n-e\n+first\n+  \n+second\n+\n+third\n\\ No newline at end of file\n";
     db.exec(`DELETE FROM schema_migrations WHERE version=60;
       INSERT INTO reviews (id,pr_reconciled_head,pr_reconciled_base) VALUES ('review','head','base');
       INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,pr_head,diff_text,reviewed_head,reviewed_at,since_review)
@@ -1033,7 +1034,7 @@ describe("migrations", () => {
     // When Biff upgrades the saved hunk and opens the same patch
     migrate(db);
     const files = parsePatch(
-      `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -10 +10,5 @@\n${text}`,
+      `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -10,5 +10,5 @@\n${text}`,
     );
     const hunks = await identifyHunks(files);
     const texts = captureHunkTexts(files, hunks);

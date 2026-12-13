@@ -17,13 +17,8 @@ import { hunkStarts, lineLocation } from "../../../src/client/navigation/navigat
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { Storage } from "../../../src/server/database/storage";
 
-const smallRemoval = "legacyOne();\nlegacyTwo();\nlegacyThree();\nlegacyFour();\n";
-const replacementPrefix = "setup();\n\nconfigure();\n\n";
-const addedLoad =
-  "function load() {\n  const config = readConfig();\n  const input = readInput();\n  validate(input);\n  return { config, input };\n}\n\n";
-const addedPublish =
-  "function publish(input) {\n  const result = format(input);\n  log(result);\n  send(result);\n  notify(result);\n  record(result);\n  save(result);\n  return result;\n}\n";
-const largeAddition = replacementPrefix + addedLoad + addedPublish;
+const removedCalls = "legacyOne();\nlegacyTwo();\nlegacyThree();\nlegacyFour();\nlegacyFive();\n";
+const addedCalls = "setup();\n\nconfigure();\n\nrun();\n";
 
 describe("semanticChanges", () => {
   test("only the fifth added function loses approval after its body grows", async () => {
@@ -661,24 +656,24 @@ describe("semanticChanges", () => {
     expect(files).toEqual(original);
   });
 
-  test("four removals plus twenty additions split after the first aligned blank", () => {
-    // Given a replacement with a blank after two added rows and another after four
-    const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, largeAddition);
-    // When partitioning the replacement
+  test("all removals stay with the first added paragraph", () => {
+    // Given five lines replaced by three calls separated by blank lines
+    const patch = createTwoFilesPatch("file.ts", "file.ts", removedCalls, addedCalls);
+    // When Biff splits the replacement
     const hunks = changedText(parsePatch(patch)[0]);
-    // Then the first cut keeps all four paired rows together and the tail splits normally
-    expect(hunks).toEqual([smallRemoval + replacementPrefix, addedLoad, addedPublish]);
+    // Then each call gets its own hunk, even though the first paragraph is shorter than the removal
+    expect(hunks).toEqual([removedCalls + "setup();\n\n", "configure();\n\n", "run();\n"]);
   });
 
   test("a deletion separated by unchanged context still comes after the added tail", () => {
-    // Given a large replacement and a later removal across one unchanged line
+    // Given a replacement and a later removal separated by one unchanged line
     const context = "keep();\n";
     const trailing = "obsolete();\n";
     const patch = createTwoFilesPatch(
       "file.ts",
       "file.ts",
-      smallRemoval + context + trailing,
-      largeAddition + context,
+      removedCalls + context + trailing,
+      addedCalls + context,
     );
     // When navigating the split change
     const file = parsePatch(patch)[0];
@@ -686,56 +681,29 @@ describe("semanticChanges", () => {
     // Then the additions get their own stops without moving the trailing removal to the front
     expect(locations).toEqual([
       { path: "file.ts", line: 1, side: "RIGHT" },
+      { path: "file.ts", line: 3, side: "RIGHT" },
       { path: "file.ts", line: 5, side: "RIGHT" },
-      { path: "file.ts", line: 12, side: "RIGHT" },
-      { path: "file.ts", line: 6, side: "LEFT" },
+      { path: "file.ts", line: 7, side: "LEFT" },
     ]);
   });
 
-  test("a short replacement splits after the last paired row", () => {
-    // Given four removed lines and three new calls separated by blank lines
-    const patch = createTwoFilesPatch(
-      "file.ts",
-      "file.ts",
-      smallRemoval,
-      replacementPrefix + "run();\n",
-    );
-    // When partitioning the replacement
+  test("blank lines in the removed text do not split a replacement", () => {
+    // Given two old paragraphs replaced by one new paragraph
+    const removed = "Old first.\n\nOld second.\n";
+    const patch = createTwoFilesPatch("README.md", "README.md", removed, "New paragraph.\n");
+    // When Biff splits the replacement
     const hunks = changedText(parsePatch(patch)[0]);
-    // Then the first two calls stay with the removals and the last call stands alone
-    expect(hunks).toEqual([smallRemoval + replacementPrefix, "run();\n"]);
-  });
-
-  test("five removals stay together even with a long added tail", () => {
-    // Given five removals and enough additions to split if the removal cap were ignored
-    const removed = smallRemoval + "legacyFive();\n";
-    const patch = createTwoFilesPatch("file.ts", "file.ts", removed, largeAddition);
-    // When partitioning the replacement
-    const hunks = changedText(parsePatch(patch)[0]);
-    // Then the larger replacement remains a single review unit
-    expect(hunks).toEqual([removed + largeAddition]);
-  });
-
-  test("a replacement stays together when its only blank is too early", () => {
-    // Given twenty additions with their only cut before all four removed rows are paired
-    const added = "setup();\n\n" + "emit(value);\n".repeat(18);
-    const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, added);
-    // When partitioning the replacement
-    const hunks = changedText(parsePatch(patch)[0]);
-    // Then no cut is made inside paired rows
-    expect(hunks).toEqual([smallRemoval + added]);
+    // Then the removals and the new paragraph stay together
+    expect(hunks).toEqual([removed + "New paragraph.\n"]);
   });
 
   test("editing the added tail preserves approval of the earlier chunks", async () => {
-    // Given three independently reviewed chunks from a large replacement
-    const patch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, largeAddition);
+    // Given three independently reviewed calls in one replacement
+    const patch = createTwoFilesPatch("file.ts", "file.ts", removedCalls, addedCalls);
     const saved = await identifyHunks(parsePatch(patch));
     // And a follow-up edit in the last chunk
-    const edited = largeAddition.replace(
-      "  save(result);\n",
-      "  save(result);\n  audit(result);\n",
-    );
-    const nextPatch = createTwoFilesPatch("file.ts", "file.ts", smallRemoval, edited);
+    const edited = addedCalls.replace("run();", "run();\naudit();");
+    const nextPatch = createTwoFilesPatch("file.ts", "file.ts", removedCalls, edited);
 
     // When matching the new snapshot against the saved approvals
     const current = await identifyHunks(parsePatch(nextPatch));
@@ -745,32 +713,29 @@ describe("semanticChanges", () => {
     expect(reviewed).toEqual([true, true, false]);
   });
 
-  test.each(["unified", "split"] as const)(
-    "a split replacement preserves %s renderer rows",
-    async (diffStyle) => {
-      // Given a replacement with unchanged context on both sides
-      const patch = createTwoFilesPatch(
-        "file.ts",
-        "file.ts",
-        "before();\n" + smallRemoval + "after();\n",
-        "before();\n" + largeAddition + "after();\n",
-      );
-      const original = parsePatchFiles(patch, undefined, true)[0].files[0];
-      const options = { diffStyle, hunkSeparators: "simple", lineDiffType: "none" } as const;
-      const before = await new DiffHunksRenderer(options).asyncRender(original);
-
-      // When rendering the same patch with semantic splitting
-      const after = await new DiffHunksRenderer(options).asyncRender(parsePatch(patch)[0]);
-
-      // Then the rendered text, line anchors, and alignment are unchanged
-      if (diffStyle === "unified") {
-        expect(after.unifiedContentAST).toEqual(before.unifiedContentAST);
-      } else {
-        expect(after.deletionsContentAST).toEqual(before.deletionsContentAST);
-        expect(after.additionsContentAST).toEqual(before.additionsContentAST);
-      }
-    },
-  );
+  test("each review stop lands on the corresponding rendered paragraph", async () => {
+    // Given a replacement with unchanged context on both sides
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "before();\n" + removedCalls + "after();\n",
+      "before();\n" + addedCalls + "after();\n",
+    );
+    const [file] = parsePatch(patch);
+    // When Pierre renders the whole replacement and Biff navigates by paragraph
+    const result = await new DiffHunksRenderer({
+      diffStyle: "unified",
+      hunkSeparators: "simple",
+      lineDiffType: "word-block",
+    }).asyncRender(file.original);
+    const stops = hunkStarts(file).map((index) => result.unifiedContentAST![index]);
+    // Then each stop points to the first added line of its paragraph
+    expect(stops.map((row) => row.type === "element" && row.properties)).toMatchObject([
+      { "data-line-type": "change-addition", "data-line": 2 },
+      { "data-line-type": "change-addition", "data-line": 4 },
+      { "data-line-type": "change-addition", "data-line": 6 },
+    ]);
+  });
 });
 
 /** Build an all-green patch while retaining real new-file metadata. */

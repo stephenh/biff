@@ -9,12 +9,13 @@ import type {
 } from "@pierre/diffs";
 import { diffHighlightOptions } from "../../shared/preferences";
 import { fullSourceDiff } from "./fullSourceDiff";
+import type { ReviewFile } from "./patches";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
 import { useDiffSymbols } from "../symbols/useDiffSymbols";
 
 interface DiffSurfaceProps {
-  file: FileDiffMetadata;
+  file: ReviewFile;
   contents?: FileDiffLoadedFiles;
   virtualizer: Virtualizer;
   metrics: VirtualFileMetrics;
@@ -48,7 +49,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
   return (
     <VirtualizerContext.Provider value={props.virtualizer}>
       <FileDiff
-        fileDiff={fullSourceDiff(props.file, props.contents)}
+        fileDiff={fullSourceDiff(props.file.original, props.contents)}
         metrics={props.metrics}
         options={{
           ...diffHighlightOptions,
@@ -70,30 +71,30 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
 /**
  * Paint a hairline between adjacent hunks without changing row heights.
  *
- * Pierre's own change runs have context between them; only semantic splits produce
- * adjacent addition-only or deletion-only hunks. Source coordinates survive full-source hydration.
+ * Pierre's own change runs have context between them. Biff creates adjacent changes
+ * when it splits one run into paragraphs. Source coordinates survive full-source hydration.
  */
 export function semanticDividerCSS(file: FileDiffMetadata): string {
   const selectors: string[] = [];
   for (const section of file.hunks) {
     let oldLine = section.deletionStart;
     let newLine = section.additionStart;
-    let previousSide: string | undefined;
+    let previousWasChange = false;
     for (const content of section.hunkContent) {
       if (content.type === "context") {
         oldLine += content.lines;
         newLine += content.lines;
-        previousSide = undefined;
+        previousWasChange = false;
         continue;
       }
-      const side =
-        content.deletions === 0 ? "addition" : content.additions === 0 ? "deletion" : undefined;
-      if (side && side === previousSide) {
+      if (previousWasChange) {
+        // Only pure deletions split on the old side. Replacements split on the new side.
+        const side = content.additions > 0 ? "addition" : "deletion";
         selectors.push(
           `[data-line="${side === "addition" ? newLine : oldLine}"][data-line-type="change-${side}"]`,
         );
       }
-      previousSide = side;
+      previousWasChange = true;
       oldLine += content.deletions;
       newLine += content.additions;
     }

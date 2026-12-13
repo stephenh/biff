@@ -584,10 +584,10 @@ test.describe("Hunk progress", () => {
     page,
     biff,
   }) => {
-    // Given a PR that replaces one line with three paragraphs
+    // Given a PR that replaces three lines with three paragraphs
     await createPullRequest(biff, {
       "README.md": {
-        before: "Open the desktop app.\n",
+        before: "Open the desktop app.\nChoose a project.\nLoad the diff.\n",
         after: "Open the reader.\n\nPick a file.\n\nReview the changes.\n",
       },
     });
@@ -600,6 +600,20 @@ test.describe("Hunk progress", () => {
     await expect(
       page.getByRole("progressbar", { name: "Overall review progress" }),
     ).toHaveAttribute("aria-valuetext", "1 of 3 hunks reviewed");
+  });
+
+  test("a divider marks the first new paragraph after a replacement", async ({ page, biff }) => {
+    // Given a replacement followed by a new paragraph
+    await openWorkingCopy(page, biff, {
+      "README.md": { before: "Old instructions.\n", after: "Open the reader.\n\nPick a file.\n" },
+    });
+    // When I navigate to the new paragraph
+    await page.keyboard.press("n");
+    // Then the focused line starts a visibly separate hunk
+    await expect(page.locator('[data-biff-focused][data-line="3"]')).toHaveCSS(
+      "background-image",
+      /linear-gradient/,
+    );
   });
 });
 

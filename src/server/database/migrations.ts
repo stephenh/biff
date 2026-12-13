@@ -55,7 +55,7 @@ export const schemaMigrations: Migration[] = [
   { version: 57, apply: oneReader },
   { version: 58, apply: pullRequestLifecycle },
   { version: 59, apply: missedReviews },
-  { version: 60, apply: shortReplacements },
+  { version: 60, apply: splitReplacements },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -854,7 +854,7 @@ function missedReviews(db: Database): void {
  * inherits the approval and all observed positions, including those before a rebase.
  * The comparison itself hasn't changed, so neither the PR nor the local review needs a refresh.
  */
-function shortReplacements(db: Database): void {
+function splitReplacements(db: Database): void {
   // Limit each read to 100 bodies. New rows contain only additions and won't match this query.
   const replacements = db.query<
     { rowid: number; id: string; review_id: string; path: string; diff_text: string },
@@ -871,16 +871,13 @@ function shortReplacements(db: Database): void {
       cursor = row.rowid;
       // Cut between the newline and the next + so each missing-newline marker stays with its source line.
       const [removed, ...added] = row.diff_text.split(/(?<=\n)(?=\+)/);
-      const deleted = hunkLineCounts(removed).old;
       // The patch always ends each source line with a newline. Ignore the + and any marker after it
       // when testing for blank lines, but keep both in the saved text and hash input.
-      const cuts = hunkBreaks(
-        added.map((line) => line.slice(1, line.indexOf("\n"))),
-        deleted,
-      );
+      const cuts = hunkBreaks(added.map((line) => line.slice(1, line.indexOf("\n"))));
       if (!cuts.length) continue;
 
       // Work backwards so each comment moves at most once, even when it starts a paragraph.
+      const deleted = hunkLineCounts(removed).old;
       let end = added.length;
       for (const start of cuts.reverse()) {
         const hash = insertParagraph(db, row.id, added.slice(start, end).join(""), deleted, start);
