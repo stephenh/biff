@@ -117,7 +117,7 @@ Hit `/` to search the current file, with matches highlighted as you type. Use `E
 
 [![Incremental search for visibl in EntityManager.visibility.test.ts, with highlighted matches and an 18-match count](docs/screenshots/incremental-search.png)](docs/screenshots/incremental-search.png)
 
-Press `t` to list tests and suites in the current JavaScript, TypeScript, Python, Go, or Rust file. Type to filter by suite or test name, then press `Enter` to jump to the selected line, even outside the diff. Biff reads the source without running the tests.
+Press `t` to list tests and suites in the current JavaScript, TypeScript, Python, Go, or Rust file. Type to filter by suite or test name, then press `Enter` to jump to the selected line, even outside the diff.
 
 ### 12. PR-Wide Full-File Search
 

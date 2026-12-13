@@ -743,6 +743,10 @@ input[type="range"] {
 .symbol-picker .file-picker-input select {
   max-width: 100px;
 }
+.symbol-picker .test-ring {
+  display: flex;
+  flex: 0 0 16px;
+}
 .symbol-picker .test-name {
   white-space: normal;
   overflow-wrap: anywhere;

@@ -6,7 +6,15 @@ interface TestResult {
   ruleId: TestEntry["kind"];
   message: { text: string };
   locations: {
-    physicalLocation: { region: { byteOffset: number; byteLength: number; startLine: number } };
+    physicalLocation: {
+      region: {
+        byteOffset: number;
+        byteLength: number;
+        startLine: number;
+        startColumn: number;
+        endLine: number;
+      };
+    };
   }[];
 }
 
@@ -50,13 +58,16 @@ export async function testOutline(path: string, source: string): Promise<TestEnt
   matches.sort((a, b) => a.byteOffset - b.byteOffset);
   const stack: { name: string; end: number }[] = [];
   return matches.map((match) => {
-    const { name, kind, startLine, byteOffset, byteLength } = match;
+    const { name, kind, startLine, endLine, byteOffset, byteLength } = match;
     // Ranges exclude the end byte. I.e. a call at 80 is outside a suite spanning [10, 80).
     while (stack.length && stack[stack.length - 1].end <= byteOffset) stack.pop();
     const parents = stack.map((entry) => entry.name);
     // Go tests can contain subtests, so any enclosing match can be a parent.
     stack.push({ name, end: byteOffset + byteLength });
-    return { name, kind, line: startLine, parents };
+    const entry: TestEntry = { name, kind, line: startLine, endLine, parents };
+    // SARIF starts columns at 1, so a top-level Python test has zero indentation.
+    if (language === "Python") entry.pythonIndent = match.startColumn - 1;
+    return entry;
   });
 }
 

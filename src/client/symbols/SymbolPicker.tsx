@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
 import type { ReviewSymbol, SymbolIndex, TestEntry } from "../../shared/symbols";
 import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
@@ -34,6 +34,7 @@ export function SymbolPicker(props: {
       activityKey={props.activityKey}
       items={symbols}
       find={findSymbols}
+      Row={SymbolRow}
       side={side}
       onSideChange={props.candidates ? undefined : setSide}
       empty={
@@ -68,10 +69,12 @@ export function OutlinePicker<T extends ReviewSymbol | TestEntry>(props: {
   activityKey: string;
   items: T[];
   find(items: T[], query: string): T[];
+  Row: ComponentType<{ entry: T; searching: boolean }>;
   side: ReviewSymbol["side"];
   onSideChange?(side: ReviewSymbol["side"]): void;
   empty: string;
   status?: string;
+  summary?: string;
   onSelect(item: T): void;
   onClose(): void;
 }) {
@@ -205,20 +208,7 @@ export function OutlinePicker<T extends ReviewSymbol | TestEntry>(props: {
             tabIndex={-1}
             onClick={() => accept(symbol)}
           >
-            {"parents" in symbol ? (
-              <TestRow entry={symbol} searching={Boolean(query.trim())} />
-            ) : (
-              <>
-                <span className="file-picker-name">
-                  <code>{symbol.name}</code>
-                  <span className="file-picker-path">
-                    {symbol.scope ? `${symbol.scope} · ` : ""}
-                    {symbol.path}:{symbol.line}
-                  </span>
-                </span>
-                <span className="symbol-kind">{symbol.kind}</span>
-              </>
-            )}
+            <props.Row entry={symbol} searching={Boolean(query.trim())} />
           </button>
         ))}
       </div>
@@ -228,26 +218,25 @@ export function OutlinePicker<T extends ReviewSymbol | TestEntry>(props: {
           {props.status ?? `${matches.length} ${noun}${matches.length === 1 ? "" : "s"}`}
           {matches.length > shown.length ? " · showing first 200; refine your search" : ""}
         </span>
+        {props.summary && <span>{props.summary}</span>}
       </div>
     </dialog>
   );
 }
 
-/** Show the full suite path when filtering has separated a test from its parent. */
-function TestRow(props: { entry: TestEntry; searching: boolean }) {
-  const { entry, searching } = props;
-  const depth = searching ? 0 : Math.min(entry.parents.length, 6);
+/** Distinguish same-named declarations by scope and location. */
+function SymbolRow(props: { entry: ReviewSymbol }) {
+  const symbol = props.entry;
   return (
     <>
-      <span className="file-picker-name test-name" style={{ paddingInlineStart: `${depth}em` }}>
-        {entry.kind === "suite" ? <strong>{entry.name}</strong> : entry.name}
-        {searching && entry.parents.length > 0 && (
-          <span className="file-picker-path">{entry.parents.join(" › ")}</span>
-        )}
+      <span className="file-picker-name">
+        <code>{symbol.name}</code>
+        <span className="file-picker-path">
+          {symbol.scope ? `${symbol.scope} · ` : ""}
+          {symbol.path}:{symbol.line}
+        </span>
       </span>
-      <span className="symbol-kind">
-        {entry.kind} · {entry.line}
-      </span>
+      <span className="symbol-kind">{symbol.kind}</span>
     </>
   );
 }

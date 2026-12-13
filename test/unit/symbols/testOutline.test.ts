@@ -13,13 +13,13 @@ describe("testOutline", () => {
     test("sign out", () => {});`;
     // When the reviewer lists the tests
     const tests = await testOutline("cart.spec.ts", source);
-    // Then each entry has its own call line and only the suites that enclose it
+    // Then each entry spans its full call and names only the suites that enclose it
     expect(tests).toEqual([
-      { kind: "suite", name: "Checkout", line: 1, parents: [] },
-      { kind: "suite", name: "Cards", line: 2, parents: ["Checkout"] },
-      { kind: "test", name: "pays %s", line: 3, parents: ["Checkout", "Cards"] },
-      { kind: "test", name: "cancel", line: 5, parents: ["Checkout"] },
-      { kind: "test", name: "sign out", line: 7, parents: [] },
+      { kind: "suite", name: "Checkout", line: 1, endLine: 6, parents: [] },
+      { kind: "suite", name: "Cards", line: 2, endLine: 4, parents: ["Checkout"] },
+      { kind: "test", name: "pays %s", line: 3, endLine: 3, parents: ["Checkout", "Cards"] },
+      { kind: "test", name: "cancel", line: 5, endLine: 5, parents: ["Checkout"] },
+      { kind: "test", name: "sign out", line: 7, endLine: 7, parents: [] },
     ]);
   });
 
@@ -35,7 +35,9 @@ describe("testOutline", () => {
     // When the reviewer lists the tests
     const tests = await testOutline("cart.test.jsx", source);
     // Then only the actual call appears, with its original template
-    expect(tests).toEqual([{ kind: "test", name: "renders ${value}", line: 4, parents: [] }]);
+    expect(tests).toEqual([
+      { kind: "test", name: "renders ${value}", line: 4, endLine: 7, parents: [] },
+    ]);
   });
 
   it("groups Python test methods by class", async () => {
@@ -47,8 +49,15 @@ describe("testOutline", () => {
     const tests = await testOutline("test_cart.py", source);
     // Then the class and its test are both destinations
     expect(tests).toEqual([
-      { kind: "suite", name: "TestCart", line: 1, parents: [] },
-      { kind: "test", name: "test_add", line: 3, parents: ["TestCart"] },
+      { kind: "suite", name: "TestCart", line: 1, endLine: 3, pythonIndent: 0, parents: [] },
+      {
+        kind: "test",
+        name: "test_add",
+        line: 3,
+        endLine: 3,
+        pythonIndent: 4,
+        parents: ["TestCart"],
+      },
     ]);
   });
 
@@ -62,8 +71,8 @@ describe("testOutline", () => {
     const tests = await testOutline("cart_test.go", source);
     // Then the helper is absent and the subtest names its parent
     expect(tests).toEqual([
-      { kind: "test", name: "TestCart", line: 1, parents: [] },
-      { kind: "test", name: "add", line: 2, parents: ["TestCart"] },
+      { kind: "test", name: "TestCart", line: 1, endLine: 3, parents: [] },
+      { kind: "test", name: "add", line: 2, endLine: 2, parents: ["TestCart"] },
     ]);
   });
 
@@ -79,8 +88,8 @@ describe("testOutline", () => {
     const tests = await testOutline("cart.rs", source);
     // Then the function lines are the destinations
     expect(tests).toEqual([
-      { kind: "test", name: "add", line: 2, parents: [] },
-      { kind: "test", name: "remove", line: 6, parents: [] },
+      { kind: "test", name: "add", line: 2, endLine: 2, parents: [] },
+      { kind: "test", name: "remove", line: 6, endLine: 6, parents: [] },
     ]);
   });
 
@@ -90,7 +99,9 @@ describe("testOutline", () => {
     // When the reviewer lists the tests
     const tests = await testOutline("cart.test.tsx", source);
     // Then the picker shows one title rather than the table
-    expect(tests).toEqual([{ kind: "test", name: "renders $item", line: 1, parents: [] }]);
+    expect(tests).toEqual([
+      { kind: "test", name: "renders $item", line: 1, endLine: 1, parents: [] },
+    ]);
   });
 
   it("groups unittest methods under their TestCase class", async () => {
@@ -114,8 +125,8 @@ describe("testOutline", () => {
     const tests = await testOutline("cart.rs", source);
     // Then the module and annotated function are both destinations
     expect(tests).toEqual([
-      { kind: "suite", name: "cases", line: 2, parents: [] },
-      { kind: "test", name: "add", line: 5, parents: ["cases"] },
+      { kind: "suite", name: "cases", line: 2, endLine: 6, parents: [] },
+      { kind: "test", name: "add", line: 5, endLine: 5, parents: ["cases"] },
     ]);
   });
 
@@ -129,8 +140,8 @@ describe("testOutline", () => {
     const tests = await testOutline("cart_test.go", source);
     // Then the unrelated Run call and its helper are absent
     expect(tests).toEqual([
-      { kind: "test", name: "TestCart", line: 2, parents: [] },
-      { kind: "test", name: "add", line: 3, parents: ["TestCart"] },
+      { kind: "test", name: "TestCart", line: 2, endLine: 4, parents: [] },
+      { kind: "test", name: "add", line: 3, endLine: 3, parents: ["TestCart"] },
     ]);
   });
 
@@ -144,6 +155,12 @@ describe("testOutline", () => {
     // When the reviewer lists the tests
     const tests = await testOutline("checkout.test.ts", source);
     // Then the picker points to the it.withCtx call
-    expect(tests[1]).toEqual({ kind: "test", name: title, line: 2, parents: ["Checkout"] });
+    expect(tests[1]).toEqual({
+      kind: "test",
+      name: title,
+      line: 2,
+      endLine: 2,
+      parents: ["Checkout"],
+    });
   });
 });

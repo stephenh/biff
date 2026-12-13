@@ -23,6 +23,10 @@ export interface TestEntry {
   kind: "suite" | "test";
   name: string;
   line: number;
+  /** Last source line of the test or suite, including its closing line. */
+  endLine: number;
+  /** Python uses indentation instead of a closing brace to end a test or class. */
+  pythonIndent?: number;
   parents: string[];
 }
 

@@ -372,7 +372,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
       (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
     );
   }, [files, progress.hunks, sources.version]);
-  const fileHunks = reviewableHunks.filter((hunk) => hunk.fileIndex === index);
+  const fileHunks = useMemo(
+    () => reviewableHunks.filter((hunk) => hunk.fileIndex === index),
+    [reviewableHunks, index],
+  );
   const reviewedHunkCount = fileHunks.filter(progress.reviewed).length;
   const totalReviewedHunks = reviewableHunks.filter(progress.reviewed).length;
   const fileHunkProgress = useMemo(() => {
@@ -1584,6 +1587,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
             key={file.name}
             source={props.symbolSource}
             file={file}
+            hunks={structure.progressReady ? fileHunks : undefined}
+            reviewed={progress.reviewed}
             onSelect={jumpToCode}
             onClose={() => setTestPickerOpen(false)}
           />
