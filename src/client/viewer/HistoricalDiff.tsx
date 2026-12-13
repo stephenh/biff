@@ -246,7 +246,7 @@ function HistoricalGroup(props: {
           }}
         >
           <FileDiff
-            fileDiff={file}
+            fileDiff={file.original}
             options={{
               ...diffHighlightOptions,
               themeType: "dark",

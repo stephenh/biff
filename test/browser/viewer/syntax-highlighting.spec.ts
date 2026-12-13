@@ -182,6 +182,26 @@ test.describe("Syntax highlighting", () => {
       .evaluateAll((rows) => rows.map((row) => row.innerHTML));
     expect(after).toEqual(before);
   });
+
+  test("the viewer highlights changed words in later paragraphs of a replacement", async ({
+    page,
+    biff,
+  }) => {
+    // Given two edited lines that now start separate paragraphs
+    await openWorkingCopy(page, biff, {
+      "README.md": {
+        before: "Open the desktop app.\nPick the old file.\n",
+        after: "Open the mobile app.\n\nPick the new file.\n",
+      },
+    });
+    await page.locator("[data-biff-focused]").waitFor();
+    // When I move to the second paragraph
+    await page.keyboard.press("n");
+    // Then the viewer compares it with the old text and highlights only the changed word
+    await expect(page.locator('[data-biff-focused][data-line="3"] [data-diff-span]')).toHaveText([
+      "new",
+    ]);
+  });
 });
 
 /**

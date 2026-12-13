@@ -287,7 +287,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   ).length;
   const reviewThreadCount = unresolvedThreads.length;
 
-  const activeDiff = useRef(file);
+  const activeDiff = useRef(file.original);
   const cursorScroll = useCursorScroll({
     viewport,
     virtualizer,
@@ -1626,10 +1626,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
    *
    * Hydration changes unified indexes, so a saved renderer row index is insufficient.
    */
-  async function loadContext(diff: Parameters<FileDiffContentsLoader>[0]) {
+  async function loadContext() {
     const version = latestNav.current.seq;
     try {
-      return await sources.fetchSource(diff);
+      // Reuse the syntax highlighter's request, keyed by the review file rather than Pierre's original.
+      return await sources.fetchSource(file);
     } catch (cause) {
       if (version === latestNav.current.seq) {
         setError(errorMessage(cause));

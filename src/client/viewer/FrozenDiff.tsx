@@ -8,6 +8,7 @@ import {
 } from "@pierre/diffs";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import { DiffSurface } from "./DiffSurface";
+import type { ReviewFile } from "./patches";
 import { CollapseDeletedContext } from "../app/Settings";
 import { useDeletionFolds } from "../folds/useDeletionFolds";
 import { findDiffLine, revealDiffLine } from "./diffViewport";
@@ -26,7 +27,7 @@ import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 
 export interface FrozenLocation {
-  file: FileDiffMetadata;
+  file: ReviewFile;
   location: ReviewLine;
   screenTop: number;
   expandedImports: Set<string>;
@@ -71,7 +72,7 @@ export function FrozenDiff(props: FrozenDiffProps) {
     top: frozen.screenTop,
   });
   const container = useRef<HTMLElement | undefined>(undefined);
-  const activeDiff = useRef(file);
+  const activeDiff = useRef(file.original);
   const { viewport, diffInstance, virtualizer, virtualMetrics, attachViewport } =
     useDiffVirtualizer(preserveScroll);
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);

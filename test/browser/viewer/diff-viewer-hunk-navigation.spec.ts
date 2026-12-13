@@ -8,7 +8,7 @@ test.describe("viewer", () => {
   test.use({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
 
   test("n scrolls to the next hunk within the same file", async ({ page, biff }) => {
-    // Given the demo's first hunk, inside an @@ section containing three edits
+    // Given the first of four review stops in one @@ section
     await openDemoReview(page, biff);
 
     // When the reader moves forward one hunk
@@ -27,8 +27,9 @@ test.describe("viewer", () => {
   });
 
   test("n crosses the last hunk into the next file", async ({ page, biff }) => {
-    // Given the demo's first file at its third and final hunk
+    // Given the demo's first file at its fourth and final hunk
     await openDemoReview(page, biff);
+    await page.keyboard.press("n");
     await page.keyboard.press("n");
     await page.keyboard.press("n");
 
@@ -51,7 +52,7 @@ test.describe("viewer", () => {
     // Then the previous file opens at its last hunk
     expect(await page.getByLabel("Current file").textContent()).toBe("reviews.ts");
     await expect(page.locator("[data-biff-focused]")).toHaveText(
-      "const fileCount = review.files.length;",
+      "/** Keep the active review visible when its position changes. */",
     );
   });
 
@@ -97,15 +98,16 @@ test.describe("viewer", () => {
   });
 
   test("the last hunk can be centered near the end of a file", async ({ page, biff }) => {
-    // Given the second hunk in reviews.ts
+    // Given the third hunk in reviews.ts
     await openDemoReview(page, biff);
+    await page.keyboard.press("n");
     await page.keyboard.press("n");
 
     // When the reader navigates to its final hunk
     await page.keyboard.press("n");
 
     // Then the final hunk is centered rather than clamped to the viewport bottom
-    const line = await page.locator("[data-biff-focused]").boundingBox();
+    const line = await page.locator('[data-biff-focused][data-line="18"]').boundingBox();
     const viewport = await page.locator("main").boundingBox();
     expect(Math.abs(line!.y + line!.height / 2 - viewport!.y - viewport!.height / 2)).toBeLessThan(
       2,

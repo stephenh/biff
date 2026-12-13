@@ -12,7 +12,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 
 describe("navigation", () => {
   test("separates edits inside one Git hunk and focuses their new code", async () => {
-    // Given the demo's three separate edits within a single @@ hunk
+    // Given three edits and a new function within a single @@ hunk
     const demo = parsePatch(
       await Bun.file(new URL("../../fixtures/demo.diff", import.meta.url)).text(),
     );
@@ -21,7 +21,7 @@ describe("navigation", () => {
     const starts = hunkStarts(demo[0]);
 
     // Then each stop points to the first added row after its deletions
-    expect(starts).toEqual([3, 10, 17]);
+    expect(starts).toEqual([3, 10, 17, 21]);
   });
 
   test("removal-only changes focus the first deleted row", () => {
