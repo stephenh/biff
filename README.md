@@ -89,7 +89,11 @@ In OpenCode, run `/biff` to review your agent’s local changes. The plugin link
 
 To hide the browser controls, open `/mobile` and choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. Launch Biff from its icon to open the inbox. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
 
-The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to jump to another hunk. **Review & next** approves the selected edit and advances to the next unreviewed hunk. The arrows browse without approving. **Open full diff** switches to the desktop view with the same progress and discussion.
+The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to jump to another hunk. **Open full diff** switches to the desktop view with the same progress and discussion.
+
+- **‹ / ›** move one hunk at a time, including reviewed hunks.
+- **« / »** jump to the previous or next unreviewed hunk, wrapping across files without approving anything.
+- **Approve** marks the selected hunk reviewed and advances to the next unreviewed hunk. On a reviewed hunk, **Undo** removes its approval.
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 

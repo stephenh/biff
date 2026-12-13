@@ -22,7 +22,7 @@ test.describe("Touch review", () => {
     await page.goto("/mobile");
     // When the reviewer opens the session and approves the first hunk
     await page.locator(`a[href="/mobile/${session.id}"]`).tap();
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     await held.waitForHeld(1);
     // Then the next file's change is selected before the save completes
     await expect(page.locator("[data-content] [data-line]")).toHaveText(["const b = 2;"]);
@@ -60,7 +60,7 @@ test.describe("Touch review", () => {
     const saved = page.waitForResponse(
       (response) => response.url().includes("review.saveApprovals") && response.ok(),
     );
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     await saved;
     // When a fresh browser opens the dashboard
     const tablet = await browser.newPage({
@@ -87,7 +87,7 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
     // When the reviewer approves the mode change
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     // Then the review is complete
     await expect(page.getByText("All hunks reviewed")).toBeVisible();
   });
@@ -171,7 +171,7 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     const held = await holdRequests(page, "review.saveApprovals");
     await page.goto(`/mobile/${session.id}`);
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     await held.waitForHeld(1);
     // When the reviewer returns to the inbox before the server saves the approval
     await page.getByRole("link", { name: "‹ Reviews" }).tap();
@@ -181,7 +181,7 @@ test.describe("Touch review", () => {
     await expect(page.getByText("1 of 1 hunk reviewed")).toBeVisible();
   });
 
-  test("the bottom button approves the hunk selected in the file", async ({ page, biff }) => {
+  test("Approve marks only the selected hunk as reviewed", async ({ page, biff }) => {
     // Given two edits in the same file
     await biff.fakes.workingCopies.create.mutate({
       id: "fixture",
@@ -192,7 +192,7 @@ test.describe("Touch review", () => {
     await page.goto(`/mobile/${session.id}`);
     // When the reviewer selects the second hunk and approves it
     await page.getByRole("button", { name: "Hunk 2", exact: true }).tap();
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     // Then only the second hunk has a checkmark
     await expect(page.getByRole("button", { name: /^Hunk \d/ })).toHaveText([
       "Hunk 1",
@@ -251,7 +251,7 @@ test.describe("Touch review", () => {
     const saved = page.waitForResponse(
       (response) => response.url().includes("review.saveApprovals") && response.ok(),
     );
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
     await saved;
     // When the reviewer reloads the session
     await page.reload();
@@ -316,7 +316,7 @@ test.describe("Touch review", () => {
     await composer.fill("Why use let?");
     // When the reviewer closes the composer and returns to the line
     await page.getByRole("button", { name: "Close comment thread" }).tap();
-    await page.getByRole("button", { name: "Mark hunk reviewed" }).waitFor();
+    await page.getByRole("button", { name: "Approve hunk" }).waitFor();
     await line.tap();
     // Then the original draft is ready to send
     await expect(composer).toHaveValue("Why use let?");
@@ -338,5 +338,53 @@ test.describe("Touch review", () => {
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport({
       ratio: 1,
     });
+  });
+
+  test("next unreviewed skips an approved hunk without approving the current one", async ({
+    page,
+    biff,
+  }) => {
+    // Given four hunks across two files
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "a.ts": { after: "const a = 1;\n\nconst b = 2;\n" },
+        "b.ts": { after: "const c = 3;\n\nconst d = 4;\n" },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // And the second hunk approved
+    await page.getByRole("button", { name: "Next hunk" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    await page.getByRole("combobox", { name: "Jump to hunk" }).selectOption("0");
+    // When the reviewer jumps forward from the first hunk
+    await page.getByRole("button", { name: "Next unreviewed hunk" }).tap();
+    // Then the third hunk is selected and three hunks still need review
+    await expect(page.getByRole("navigation").getByRole("status")).toHaveText(
+      "Hunk 3 · 3 left to review",
+    );
+  });
+
+  test("previous unreviewed wraps past an approved final hunk", async ({ page, biff }) => {
+    // Given four hunks in one file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "a.ts": { after: "const a = 1;\n\nconst b = 2;\n\nconst c = 3;\n\nconst d = 4;\n" },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // And the reviewer has approved the last hunk and returned to the first
+    await page.getByRole("button", { name: "Hunk 4", exact: true }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // When the reviewer jumps backward
+    await page.getByRole("button", { name: "Previous unreviewed hunk" }).tap();
+    // Then the third hunk is selected
+    await expect(page.getByRole("button", { name: "Hunk 3", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

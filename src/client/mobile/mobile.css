@@ -232,9 +232,11 @@
 }
 .mobile-controls {
   display: grid;
-  grid-template-columns: 52px 1fr 52px;
-  gap: 8px;
-  padding: 8px 14px max(14px, env(safe-area-inset-bottom));
+  --arrow: clamp(44px, 14cqw, 72px);
+  grid-template-columns: repeat(2, var(--arrow)) minmax(84px, 156px) repeat(2, var(--arrow));
+  justify-content: center;
+  gap: clamp(5px, 2cqw, 10px);
+  padding: 8px 10px max(14px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
@@ -243,10 +245,12 @@
   text-align: center;
 }
 .mobile-controls button {
-  min-height: 50px;
-  font-size: 22px;
+  height: 50px;
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
 }
-.mobile-controls button:nth-of-type(2) {
+.mobile-controls .mobile-approval {
   font-size: 16px;
   font-weight: 600;
 }

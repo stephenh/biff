@@ -87,10 +87,11 @@ function SnapshotReader(
   const viewport = useRef<HTMLElement>(null);
   const active = useRef<HTMLElement>(null);
   const touched = useRef<HunkIdentity>(undefined);
-  const pending = stops.filter((unit) => !progress.reviewed(unit));
+  // Keep positions in review order so the arrows can skip approved hunks across file boundaries.
+  const pending = stops.flatMap((unit, index) => (progress.reviewed(unit) ? [] : [index]));
   const selected = props.selected;
   const current =
-    (selected && stops.find((stop) => matchesHunk(selected, stop))) ?? pending[0] ?? stops[0];
+    (selected && stops.find((stop) => matchesHunk(selected, stop))) ?? stops[pending[0] ?? 0];
 
   useLayoutEffect(() => {
     const pane = viewport.current;
@@ -126,6 +127,12 @@ function SnapshotReader(
   const position = stops.indexOf(current);
   const reviewed = progress.reviewed(current);
   const remaining = pending.length;
+  // Wrap in either direction, excluding the current hunk. I.e. from 4 with 1, 2 and 4
+  // pending, back goes to 2 and forward wraps to 1. With only 4 left, both jumps disable.
+  const before = pending.filter((index) => index < position);
+  const after = pending.filter((index) => index > position);
+  const previous = before.at(-1) ?? after.at(-1);
+  const next = after[0] ?? before[0];
   const composing = Boolean(props.local.active && !props.local.active.choosing);
 
   /** Select the visible hunk without changing the scroll position. */
@@ -152,8 +159,7 @@ function SnapshotReader(
   /** Advance optimistically, wrapping to any hunk skipped earlier. Stay on the last approval for undo. */
   function toggle() {
     if (!progress.save(current, !reviewed)) return;
-    const next = stops.slice(position + 1).find((stop) => !progress.reviewed(stop));
-    props.select(reviewed || remaining === 1 ? current : (next ?? pending[0]));
+    props.select(reviewed || next === undefined ? current : stops[next]);
   }
 
   return (
@@ -228,25 +234,39 @@ function SnapshotReader(
               : `Hunk ${position + 1} · ${remaining} left to review`}
           </span>
           <button
+            aria-label="Previous unreviewed hunk"
+            disabled={previous === undefined}
+            onClick={() => previous !== undefined && props.select(stops[previous])}
+          >
+            «
+          </button>
+          <button
             aria-label="Previous hunk"
             disabled={!position}
             onClick={() => props.select(stops[position - 1])}
           >
-            ←
+            ‹
           </button>
           <button
-            aria-label={reviewed ? "Mark hunk unreviewed" : "Mark hunk reviewed"}
-            className={reviewed ? "" : "primary"}
+            aria-label={reviewed ? "Undo hunk approval" : "Approve hunk"}
+            className={reviewed ? "mobile-approval" : "mobile-approval primary"}
             onClick={toggle}
           >
-            {reviewed ? "Undo review" : remaining === 1 ? "Mark reviewed" : "Review & next"}
+            {reviewed ? "Undo" : "Approve"}
           </button>
           <button
             aria-label="Next hunk"
             disabled={position === stops.length - 1}
             onClick={() => props.select(stops[position + 1])}
           >
-            →
+            ›
+          </button>
+          <button
+            aria-label="Next unreviewed hunk"
+            disabled={next === undefined}
+            onClick={() => next !== undefined && props.select(stops[next])}
+          >
+            »
           </button>
         </nav>
       )}
