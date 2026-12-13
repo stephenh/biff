@@ -246,12 +246,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
     undefined,
   );
   const file = files[index];
-  const approvalEdits = useApprovalEdits(
-    props.historical && reconciliation.complete ? props.review : undefined,
-    props.progressHead,
-    props.comparisonBase ?? "",
-    file,
-    progress,
+  const previousHunks = useMemo(
+    () => history.data?.hunks.filter((unit) => unit.path === file.name && !unit.present) ?? [],
+    [history.data, file.name],
   );
   const navigation = useReviewNavigation({
     opening,
@@ -335,10 +332,30 @@ export function Viewer(props: ViewerProps): JSX.Element {
   });
   const folds = useImportFolds(file, sources.contentsOf, activeDiff);
   const expanded = folds.expanded;
-  const historicalHunkCount = (history.data?.hunks ?? []).filter(
-    (unit) => unit.path === file.name && !unit.present,
-  ).length;
+  const historicalHunkCount = previousHunks.length;
   const fileImportGroups = importGroups(file, sources.contentsOf(file));
+  // Build the comparison key once both reads settle. If one fails, use the other.
+  const loadingBaselines =
+    (!history.data && !history.error) || (!progress.approvals && !progress.error);
+  const approvalEdits = useApprovalEdits(
+    props.historical && reconciliation.complete && !loadingBaselines ? props.review : undefined,
+    props.progressHead,
+    props.comparisonBase ?? "",
+    file,
+    progress,
+    previousHunks,
+    fileImportGroups,
+    expanded,
+  );
+  // Check the whole file so the gutter stays the same width when a line with both icons scrolls offscreen.
+  const sharedGutter = useMemo(
+    () =>
+      comments?.inlineThreads.some((thread) => {
+        const { path, side, line } = thread.location;
+        return path === file.name && side === "RIGHT" && approvalEdits?.icons.has(line);
+      }),
+    [comments?.inlineThreads, file.name, approvalEdits],
+  );
   const selectedLocation = nav.cursor;
   const deletions = useDeletionFolds(
     file,
@@ -492,7 +509,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
       syncReviewedStyle(node);
       highlightMovedLines(node, file);
-      syncApprovalEditsInDOM(node, approvalEdits);
+      syncApprovalEditsInDOM(node, approvalEdits, sharedGutter);
       syncLineComments(
         node,
         file,
@@ -533,11 +550,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
-    if (container) syncApprovalEditsInDOM(container, approvalEdits);
+    if (container) syncApprovalEditsInDOM(container, approvalEdits, sharedGutter);
     return () => {
       CSS.highlights.delete("biff-approval");
     };
-  }, [approvalEdits, file]);
+  }, [approvalEdits, file, sharedGutter]);
 
   /** Include layout-effect updates as well as the renderer's post-processing callback. */
   function syncReviewedStyle(container: HTMLElement) {

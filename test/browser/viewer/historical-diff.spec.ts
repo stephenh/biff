@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
-import { parsePatchFiles } from "@pierre/diffs";
+import { parsePatch } from "../../../src/client/viewer/patches";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
-import { failRequests, holdRequests } from "../support/requests";
+import { failRequests, holdRequests, recordRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Historical diff", () => {
@@ -572,15 +572,201 @@ test.describe("Historical diff", () => {
     });
     await expect(original).toHaveCSS("text-decoration-line", "line-through", { pseudo: "before" });
   });
+
+  test("a file with no approvals shows what changed since I read it", async ({ page, biff }) => {
+    // Given I read a type in a new file without approving it
+    const after = "export type ConfigRuleInputs = {\n  groupsWithStep: string[];\n};\n";
+    await createPullRequest(biff, { "configRules.ts": { after } });
+    await seeEveryHunk(biff);
+    // When the author renames a field and I reopen the PR
+    await push(biff, { "configRules.ts": { after: after.replace("WithStep", "ToDecide") } });
+    await page.goto("/pr/example/repo/1");
+    // Then the viewer strikes out the removed text and labels it as previously seen
+    await expect(page.getByLabel("Previously seen: With", { exact: true })).toHaveCSS(
+      "text-decoration-line",
+      "line-through",
+      { pseudo: "before" },
+    );
+  });
+
+  test("approving an insertion clears the hint about the version I saw", async ({ page, biff }) => {
+    // Given I read a setting and the author added a digit
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    await seeEveryHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 50,") });
+    await page.goto("/pr/example/repo/1");
+    const hint = page.getByTitle("Changed since you saw this hunk");
+    await hint.waitFor();
+    // When I approve the new value
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    // Then the viewer removes the comparison hint
+    await expect(hint).toHaveCount(0);
+  });
+
+  test("the viewer requests one comparison when history arrives after approvals", async ({
+    page,
+    biff,
+  }) => {
+    // Given I approved one value and read a later version
+    await createPullRequest(biff, { "example.ts": change("retries: 3,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("retries: 4,") });
+    await seeEveryHunk(biff);
+    // And history loads slowly on the next push
+    await push(biff, { "example.ts": change("retries: 5,") });
+    const history = await holdRequests(page, "review.seenHunks");
+    const comparisons = recordRequests(page, "review.approvedPredecessors");
+    await page.goto("/pr/example/repo/1");
+    await history.waitForHeld(1);
+    await expect(page.locator("[data-biff-focused]")).toHaveText("retries: 5,");
+    // When history arrives and the viewer shows the approved value
+    await history.release();
+    await page.getByRole("button", { name: "Historical (1)", exact: true }).waitFor();
+    await page.getByLabel("Previously approved: 3", { exact: true }).waitFor({ state: "attached" });
+    // Then the viewer fetched the comparison only once
+    expect(comparisons).toHaveLength(1);
+  });
+
+  test("comparison icons mark the start of each hunk even when the edits come later", async ({
+    page,
+    biff,
+  }) => {
+    // Given I read two paragraphs in a new file and approved only the first
+    const after =
+      "function one() {\n  log(1);\n  return 1;\n}\n\nfunction two() {\n  return 2;\n}\n";
+    await createPullRequest(biff, { "example.ts": { after } });
+    await seeEveryHunk(biff);
+    await approveFirstHunk(biff);
+    // When the author edits both paragraphs and adds a third
+    const edited = after.replaceAll("1", "3").replace("2", "4");
+    await push(biff, { "example.ts": { after: `${edited}\nconst other = true;\n` } });
+    await page.goto("/pr/example/repo/1");
+    // Then each icon sits beside the function declaration, above the edited body
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-gutter] [role=img]")
+          .evaluateAll((icons) =>
+            icons.map((icon) => [
+              icon.parentElement?.dataset.columnNumber,
+              icon.getAttribute("aria-label"),
+            ]),
+          ),
+      )
+      .toEqual([
+        ["1", "Previously approved · needs review"],
+        ["6", "Previously seen · no matching approval"],
+      ]);
+  });
+
+  test("approving a file clears its comparison icon immediately", async ({ page, biff }) => {
+    // Given the gutter marks a value I read before
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    await seeEveryHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 50,") });
+    await page.goto("/pr/example/repo/1");
+    const icon = page.getByRole("img", { name: "Previously seen · no matching approval" });
+    await icon.waitFor();
+    // And saves are slow
+    const held = await holdRequests(page, "review.saveApprovals");
+    // When I approve the file
+    await page.getByLabel("File reviewed", { exact: true }).click();
+    await held.waitForHeld(1);
+    // Then the icon disappears before the save completes
+    await expect(icon).toHaveCount(0);
+    await held.release();
+  });
+
+  test("a comment count leaves room for the comparison icon on the same line", async ({
+    page,
+    biff,
+  }) => {
+    // Given the author changed the second line of a hunk I approved
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,\nretries: 3,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 5,\nretries: 4,") });
+    // And another reviewer commented on the first line
+    await commentOnTimeout(biff);
+    // When I open the new version
+    await page.goto("/pr/example/repo/1");
+    const comment = page.locator("[data-biff-comments]");
+    const icon = page.getByRole("img", { name: "Previously approved · needs review" });
+    await comment.waitFor();
+    await icon.waitFor();
+    // Then the comparison icon sits to the right of the comment button
+    const right = await comment.evaluate((button) => button.getBoundingClientRect().right);
+    expect(await icon.evaluate((node) => node.getBoundingClientRect().left)).toBeGreaterThan(right);
+  });
+
+  test("loading a comparison beside a comment keeps the focused line still", async ({
+    page,
+    biff,
+  }) => {
+    // Given 114 characters fit on one line at the test's 1600px width until the gutter widens
+    const lines = `${"x".repeat(114)}\nnext();`;
+    await createPullRequest(biff, { "example.ts": change(`timeout: 5,\n${lines}`) });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change(`timeout: 50,\n${lines}`) });
+    // And another reviewer commented on the edited setting above it
+    await commentOnTimeout(biff);
+    // And I focus the next line before the comparison loads
+    const held = await holdRequests(page, "review.approvedPredecessors");
+    await page.goto("/pr/example/repo/1");
+    await held.waitForHeld(1);
+    await page.locator("[data-biff-comments]").waitFor();
+    const focus = page.locator("[data-line='3']");
+    await focus.click();
+    await expect(page.locator("[data-biff-focused]")).toHaveText("next();");
+    const top = await focus.evaluate((node) => node.getBoundingClientRect().top);
+    // When the comparison arrives
+    await held.release();
+    await page.getByRole("img", { name: "Previously approved · needs review" }).waitFor();
+    // Then the extra wrap above the cursor doesn't move the focused line
+    expect(await focus.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  });
+
+  test("the comparison icon skips folded imports at the start of a hunk", async ({
+    page,
+    biff,
+  }) => {
+    // Given I saw a hunk that starts with an import
+    const start = 'import log from "log";\nfunction run() {';
+    await createPullRequest(biff, { "example.ts": change(`${start}\n  log(1);\n}`) });
+    await seeEveryHunk(biff);
+    // And the author changed the function body
+    await push(biff, { "example.ts": change(`${start}\n  log(2);\n}`) });
+    // When I open the review with imports folded
+    await page.goto("/pr/example/repo/1");
+    await expect(page.locator("[data-biff-focused]")).toHaveText("function run() {");
+    // Then the eye sits beside the focused declaration
+    await expect(
+      page.locator('[data-gutter] [data-column-number="2"] [data-comparison-icon="seen"]'),
+    ).toBeVisible();
+  });
 });
 
 const alias = "example/repo/1";
 const pr = { repo: "example/repo", number: 1 };
 
+/** Refresh Biff's cached conversation after Alice comments on the first line. */
+async function commentOnTimeout(biff: Biff) {
+  await biff.fakes.comments.create.mutate({
+    alias,
+    author: "alice",
+    body: "Is this in seconds?",
+    path: "example.ts",
+    line: 1,
+  });
+  await biff.api.pr.conversation.query({ pr, refresh: true });
+  await expect
+    .poll(async () => (await biff.api.pr.conversation.query({ pr })).sync.refreshing)
+    .toBe(false);
+}
+
 /** Approve the first hunk through the review API. */
 async function approveFirstHunk(biff: Biff) {
   const github = await biff.fakes.pullRequests.read.query({ alias });
-  const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);
+  const files = parsePatch(github.patch);
   const [hunk] = await identifyHunks(files);
   const { path, hash, oldLine, newLine, duplicate } = hunk;
   await biff.api.review.saveApprovals.mutate({
@@ -696,7 +882,7 @@ async function submitReview(biff: Biff): Promise<void> {
 /** Record every hunk in the current comparison as seen, as the viewer does when I focus each one. */
 async function seeEveryHunk(biff: Biff): Promise<void> {
   const github = await biff.fakes.pullRequests.read.query({ alias });
-  const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);
+  const files = parsePatch(github.patch);
   for (const hunk of await identifyHunks(files))
     await biff.api.review.seeHunk.mutate({
       review: pr,

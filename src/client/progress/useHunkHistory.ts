@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { hunkKey, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SeenHunks } from "../../shared/progress/hunkHistory";
+import { backgroundWrite } from "../resources/backgroundWrite";
 import { useResource, resourceLabel } from "../resources/resource";
 import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -53,20 +54,16 @@ export function useHunkHistory(
     if (sent.current.has(key)) return;
     if ((resource.data?.hunks ?? []).some((unit) => matchesHunk(unit, identity))) return;
     sent.current.add(key);
-    resource.mutate(
-      `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`,
-      (current) =>
-        current && {
-          ...current,
-          hunks: [
-            ...current.hunks,
-            { ...identity, seenAt: new Date().toISOString(), present: true },
-          ],
-        },
-      async () => {
+    // Focus only records a current hunk. It can't change the earlier versions on display.
+    // Mutating the history resource here would discard its first read if focus arrived first.
+    backgroundWrite({
+      activityKey: resource.activityKey,
+      label: `Keep history · ${identity.path}:${identity.newLine || identity.oldLine}`,
+      send: async () => {
         await trpc.review.seeHunk.mutate({ review, identity, head, base });
       },
-    );
+      failed: resource.refreshQuiet,
+    });
   }
 
   return { ...resource, see, query };
