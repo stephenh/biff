@@ -400,8 +400,11 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
             overflow: "wrap",
             hunkSeparators: "simple",
             unsafeCSS: `
-              pre { --diffs-bg: var(--mobile-hunk-bg); }
+              pre { --diffs-bg: #000; }
               [data-line-index] { cursor: pointer }
+              [data-line-type^="change-"] {
+                background-image: var(--mobile-change-shade, none);
+              }
               [data-line][data-line-type^="change-"]:not([data-biff-pinned]) {
                 opacity: var(--mobile-change-opacity, 1);
                 box-shadow: var(--mobile-change-stripe, none);

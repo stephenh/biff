@@ -480,9 +480,15 @@ test.describe("Touch review", () => {
       .filter({ hasText: "const" });
     await expect(edits.first()).toHaveCSS("opacity", "0.58");
     await expect(edits.last()).toHaveCSS("opacity", "1");
+    await expect(edits.first()).toHaveCSS("background-image", /linear-gradient/);
+    await expect(edits.last()).toHaveCSS("background-image", "none");
+    await expect(page.getByRole("article").last().locator("pre code").first()).toHaveCSS(
+      "background-color",
+      "rgb(0, 0, 0)",
+    );
   });
 
-  test("undo restores the original background of the selected hunk", async ({ page, biff }) => {
+  test("undo restores the bright focus bar on the same hunk", async ({ page, biff }) => {
     // Given a single hunk that stays selected after approval
     await biff.fakes.workingCopies.create.mutate({
       id: "fixture",
@@ -490,13 +496,13 @@ test.describe("Touch review", () => {
     });
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
-    const code = page.getByRole("region", { name: "File hunks" }).locator("pre code").first();
+    const hunk = page.getByRole("article");
     // And the reviewer approves it
     await page.getByRole("button", { name: "Approve hunk" }).tap();
-    await expect(code).toHaveCSS("background-color", "rgb(9, 11, 14)");
+    await expect(hunk).toHaveCSS("border-left-color", "rgb(72, 132, 98)", { pseudo: "after" });
     // When the reviewer undoes the approval
     await page.getByRole("button", { name: "Undo hunk approval" }).tap();
-    // Then the lighter background returns instead of the renderer's black fallback
-    await expect(code).toHaveCSS("background-color", "rgb(34, 41, 52)");
+    // Then the focus bar returns to bright green
+    await expect(hunk).toHaveCSS("border-left-color", "rgb(167, 230, 191)", { pseudo: "after" });
   });
 });

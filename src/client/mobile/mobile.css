@@ -191,19 +191,18 @@
   overscroll-behavior: contain;
   flex: 1;
 }
-.mobile-edit article {
-  --mobile-hunk-bg: #222934;
-}
 .mobile-edit pre {
   white-space: pre-wrap;
   padding: 16px;
-  background: var(--mobile-hunk-bg);
+  background: var(--mobile-change-shade, none) var(--surface);
   opacity: var(--mobile-change-opacity, 1);
   box-shadow: var(--mobile-change-stripe, none);
 }
 /* Pierre's rows inherit these through the shadow root without remounting the diff on approval. */
 .mobile-edit article[data-reviewed] {
-  --mobile-hunk-bg: #090b0e;
+  /* The code background is already black. Shade the red and green fills behind the text. */
+  --mobile-change-shade: linear-gradient(#0004, #0004);
+  --mobile-focus-bar: #488462;
   --mobile-change-opacity: 0.58;
   --mobile-change-stripe: inset -4px 0 #6caa87;
 }
@@ -232,7 +231,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  border-inline-start: 3px solid var(--mobile-green);
+  border-inline-start: 3px solid var(--mobile-focus-bar, var(--mobile-green));
 }
 .mobile-diff {
   --diffs-font-family: var(--biff-code-font);
