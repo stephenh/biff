@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect as browserExpect, type Browser, type Page } from "@playwright/test";
 import { createApi } from "../../src/server/daemon/api";
@@ -925,6 +925,131 @@ describe("localReviews", () => {
       `${origin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
     );
   });
+
+  test("editing a matching file at @- changes only the JJ working copy", async () => {
+    // Given example.ts matches the parent, even if the bookmark test advanced @
+    await runCommand(["jj", "restore", "--from", "@-", "example.ts"], { cwd: repo });
+    const original = await readFile(join(repo, "example.ts"), "utf8");
+    const page = await browser.newPage();
+    try {
+      // When the reader comments out the line while reviewing @-
+      await startFileEdit(page, "?rev=@-");
+      await commentOutLine(page);
+      const saved = page.waitForResponse("**/api/trpc/workingCopies.writeFile*");
+      await page.keyboard.press("Control+s");
+      await saved;
+      // Then JJ sees the original line in @- and the edited line on disk
+      const diff = await runCommand(["jj", "diff", "--git", "-r", "@", "example.ts"], {
+        cwd: repo,
+      });
+      expect(diff).toEndWith(`-${original}+// ${original}`);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("editing at @- warns the reader when the file differs from the working copy", async () => {
+    // Given the file on disk differs from the version in @-
+    await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
+    const page = await browser.newPage();
+    try {
+      // When the reader tries to edit the parent revision
+      await startFileEdit(page, "?rev=@-");
+      // Then the warning appears in place of the editor
+      await page.getByRole("alert").filter({ hasText: "differs from the working copy" }).waitFor();
+      await browserExpect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("editing a live JJ agent review saves the reader's text to disk", async () => {
+    // Given the reader opens the agent's live review
+    const page = await browser.newPage();
+    try {
+      await startFileEdit(page, `?review=${review.id}`);
+      // When the reader comments out the line and saves
+      await commentOutLine(page);
+      await page.keyboard.press("Control+s");
+      // Then the agent's working copy contains the edit
+      await browserExpect
+        .poll(() => readFile(join(repo, "example.ts"), "utf8"))
+        .toBe("// export const value = 2;\n");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("the reader can resolve a file edit conflict after returning to the review", async () => {
+    // Given a change in @ even if an earlier test moved the parent to value 2
+    await writeFile(join(repo, "example.ts"), "export const value = 4;\n");
+    const page = await browser.newPage();
+    try {
+      // And the reader saves an edit while the write is still in flight
+      await startFileEdit(page, "?rev=@");
+      await commentOutLine(page);
+      const held = await holdRequests(page, "workingCopies.writeFile");
+      await page.keyboard.press("Control+s");
+      await held.waitForHeld(1);
+      // And the reader leaves the review before the write reaches the server
+      await page.getByRole("button", { name: "Biff menu" }).click();
+      await page.getByRole("link", { name: "Working Copies" }).click();
+      await page.waitForURL("**/workspaces");
+      // And another edit on disk causes the write to fail while the reader is away
+      await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
+      await held.release();
+      await page.locator(".activity-failure").first().waitFor({ state: "attached" });
+      // When the reader goes Back and chooses their original edit
+      await page.goBack();
+      await page.getByRole("button", { name: "Overwrite it with your edit" }).click();
+      // Then the saved file contains the reader's text from before navigation
+      await browserExpect
+        .poll(() => readFile(join(repo, "example.ts"), "utf8"))
+        .toBe("// export const value = 4;\n");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("updating a stale JJ workspace retries the review", async () => {
+    // Given a registered workspace with a file in its first commit
+    const cwd = await mkdtemp(join(directory, "stale-"));
+    await runCommand(["jj", "git", "init"], { cwd });
+    await writeFile(join(cwd, "example.ts"), "export const value = 1;\n");
+    await runCommand(["jj", "new"], { cwd });
+    const copy = await workingCopies.add(cwd);
+    // And JJ moved the workspace to an empty tree without updating the files
+    await runCommand(["jj", "new", "root()", "--ignore-working-copy"], { cwd });
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${uiOrigin}/workspaces/${copy.id}`);
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "working copy is stale" })
+        .waitFor({ timeout: 3000 });
+      // When the reader asks Biff to update the workspace
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Update workspace and retry" }).click();
+      // Then the new empty diff replaces the error
+      await browserExpect(page.getByRole("heading", { name: "No changes" })).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  /** Ask to edit the focused line once the requested JJ diff is visible. */
+  async function startFileEdit(page: Page, query: string) {
+    page.setDefaultTimeout(3000);
+    await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}${query}`);
+    await page.locator("[data-biff-focused]").first().waitFor();
+    await page.keyboard.press("e");
+  }
+
+  /** Wait for the editor to take focus before typing the comment prefix. */
+  async function commentOutLine(page: Page) {
+    await browserExpect(page.locator('[data-content][contenteditable="true"]')).toBeFocused();
+    await page.keyboard.type("// ");
+  }
 
   /** Start a comment on the new version of example.ts, with the caret after the first word. */
   async function openDraft(page: Page) {

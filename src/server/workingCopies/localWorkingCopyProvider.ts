@@ -32,6 +32,14 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
     return entry;
   }
 
+  /** Update only the registered workspace, never a parent repository of a moved checkout. */
+  async updateStale(workingCopy: WorkingCopy): Promise<void> {
+    const cwd = workingCopy.path;
+    if (!(await isJjWorkspace(cwd)) || (await realpath(cwd)) !== cwd)
+      throw new Error("The registered JJ workspace is no longer at this path.");
+    await this.run(["jj", "workspace", "update-stale"], { cwd });
+  }
+
   /** Find immediate JJ/Git children, including Git worktrees whose .git is a file. */
   async discover(path: string): Promise<WorkingCopy[]> {
     const directory = path.startsWith("~/") ? join(homedir(), path.slice(2)) : resolve(path);
@@ -117,6 +125,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
     ).trim();
     return {
       workingCopy,
+      isWorkingCopy: revision === "@",
       revisions,
       selected: selected[0],
       patch: omitHeaderOnlyFiles(patch),
@@ -394,6 +403,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
         : selected.change_id;
     return {
       workingCopy,
+      isWorkingCopy: selected.commit_id === working.commit_id,
       revisions: commits,
       selected,
       patch: omitHeaderOnlyFiles(patch),

@@ -2380,6 +2380,14 @@ textarea::placeholder {
   border-radius: 8px;
   margin-top: 32px;
 }
+.review-load-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-workspace {
+  align-self: center;
+  margin-block: 8px;
+}
 .review-panel {
   position: fixed;
   right: 0;
@@ -3467,9 +3475,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
   border-radius: 8px;
   background: var(--surface);
   font-size: 13px;
-}
-.file-edit-notice + .file-edit-notice {
-  bottom: 76px;
 }
 .file-editing {
   color: var(--color-warning, #f0c77a);

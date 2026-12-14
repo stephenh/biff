@@ -116,4 +116,13 @@ describe("working copies", () => {
     // Then the native diff is empty before browser processing
     expect(review.patch).toBe("");
   });
+
+  test("the default JJ review identifies the working commit without a revision parameter", async () => {
+    // Given an unbookmarked working commit
+    const copy = await workingCopies.add(repo);
+    // When the reader opens the default review
+    const review = await workingCopies.bookmarkSnapshot(copy.id);
+    // Then the viewer can show edits in this diff as it saves them
+    expect(review.isWorkingCopy).toBe(true);
+  });
 });

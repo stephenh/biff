@@ -64,8 +64,10 @@ export function useAgentSession(id: string) {
   /** Capture the working copy again after the reader edits a file, as the agent's edits do. */
   function refreshAfterEdit() {
     trpc.agentSessions.refresh.mutate({ id }).then(
-      (next) =>
-        setSession((current) => (!current || next.updatedAt >= current.updatedAt ? next : current)),
+      (next) => {
+        setSession((current) => (!current || next.updatedAt >= current.updatedAt ? next : current));
+        setError("");
+      },
       (cause: Error) => setError(cause.message),
     );
   }

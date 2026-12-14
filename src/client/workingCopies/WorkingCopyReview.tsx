@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
 import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
 import { useResource } from "../resources/resource";
+import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";
 import { Viewer, type ViewerProps } from "../viewer/Viewer";
 import { LocalReviewOptions } from "./LocalReviewOptions";
@@ -63,13 +64,7 @@ export function WorkingCopyReviewView(props: {
     workingCopy: props.id,
     id: data.reviewKey || data.selected.change_id,
   };
-  const fileEdits = useFileEdits(props.id, () => props.onEdited?.());
-  // Only the live working copy has files on disk that match the diff's new side.
-  const editable = Boolean(
-    data &&
-    props.onEdited &&
-    (data.workingTree || (data.workingCopy.vcs !== "git" && revision === "@")),
-  );
+  const fileEdits = useFileEdits(props.id, props.onEdited);
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;
   // A working copy's review has no PR conversation to name the reader's GitHub login.
@@ -94,6 +89,9 @@ export function WorkingCopyReviewView(props: {
       actions={
         <>
           {props.controls}
+          {data && !data.isWorkingCopy && props.onEdited && (
+            <Link href={`/workspaces/${props.id}?rev=@`}>View working copy (@)</Link>
+          )}
           <LocalDiscussionButton local={local} />
           {data?.identity && logical && (
             <LocalReviewOptions key={data.identity.id} snapshot={data} review={logical} />
@@ -104,6 +102,9 @@ export function WorkingCopyReviewView(props: {
       loading={Boolean(props.loading)}
       error={props.error}
     >
+      {props.error?.includes("The working copy is stale") && props.onEdited && (
+        <UpdateStaleWorkspace id={props.id} retry={props.onEdited} />
+      )}
       {data && (
         <PatchViewer
           symbolSource={
@@ -140,7 +141,8 @@ export function WorkingCopyReviewView(props: {
           }}
           review={review}
           progressHead={data.selected.commit_id}
-          onSaveFile={editable ? fileEdits.save : undefined}
+          beginFileEdit={props.onEdited && fileEdits.begin}
+          liveDiff={data.isWorkingCopy}
           patch={data.patch}
           loadDiffFiles={(file) =>
             trpc.workingCopies.contents.mutate({
@@ -153,9 +155,42 @@ export function WorkingCopyReviewView(props: {
         />
       )}
       <LocalDiscussionPanel local={local} />
-      {fileEdits.notice}
+      {props.onEdited && fileEdits.notice}
       {props.children}
     </ReviewPage>
+  );
+}
+
+/** JJ can change files on disk, so a failed read alone must never trigger an update. */
+function UpdateStaleWorkspace(props: { id: string; retry(): void }) {
+  const [updating, setUpdating] = useState(false);
+
+  function update() {
+    if (
+      !window.confirm("Run jj workspace update-stale? This can change files in the working copy.")
+    )
+      return;
+    const id = `update-workspace:${props.id}`;
+    backgroundWrite({
+      id,
+      activityKey: id,
+      label: "Update stale JJ workspace",
+      send: async () => {
+        setUpdating(true);
+        try {
+          await trpc.workingCopies.updateStale.mutate({ id: props.id });
+          props.retry();
+        } finally {
+          setUpdating(false);
+        }
+      },
+    });
+  }
+
+  return (
+    <button type="button" className="update-workspace" disabled={updating} onClick={update}>
+      {updating ? "Updating workspace…" : "Update workspace and retry"}
+    </button>
   );
 }
 

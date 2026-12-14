@@ -148,6 +148,13 @@ export const workingCopiesRouter = router({
       return findOrCreateLocalReview(options.ctx.services.storage, snapshot, true);
     }),
 
+  /** Bring a stale JJ workspace up to date before the browser retries its review. */
+  updateStale: procedure
+    .input(type({ id: "0 < string <= 200" }))
+    .mutation((options): Promise<void> =>
+      options.ctx.services.workingCopies.updateStale(options.input.id),
+    ),
+
   /** Forget a working copy by removing its registration; its files stay on disk. */
   remove: procedure
     .input(type({ id: "0 < string <= 200" }))

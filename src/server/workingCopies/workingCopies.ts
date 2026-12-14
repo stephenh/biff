@@ -61,6 +61,11 @@ export class WorkingCopies {
     deleteWorkingCopy(this.storage.db, id);
   }
 
+  /** Apply a pending JJ workspace update only at the reader's request. */
+  async updateStale(id: string): Promise<void> {
+    await this.local.updateStale(this.workingCopy(id));
+  }
+
   /** Discovery is a local operation, limited to immediate children of the selected directory. */
   async discover(path: string): Promise<WorkingCopy[]> {
     const entries = await this.local.discover(path);

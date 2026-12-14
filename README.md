@@ -79,6 +79,10 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your local machine, as a `jj diff` / `git diff` replacement.
 
+In a desktop working-copy review, press `e` to edit the focused file when its new side matches the file on disk. `Ctrl/Cmd+S` saves, `Escape` discards, and `Ctrl/Cmd+Z` outside the editor undoes a saved edit. Leaving the file also saves your changes. If the file changed on disk during editing, Biff asks which version to keep.
+
+If `@` is empty, run `biff @-` to review the previous commit. Edits go to the **working copy** (`@`). The previous commit stays unchanged. Choose **View working copy (@)** to see your edits.
+
 The incremental progress tracking works especially well for "I've reviewed 90% of the agent's output, prompt to make a small change ... now what _really_ do I need to re-review"?
 
 In OpenCode, run `/biff` to review your agent’s local changes. The plugin links to the full desktop diff and forwards your review comments to the same OpenCode session. Other hosts can use the `/biff` skill to poll for comments.

@@ -102,7 +102,7 @@ import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
 import { DiffSurface, loadDiffEditor } from "./DiffSurface";
-import { canEditDiff, canLoadDiffSource } from "./fullSourceDiff";
+import { canEditDiff, canLoadDiffSource, editableDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
@@ -139,12 +139,10 @@ export interface ViewerProps {
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; one commit of a PR shows none. */
   comments?: ViewerComments;
-  /**
-   * Save a file the reader edited in the diff; present when the diff shows files on disk.
-   *
-   * It receives the new file's text from before and after the edit session.
-   */
-  onSaveFile?: (path: string, original: string, contents: string) => void;
+  /** Check the new side against disk and return a save bound to that exact version. */
+  beginFileEdit?: (path: string, original: string) => Promise<(contents: string) => void>;
+  /** Only a live diff should show the edit in place. Saved revisions stay pinned. */
+  liveDiff?: boolean;
 }
 
 /** A review's comment threads and what the viewer may do with them; the review owns every change. */
@@ -304,37 +302,43 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const reviewThreadCount = unresolvedThreads.length;
 
   // The file whose new side the reader is editing in the diff, and the line the caret starts on.
-  const [editing, setEditing] = useState<{ file: FileDiffMetadata; line?: number }>();
+  const [editing, setEditing] = useState<{
+    file: FileDiffMetadata;
+    line?: number;
+    save(contents: string): void;
+  }>();
   const [editError, setEditError] = useState("");
   const discardEdit = useRef(false);
   // Where the caret's line was on screen when the reader finished editing.
   const editCaret = useRef<{ line: number; offset: number }>(undefined);
   // Whether the open edit session's text differs from the file it started from.
   const editChanged = useRef<() => boolean>(undefined);
-  const completeEdit = useStableCallback((path: string, original: string, contents: string) => {
-    const discard = discardEdit.current;
-    const caret = editCaret.current;
-    discardEdit.current = false;
-    editCaret.current = undefined;
-    if (discard || contents === original || !props.onSaveFile) return false;
-    // Saving reloads the review; the next viewer shows the edited line where it is now.
-    if (caret) holdLine(path, caret.line, caret.offset);
-    props.onSaveFile(path, original, contents);
-    return true;
-  });
+  // An agent can finish the review while the editor loads or while the reader types.
+  const canStillEdit = useStableCallback(() => Boolean(props.beginFileEdit));
   // Opening another file or receiving a reloaded diff ends the session, which saves its text.
   const fileEdit = useMemo(
     () =>
-      editing?.file === file
+      props.beginFileEdit && editing?.file === file
         ? {
             line: editing.line,
-            onComplete: completeEdit,
+            onComplete(path: string, original: string, contents: string) {
+              const discard = discardEdit.current;
+              const caret = editCaret.current;
+              discardEdit.current = false;
+              editCaret.current = undefined;
+              if (discard || contents === original || !canStillEdit()) return false;
+              editing.save(contents);
+              // Saving from @- changes @, not the revision the reader is looking at.
+              if (!props.liveDiff) return false;
+              if (caret) holdLine(path, caret.line, caret.offset);
+              return true;
+            },
             onAttach: (changed: () => boolean) => {
               editChanged.current = changed;
             },
           }
         : undefined,
-    [editing, file, completeEdit],
+    [editing, file, props.liveDiff, props.beginFileEdit, canStillEdit],
   );
   useEffect(() => {
     if (editing && editing.file !== file) setEditing(undefined);
@@ -871,7 +875,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
    * fails to load, the diff stays read-only.
    */
   async function editFile() {
-    if (!props.onSaveFile || !canEditDiff(file)) return;
+    if (!props.beginFileEdit || !canEditDiff(file)) return;
     const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
     // The rows on screen belong to the rendered diff. With unmodified lines loaded, its row
     // indexes differ from the patch's, and the patch would name a line further down the file.
@@ -881,16 +885,23 @@ export function Viewer(props: ViewerProps): JSX.Element {
     setEditError("");
 
     try {
-      await loadDiffEditor();
-      if (canLoadDiffSource(target) && !sources.contentsOf(target))
-        await sources.fetchSource(target);
+      const [source] = await Promise.all([
+        canLoadDiffSource(target) ? sources.fetchSource(target) : undefined,
+        loadDiffEditor(),
+      ]);
+      const diff = editableDiff(target.original, source);
+      if (diff.isPartial) throw new Error("The full file is unavailable.");
+      const save = await props.beginFileEdit(target.name, diff.additionLines.join(""));
+      if (latestNav.current.fileIndex !== index || !canStillEdit()) return;
+      discardEdit.current = false;
+      setEditing({
+        file: target,
+        line: location?.side === "RIGHT" ? location.line : undefined,
+        save,
+      });
     } catch (cause) {
-      setEditError(`Could not load ${target.name} for editing: ${errorMessage(cause)}`);
-      return;
+      if (latestNav.current.fileIndex === index) setEditError(errorMessage(cause));
     }
-
-    discardEdit.current = false;
-    setEditing({ file: target, line: location?.side === "RIGHT" ? location.line : undefined });
   }
 
   /** End the edit session, which saves its text unless `discard` is set. */
@@ -1354,7 +1365,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     comments: Boolean(comments?.onOpen),
     historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
     closable: Boolean(frozen || historical || fileSearchOpen),
-    edit: Boolean(props.onSaveFile),
+    edit: Boolean(props.beginFileEdit),
   };
   const shortcuts = viewerShortcutList(features);
   // Each command does its own work; viewerKeyCommand decides which one a key press means.
@@ -1606,12 +1617,12 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     {historicalHunkCount}
                   </button>
                 )}
-                {props.onSaveFile && !fileEdit && (
+                {props.beginFileEdit && !fileEdit && (
                   <button
                     onClick={() => void editFile()}
                     disabled={!canEditDiff(file)}
-                    title="Edit: change this file in the diff, starting at the focused line (e)"
-                    aria-label="Edit"
+                    title="Edit the working copy at the focused line (e)"
+                    aria-label="Edit file"
                   >
                     <FileToolbarIcon icon="edit" />
                   </button>
@@ -1624,7 +1635,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 {fileEdit && (
                   <>
                     <span className="file-editing" role="status">
-                      Editing
+                      {props.liveDiff ? "Editing" : "Editing working copy (@)"}
                     </span>
                     <button
                       onClick={() => finishEditing()}

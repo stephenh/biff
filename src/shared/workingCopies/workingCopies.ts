@@ -49,6 +49,8 @@ export interface LocalSnapshot {
   reviewKey?: string;
   identity?: ReviewIdentity;
   followWorkingCopy?: boolean;
+  /** Whether the selected diff shows the working copy itself, rather than a saved revision. */
+  isWorkingCopy?: boolean;
   workingTree?: GitWorkingTree;
 }
 
