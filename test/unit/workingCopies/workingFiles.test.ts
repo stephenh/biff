@@ -154,4 +154,29 @@ describe("workingFiles", () => {
     // Then the error names the file
     await expect(read).rejects.toThrow("missing.ts does not exist in the working copy");
   });
+
+  test("only one of two concurrent edits based on the same file can save", async () => {
+    // Given a file large enough for two reads to overlap
+    const path = "example.ts";
+    await writeFile(join(repo, path), "start\n".repeat(80_000));
+    // And two readers who opened the same version
+    const { hash } = await api.workingCopies.file({ id, path });
+    // When both save different text at once
+    const results = await Promise.all([
+      api.workingCopies.writeFile({ id, path, hash, contents: "first\n" }),
+      api.workingCopies.writeFile({ id, path, hash, contents: "second\n" }),
+    ]);
+    // Then the losing reader gets the winner's text as a conflict
+    const current = await api.workingCopies.file({ id, path });
+    expect(results.filter((result) => !result.saved)).toEqual([{ saved: false, current }]);
+  });
+
+  test("a link cannot turn an edit into a write to repository metadata", async () => {
+    // Given a file name pointing to Git's configuration
+    await symlink(".git/config", join(repo, "settings"));
+    // When the reader tries to open it for editing
+    const read = api.workingCopies.file({ id, path: "settings" });
+    // Then Biff refuses the link just like the direct path
+    await expect(read).rejects.toThrow("Invalid file path");
+  });
 });

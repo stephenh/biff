@@ -1,5 +1,7 @@
-import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { constants } from "node:fs";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { join } from "node:path";
+import type { Storage } from "../database/storage";
 import type {
   WorkingCopy,
   WorkingFile,
@@ -15,54 +17,85 @@ const maximumBytes = 500_000;
 
 /** Read a working-copy text file with the content hash a later write must present. */
 export async function readWorkingFile(
+  storage: Storage,
   workingCopy: WorkingCopy,
   path: string,
 ): Promise<WorkingFile> {
-  return decode(await readFile(await workingFilePath(workingCopy, path)));
+  return withWorkingFile(storage, workingCopy, path, constants.O_RDONLY, async (file) =>
+    decode(await file.readFile()),
+  );
 }
 
 /**
  * Overwrite a working-copy file only if it still has the contents the editor loaded.
  *
- * A mismatch returns the file's current contents instead of writing, so an edit made by an
- * agent or another editor in the meantime is never overwritten without the reader seeing it.
+ * Compare and write in the same queue so two Biff saves cannot both accept the old hash.
+ * Other programs do not share this lock. We detect their changes up to the final read.
  */
 export async function writeWorkingFile(
+  storage: Storage,
   workingCopy: WorkingCopy,
   path: string,
   contents: string,
   expectedHash: string,
 ): Promise<WorkingFileWrite> {
-  const target = await workingFilePath(workingCopy, path);
-  if (Buffer.byteLength(contents) > maximumBytes)
-    throw new Error("File is too large to edit in Biff");
+  const bytes = Buffer.from(contents);
+  if (bytes.length > maximumBytes) throw new Error("File is too large to edit in Biff");
 
-  const current = decode(await readFile(target));
-  if (current.hash !== expectedHash) return { saved: false, current };
+  return withWorkingFile<WorkingFileWrite>(
+    storage,
+    workingCopy,
+    path,
+    constants.O_RDWR,
+    async (file) => {
+      const current = decode(await file.readFile());
+      if (current.hash !== expectedHash) return { saved: false, current };
 
-  // Writing in place keeps the file's mode and inode; a rename would drop the executable bit.
-  await writeFile(target, contents);
-  return { saved: true, hash: hashOf(Buffer.from(contents)) };
+      // Start at byte zero because the read advanced the cursor. Trim any leftover bytes afterward.
+      const { bytesWritten } = await file.write(bytes, 0, bytes.length, 0);
+      if (bytesWritten !== bytes.length) throw new Error(`Could not write all of ${path}`);
+      await file.truncate(bytes.length);
+      return { saved: true, hash: hashOf(bytes) };
+    },
+  );
 }
 
-/** Resolve a repository-relative path to an existing regular file inside the working copy. */
-async function workingFilePath(workingCopy: WorkingCopy, path: string): Promise<string> {
+/**
+ * Serialize reads and saves by absolute path so another tab cannot read a half-written file.
+ *
+ * Check the path after waiting, then use the same open file for the hash check and the write.
+ */
+async function withWorkingFile<T>(
+  storage: Storage,
+  workingCopy: WorkingCopy,
+  path: string,
+  mode: number,
+  operation: (file: FileHandle) => Promise<T>,
+): Promise<T> {
   const segments = path.split(/[\\/]/);
-  if (!path || path.includes("\0") || segments.some((part) => part === ".git" || part === ".jj"))
+  if (path.includes("\0") || segments.some((part) => ["", ".", "..", ".git", ".jj"].includes(part)))
     throw new Error("Invalid file path");
 
-  const root = await realpath(workingCopy.path);
-  let target: string;
-  try {
-    target = await realpath(resolve(root, path));
-  } catch {
-    throw new Error(`${path} does not exist in the working copy`);
-  }
+  // Registration stores the canonical root. A symlink would edit its destination, not the reviewed file.
+  const requested = join(workingCopy.path, path);
+  return storage.serialize(`file:${requested}`, async () => {
+    const target = await realpath(requested).catch(() => {
+      throw new Error(`${path} does not exist in the working copy`);
+    });
+    if (target !== requested) throw new Error("Invalid file path");
 
-  // A symlink or `..` segment must not select a file outside the registered working copy.
-  if (!target.startsWith(root + sep)) throw new Error("Invalid file path");
-  if (!(await lstat(target)).isFile()) throw new Error(`${path} is not a regular file`);
-  return target;
+    // Never follow a replacement symlink or block on a named pipe before checking its type.
+    const file = await open(target, mode | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) throw new Error(`${path} is not a regular file`);
+      if (info.nlink !== 1) throw new Error("Cannot edit a hard-linked file in Biff");
+      if (info.size > maximumBytes) throw new Error("File is too large to edit in Biff");
+      return await operation(file);
+    } finally {
+      await file.close();
+    }
+  });
 }
 
 /** Binary and non-UTF-8 files cannot be written back from a text editor without changing bytes. */

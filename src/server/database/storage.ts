@@ -46,11 +46,16 @@ export class Storage {
    */
   serialize<T>(domain: string, operation: () => Promise<T>): Promise<T> {
     const pending = (this.writes.get(domain) ?? Promise.resolve()).then(operation);
-    this.writes.set(
-      domain,
-      pending.catch(() => {}),
-    );
+    // Release completed queues so a key per edited file doesn't retain every file's contents.
+    const tail = pending.then(release, release);
+    const writes = this.writes;
+    writes.set(domain, tail);
     return pending;
+
+    /** A later operation may already have extended this queue. */
+    function release() {
+      if (writes.get(domain) === tail) writes.delete(domain);
+    }
   }
 
   /** Wait for the operations already queued, then close the connection. */

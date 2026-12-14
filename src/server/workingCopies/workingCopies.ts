@@ -112,7 +112,7 @@ export class WorkingCopies {
 
   /** The text of one file as it is on disk now, for the in-browser editor. */
   async readFile(id: string, path: string): Promise<WorkingFile> {
-    return readWorkingFile(this.workingCopy(id), path);
+    return readWorkingFile(this.storage, this.workingCopy(id), path);
   }
 
   /** Overwrite one file on disk, unless it no longer has the contents with `hash`. */
@@ -122,7 +122,7 @@ export class WorkingCopies {
     contents: string,
     hash: string,
   ): Promise<WorkingFileWrite> {
-    return writeWorkingFile(this.workingCopy(id), path, contents, hash);
+    return writeWorkingFile(this.storage, this.workingCopy(id), path, contents, hash);
   }
 
   /** A request selects a registered identity, never an arbitrary provider path. */
