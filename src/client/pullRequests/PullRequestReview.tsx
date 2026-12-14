@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
-import type { FileDiffContentsLoader } from "@pierre/diffs";
+import { pullRequestSources, usePullRequestDiff } from "./usePullRequestDiff";
 import type {
   PullRequestDiff,
   PullRequestStatus,
@@ -57,11 +57,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const alias = reviewAlias(pr);
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
-  const resource = useResource<PullRequestDiff>({
-    key: `${alias}/review?commit=${encodeURIComponent(commit)}`,
-    label: resourceLabel("Load review", pr),
-    load: (signal) => trpc.pr.openDiff.query({ pr, commit }, { signal }),
-  });
+  const resource = usePullRequestDiff(pr, commit);
   const stack = useResource<StackPosition | null>({
     key: `${alias}/stack`,
     label: resourceLabel("Load PR stack", pr),
@@ -244,13 +240,7 @@ function PullRequestContent(props: {
     (pendingReview.content.currentBase &&
       pendingReview.content.currentBase !== pullRequest.base.sha),
   );
-  const loadDiffFiles: FileDiffContentsLoader = loadContents;
-  const symbolSource = {
-    review: props.pr,
-    head: props.review.commit === "all" ? pullRequest.head.sha : props.review.commit,
-    base: pullRequest.base.sha,
-    single: props.review.commit !== "all",
-  };
+  const { loadDiffFiles, symbolSource } = pullRequestSources(props.pr, props.review);
   const local = useLocalDiscussion(
     props.review.commit === "all" ? props.pr : undefined,
     { commitId: pullRequest.head.sha, baseCommitId: pullRequest.base.sha },
@@ -300,18 +290,6 @@ function PullRequestContent(props: {
       if (!target.outdated) viewLine(target.location);
       setActive({ threadId: target.id, line: target.location });
     }
-  }
-
-  /** Load context against the SHAs shown by this review, even after a new push. */
-  function loadContents(file: Parameters<FileDiffContentsLoader>[0]) {
-    return trpc.pr.contents.mutate({
-      pr: props.pr,
-      head: props.review.commit === "all" ? pullRequest.head.sha : props.review.commit,
-      base: pullRequest.base.sha,
-      single: props.review.commit !== "all",
-      path: file.name,
-      oldPath: file.prevName ?? file.name,
-    });
   }
 
   /** Close the overview so it cannot cover a line's floating composer. */

@@ -146,6 +146,40 @@ export function BiffThreadDialog(props: {
 
   // Keep the textarea's state while the reader uses the diff to pick another line.
   if (props.choosing) return null;
+  const input = (
+    <label className="comment-composer">
+      {!props.selection.docked && (props.thread ? "Local reply" : "Local comment")}
+      <textarea
+        rows={props.selection.docked ? 1 : undefined}
+        ref={composer}
+        placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
+        aria-label={props.thread ? "Thread reply" : "Inline comment"}
+        value={body}
+        onChange={(event) => {
+          setBody(event.target.value);
+          try {
+            localStorage.setItem(key, event.target.value);
+            setDraftError("");
+          } catch {
+            setDraftError(
+              "Draft could not be saved in this browser. Keep the comment open until saving.",
+            );
+          }
+        }}
+      />
+    </label>
+  );
+  const send = (
+    <button
+      className="primary"
+      disabled={busy || props.locating || !body.trim() || (!props.thread && props.outdated)}
+      onClick={() => act("save")}
+    >
+      {props.selection.docked && props.followUpReview && "workingCopy" in props.followUpReview
+        ? "Send"
+        : "Save locally"}
+    </button>
+  );
   return (
     <CommentFrame
       selection={props.selection}
@@ -159,6 +193,7 @@ export function BiffThreadDialog(props: {
         title={props.thread ? "Local comment thread" : "New comment"}
         line={props.selection.line}
         embedded={props.selection.embedded}
+        docked={props.selection.docked}
         reviewWide={props.selection.reviewWide}
         outdated={props.outdated}
         busy={busy}
@@ -207,35 +242,10 @@ export function BiffThreadDialog(props: {
             </article>
           ))}
         </CommentMessages>
-        <label className="comment-composer">
-          {props.thread ? "Local reply" : "Local comment"}
-          <textarea
-            ref={composer}
-            placeholder={props.thread ? "Write a reply…" : "Write a comment…"}
-            aria-label={props.thread ? "Thread reply" : "Inline comment"}
-            value={body}
-            onChange={(event) => {
-              setBody(event.target.value);
-              try {
-                localStorage.setItem(key, event.target.value);
-                setDraftError("");
-              } catch {
-                setDraftError(
-                  "Draft could not be saved in this browser. Keep the dialog open until saving.",
-                );
-              }
-            }}
-          />
-        </label>
+        {!props.selection.docked && input}
         {draftError && <p role="alert">{draftError}</p>}
         <div className="comment-actions">
-          <button
-            className="primary"
-            disabled={busy || props.locating || !body.trim() || (!props.thread && props.outdated)}
-            onClick={() => act("save")}
-          >
-            Save locally
-          </button>
+          {!props.selection.docked && send}
           {props.thread && !props.selection.embedded && (
             <button
               onClick={() => {
@@ -266,6 +276,12 @@ export function BiffThreadDialog(props: {
           </div>
         )}
       </div>
+      {props.selection.docked && (
+        <div className="comment-dock">
+          {input}
+          {send}
+        </div>
+      )}
     </CommentFrame>
   );
 }

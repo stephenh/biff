@@ -19,10 +19,10 @@ export interface HunkProgress {
   metadata: HunkIdentity[];
   approvals: ReviewedHunk[] | undefined;
   reviewed(unit: HunkIdentity): boolean;
-  save(hunk: RenderedHunk, value: boolean, remember?: boolean): boolean;
+  save(hunk: HunkIdentity, value: boolean, remember?: boolean): boolean;
   saveMatching(hunk: RenderedHunk): RenderedHunk[];
   saveFile(fileIndex: number, value: boolean): boolean;
-  undo: { hunk: RenderedHunk; reviewed: boolean } | undefined;
+  undo: { hunk: HunkIdentity; reviewed: boolean } | undefined;
   activityKey: string;
   ready: boolean;
   error: string | undefined;
@@ -91,7 +91,7 @@ export function useHunkProgress(
   }, [saved]);
 
   /** Space can advance in the same event; persistence never controls navigation. */
-  function save(hunk: RenderedHunk, value: boolean, remember = true): boolean {
+  function save(hunk: HunkIdentity, value: boolean, remember = true): boolean {
     const previous = reviewed(hunk);
     if (!persist([hunk], value, `Review ${hunk.path}`)) return false;
     setUndo(remember ? { hunk, reviewed: previous } : undefined);

@@ -1,5 +1,21 @@
 import { autoReviewedFiles } from "../preferences";
-import type { HunkIdentity } from "../diffs/hunkIdentity";
+import { isImportOnly, type HunkIdentity, type RenderedHunk } from "../diffs/hunkIdentity";
+import type { ImportGroup } from "../diffs/importGroups";
+
+/** Reviewers can skip text hunks in auto-reviewed files and hunks that only change imports. */
+export function isReviewableTextHunk(hunk: RenderedHunk, groupsByFile: ImportGroup[][]): boolean {
+  return !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groupsByFile[hunk.fileIndex]);
+}
+
+/** Mobile reviewers can approve text hunks and file changes such as renames separately. */
+export function mobileReviewUnits(
+  hunks: RenderedHunk[],
+  groups: ImportGroup[][],
+  metadata: HunkIdentity[],
+): HunkIdentity[] {
+  const text = hunks.filter((hunk) => isReviewableTextHunk(hunk, groups));
+  return [...text, ...metadata.filter((unit) => !isAutoReviewedFile(unit.path))];
+}
 
 export interface ReviewedHunk extends HunkIdentity {
   head: string;

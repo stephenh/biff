@@ -44,6 +44,15 @@ export function queryResumableSessionIds(
     .map((row) => row.id);
 }
 
+/** The dashboard shows open reviews across working copies, most recently updated first. */
+export function queryActiveSessions(db: Database, since: string): SessionRow[] {
+  return db
+    .query<SessionRow, [string]>(
+      "SELECT * FROM agent_sessions WHERE finished=0 AND updated_at>=? ORDER BY updated_at DESC",
+    )
+    .all(since);
+}
+
 /** The IDs of one agent conversation's open sessions in a working copy. */
 export function queryOpenSessionIds(
   db: Database,

@@ -5,6 +5,8 @@ export interface HunkText {
   diffText: string;
   oldLine: number;
   newLine: number;
+  before?: string[];
+  after?: string[];
 }
 
 /**
@@ -19,20 +21,36 @@ export function captureHunkTexts(
   files: FileDiffMetadata[],
   hunks: RenderedHunk[],
   metadata: HunkIdentity[] = [],
+  contextLines = 0,
 ): Map<HunkIdentity, HunkText> {
   const result = new Map<HunkIdentity, HunkText>();
   const byRow = new Map(hunks.map((hunk) => [`${hunk.fileIndex}:${hunk.start}`, hunk]));
   for (const [index, file] of files.entries()) {
     for (const section of file.hunks) {
       let row = section.unifiedLineStart;
+      let previous: HunkText | undefined;
+      let before: string[] | undefined;
       for (const content of section.hunkContent) {
         if (content.type === "context") {
           row += content.lines;
+          if (!contextLines) continue;
+          const next = byRow.has(`${index}:${row}`);
+          const start = content.additionLineIndex;
+          const end = start + content.lines;
+          // Share context only between visible edits. I.e. with five lines, the first
+          // edit gets two and the next gets three. A folded import needs no share.
+          const split = previous && next;
+          const left = split ? Math.floor(content.lines / 2) : content.lines;
+          const right = split ? content.lines - left : content.lines;
+          if (previous)
+            previous.after = file.additionLines.slice(start, start + Math.min(left, contextLines));
+          if (next) before = file.additionLines.slice(end - Math.min(right, contextLines), end);
           continue;
         }
         const hunk = byRow.get(`${index}:${row}`);
-        if (hunk)
-          result.set(hunk, {
+        previous = undefined;
+        if (hunk) {
+          previous = {
             diffText: [
               ...file.deletionLines
                 .slice(content.deletionLineIndex, content.deletionLineIndex + content.deletions)
@@ -56,7 +74,11 @@ export function captureHunkTexts(
               content.additions || section.additionCount === 0
                 ? hunk.newLine
                 : Math.max(0, hunk.newLine - 1),
-          });
+          };
+          if (before) previous.before = before;
+          result.set(hunk, previous);
+        }
+        before = undefined;
         row += content.deletions + content.additions;
       }
     }
@@ -105,7 +127,17 @@ export function renderHunkTexts(path: string, texts: (HunkText & { kind?: string
   if (changes.length) patch += `--- ${oldPath}\n+++ ${newPath}\n`;
   for (const text of changes) {
     const counts = hunkLineCounts(text.diffText);
-    patch += `@@ -${text.oldLine},${counts.old} +${text.newLine},${counts.new} @@\n${text.diffText}`;
+    const before = text.before ?? [];
+    const after = text.after ?? [];
+    const context = before.length + after.length;
+    // A zero-length side names the previous line. Adding context makes it a real range again.
+    // I.e. an insertion after old line 10 with two leading lines starts at 10 + 1 - 2 = 9.
+    const oldStart = text.oldLine + Number(context > 0 && !counts.old) - before.length;
+    const newStart = text.newLine + Number(context > 0 && !counts.new) - before.length;
+    patch += `@@ -${oldStart},${counts.old + context} +${newStart},${counts.new + context} @@\n`;
+    patch += before.map((line) => patchLine(" ", line)).join("");
+    patch += text.diffText;
+    patch += after.map((line) => patchLine(" ", line)).join("");
   }
   return patch;
 }

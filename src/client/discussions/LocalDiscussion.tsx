@@ -414,13 +414,13 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
 }
 
 /** Show the open Biff thread with its reply composer. */
-export function BiffThreadComposer(props: { local: LocalDiscussion }) {
+export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boolean }) {
   const local = props.local;
   const review = local.review;
   const active = local.active;
   const thread = local.thread;
   if (!review || !active || !local.line) return null;
-  const selection = { ...active, line: local.line };
+  const selection = { ...active, line: local.line, docked: props.docked };
   const alias = reviewAlias(review);
   const reviewId = local.data?.identity?.id ?? alias;
   return (

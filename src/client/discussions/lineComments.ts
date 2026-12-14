@@ -36,6 +36,8 @@ export interface CommentSelection {
   };
   /** File comments owns the dialog when navigating into a thread from its list. */
   embedded?: boolean;
+  /** The mobile reader keeps the composer below the diff instead of opening a dialog. */
+  docked?: boolean;
   reviewWide?: boolean;
   /** Called after a reply saves, so the comments browser can select the next thread. */
   onSubmitted?: () => void;

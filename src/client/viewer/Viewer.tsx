@@ -89,7 +89,11 @@ import { useFollowUps } from "../progress/useFollowUps";
 import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
 import { placeFollowUps } from "../progress/FollowUpList";
 import { FollowUpList } from "../progress/FollowUpList";
-import { fileReviewed, isAutoReviewedFile } from "../../shared/progress/hunkProgress";
+import {
+  fileReviewed,
+  isAutoReviewedFile,
+  isReviewableTextHunk,
+} from "../../shared/progress/hunkProgress";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
@@ -368,9 +372,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   );
   const reviewableHunks = useMemo(() => {
     const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
-    return progress.hunks.filter(
-      (hunk) => !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groups[hunk.fileIndex]),
-    );
+    return progress.hunks.filter((hunk) => isReviewableTextHunk(hunk, groups));
   }, [files, progress.hunks, sources.version]);
   const fileHunks = useMemo(
     () => reviewableHunks.filter((hunk) => hunk.fileIndex === index),
@@ -420,7 +422,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
           ? files.filter((entry, fileIndex) => isFileReviewed(fileIndex)).map((entry) => entry.name)
           : [],
       ),
-    [files, index, sources.version, progress.hunks, progress.metadata, progress.reviewed, alias],
+    [files, reviewableHunks, progress.metadata, progress.reviewed, alias],
   );
   const reviewedFileCount = reviewedPaths.size;
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
@@ -884,15 +886,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
     const stop = initialReviewStop({
-      reviewed: files.map((_entry, fileIndex) => isFileReviewed(fileIndex)),
-      hunks: progress.hunks,
+      reviewed: files.map((entry) => reviewedPaths.has(entry.name)),
+      hunks: reviewableHunks,
       routeFile: opening.routeFile === undefined ? undefined : index,
-      needsReview: (entry) =>
-        !progress.reviewed(entry) &&
-        !isImportOnly(
-          entry,
-          importGroups(files[entry.fileIndex], sources.contentsOf(files[entry.fileIndex])),
-        ),
+      needsReview: (entry) => !progress.reviewed(entry),
     });
     if (!stop) return;
     const fileIndex = stop.fileIndex;
@@ -914,10 +911,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   /** File state is derived from text hunks and explicit non-text review units. */
   function isFileReviewed(fileIndex: number): boolean {
     const entry = files[fileIndex];
-    const groups = importGroups(entry, sources.contentsOf(entry));
-    const hunks = progress.hunks.filter(
-      (hunk) => hunk.fileIndex === fileIndex && !isImportOnly(hunk, groups),
-    );
+    const hunks = reviewableHunks.filter((hunk) => hunk.fileIndex === fileIndex);
     return fileReviewed(
       entry.name,
       [...hunks, ...progress.metadata.filter((unit) => unit.path === entry.name)],

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
@@ -280,28 +281,36 @@ describe("api", () => {
     expect(() => createApi(services, origin)).toThrow("BIFF_PUBLIC_ORIGIN must be an HTTPS origin");
   });
 
-  test("CLI reuses the daemon and keeps browser URLs local with a public origin configured", async () => {
-    // Given a running local daemon that also permits the public origin
-    const api = createApi(services, publicOrigin);
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: api });
+  test.each([undefined, "https://biff.example:8443/"])(
+    "the CLI uses browser origin %s for dashboard links and keeps API calls local",
+    async (browserOrigin) => {
+      // Given a running local daemon that also permits the public origin
+      const api = createApi(services, publicOrigin);
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: api });
 
-    try {
-      // When the CLI is run with the public-origin setting too
-      const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
-      const child = Bun.spawn([process.execPath, cli, "--dashboard", "--no-open"], {
-        env: { ...process.env, BIFF_PORT: String(server.port), BIFF_PUBLIC_ORIGIN: publicOrigin },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const output = await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+      try {
+        // When the CLI is run with the public-origin setting too
+        const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+        const child = Bun.spawn([process.execPath, cli, "--dashboard", "--no-open"], {
+          env: {
+            ...process.env,
+            BIFF_PORT: String(server.port),
+            BIFF_PUBLIC_ORIGIN: publicOrigin,
+            BIFF_BROWSER_ORIGIN: browserOrigin,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const output = await new Response(child.stdout).text();
+        if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
 
-      // Then the browser URL still uses loopback, without requiring Caddy or DNS
-      expect(output.trim()).toBe(`${server.url.origin}/workspaces`);
-    } finally {
-      await server.stop(true);
-    }
-  });
+        // Then only the browser setting overrides the local link
+        expect(output.trim()).toBe(new URL("/workspaces", browserOrigin ?? server.url).href);
+      } finally {
+        await server.stop(true);
+      }
+    },
+  );
 
   test("the local API rejects cross-origin mutation requests", async () => {
     // Given a PR on GitHub
@@ -316,6 +325,35 @@ describe("api", () => {
     await createApi(services)(request);
     // Then GitHub holds no comment
     expect(github.pr("example/project/12").published.comments).toEqual([]);
+  });
+
+  test("an agent can print a mobile PR link from a GitHub file URL without a daemon", async () => {
+    // Given a browser origin and a link copied from the Files changed tab
+    const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+    const url = "https://github.com/Example/Project/pull/12/files#diff-123";
+    // When the agent requests a link without a local checkout
+    const child = Bun.spawn([process.execPath, cli, "--mobile-pr", url], {
+      cwd: tmpdir(),
+      env: { ...process.env, BIFF_BROWSER_ORIGIN: publicOrigin, BIFF_PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+    // Then the link opens the full PR on the configured host
+    expect((await new Response(child.stdout).text()).trim()).toBe(
+      `${publicOrigin}/mobile/pr/example/project/12`,
+    );
+  });
+  test("the CLI rejects a GitHub URL that would change the mobile route", async () => {
+    // Given a URL with a parent directory instead of a repository
+    const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+    // When the agent requests a mobile link
+    const child = Bun.spawn(
+      [process.execPath, cli, "--mobile-pr", "https://github.com/example/../pull/12"],
+      { stderr: "pipe" },
+    );
+    // Then the command fails instead of linking to another review
+    expect(await child.exited).toBe(1);
   });
 });
 

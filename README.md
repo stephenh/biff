@@ -81,7 +81,21 @@ Besides GitHub PRs, Biff can show diffs of Jujutsu or git working copies on your
 
 The incremental progress tracking works especially well for "I've reviewed 90% of the agent's output, prompt to make a small change ... now what _really_ do I need to re-review"?
 
-There is also a `/biff` skill/command, which will have the agent poll your local review for comments, and instantly respond.
+In OpenCode, run `/biff` to review your agent’s local changes. The plugin links to the full desktop diff and forwards your review comments to the same OpenCode session. Other hosts can use the `/biff` skill to poll for comments.
+
+#### Reviewing on a phone or tablet
+
+`/biff` also gives you a mobile link to the same review. To open it on another device, set `BIFF_BROWSER_ORIGIN` in the OpenCode service's environment to the HTTPS origin of your [private Biff deployment](deploy/README.md#cli-and-browser-urls). Open `/mobile` to resume recent agent reviews and see unread replies.
+
+To hide the browser controls, open `/mobile` and choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. Launch Biff from its icon to open the inbox. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
+
+For a GitHub PR, ask your agent to run `biff --mobile-pr https://github.com/OWNER/REPO/pull/NUMBER` and send you the link. Set `BIFF_BROWSER_ORIGIN` as above so the link works on your phone. It opens `/mobile/pr/OWNER/REPO/NUMBER` directly, without a checkout or agent session. Approvals track progress in Biff. **Save locally** adds a Biff comment; it does not post to GitHub.
+
+The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to choose a file. **Open full diff** switches to the desktop view with the same progress and discussion.
+
+- **‹ / ›** move one hunk at a time, including reviewed hunks.
+- **« / »** jump to the previous or next unreviewed hunk, wrapping across files without approving anything.
+- **Approve** marks the selected hunk reviewed and advances to the next unreviewed hunk. On a reviewed hunk, **Undo** removes its approval.
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 

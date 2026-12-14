@@ -43,12 +43,18 @@ export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean
  * An empty patch has no files.
  */
 export async function identifyPatchUnits(patch: string, head: string) {
+  const { files, hunks } = await identifyPatchHunks(patch);
+  const metadata = await identifyMetadata(files, head);
+  return { files, hunks, metadata, texts: captureHunkTexts(files, hunks, metadata) };
+}
+
+/** Identify text hunks in patch order without copying their contents into history records. */
+export async function identifyPatchHunks(patch: string) {
   const files = splitSemanticChanges(
     patch.trim() ? parsePatchFiles(patch, undefined, true).flatMap((entry) => entry.files) : [],
   );
   const hunks = await identifyHunks(files);
-  const metadata = await identifyMetadata(files, head);
-  return { files, hunks, metadata, texts: captureHunkTexts(files, hunks, metadata) };
+  return { files, hunks };
 }
 
 /**

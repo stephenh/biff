@@ -24,3 +24,24 @@ export const dataDirectory =
  * Raise it when a change to the procedures would break a CLI talking to an older daemon.
  */
 export const apiVersion = 2;
+
+/** Fail early for invalid origins. The CLI's link destination never grants access to the daemon. */
+export function parseOrigin(setting: string, value?: string): URL | undefined {
+  if (value === undefined) return;
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash ||
+    url.hostname.includes("*")
+  ) {
+    throw new Error(
+      `${setting} must be an HTTPS origin without credentials, a path, query, fragment, or wildcard`,
+    );
+  }
+  return url;
+}

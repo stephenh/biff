@@ -4,8 +4,7 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { messageShortcuts } from "../app/shortcutDefinitions";
 
 /**
- * A comment dialog's header: its title, its file and line, and its close button, laid out the same
- * in every dialog.
+ * Show the file and line below the dialog title or in its place on mobile.
  */
 export function CommentHeader(props: {
   title: string;
@@ -14,6 +13,7 @@ export function CommentHeader(props: {
   busy: boolean;
   outdated?: boolean;
   embedded?: boolean;
+  docked?: boolean;
   reviewWide?: boolean;
   hideLine?: boolean;
   /** The keys the dialog's header claims; an embedded thread's outer dialog claims them instead. */
@@ -52,9 +52,13 @@ export function CommentHeader(props: {
     <div className="comment-header">
       <ModalHeader
         title={
-          <>
-            {props.title} {props.status}
-          </>
+          props.docked ? (
+            location
+          ) : (
+            <>
+              {props.title} {props.status}
+            </>
+          )
         }
         titleId="comment-overlay-title"
         closeLabel="Close comment thread"
@@ -66,7 +70,7 @@ export function CommentHeader(props: {
           ...(!props.busy ? [{ keys: "Escape", description: "Close" }] : []),
         ]}
       />
-      {location}
+      {!props.docked && location}
     </div>
   );
 }
