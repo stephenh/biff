@@ -2,9 +2,9 @@ import type { HunkGeneration } from "./hunkGenerations";
 import type { Storage } from "../database/storage";
 import { forEachLimited } from "../daemon/commands";
 import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logicalHunks";
-import { identifyPatchUnits, isImportOnly } from "../../shared/diffs/hunkIdentity";
+import { identifyPatchUnits } from "../../shared/diffs/hunkIdentity";
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
-import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
+import { isAutoReviewedFile, isReviewableTextHunk } from "../../shared/progress/hunkProgress";
 import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
@@ -81,16 +81,14 @@ async function classifyPrHunks(
   });
   const latest: LatestHunk[] = [];
   for (const [index, file] of files.entries()) {
-    const groups = groupsByFile[index];
-    const auto = isAutoReviewedFile(file.name);
     for (const hunk of hunks.filter((hunk) => hunk.fileIndex === index))
       latest.push({
         ...hunk,
         text: texts.get(hunk),
-        reviewable: !auto && !isImportOnly(hunk, groups),
+        reviewable: isReviewableTextHunk(hunk, groupsByFile),
       });
     for (const unit of metadata.filter((unit) => unit.path === file.name))
-      latest.push({ ...unit, text: texts.get(unit), reviewable: !auto });
+      latest.push({ ...unit, text: texts.get(unit), reviewable: !isAutoReviewedFile(file.name) });
   }
   return latest;
 }
