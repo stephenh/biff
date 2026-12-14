@@ -491,13 +491,12 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
     const code = page.getByRole("region", { name: "File hunks" }).locator("pre code").first();
-    const original = await code.evaluate((element) => getComputedStyle(element).backgroundColor);
     // And the reviewer approves it
     await page.getByRole("button", { name: "Approve hunk" }).tap();
     await expect(code).toHaveCSS("background-color", "rgb(9, 11, 14)");
     // When the reviewer undoes the approval
     await page.getByRole("button", { name: "Undo hunk approval" }).tap();
-    // Then the original background returns
-    await expect(code).toHaveCSS("background-color", original);
+    // Then the lighter background returns instead of the renderer's black fallback
+    await expect(code).toHaveCSS("background-color", "rgb(34, 41, 52)");
   });
 });
