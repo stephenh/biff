@@ -297,6 +297,16 @@ export function selectRow(
 }
 
 /**
+ * Put the cursor on a source line of the open file and leave the viewport where it is.
+ *
+ * The reader stops editing with the caret on this line. The review continues from there, without
+ * a scroll back to wherever the cursor was when they started.
+ */
+export function placeCursor(nav: ViewerNavigation, cursor: ReviewLine): ViewerNavigation {
+  return { ...nav, cursor, request: undefined, scroll: { mode: "none", id: nav.scroll.id + 1 } };
+}
+
+/**
  * Ask for a source line in the open file, and show the hidden lines it needs.
  *
  * A deleted line needs the nearby deletions open. A line outside the patch's hunks needs the

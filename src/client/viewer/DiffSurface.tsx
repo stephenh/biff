@@ -37,6 +37,8 @@ export interface DiffEdit {
    * Return true to keep showing the edited text until the saved diff replaces it.
    */
   onComplete(path: string, original: string, contents: string): boolean;
+  /** Receive a check for whether the reader has changed the text, once the editor attaches. */
+  onAttach?(changed: () => boolean): void;
 }
 
 /** Pierre's editor class, once `loadDiffEditor` has fetched it. */
@@ -167,6 +169,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
   function startEditing(attached: Editor<"file-diff">) {
     editor.current = attached;
     original.current = attached.getText();
+    edit.current?.onAttach?.(() => attached.getText() !== original.current);
 
     const line = edit.current?.line;
     if (!line) return attached.focus({ lineNumber: "first-visible" });
@@ -183,6 +186,26 @@ function createEditor<Type extends EditorType>(
 ) {
   return new DiffEditor!(type, options, key);
 }
+
+/**
+ * Keep deleted lines as the 10px strip they have while reading, for a diff the reader edits.
+ *
+ * Pierre rejects folded ranges on editable rows, so the rows stay mounted and this hides them.
+ * The first row of each deleted block draws the strip; without it, every block above the caret
+ * would open and move the code when the reader starts or stops editing.
+ */
+export const collapsedDeletionCSS = `
+  [data-line-type="change-deletion"] { display: none; }
+  :not([data-line-type="change-deletion"]) + [data-line-type="change-deletion"],
+  [data-line-type="change-deletion"]:first-child {
+    display: block; height: 10px; min-height: 0; padding-block: 0; overflow: hidden;
+    font-size: 0; line-height: 10px;
+  }
+  [data-content] > :not([data-line-type="change-deletion"]) + [data-line-type="change-deletion"]::before,
+  [data-content] > [data-line-type="change-deletion"]:first-child::before {
+    content: "− deleted"; padding: 0 1ch; font: 9px/10px system-ui, sans-serif; color: #efa5ad;
+  }
+`;
 
 /**
  * Paint a hairline between adjacent hunks without changing row heights.

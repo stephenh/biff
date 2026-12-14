@@ -89,7 +89,7 @@ index ca0342630d77667aa91a23f8adc22478d5980fd1..d3653080187f861fe8c958c0de98178e
  					gutterElement.remove();
  					contentElement.remove();
 diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
-index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de823814fca44a4 100644
+index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e62454f0fd 100644
 --- a/dist/components/VirtualizedFileDiff.js
 +++ b/dist/components/VirtualizedFileDiff.js
 @@ -10,7 +10,8 @@ import { getExpandedRegion, getLeadingHunkSeparatorLayout, getTrailingExpandedRe
@@ -261,7 +261,25 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  			}
  			this.resetLayoutCache({ includeEstimatedHeights: true });
  			this.computeApproximateSize();
-@@ -631,6 +703,19 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -529,6 +601,7 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 		this.getSimpleVirtualizer()?.requestHeightReconcile(this);
+ 	}
+ 	escalateEditSessionRender() {
++		if (this.isSimpleMode()) this.pendingLayoutAnchor ??= this.captureLayoutAnchor();
+ 		this.invalidateEditSessionLayout();
+ 		if (!this.enabled || this.getInputDiff() == null) return;
+ 		this.forceRenderOverride = true;
+@@ -571,6 +644,9 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 	applyDocumentChange(textDocument, newLineAnnotations, shouldUpdateBuffer = false) {
+ 		const { renderRange: previousRenderRange } = this;
+ 		this.getAdvancedVirtualizer()?.capturePendingLayoutAnchor();
++		// An edit resets the measured row heights below. Without an anchor, rows above the
++		// viewport return to their estimates and the reader's line moves off screen.
++		if (this.isSimpleMode()) this.pendingLayoutAnchor ??= this.captureLayoutAnchor();
+ 		super.applyDocumentChange(textDocument, newLineAnnotations);
+ 		this.getSimpleVirtualizer()?.markDOMDirty();
+ 		this.resetLayoutCache({
+@@ -631,6 +707,19 @@ var VirtualizedFileDiff = class extends FileDiff {
  		}
  		if (this.cache.estimatedSplitHeight != null && this.cache.estimatedUnifiedHeight != null) return;
  		const { disableFileHeader = false, expandUnchanged = false, collapsedContextThreshold = 1 } = this.options;
@@ -281,7 +299,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  		const { splitHeight, unifiedHeight } = computeEstimatedDiffHeights({
  			fileDiff,
  			metrics: this.metrics,
-@@ -666,6 +751,12 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -666,6 +755,12 @@ var VirtualizedFileDiff = class extends FileDiff {
  		this.forceRenderOverride = void 0;
  		const targetChanged = nextFileDiff != null && !areDiffTargetsEqual(this.getInputDiff(), nextFileDiff);
  		const dataChanged = targetChanged || filesDidChange;
@@ -294,7 +312,21 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  		fileContainer = this.getOrCreateFileContainer(fileContainer);
  		if (nextFileDiff == null) {
  			console.error("VirtualizedFileDiff.render: attempting to virtually render when we dont have the correct data");
-@@ -708,10 +799,18 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -681,7 +776,12 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 			};
+ 			return this.updatePendingRender(nextFileDiff, lineAnnotations);
+ 		})();
+-		if (layoutDiffChanged) this.resetLayoutCache({ includeEstimatedHeights: true });
++		if (layoutDiffChanged) {
++			// An edit session replaces the working diff without changing the input diff, so the
++			// capture above does not run. Without an anchor the reset rows move the reader's line.
++			if (this.isSimpleMode()) this.pendingLayoutAnchor ??= this.captureLayoutAnchor();
++			this.resetLayoutCache({ includeEstimatedHeights: true });
++		}
+ 		if (!isSetup) {
+ 			this.computeApproximateSize(false, pendingRenderDiff);
+ 			const virtualizer = this.getSimpleVirtualizer();
+@@ -708,10 +808,18 @@ var VirtualizedFileDiff = class extends FileDiff {
  			if (targetChanged) this.clearReusableHeader();
  			return this.renderPlaceholder(this.height);
  		}
@@ -315,7 +347,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  			fileDiff: nextFileDiff,
  			fileContainer,
  			renderRange,
-@@ -720,6 +819,19 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -720,6 +828,19 @@ var VirtualizedFileDiff = class extends FileDiff {
  			...fileInput,
  			...fileInputProps
  		});
@@ -335,7 +367,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  	}
  	finalizeRender() {
  		if (!areDiffTargetsEqual(this.getRenderedDiff(), this.pendingRender?.diff)) throw new Error("VirtualizedFileDiff.render: rendered a different diff than its prepared layout");
-@@ -779,6 +891,17 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -779,6 +900,17 @@ var VirtualizedFileDiff = class extends FileDiff {
  	}
  	approximateLayoutCheckpoints(fileDiff) {
  		if (!this.layoutDirty && this.cache.checkpoints.length > 0 || fileDiff.hunks.length === 0 || this.options.collapsed === true) return;
@@ -353,7 +385,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  		const { disableFileHeader = false, expandUnchanged = false, collapsedContextThreshold = 1 } = this.options;
  		const finalHunkIndex = fileDiff.hunks.length - 1;
  		const canHydratePartialDiff = canHydrateCollapsedContext(fileDiff, this.options.loadDiffFiles != null);
-@@ -937,11 +1060,22 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -937,11 +1069,22 @@ var VirtualizedFileDiff = class extends FileDiff {
  		return count;
  	}
  	getLayoutLineCount(fileDiff, diffStyle) {
@@ -376,7 +408,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  		const { disableFileHeader = false, expandUnchanged = false, collapsedContextThreshold = 1 } = this.options;
  		const { hunkLineCount, lineHeight } = this.metrics;
  		const diffStyle = this.getDiffStyle();
-@@ -981,19 +1115,23 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -981,19 +1124,23 @@ var VirtualizedFileDiff = class extends FileDiff {
  		let absoluteLineTop = fileTop + (checkpoint?.top ?? codeRegionTop);
  		let currentLine = checkpoint?.renderedLineIndex ?? 0;
  		let firstVisibleHunk;
@@ -403,7 +435,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  				const gapAdjustment = (collapsedBefore > 0 ? getLeadingHunkSeparatorLayout({
  					type: hunkSeparators,
  					metrics: this.metrics,
-@@ -1011,7 +1149,10 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1011,7 +1158,10 @@ var VirtualizedFileDiff = class extends FileDiff {
  					}
  				}
  				const lineHeight = this.getLineHeight(diffStyle === "split" ? splitLineIndex : unifiedLineIndex, hasMetadata);
@@ -415,7 +447,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  				if (centerHunk == null && absoluteLineTop + lineHeight > viewportCenter) centerHunk = currentHunk;
  				if (overflowCounter == null && absoluteLineTop >= bottom && isAtHunkBoundary) overflowCounter = overflowHunks;
  				currentLine++;
-@@ -1022,7 +1163,10 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1022,7 +1172,10 @@ var VirtualizedFileDiff = class extends FileDiff {
  						metrics: this.metrics
  					});
  					if (trailingSeparator != null) {
@@ -427,7 +459,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  						if (centerHunk == null && absoluteLineTop + trailingSeparator.totalHeight > viewportCenter) centerHunk = currentHunk;
  						absoluteLineTop += trailingSeparator.totalHeight;
  					}
-@@ -1042,18 +1186,24 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1042,18 +1195,24 @@ var VirtualizedFileDiff = class extends FileDiff {
  			};
  		}
  		centerHunk ??= firstVisibleHunk;
@@ -455,7 +487,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..14e30956da5a5f34f08817589de82381
  			bufferBefore,
  			bufferAfter: Math.max(0, bufferAfter)
  		};
-@@ -1128,9 +1278,11 @@ function getHunkMetadataOffsets({ diffStyle, hunk, rowCount }) {
+@@ -1128,9 +1287,11 @@ function getHunkMetadataOffsets({ diffStyle, hunk, rowCount }) {
  	return offsets;
  }
  function hasDiffLayoutOptionChanged(previousOptions, nextOptions) {

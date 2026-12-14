@@ -94,8 +94,16 @@ export function useCursorScroll(options: {
    *
    * A row outside the mounted window isn't marked. A pending scroll asks Pierre to mount it, and the
    * next render shows it; otherwise the viewport stays where the reader put it.
+   *
+   * `offset` puts the row that many pixels below the viewport's top instead of centering it, for a
+   * line that must stay where the reader left it, such as the line they just edited.
    */
-  function show(file: FileDiffMetadata, row: number | undefined, location: ReviewLine): boolean {
+  function show(
+    file: FileDiffMetadata,
+    row: number | undefined,
+    location: ReviewLine,
+    offset?: number,
+  ): boolean {
     const element = viewport.current;
     const content = diffContainer(element);
     const root = content?.shadowRoot;
@@ -121,7 +129,9 @@ export function useCursorScroll(options: {
     // Animate navigation within a file, but avoid sweeping through unrelated code
     // when opening a new file. Repeated keypresses share one moving scroll target.
     const smooth =
-      lastScrolledFile.current === file && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      offset === undefined &&
+      lastScrolledFile.current === file &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const openingAtStart = lastScrolledFile.current !== file && mode === "fileStart";
     // Skip the centering spacer on file load so code starts beside the picker.
     // Both branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
@@ -135,11 +145,13 @@ export function useCursorScroll(options: {
         content.getBoundingClientRect().top -
         element.getBoundingClientRect().top -
         8
-      : element.scrollTop +
-        bounds.top +
-        bounds.height / 2 -
-        element.getBoundingClientRect().top -
-        element.clientHeight / 2;
+      : offset !== undefined
+        ? element.scrollTop + bounds.top - element.getBoundingClientRect().top - offset
+        : element.scrollTop +
+          bounds.top +
+          bounds.height / 2 -
+          element.getBoundingClientRect().top -
+          element.clientHeight / 2;
     scrolling.current ??= createSmoothScroll(element);
     if (mode === "follow") scrolling.current.follow(top, smooth);
     else scrolling.current.to(top, smooth, "navigation");

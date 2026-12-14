@@ -27,7 +27,7 @@ import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { deletionFoldLine } from "../folds/deletionFolds";
-import { readLineAnchor } from "./lineAnchor";
+import { holdLine, readCaretAnchor, readLineAnchor, takeHeldLine } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
@@ -53,6 +53,7 @@ import {
   openFile,
   openFollowUp,
   placeAtHunk,
+  placeCursor,
   requestLine,
   resolve,
   selectRow,
@@ -73,7 +74,7 @@ import { CollapseDeletedContext } from "../app/Settings";
 import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
-import { semanticDividerCSS } from "./DiffSurface";
+import { collapsedDeletionCSS, semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
@@ -188,6 +189,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const initialFollowUp = useRef(false);
   const initialReviewSelection = useRef(false);
   const [nav, setNav] = useState(() => initialNavigation(files, opening.fileIndex));
+  // The line the reader was typing on when a saved edit reloaded the review. This viewer opens
+  // with the cursor there and the line where it was on screen, instead of centering a saved cursor.
+  const [held] = useState(() => takeHeldLine(files[opening.fileIndex]?.name));
+  // The scroll that opened the held line. The line keeps its place until the reader navigates.
+  const heldScroll = useRef<number>(undefined);
   // Transitions read the latest navigation, so several updates in one handler build on each other.
   // Callbacks that run between renders, such as a slow source request, also see the latest move.
   const latestNav = useRef(nav);
@@ -301,22 +307,44 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [editing, setEditing] = useState<{ file: FileDiffMetadata; line?: number }>();
   const [editError, setEditError] = useState("");
   const discardEdit = useRef(false);
+  // Where the caret's line was on screen when the reader finished editing.
+  const editCaret = useRef<{ line: number; offset: number }>(undefined);
+  // Whether the open edit session's text differs from the file it started from.
+  const editChanged = useRef<() => boolean>(undefined);
   const completeEdit = useStableCallback((path: string, original: string, contents: string) => {
     const discard = discardEdit.current;
+    const caret = editCaret.current;
     discardEdit.current = false;
+    editCaret.current = undefined;
     if (discard || contents === original || !props.onSaveFile) return false;
+    // Saving reloads the review; the next viewer shows the edited line where it is now.
+    if (caret) holdLine(path, caret.line, caret.offset);
     props.onSaveFile(path, original, contents);
     return true;
   });
   // Opening another file or receiving a reloaded diff ends the session, which saves its text.
   const fileEdit = useMemo(
-    () => (editing?.file === file ? { line: editing.line, onComplete: completeEdit } : undefined),
+    () =>
+      editing?.file === file
+        ? {
+            line: editing.line,
+            onComplete: completeEdit,
+            onAttach: (changed: () => boolean) => {
+              editChanged.current = changed;
+            },
+          }
+        : undefined,
     [editing, file, completeEdit],
   );
   useEffect(() => {
     if (editing && editing.file !== file) setEditing(undefined);
   }, [editing, file]);
   useEffect(() => setEditError(""), [file]);
+  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
+  const editDeletionCSS =
+    fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
+      ? collapsedDeletionCSS
+      : "";
 
   const activeDiff = useRef(file.original);
   const cursorScroll = useCursorScroll({
@@ -524,6 +552,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
     [file, sources.contentsOf(file), expanded, comments?.inlineThreads, deletions.resolve],
   );
   const getLayoutAnchor = useStableCallback((diff: FileDiffMetadata) => {
+    // While the reader edits, the line they type on stays still, not the review cursor. The
+    // editor has no caret yet when edit mode starts, so the cursor's line is the anchor then.
+    const caret = fileEdit ? readCaretAnchor(diffRoot()) : undefined;
+    if (caret) return caret;
     // Selection may already name the next row while the old fold layout is mounted.
     // Preserve that row, not whichever row Pierre happens to find near the center.
     // The spring targets the old layout. Retry navigation after Pierre restores
@@ -567,7 +599,19 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
-    if (opening.line && !props.focus) goToCode(opening.line);
+    const target = files[opening.fileIndex];
+    // A held line outside the patch's hunks would open the unmodified lines to show it.
+    const returning =
+      held !== undefined &&
+      target.hunks.some(
+        (section) =>
+          held.line >= section.additionStart &&
+          held.line < section.additionStart + section.additionCount,
+      );
+    const start = returning
+      ? { path: target.name, line: held.line, side: "RIGHT" as const }
+      : opening.line;
+    if (start && !props.focus) goToCode(start);
   }, []);
 
   useEffect(
@@ -829,7 +873,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
   async function editFile() {
     if (!props.onSaveFile || !canEditDiff(file)) return;
     const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
-    const location = row ? lineLocation(file, rowLineIndex(row)) : undefined;
+    // The rows on screen belong to the rendered diff. With unmodified lines loaded, its row
+    // indexes differ from the patch's, and the patch would name a line further down the file.
+    const rendered = activeDiff.current.name === file.name ? activeDiff.current : file;
+    const location = row ? lineLocation(rendered, rowLineIndex(row)) : undefined;
     const target = file;
     setEditError("");
 
@@ -848,9 +895,35 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   /** End the edit session, which saves its text unless `discard` is set. */
   function finishEditing(discard = false) {
+    const caret = readCaretAnchor(diffRoot());
     discardEdit.current = discard;
+    editCaret.current = caret?.side === "additions" ? caret : undefined;
+    // The review continues at the caret's line, which also anchors the rows Pierre rebuilds now.
+    if (editCaret.current) {
+      const line = editCaret.current.line;
+      update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" }));
+    }
+    editChanged.current = undefined;
     setEditing(undefined);
     viewport.current?.focus({ preventScroll: true });
+  }
+
+  /** Discard the edit session from Escape, which is easy to press by accident with text changed. */
+  function discardEditing() {
+    if (editChanged.current?.() && !window.confirm(`Discard your edits to ${file.name}?`)) return;
+    finishEditing(true);
+  }
+
+  /**
+   * Where the held line belongs on screen, while the cursor is on it and the reader hasn't moved.
+   *
+   * Biff scrolls to the cursor again when its rows resize, with the same scroll `id`. Each of
+   * those scrolls puts the line back at its held place rather than centering it.
+   */
+  function heldOffset(): number | undefined {
+    if (!held || nav.cursor?.side !== "RIGHT" || nav.cursor.line !== held.line) return undefined;
+    heldScroll.current ??= nav.scroll.id;
+    return heldScroll.current === nav.scroll.id ? held.offset : undefined;
   }
 
   /** Capture source identity and reveal state without handing review focus to the reference. */
@@ -1074,7 +1147,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       return;
     }
     const location = nav.cursor;
-    if (!cursorScroll.show(file, cursorRow(nav, structure), location)) return;
+    if (!cursorScroll.show(file, cursorRow(nav, structure), location, heldOffset())) return;
     navigation.showed(location);
     const hunk = focusedHunk(file, progress.hunks, location);
     if (hunk) history.see(hunk);
@@ -1156,7 +1229,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     showFileComments(open);
   }
 
-  // Escape and Mod+S end the edit session from inside the diff; other panels keep their own Escape.
+  // Mod+S saves and Escape discards, from inside the diff; other panels keep their own Escape.
   useEffect(() => {
     if (!editing) return;
     window.addEventListener("keydown", finishOnKey, true);
@@ -1171,7 +1244,62 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (path[0] instanceof HTMLInputElement || !path.includes(viewport.current!)) return;
       event.preventDefault();
       event.stopPropagation();
-      finishEditing();
+      if (save) finishEditing();
+      else discardEditing();
+    }
+  }, [editing]);
+
+  // Keep the line the reader types on in place when an edit adds or removes a row above it, such
+  // as the strip for the line's deleted text. Pierre anchors its own full renders; the editor
+  // also changes rows in place, without one.
+  useEffect(() => {
+    const element = viewport.current;
+    const container = diffContainer(element);
+    if (!editing || !element || !container) return;
+    const scroller = element;
+    let typed: { line: number; offset: number; at: number } | undefined;
+    // The editor adds the row a moment after the key, with or without resizing the container.
+    const resized = new ResizeObserver(holdTypedLine);
+    const changed = new MutationObserver(holdTypedLine);
+    resized.observe(container);
+    if (container.shadowRoot)
+      changed.observe(container.shadowRoot, { childList: true, subtree: true });
+    // `beforeinput` follows the keydown of a key that edits. A key that only moves the caret, or
+    // the wheel, scrolls on purpose, and holding the line would undo that scroll.
+    window.addEventListener("keydown", forgetTypedLine, true);
+    window.addEventListener("wheel", forgetTypedLine, { capture: true, passive: true });
+    window.addEventListener("beforeinput", rememberTypedLine, true);
+    return () => {
+      resized.disconnect();
+      changed.disconnect();
+      window.removeEventListener("keydown", forgetTypedLine, true);
+      window.removeEventListener("wheel", forgetTypedLine, true);
+      window.removeEventListener("beforeinput", rememberTypedLine, true);
+    };
+
+    /** Stop holding a line once the reader presses another key or scrolls. */
+    function forgetTypedLine() {
+      typed = undefined;
+    }
+
+    /** Record where the caret's line is before the editor applies the edit. */
+    function rememberTypedLine() {
+      const anchor = readCaretAnchor(diffRoot());
+      typed =
+        anchor?.side === "additions"
+          ? { line: anchor.line, offset: anchor.offset, at: performance.now() }
+          : undefined;
+    }
+
+    /** Scroll by however far the edit moved that line; a change long after the key is not from it. */
+    function holdTypedLine() {
+      if (!typed || performance.now() - typed.at > 600) return;
+      const row = diffRoot()?.querySelector<HTMLElement>(
+        `[data-content] > [data-line="${typed.line}"]:not([data-line-type="change-deletion"])`,
+      );
+      if (!row) return;
+      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (Math.abs(top - typed.offset) >= 0.5) scroller.scrollTop += top - typed.offset;
     }
   }, [editing]);
 
@@ -1499,17 +1627,19 @@ export function Viewer(props: ViewerProps): JSX.Element {
                       Editing
                     </span>
                     <button
-                      className="primary"
                       onClick={() => finishEditing()}
-                      title="Save your edits and return to the review (Escape or Ctrl/Cmd+S)"
+                      title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
+                      aria-label="Save"
                     >
+                      <FileToolbarIcon icon="save" />
                       Save
                     </button>
                     <button
                       onClick={() => finishEditing(true)}
-                      title="Leave the file as it is on disk"
+                      title="Discard: leave the file as it is on disk (Escape)"
+                      aria-label="Discard"
                     >
-                      Discard
+                      <FileToolbarIcon icon="discard" />
                     </button>
                   </>
                 )}
@@ -1672,6 +1802,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                         loadDiffFiles: props.loadDiffFiles ? loadDiffContents : undefined,
                         // Comment previews occupy the row's bottom padding; outline only its source text.
                         unsafeCSS: `${dividerCSS}
+              ${editDeletionCSS}
               ${approvalCSS}
               [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; }
               [data-biff-focused][data-biff-comment-row] { outline: none; box-shadow: none; }

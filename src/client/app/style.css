@@ -578,6 +578,9 @@ input[type="range"] {
   border-color: transparent;
   background: transparent;
   font-variant-numeric: tabular-nums;
+  /* A label or count is as tall as the 15px icons, so the toolbar keeps its height, and the diff
+     below keeps its place, when a button gains a count or the reader starts editing. */
+  line-height: 15px;
 }
 .file-toolbar-icon {
   flex-shrink: 0;
@@ -3471,4 +3474,5 @@ html:has(.review-dialog[open], .file-comments[open]) {
 .file-editing {
   color: var(--color-warning, #f0c77a);
   font-size: 12px;
+  line-height: 15px;
 }

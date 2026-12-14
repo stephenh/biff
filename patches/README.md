@@ -69,6 +69,14 @@ Only an explicit selection widens the mounted range. Clearing it restores normal
 virtualization on the next render. This temporarily trades extra mounted rows for
 correct native drag/Copy behavior; it does not disable virtualization generally.
 
+## Editing
+
+An edit session resets the measured row heights of a simple-virtualized `FileDiff`:
+when it starts and replaces the working diff, and again on the first edit. The patch
+captures a layout anchor before each reset, in `render`, `applyDocumentChange`, and
+`escalateEditSessionRender`, as Pierre already does for its advanced virtualizer. Biff's
+`getLayoutAnchor` returns the caret's line while editing, so that line stays where it is.
+
 ## Updating
 
 Review every patched dependency file on each upgrade. Do not loosen the pinned

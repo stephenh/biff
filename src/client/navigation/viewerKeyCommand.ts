@@ -169,7 +169,13 @@ export function viewerShortcutList(features: ViewerFeatures): Shortcut[] {
         ]
       : []),
     ...(features.edit
-      ? [{ keys: "e", description: "Edit the file in the diff at the focused line" }]
+      ? [
+          {
+            keys: "e",
+            description:
+              "Edit the file in the diff at the focused line; Mod+S saves, Escape discards",
+          },
+        ]
       : []),
     ...(features.closable
       ? [{ keys: "Escape", description: "Close file search or reference pane" }]
