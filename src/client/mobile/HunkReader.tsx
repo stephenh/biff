@@ -146,16 +146,17 @@ function SnapshotReader(
     props.select(stop);
   }
 
-  /** Keep the selection until it leaves the pane, then pick the hunk under the pane's midpoint. */
+  /** When the selected hunk scrolls out of view, select its nearest visible neighbor. */
   function followScroll() {
     if (!viewport.current || !active.current) return;
     const pane = viewport.current.getBoundingClientRect();
     const hunk = active.current.getBoundingClientRect();
-    if (hunk.bottom > pane.top && hunk.top < pane.bottom) return;
-    const target = document.elementFromPoint(
-      pane.left + pane.width / 2,
-      pane.top + pane.height / 2,
-    );
+    // Stay one pixel inside the pane. Scrolling to a heading can leave a fraction of the previous row visible.
+    const top = pane.top + 1;
+    const bottom = pane.bottom - 1;
+    if (hunk.bottom > top && hunk.top < bottom) return;
+    const edge = hunk.bottom <= top ? top : bottom;
+    const target = document.elementFromPoint(pane.left + pane.width / 2, edge);
     const article = target?.closest<HTMLElement>("[data-mobile-hunk]");
     if (article) selectHere(stops[Number(article.dataset.mobileHunk)]);
   }

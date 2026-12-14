@@ -521,4 +521,31 @@ test.describe("Touch review", () => {
     const context = page.locator("[data-content] [data-line]").filter({ hasText: paragraph });
     await expect(context).toHaveCSS("opacity", "0.58");
   });
+
+  test("scrolling past the first hunk selects a short second hunk above the midpoint", async ({
+    page,
+    biff,
+  }) => {
+    // Given a short heading between two longer paragraphs
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "README.md": {
+          after: `${"first ".repeat(100)}\n\n## Heading\n\n${"third ".repeat(200)}\n`,
+        },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer scrolls the heading to the top with the third hunk below it
+    await page
+      .getByRole("article")
+      .nth(1)
+      .evaluate((hunk) => hunk.scrollIntoView({ block: "start" }));
+    // Then Biff selects the heading instead of skipping to the third hunk
+    await expect(page.getByRole("button", { name: "Hunk 2 Unreviewed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });
