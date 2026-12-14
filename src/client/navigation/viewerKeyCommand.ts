@@ -4,6 +4,7 @@ import { progressShortcuts, viewerShortcuts } from "../app/shortcutDefinitions";
 /** What a key press asks the diff viewer to do. */
 export type ViewerKeyCommand =
   | "findSymbol"
+  | "findTest"
   | "pickFile"
   | "searchReview"
   | "closeFollowUps"
@@ -48,6 +49,7 @@ export interface KeyPress {
 export interface ViewerFeatures {
   review: boolean;
   symbols: boolean;
+  tests: boolean;
   comments: boolean;
   /** The file has previously seen hunks that the H pane can show. */
   historicalHunks: boolean;
@@ -108,6 +110,7 @@ export function viewerKeyCommand(
 
   const key = press.key;
   if (key === "/") return "searchFile";
+  if (key === "t" && context.tests) return "findTest";
   if (key === "Escape" && context.fileSearchOpen) return "closeFileSearch";
   if (key === "Escape" && context.referenceOpen) return "closeReference";
   if (key === "f") return "freezeLine";
@@ -142,6 +145,7 @@ export function viewerShortcutList(features: ViewerFeatures): Shortcut[] {
   return [
     ...viewerShortcuts,
     ...(features.review ? progressShortcuts : []),
+    ...(features.tests ? [{ keys: "t", description: "Find test in current file" }] : []),
     ...(features.symbols
       ? [
           { keys: "Mod+o", description: "Find symbol" },

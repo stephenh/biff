@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ReviewSymbol, SymbolIndex } from "../../shared/symbols";
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
+import type { ReviewSymbol, SymbolIndex, TestEntry } from "../../shared/symbols";
 import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
 
@@ -17,28 +17,80 @@ export function SymbolPicker(props: {
   onSelect(symbol: ReviewSymbol): void;
   onClose(): void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const id = useId();
-  const [query, setQuery] = useState("");
   const [side, setSide] = useState<ReviewSymbol["side"]>("RIGHT");
-  const [selected, setSelected] = useState("");
-  const matches = useMemo(
-    () =>
-      findSymbols(
-        props.candidates ?? props.index.symbols.filter((symbol) => symbol.side === side),
-        query,
-      ),
-    [props.index.symbols, props.candidates, side, query],
-  );
-  const shown = matches.slice(0, 200);
-  const active = Math.max(
-    0,
-    shown.findIndex((symbol) => symbolKey(symbol) === selected),
+  const symbols = useMemo(
+    () => props.candidates ?? props.index.symbols.filter((symbol) => symbol.side === side),
+    [props.index.symbols, props.candidates, side],
   );
   const title = props.candidates
     ? `Go to ${props.candidates[0]?.name ?? "definition"}`
     : "Find symbol";
+  const indexing = props.index.state === "indexing";
+  const failed = props.index.state === "failed";
+  return (
+    <OutlinePicker
+      title={title}
+      kind="symbol"
+      activityKey={props.activityKey}
+      items={symbols}
+      find={findSymbols}
+      Row={SymbolRow}
+      side={side}
+      onSideChange={props.candidates ? undefined : setSide}
+      empty={
+        indexing
+          ? "Indexing declarations…"
+          : failed
+            ? "Symbol index incomplete. Open Activity to retry."
+            : "No matching declarations in this review."
+      }
+      status={
+        indexing
+          ? `Indexing · ${props.index.completed}/${props.index.total} files`
+          : failed
+            ? "Index incomplete"
+            : undefined
+      }
+      onSelect={props.onSelect}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/**
+ * Share focus, keyboard navigation and revision selection between the two outlines.
+ *
+ * Only the review-wide index needs a display limit. Keep every test in a file reachable
+ * with the arrow keys, even when the file has more than 200 tests.
+ */
+export function OutlinePicker<T extends ReviewSymbol | TestEntry>(props: {
+  title: string;
+  kind: "test" | "symbol";
+  activityKey: string;
+  items: T[];
+  find(items: T[], query: string): T[];
+  Row: ComponentType<{ entry: T; searching: boolean }>;
+  side: ReviewSymbol["side"];
+  onSideChange?(side: ReviewSymbol["side"]): void;
+  empty: string;
+  status?: string;
+  summary?: string;
+  onSelect(item: T): void;
+  onClose(): void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  const matches = useMemo(() => props.find(props.items, query), [props.find, props.items, query]);
+  const tests = props.kind === "test";
+  const shown = tests ? matches : matches.slice(0, 200);
+  const active = Math.max(
+    0,
+    shown.findIndex((item, index) => symbolKey(item, index) === selected),
+  );
+  const noun = tests ? "result" : "declaration";
 
   useEffect(() => {
     const element = dialog.current!;
@@ -52,10 +104,10 @@ export function SymbolPicker(props: {
   }, []);
   useEffect(() => {
     dialog.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [active, query, side]);
+  }, [active, query, props.side]);
 
-  /** Accepting a declaration is the only operation that changes the reader's location. */
-  function accept(symbol: ReviewSymbol) {
+  /** Move the reader only when they accept a result. */
+  function accept(symbol: T) {
     props.onSelect(symbol);
     props.onClose();
   }
@@ -64,7 +116,7 @@ export function SymbolPicker(props: {
     <dialog
       ref={dialog}
       className="file-picker symbol-picker"
-      aria-label={title}
+      aria-label={props.title}
       onCancel={(event) => {
         event.preventDefault();
         props.onClose();
@@ -82,25 +134,16 @@ export function SymbolPicker(props: {
       }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
+        if (!tests && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
           event.preventDefault();
           input.current?.select();
           return;
         }
-        if (event.ctrlKey || event.metaKey) return;
+        if (event.ctrlKey || event.metaKey || event.target instanceof HTMLSelectElement) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          if (shown.length)
-            setSelected(
-              symbolKey(
-                shown[
-                  Math.max(
-                    0,
-                    Math.min(shown.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)),
-                  )
-                ],
-              ),
-            );
+          const next = active + (event.key === "ArrowDown" ? 1 : -1);
+          if (shown[next]) setSelected(symbolKey(shown[next], next));
         } else if (event.key === "Enter" && event.target === input.current && shown[active]) {
           event.preventDefault();
           accept(shown[active]);
@@ -108,34 +151,40 @@ export function SymbolPicker(props: {
       }}
     >
       <ModalHeader
-        title={title}
-        closeLabel="Close symbol picker"
+        title={props.title}
+        closeLabel={`Close ${props.kind} picker`}
         activityKeys={[props.activityKey]}
         onClose={props.onClose}
-        shortcuts={[...pickerShortcuts, { keys: "Mod+o", description: "Select symbol query" }]}
+        shortcuts={
+          tests
+            ? pickerShortcuts
+            : [...pickerShortcuts, { keys: "Mod+o", description: "Select symbol query" }]
+        }
       />
       <div className="file-picker-input">
         <input
           ref={input}
           role="combobox"
-          aria-label="Search symbols"
+          aria-label={`Search ${props.kind}s`}
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={`${id}-results`}
           aria-activedescendant={shown.length ? `${id}-${active}` : undefined}
-          placeholder="Search declarations in this review…"
+          placeholder={
+            tests ? "Search tests and suites in this file…" : "Search declarations in this review…"
+          }
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
             setSelected("");
           }}
         />
-        {!props.candidates && (
+        {props.onSideChange && (
           <select
-            aria-label="Symbol revision"
-            value={side}
+            aria-label={tests ? "Test revision" : "Symbol revision"}
+            value={props.side}
             onChange={(event) => {
-              setSide(event.target.value as ReviewSymbol["side"]);
+              props.onSideChange?.(event.target.value as ReviewSymbol["side"]);
               setSelected("");
             }}
           >
@@ -148,48 +197,47 @@ export function SymbolPicker(props: {
         className="file-picker-results"
         id={`${id}-results`}
         role="listbox"
-        aria-label="Symbols in this review"
+        aria-label={tests ? "Tests in this file" : "Symbols in this review"}
       >
         {shown.map((symbol, index) => (
           <button
-            key={symbolKey(symbol)}
+            key={symbolKey(symbol, index)}
             id={`${id}-${index}`}
             role="option"
             aria-selected={index === active}
             tabIndex={-1}
             onClick={() => accept(symbol)}
           >
-            <span className="file-picker-name">
-              <code>{symbol.name}</code>
-              <span className="file-picker-path">
-                {symbol.scope ? `${symbol.scope} · ` : ""}
-                {symbol.path}:{symbol.line}
-              </span>
-            </span>
-            <span className="symbol-kind">{symbol.kind}</span>
+            <props.Row entry={symbol} searching={Boolean(query.trim())} />
           </button>
         ))}
       </div>
-      {!shown.length && (
-        <p className="file-picker-empty">
-          {props.index.state === "indexing"
-            ? "Indexing declarations…"
-            : props.index.state === "failed"
-              ? "Symbol index incomplete. Open Activity to retry."
-              : "No matching declarations in this review."}
-        </p>
-      )}
+      {!shown.length && <p className="file-picker-empty">{props.empty}</p>}
       <div className="file-picker-footer">
         <span role="status">
-          {props.index.state === "indexing"
-            ? `Indexing · ${props.index.completed}/${props.index.total} files`
-            : props.index.state === "failed"
-              ? "Index incomplete"
-              : `${matches.length} ${matches.length === 1 ? "declaration" : "declarations"}`}
+          {props.status ?? `${matches.length} ${noun}${matches.length === 1 ? "" : "s"}`}
           {matches.length > shown.length ? " · showing first 200; refine your search" : ""}
         </span>
+        {props.summary && <span>{props.summary}</span>}
       </div>
     </dialog>
+  );
+}
+
+/** Distinguish same-named declarations by scope and location. */
+function SymbolRow(props: { entry: ReviewSymbol }) {
+  const symbol = props.entry;
+  return (
+    <>
+      <span className="file-picker-name">
+        <code>{symbol.name}</code>
+        <span className="file-picker-path">
+          {symbol.scope ? `${symbol.scope} · ` : ""}
+          {symbol.path}:{symbol.line}
+        </span>
+      </span>
+      <span className="symbol-kind">{symbol.kind}</span>
+    </>
   );
 }
 
@@ -210,9 +258,13 @@ export function findSymbols(symbols: ReviewSymbol[], query: string): ReviewSymbo
 }
 
 /**
- * A declaration's key, so the selection stays on it when newly indexed files add results above it.
+ * Use the result index for tests and a stable key for declarations.
+ *
+ * Tests arrive together and may have identical names on the same line. A declaration can
+ * move down the list as newly indexed files add results above it.
  */
-function symbolKey(symbol: ReviewSymbol): string {
+function symbolKey(symbol: ReviewSymbol | TestEntry, index: number): string {
+  if ("parents" in symbol) return String(index);
   return JSON.stringify([
     symbol.path,
     symbol.side,
@@ -236,7 +288,7 @@ function symbolKey(symbol: ReviewSymbol): string {
  * "listofaddresses" is 100 + 8 = 108 (its "d" is at 7), and "lookupdata" is -1
  * because no "d" follows its first "a".
  */
-function matchScore(name: string, needle: string): number {
+export function matchScore(name: string, needle: string): number {
   if (!needle || name === needle) return 0;
   const contiguous = name.indexOf(needle);
   if (contiguous >= 0) return 1 + contiguous;

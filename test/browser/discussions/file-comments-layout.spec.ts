@@ -8,13 +8,21 @@ test.describe("File comments", () => {
     // Given a loaded PR
     await openReview(page, biff);
     // When the file controls are shown
-    // Then find, symbols, freeze, follow-ups and comments keep their reading order; Reviewed and hunk progress live in the file rail
     const buttons = page
       .getByRole("navigation", { name: "File review controls" })
       .getByRole("button");
+    // Then Find test appears between Symbols and Freeze
+    // Reviewed and hunk progress belong to the file rail, so they aren't in this list.
     await expect
       .poll(() => buttons.evaluateAll((elements) => elements.map((e) => e.ariaLabel)))
-      .toEqual(["Find in review", "Symbols", "Freeze", "Follow-ups (0)", "Comments (2/4)"]);
+      .toEqual([
+        "Find in review",
+        "Symbols",
+        "Find test",
+        "Freeze",
+        "Follow-ups (0)",
+        "Comments (2/4)",
+      ]);
   });
 
   test("replies are indented beneath their root comment", async ({ page, biff }) => {

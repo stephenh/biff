@@ -117,6 +117,8 @@ Hit `/` to search the current file, with matches highlighted as you type. Use `E
 
 [![Incremental search for visibl in EntityManager.visibility.test.ts, with highlighted matches and an 18-match count](docs/screenshots/incremental-search.png)](docs/screenshots/incremental-search.png)
 
+Press `t` to list tests and suites in the current JavaScript, TypeScript, Python, Go, or Rust file. Type to filter by suite or test name, then press `Enter` to jump to the selected line, even outside the diff.
+
 ### 12. PR-Wide Full-File Search
 
 Hit `Ctrl+F` / `Cmd+F` to search across all files in the PR, including unchanged code outside the diff. Results are grouped by file, so you can find a reference without opening every file or expanding all the hidden lines.

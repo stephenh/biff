@@ -19,6 +19,27 @@ export interface SymbolFile {
   oldPath: string;
 }
 
+export interface TestEntry {
+  kind: "suite" | "test";
+  name: string;
+  line: number;
+  /** Last source line of the test or suite, including its closing line. */
+  endLine: number;
+  /** Python uses indentation instead of a closing brace to end a test or class. */
+  pythonIndent?: number;
+  parents: string[];
+}
+
+/** Tests can live alongside production code, especially in Rust, so check the language only. */
+export function testLanguage(path: string) {
+  if (/\.(?:[cm]?js|jsx)$/i.test(path)) return "JavaScript";
+  if (/\.[cm]?ts$/i.test(path)) return "TypeScript";
+  if (/\.tsx$/i.test(path)) return "Tsx";
+  if (/\.py$/i.test(path)) return "Python";
+  if (/\.go$/i.test(path)) return "Go";
+  if (/\.rs$/i.test(path)) return "Rust";
+}
+
 /**
  * Each identifier in `text`, with its range, including in comments and strings.
  *

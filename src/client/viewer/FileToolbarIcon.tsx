@@ -1,10 +1,11 @@
 /**
  * Stroke paths for the file toolbar's icons, drawn on a 24×24 grid.
  *
- * The shapes follow Lucide's search, braces, history, pin, flag and message-square icons.
+ * The shapes follow Lucide's search, braces, flask, history, pin, flag and message-square icons.
  */
 const paths = {
   find: ["M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "m21 21-4.3-4.3"],
+  tests: ["M8 3h8", "M10 3v7L4 19a1.3 1.3 0 0 0 1 2h14a1.3 1.3 0 0 0 1-2l-6-9V3", "M7 15h10"],
   symbols: [
     "M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1",
     "M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1",

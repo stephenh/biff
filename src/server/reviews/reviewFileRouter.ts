@@ -2,7 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { type } from "arktype";
 import { retryReviewReconciliation, reviewReconciliation } from "./reconciliationJobs";
 import type { SymbolSource } from "../symbols/symbolIndexes";
-import { procedure } from "../trpc/init";
+import { testOutline } from "../symbols/testOutline";
+import { procedure, type ApiContext } from "../trpc/init";
 import { DurableReviewRef, requestAlias, ReviewRef } from "../trpc/refs";
 import type { ReconciliationStatus } from "../../shared/progress/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
@@ -19,20 +20,20 @@ const SourcePath = type("0 < string <= 4096").narrow(
 );
 
 /**
- * The immutable comparison to index and its changed files. `retry` restarts a failed index.
+ * The immutable comparison to read for symbol and test search.
  *
  * Revisions are commit SHAs, or a Git working-tree capture, never a branch name that could move.
  * Browsers name files only; the server reads their source itself.
  */
-const SymbolQuery = type({
+const Comparison = type({
+  review: ReviewRef,
   head: type(/^(?:[a-f0-9]{40,64}|worktree:[^\s]{1,200})$/).describe(
     "a commit SHA or worktree capture",
   ),
   "base?": type(/^[a-f0-9]{40,64}$/).describe("a commit SHA"),
   "single?": "boolean",
-  "retry?": "boolean",
-  files: type({ "+": "delete", path: SourcePath, oldPath: SourcePath }).array().atMostLength(5000),
 });
+const SourceFile = type({ "+": "delete", path: SourcePath, oldPath: SourcePath });
 
 /** Procedures that prepare a review's files, for PRs and local reviews alike. */
 export const reviewFileRouter = {
@@ -68,63 +69,66 @@ export const reviewFileRouter = {
       return status;
     }),
 
+  /** Scan only the requested file and side, independently of the review-wide index. */
+  tests: procedure
+    .input(Comparison.and({ file: SourceFile, side: "'LEFT' | 'RIGHT'" }))
+    .query(async (options) => {
+      const { file, side } = options.input;
+      const source = await symbolSource(options.ctx, options.input, [file]);
+      const contents = await source.load(file);
+      const base = side === "LEFT";
+      const text = base ? contents.oldFile : contents.newFile;
+      return testOutline(base ? file.oldPath : file.path, text?.contents ?? "");
+    }),
+
   /**
    * Start or poll the symbol index for a comparison; the browser polls until it is complete.
    *
    * The server reads source itself, from the working copy or GitHub, so browsers never send file text.
    */
   symbols: procedure
-    .input(type({ review: ReviewRef }).and(SymbolQuery))
+    .input(Comparison.and({ "retry?": "boolean", files: SourceFile.array().atMostLength(5000) }))
     .mutation(async (options): Promise<SymbolIndex> => {
       const input = options.input;
-      const review = input.review;
-      const symbols = options.ctx.services.symbols;
-      const alias = await requestAlias(options.ctx, review);
-      const retry = input.retry === true;
-      if (!("repo" in review)) {
-        const workingCopy = review.workingCopy;
-        return symbols.read(
-          symbolSource(alias, input, (file) =>
-            options.ctx.services.workingCopies.contents(
-              workingCopy,
-              input.head,
-              file.path,
-              input.base,
-            ),
-          ),
-          retry,
-        );
-      }
-      const base = input.base;
-      if (!base || !/^[a-f0-9]{40}$/.test(input.head) || !/^[a-f0-9]{40}$/.test(base))
-        throw new Error("Invalid PR symbol comparison");
-      const fileSources = options.ctx.services.fileSources;
-      const github = options.ctx.services.github;
-      const single = input.single === true;
-      return symbols.read(
-        {
-          ...symbolSource(alias, input, (file) =>
-            fileSources.contents(review.repo, input.head, base, file.path, file.oldPath, single),
-          ),
-          fileRevision: async (file) => {
-            const comparison = await github.comparison(review.repo, input.head, base, single);
-            const blob = comparison.blobs[file.path];
-            // The old side is `oldPath` at `before`, and the new side is the blob, so a push that
-            // changes neither keeps this revision. I.e. `["blob", "3b4b06e…", "modified:b404e9a…"]`.
-            return blob && JSON.stringify(["blob", comparison.before, blob]);
-          },
-        },
-        retry,
-      );
+      const source = await symbolSource(options.ctx, input, input.files);
+      return options.ctx.services.symbols.read(source, input.retry);
     }),
 };
 
-/** The index job for one comparison. Its revision names the exact head, base, and single-commit choice. */
-function symbolSource(
-  alias: string,
-  query: typeof SymbolQuery.infer,
-  load: SymbolSource["load"],
-): SymbolSource {
-  const revision = JSON.stringify([query.head, query.base ?? null, query.single === true]);
-  return { alias, revision, files: query.files, load };
+/**
+ * Read files from the same comparison for both pickers.
+ *
+ * Its revision names the exact head, base, and single-commit choice.
+ */
+async function symbolSource(
+  ctx: ApiContext,
+  input: typeof Comparison.infer,
+  files: SymbolSource["files"],
+): Promise<SymbolSource> {
+  const { review, head, base } = input;
+  const single = input.single === true;
+  const alias = await requestAlias(ctx, review);
+  const revision = JSON.stringify([head, base ?? null, single]);
+  const source = { alias, revision, files };
+  if (!("repo" in review)) {
+    return {
+      ...source,
+      load: (file) =>
+        ctx.services.workingCopies.contents(review.workingCopy, head, file.path, base),
+    };
+  }
+  if (!base || !/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
+    throw new Error("Invalid PR symbol comparison");
+  return {
+    ...source,
+    load: (file) =>
+      ctx.services.fileSources.contents(review.repo, head, base, file.path, file.oldPath, single),
+    fileRevision: async (file) => {
+      const comparison = await ctx.services.github.comparison(review.repo, head, base, single);
+      const blob = comparison.blobs[file.path];
+      // The old side is `oldPath` at `before`, and the new side is the blob, so a push that
+      // changes neither keeps this revision. I.e. `["blob", "3b4b06e…", "modified:b404e9a…"]`.
+      return blob && JSON.stringify(["blob", comparison.before, blob]);
+    },
+  };
 }
