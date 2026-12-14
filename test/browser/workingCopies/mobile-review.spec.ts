@@ -548,4 +548,46 @@ test.describe("Touch review", () => {
       "true",
     );
   });
+
+  test("a short hunk takes focus while the previous paragraph is still visible", async ({
+    page,
+    biff,
+  }) => {
+    // Given a short heading between long edits
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "README.md": { after: `${"first\n".repeat(40)}\n## Heading\n\n${"third\n".repeat(40)}` },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the heading reaches a quarter of the way down the pane
+    await page.getByRole("region", { name: "File hunks" }).evaluate((pane) => {
+      const heading = pane.querySelectorAll("article")[1];
+      pane.scrollTop +=
+        heading.getBoundingClientRect().top -
+        pane.getBoundingClientRect().top -
+        pane.clientHeight / 4;
+    });
+    // Then Biff selects the heading before the first paragraph leaves the pane
+    await expect(page.getByText("Hunk 2 of 3")).toBeVisible();
+  });
+
+  test("scrolling back to the top restores focus to a short first hunk", async ({ page, biff }) => {
+    // Given a short first hunk above a long second hunk
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "README.md": { after: `## Heading\n\n${"second\n".repeat(40)}` } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // And the reviewer navigates to the second hunk
+    await page.getByRole("button", { name: "Next hunk" }).tap();
+    await page.getByText("Hunk 2 of 2").waitFor();
+    // When the reviewer scrolls back to the top
+    await page.getByRole("region", { name: "File hunks" }).evaluate((pane) => pane.scrollTo(0, 0));
+    // Then the first hunk has focus even though the second still fills most of the screen
+    await expect(page.getByText("Hunk 1 of 2")).toBeVisible();
+  });
 });

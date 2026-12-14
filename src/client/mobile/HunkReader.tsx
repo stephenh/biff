@@ -91,6 +91,7 @@ function SnapshotReader(
   const viewport = useRef<HTMLElement>(null);
   const active = useRef<HTMLElement>(null);
   const touched = useRef<HunkIdentity>(undefined);
+  const revealedTop = useRef<number>(undefined);
   const { pending, byPath } = reviewProgress(stops, progress.reviewed);
   const selected = props.selected;
   const current =
@@ -101,7 +102,11 @@ function SnapshotReader(
     const article = active.current;
     if (!pane || !article) return;
     // Arrows, approvals and the picker reveal the destination. A swipe or tap keeps its place.
-    if (current !== touched.current) article.scrollIntoView({ block: "start" });
+    function reveal() {
+      article!.scrollIntoView({ block: "start" });
+      revealedTop.current = pane!.scrollTop;
+    }
+    if (current !== touched.current) reveal();
     touched.current = undefined;
 
     // Pierre fills in the rows after mount. Earlier hunks can push the destination offscreen,
@@ -109,8 +114,7 @@ function SnapshotReader(
     const resize = new ResizeObserver(() => {
       const bounds = pane.getBoundingClientRect();
       const edit = article.getBoundingClientRect();
-      if (bounds.height && (edit.bottom <= bounds.top || edit.top >= bounds.bottom))
-        article.scrollIntoView({ block: "start" });
+      if (bounds.height && (edit.bottom <= bounds.top || edit.top >= bounds.bottom)) reveal();
     });
     resize.observe(pane);
     resize.observe(article.parentElement!);
@@ -146,19 +150,33 @@ function SnapshotReader(
     props.select(stop);
   }
 
-  /** When the selected hunk scrolls out of view, select its nearest visible neighbor. */
+  /**
+   * Prefer the first heading in the upper third of the pane.
+   *
+   * Keep the first hunk selected while its label covers the top of the pane.
+   */
   function followScroll() {
-    if (!viewport.current || !active.current) return;
-    const pane = viewport.current.getBoundingClientRect();
-    const hunk = active.current.getBoundingClientRect();
-    // Stay one pixel inside the pane. Scrolling to a heading can leave a fraction of the previous row visible.
-    const top = pane.top + 1;
-    const bottom = pane.bottom - 1;
-    if (hunk.bottom > top && hunk.top < bottom) return;
-    const edge = hunk.bottom <= top ? top : bottom;
-    const target = document.elementFromPoint(pane.left + pane.width / 2, edge);
-    const article = target?.closest<HTMLElement>("[data-mobile-hunk]");
-    if (article) selectHere(stops[Number(article.dataset.mobileHunk)]);
+    const pane = viewport.current;
+    if (!pane || composing) return;
+    // Near the end of a file, the browser can't always put an arrow's destination at the top.
+    if (pane.scrollTop === revealedTop.current) return;
+    revealedTop.current = undefined;
+
+    const bounds = pane.getBoundingClientRect();
+    // Sample one pixel inside the pane because a fraction of the previous row can remain visible.
+    const top = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1);
+    const first = top?.closest<HTMLElement>("[data-mobile-hunk]");
+    if (!first) return;
+    let target = first;
+    const next = first.nextElementSibling;
+    if (
+      !top?.closest(".mobile-hunk-label") &&
+      next instanceof HTMLElement &&
+      next.getBoundingClientRect().top <= bounds.top + bounds.height / 3
+    ) {
+      target = next;
+    }
+    selectHere(stops[Number(target.dataset.mobileHunk)]);
   }
 
   /** Advance optimistically, wrapping to any hunk skipped earlier. Stay on the last approval for undo. */
