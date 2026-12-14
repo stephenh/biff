@@ -7,8 +7,8 @@ export function isReviewableTextHunk(hunk: RenderedHunk, groupsByFile: ImportGro
   return !isAutoReviewedFile(hunk.path) && !isImportOnly(hunk, groupsByFile[hunk.fileIndex]);
 }
 
-/** Each mobile stop covers one text edit or a file change such as a rename. */
-export function mobileReviewStops(
+/** Mobile reviewers can approve text hunks and file changes such as renames separately. */
+export function mobileReviewUnits(
   hunks: RenderedHunk[],
   groups: ImportGroup[][],
   metadata: HunkIdentity[],

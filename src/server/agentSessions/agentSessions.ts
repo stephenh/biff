@@ -7,7 +7,7 @@ import {
   importSourceMayHelp,
   type ImportGroup,
 } from "../../shared/diffs/importGroups";
-import { mobileReviewStops } from "../../shared/progress/hunkProgress";
+import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
 import { forEachLimited } from "../daemon/commands";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
@@ -350,7 +350,7 @@ async function dashboardHunks(snapshot: LocalSnapshot, workingCopies: WorkingCop
       : undefined;
     groups[index] = findImportGroups(file, contents);
   });
-  return mobileReviewStops(
+  return mobileReviewUnits(
     hunks,
     groups,
     await identifyMetadata(files, snapshot.selected.commit_id),

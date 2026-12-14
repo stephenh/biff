@@ -7,7 +7,7 @@ import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity"
 import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { diffHighlightOptions } from "../../shared/preferences";
-import { mobileReviewStops } from "../../shared/progress/hunkProgress";
+import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
 import type { LocalDiscussion } from "../discussions/LocalDiscussion";
 import { importGroups } from "../folds/importFolds";
 import { FilePicker } from "../navigation/FilePicker";
@@ -44,8 +44,8 @@ export function HunkReader(props: ReaderProps) {
 /**
  * Show every reviewable hunk in the current file. The toolbar acts on the selected hunk.
  *
- * On first open, or if an edit disappears, start at the first unreviewed stop.
- * Previous and next browse every stop so a reader can revisit an approval.
+ * On first open, or if an edit disappears, start at the first unreviewed change.
+ * Previous and next include approved changes so the reader can revisit them.
  */
 function SnapshotReader(
   props: ReaderProps & { selected?: HunkIdentity; select(unit: HunkIdentity): void },
@@ -62,9 +62,9 @@ function SnapshotReader(
     file: imports[0] ?? files[0],
     load: imports.length ? diff.load : undefined,
   });
-  const stops = useMemo(
+  const units = useMemo(
     () =>
-      mobileReviewStops(
+      mobileReviewUnits(
         progress.hunks,
         files.map((file) => importGroups(file, sources.contentsOf(file))),
         progress.metadata,
@@ -73,22 +73,22 @@ function SnapshotReader(
   );
   // Show up to three unchanged lines on each side, sharing context between nearby edits.
   const texts = useMemo(() => {
-    const visible = new Set(stops);
+    const visible = new Set(units);
     return captureHunkTexts(
       files,
       progress.hunks.filter((hunk) => visible.has(hunk)),
       progress.metadata,
       3,
     );
-  }, [files, progress.hunks, progress.metadata, stops]);
+  }, [files, progress.hunks, progress.metadata, units]);
   const viewport = useRef<HTMLElement>(null);
   const active = useRef<HTMLElement>(null);
   const touched = useRef<HunkIdentity>(undefined);
   const revealedTop = useRef<number>(undefined);
-  const { pending, byPath } = reviewProgress(stops, progress.reviewed);
+  const { pending, byPath } = reviewProgress(units, progress.reviewed);
   const selected = props.selected;
   const current =
-    (selected && stops.find((stop) => matchesHunk(selected, stop))) ?? stops[pending[0] ?? 0];
+    (selected && units.find((unit) => matchesHunk(selected, unit))) ?? units[pending[0] ?? 0];
 
   useLayoutEffect(() => {
     const pane = viewport.current;
@@ -122,11 +122,11 @@ function SnapshotReader(
     );
   // Wait for classification so a late import fold cannot move the approval target.
   if (!progress.ready || sources.loads) return <p role="status">Preparing hunks…</p>;
-  if (!stops.length) return <p>No reviewable hunks</p>;
+  if (!units.length) return <p>No reviewable hunks</p>;
 
-  const position = stops.indexOf(current);
+  const position = units.indexOf(current);
   const reviewed = progress.reviewed(current);
-  // Every stop contributes to its file's count, including metadata-only changes.
+  // The file count includes metadata-only changes.
   const file = byPath.get(current.path)!;
   // Wrap in either direction, excluding the current hunk. I.e. from 4 with 1, 2 and 4
   // pending, back goes to 2 and forward wraps to 1. With only 4 left, both jumps disable.
@@ -137,10 +137,10 @@ function SnapshotReader(
   const composing = Boolean(props.local.active && !props.local.active.choosing);
 
   /** Select the visible hunk without changing the scroll position. */
-  function selectHere(stop: HunkIdentity) {
-    if (stop === current) return;
-    touched.current = stop;
-    props.select(stop);
+  function selectHere(unit: HunkIdentity) {
+    if (unit === current) return;
+    touched.current = unit;
+    props.select(unit);
   }
 
   /**
@@ -169,21 +169,21 @@ function SnapshotReader(
     ) {
       target = next;
     }
-    selectHere(stops[Number(target.dataset.mobileHunk)]);
+    selectHere(units[Number(target.dataset.mobileHunk)]);
   }
 
   /** Advance optimistically, wrapping to any hunk skipped earlier. Stay on the last approval for undo. */
   function toggle() {
     if (!progress.save(current, !reviewed)) return;
-    props.select(reviewed || next === undefined ? current : stops[next]);
+    props.select(reviewed || next === undefined ? current : units[next]);
   }
 
   return (
     <>
       <progress
         aria-label="Review progress"
-        value={stops.length - pending.length}
-        max={stops.length}
+        value={units.length - pending.length}
+        max={units.length}
       />
       <div className="mobile-position" hidden={composing}>
         <button
@@ -198,7 +198,7 @@ function SnapshotReader(
           <strong>{current.path.split("/").at(-1)}</strong> ▾
         </button>
         <span aria-live="polite">
-          Hunk {position + 1} of {stops.length}
+          Hunk {position + 1} of {units.length}
         </span>
       </div>
       {pickingFile && (
@@ -221,10 +221,10 @@ function SnapshotReader(
         onScroll={followScroll}
       >
         <div>
-          {stops.map((stop, i) => {
-            if (stop.path !== current.path) return null;
-            const selected = stop === current;
-            const approved = progress.reviewed(stop);
+          {units.map((unit, i) => {
+            if (unit.path !== current.path) return null;
+            const selected = unit === current;
+            const approved = progress.reviewed(unit);
             return (
               <article
                 key={i}
@@ -232,7 +232,7 @@ function SnapshotReader(
                 data-reviewed={approved || undefined}
                 ref={selected ? active : null}
                 aria-current={selected ? "step" : undefined}
-                onClick={() => selectHere(stop)}
+                onClick={() => selectHere(unit)}
               >
                 <button className="mobile-hunk-label" aria-pressed={selected} disabled={composing}>
                   <span>Hunk {i + 1}</span>
@@ -252,10 +252,10 @@ function SnapshotReader(
                     {approved ? "Reviewed" : "Unreviewed"}
                   </span>
                 </button>
-                {stop.kind === "metadata" ? (
-                  <pre>{texts.get(stop)?.diffText || "File metadata changed"}</pre>
+                {unit.kind === "metadata" ? (
+                  <pre>{texts.get(unit)?.diffText || "File metadata changed"}</pre>
                 ) : (
-                  <HunkDiff path={stop.path} text={texts.get(stop)!} local={props.local} />
+                  <HunkDiff path={unit.path} text={texts.get(unit)!} local={props.local} />
                 )}
               </article>
             );
@@ -271,14 +271,14 @@ function SnapshotReader(
           <button
             aria-label="Previous unreviewed hunk"
             disabled={previous === undefined}
-            onClick={() => previous !== undefined && props.select(stops[previous])}
+            onClick={() => previous !== undefined && props.select(units[previous])}
           >
             «
           </button>
           <button
             aria-label="Previous hunk"
             disabled={!position}
-            onClick={() => props.select(stops[position - 1])}
+            onClick={() => props.select(units[position - 1])}
           >
             ‹
           </button>
@@ -291,15 +291,15 @@ function SnapshotReader(
           </button>
           <button
             aria-label="Next hunk"
-            disabled={position === stops.length - 1}
-            onClick={() => props.select(stops[position + 1])}
+            disabled={position === units.length - 1}
+            onClick={() => props.select(units[position + 1])}
           >
             ›
           </button>
           <button
             aria-label="Next unreviewed hunk"
             disabled={next === undefined}
-            onClick={() => next !== undefined && props.select(stops[next])}
+            onClick={() => next !== undefined && props.select(units[next])}
           >
             »
           </button>
@@ -315,31 +315,31 @@ interface FileProgress {
   target: HunkIdentity;
 }
 
-/** Count stops for both file indicators and keep pending positions in review order for the arrows. */
-function reviewProgress(stops: HunkIdentity[], reviewed: (stop: HunkIdentity) => boolean) {
+/** Count review units per file and keep pending positions in review order for the arrows. */
+function reviewProgress(units: HunkIdentity[], reviewed: (unit: HunkIdentity) => boolean) {
   const byPath = new Map<string, FileProgress>();
   const pending: number[] = [];
-  for (const [index, stop] of stops.entries()) {
-    // A completed file reopens at its first hunk. Before counting this stop, equal counts mean
-    // the reviewer approved every earlier stop. I.e. at 2/2, an unreviewed third stop becomes the target.
-    const entry = byPath.get(stop.path) ?? { total: 0, reviewed: 0, target: stop };
-    if (reviewed(stop)) entry.reviewed++;
+  for (const [index, unit] of units.entries()) {
+    // A completed file reopens at its first hunk. Equal counts mean the reviewer approved every
+    // earlier change. I.e. at 2/2, an unreviewed third hunk becomes the target.
+    const entry = byPath.get(unit.path) ?? { total: 0, reviewed: 0, target: unit };
+    if (reviewed(unit)) entry.reviewed++;
     else {
       pending.push(index);
-      if (entry.reviewed === entry.total) entry.target = stop;
+      if (entry.reviewed === entry.total) entry.target = unit;
     }
     entry.total++;
-    byPath.set(stop.path, entry);
+    byPath.set(unit.path, entry);
   }
   return { byPath, pending };
 }
 
-/** Show only files with reviewable stops, excluding files with just folded imports. */
+/** Show only files with reviewable changes, excluding files with just folded imports. */
 function MobileFilePicker(props: {
   files: FileDiffMetadata[];
   byPath: Map<string, FileProgress>;
   current: HunkIdentity;
-  select(stop: HunkIdentity): void;
+  select(unit: HunkIdentity): void;
   onClose(): void;
 }) {
   const files = props.files.filter((file) => props.byPath.has(file.name));
