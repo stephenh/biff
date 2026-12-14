@@ -1,13 +1,33 @@
 ---
 name: biff
-description: Open Biff's local diff-review UI and address the user's inline review comments and replies. Use when the user invokes /biff or asks to review your changes in Biff.
+description: Use when the user invokes /biff, asks to review changes in Biff, or wants a mobile review link for a GitHub PR, including one you just opened. Handles local agent reviews and inline feedback.
 ---
 
 # Biff review
 
-Use the existing Biff daemon and CLI to discuss the current JJ working copy with the user. Run commands in the working copy being reviewed. `biff` must be installed (`bun link` from the Biff checkout); inside the Biff checkout, `bun src/cli/biff.ts` also works.
+Use the installed `biff` CLI (`bun link` from the Biff checkout). Inside the Biff checkout, `bun src/cli/biff.ts` also works.
 
-## Start or resume
+## Share a GitHub PR for mobile review
+
+Set `pr_url` to the GitHub URL the user supplied or the one returned by `gh pr create`. For the current branch, use `pr_url=$(gh pr view --json url --jq .url)`.
+
+Use `BIFF_BROWSER_ORIGIN` or the user's known HTTPS Biff origin. A phone cannot use a localhost or `127.0.0.1` link. On a systemd deployment, fall back to the service's public origin:
+
+```sh
+origin=${BIFF_BROWSER_ORIGIN:-}
+if [ -z "$origin" ]; then
+  origin=$(systemctl --user show biff.service -p Environment --value | tr ' ' '\n' | sed -n 's/^BIFF_PUBLIC_ORIGIN=//p')
+fi
+BIFF_BROWSER_ORIGIN="${origin:?Missing Biff HTTPS origin}" biff --mobile-pr "$pr_url"
+```
+
+If you can't determine the origin, ask the user for it. Return the printed URL as a clickable **Mobile review** link alongside the GitHub PR link.
+
+The link opens the PR directly. Do not start a working-copy review or run the feedback loop for this request. Approving a hunk tracks progress in Biff. **Save locally** keeps comments in Biff until the user explicitly publishes them to GitHub.
+
+## Start or resume a working-copy review
+
+Run the following commands in the working copy being reviewed.
 
 If the host already supplied a review ID and says **push delivery is active**, reuse that ID. Do not start another review, run `wait`, or acknowledge delivery: the OpenCode adapter owns delivery. Tell the user the review is open, then handle feedback when it arrives.
 
