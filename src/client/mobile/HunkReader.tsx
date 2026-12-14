@@ -14,6 +14,7 @@ import { FilePicker } from "../navigation/FilePicker";
 import { lineLocation, rowOf } from "../navigation/navigation";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { trpc } from "../resources/trpc";
+import { ProgressRing } from "../ui/ProgressRing";
 import { diffContainer, findDiffLine, rowLineIndex } from "../viewer/diffViewport";
 import { parsePatch } from "../viewer/patches";
 import { useDiffSources } from "../viewer/useDiffSources";
@@ -90,8 +91,7 @@ function SnapshotReader(
   const viewport = useRef<HTMLElement>(null);
   const active = useRef<HTMLElement>(null);
   const touched = useRef<HunkIdentity>(undefined);
-  // Keep positions in review order so the arrows can skip approved hunks across file boundaries.
-  const pending = stops.flatMap((unit, index) => (progress.reviewed(unit) ? [] : [index]));
+  const { pending, byPath } = reviewProgress(stops, progress.reviewed);
   const selected = props.selected;
   const current =
     (selected && stops.find((stop) => matchesHunk(selected, stop))) ?? stops[pending[0] ?? 0];
@@ -129,7 +129,8 @@ function SnapshotReader(
 
   const position = stops.indexOf(current);
   const reviewed = progress.reviewed(current);
-  const remaining = pending.length;
+  // Every stop contributes to its file's count, including metadata-only changes.
+  const file = byPath.get(current.path)!;
   // Wrap in either direction, excluding the current hunk. I.e. from 4 with 1, 2 and 4
   // pending, back goes to 2 and forward wraps to 1. With only 4 left, both jumps disable.
   const before = pending.filter((index) => index < position);
@@ -167,13 +168,21 @@ function SnapshotReader(
 
   return (
     <>
-      <progress aria-label="Review progress" value={stops.length - remaining} max={stops.length} />
+      <progress
+        aria-label="Review progress"
+        value={stops.length - pending.length}
+        max={stops.length}
+      />
       <div className="mobile-position" hidden={composing}>
         <button
-          aria-label={`Go to file: ${current.path}`}
+          aria-label={`Go to file: ${current.path}, ${file.reviewed} of ${file.total} hunks reviewed`}
           aria-haspopup="dialog"
           onClick={() => setPickingFile(true)}
         >
+          <ProgressRing fraction={file.reviewed / file.total} />
+          <span>
+            {file.reviewed}/{file.total}
+          </span>
           <strong>{current.path.split("/").at(-1)}</strong> ▾
         </button>
         <span aria-live="polite">
@@ -183,9 +192,8 @@ function SnapshotReader(
       {pickingFile && (
         <MobileFilePicker
           files={files}
-          stops={stops}
+          byPath={byPath}
           current={current}
-          reviewed={progress.reviewed}
           select={props.select}
           onClose={() => setPickingFile(false)}
         />
@@ -232,11 +240,6 @@ function SnapshotReader(
       </section>
       {!composing && (
         <nav className="mobile-controls" aria-label="Hunk navigation">
-          <span role="status">
-            {remaining === 0
-              ? "All hunks reviewed"
-              : `Hunk ${position + 1} · ${remaining} left to review`}
-          </span>
           <button
             aria-label="Previous unreviewed hunk"
             disabled={previous === undefined}
@@ -278,32 +281,41 @@ function SnapshotReader(
   );
 }
 
-/**
- * Show only files with reviewable stops.
- *
- * Count the same stops as the toolbar, including metadata changes and excluding folded imports.
- */
-function MobileFilePicker(props: {
-  files: FileDiffMetadata[];
-  stops: HunkIdentity[];
-  current: HunkIdentity;
-  reviewed(stop: HunkIdentity): boolean;
-  select(stop: HunkIdentity): void;
-  onClose(): void;
-}) {
-  const byPath = new Map<string, { total: number; reviewed: number; target: HunkIdentity }>();
-  for (const stop of props.stops) {
+interface FileProgress {
+  total: number;
+  reviewed: number;
+  target: HunkIdentity;
+}
+
+/** Count stops for both file indicators and keep pending positions in review order for the arrows. */
+function reviewProgress(stops: HunkIdentity[], reviewed: (stop: HunkIdentity) => boolean) {
+  const byPath = new Map<string, FileProgress>();
+  const pending: number[] = [];
+  for (const [index, stop] of stops.entries()) {
     // A completed file reopens at its first hunk. Before counting this stop, equal counts mean
     // the reviewer approved every earlier stop. I.e. at 2/2, an unreviewed third stop becomes the target.
     const entry = byPath.get(stop.path) ?? { total: 0, reviewed: 0, target: stop };
-    if (props.reviewed(stop)) entry.reviewed++;
-    else if (entry.reviewed === entry.total) entry.target = stop;
+    if (reviewed(stop)) entry.reviewed++;
+    else {
+      pending.push(index);
+      if (entry.reviewed === entry.total) entry.target = stop;
+    }
     entry.total++;
     byPath.set(stop.path, entry);
   }
+  return { byPath, pending };
+}
 
-  const files = props.files.filter((file) => byPath.has(file.name));
-  const entries = files.map((file) => byPath.get(file.name)!);
+/** Show only files with reviewable stops, excluding files with just folded imports. */
+function MobileFilePicker(props: {
+  files: FileDiffMetadata[];
+  byPath: Map<string, FileProgress>;
+  current: HunkIdentity;
+  select(stop: HunkIdentity): void;
+  onClose(): void;
+}) {
+  const files = props.files.filter((file) => props.byPath.has(file.name));
+  const entries = files.map((file) => props.byPath.get(file.name)!);
   return (
     <FilePicker
       touch

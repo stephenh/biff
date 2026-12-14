@@ -89,7 +89,10 @@ test.describe("Touch review", () => {
     // When the reviewer approves the mode change
     await page.getByRole("button", { name: "Approve hunk" }).tap();
     // Then the review is complete
-    await expect(page.getByText("All hunks reviewed")).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Review progress" })).toHaveJSProperty(
+      "position",
+      1,
+    );
   });
 
   test("excludes import-only edits when the import starts outside the patch", async ({
@@ -230,10 +233,8 @@ test.describe("Touch review", () => {
     await page.goto(`/mobile/${session.id}`);
     // When the reviewer scrolls to the end of the file
     await page.locator("[data-content] [data-line]").last().scrollIntoViewIfNeeded();
-    // Then the bottom toolbar targets the second hunk
-    await expect(page.getByRole("navigation").getByRole("status")).toHaveText(
-      "Hunk 2 · 2 left to review",
-    );
+    // Then the header identifies the second hunk
+    await expect(page.getByText("Hunk 2 of 2")).toBeVisible();
   });
 
   test("resuming a file reveals the first unreviewed hunk below a long edit", async ({
@@ -361,9 +362,11 @@ test.describe("Touch review", () => {
     await page.getByRole("option", { name: /a\.ts/ }).tap();
     // When the reviewer jumps forward from the first hunk
     await page.getByRole("button", { name: "Next unreviewed hunk" }).tap();
-    // Then the third hunk is selected and three hunks still need review
-    await expect(page.getByRole("navigation").getByRole("status")).toHaveText(
-      "Hunk 3 · 3 left to review",
+    // Then the header shows hunk 3 and the progress bar shows one of four hunks reviewed
+    await expect(page.getByText("Hunk 3 of 4")).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Review progress" })).toHaveAttribute(
+      "value",
+      "1",
     );
   });
 
@@ -435,5 +438,22 @@ test.describe("Touch review", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  test("the file button shows progress for only the current file", async ({ page, biff }) => {
+    // Given a two-hunk file followed by another file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "a.ts": { after: "const a = 1;\n\nconst b = 2;\n" },
+        "b.ts": { after: "const c = 3;\n" },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer approves the first hunk
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // Then the file button shows one of two hunks, rather than one of three
+    await expect(page.getByRole("button", { name: "Go to file" })).toHaveText(/1\/2\s*a\.ts/);
   });
 });

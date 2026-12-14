@@ -152,6 +152,10 @@
   flex: 1;
   min-width: 0;
 }
+.mobile-position :is(svg, span) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .mobile-position strong {
   display: block;
   font-size: 18px;
@@ -170,8 +174,7 @@
 }
 .mobile-position span,
 .mobile-hint,
-.mobile-path,
-.mobile-controls span {
+.mobile-path {
   color: var(--muted);
   font-size: 14px;
 }
@@ -242,10 +245,6 @@
   padding: 8px 10px max(14px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
-}
-.mobile-controls span {
-  grid-column: 1 / -1;
-  text-align: center;
 }
 .mobile-controls button {
   height: 50px;
