@@ -481,4 +481,23 @@ test.describe("Touch review", () => {
     await expect(edits.first()).toHaveCSS("opacity", "0.58");
     await expect(edits.last()).toHaveCSS("opacity", "1");
   });
+
+  test("undo restores the original background of the selected hunk", async ({ page, biff }) => {
+    // Given a single hunk that stays selected after approval
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "const a = 1;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    const code = page.getByRole("region", { name: "File hunks" }).locator("pre code").first();
+    const original = await code.evaluate((element) => getComputedStyle(element).backgroundColor);
+    // And the reviewer approves it
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    await expect(code).toHaveCSS("background-color", "rgb(9, 11, 14)");
+    // When the reviewer undoes the approval
+    await page.getByRole("button", { name: "Undo hunk approval" }).tap();
+    // Then the original background returns
+    await expect(code).toHaveCSS("background-color", original);
+  });
 });
