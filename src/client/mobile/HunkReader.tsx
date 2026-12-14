@@ -223,8 +223,22 @@ function SnapshotReader(
                 onClick={() => selectHere(stop)}
               >
                 <button className="mobile-hunk-label" aria-pressed={selected} disabled={composing}>
-                  Hunk {i + 1}
-                  {approved && <span>✓ Reviewed</span>}
+                  <span>Hunk {i + 1}</span>
+                  <span className="mobile-hunk-status">
+                    <svg
+                      aria-hidden="true"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    >
+                      <circle cx="8" cy="8" r="7" />
+                      {approved && <path d="m4.5 8 2.3 2.4 4.7-5" />}
+                    </svg>
+                    {approved ? "Reviewed" : "Unreviewed"}
+                  </span>
                 </button>
                 {stop.kind === "metadata" ? (
                   <pre>{texts.get(stop)?.diffText || "File metadata changed"}</pre>

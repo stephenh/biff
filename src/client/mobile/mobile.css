@@ -208,20 +208,33 @@
 }
 .mobile-hunk-label {
   width: 100%;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  text-align: left;
   align-items: center;
   padding: 0 16px;
   border: 0;
   border-radius: 0;
-  background: var(--surface);
   color: var(--muted);
   font-size: 14px;
 }
-.mobile-hunk-label[aria-pressed="true"] {
+.mobile-hunk-label,
+.mobile-hunk-label:hover:not(:disabled),
+.mobile-hunk-label:disabled {
+  background: var(--surface);
+  opacity: 1;
+}
+.mobile-hunk-label[aria-pressed="true"] > :first-child {
   color: var(--mobile-green);
-  background: #14241c;
   font-weight: 600;
+}
+.mobile-hunk-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-reviewed] .mobile-hunk-status {
+  color: var(--mobile-green);
 }
 .mobile-edit article[aria-current] {
   position: relative;

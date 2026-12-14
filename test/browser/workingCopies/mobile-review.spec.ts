@@ -194,13 +194,11 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
     // When the reviewer selects the second hunk and approves it
-    await page.getByRole("button", { name: "Hunk 2", exact: true }).tap();
+    await page.getByRole("button", { name: "Hunk 2 Unreviewed" }).tap();
     await page.getByRole("button", { name: "Approve hunk" }).tap();
-    // Then only the second hunk has a checkmark
-    await expect(page.getByRole("button", { name: /^Hunk \d/ })).toHaveText([
-      "Hunk 1",
-      "Hunk 2✓ Reviewed",
-    ]);
+    // Then both headers show their status and only the second says Reviewed
+    const headers = page.getByRole("button", { name: /^Hunk \d/ });
+    await expect(headers).toHaveText([/^Hunk 1\s*Unreviewed$/, /^Hunk 2\s*Reviewed$/]);
   });
   test("neighboring hunks show their shared context only once", async ({ page, biff }) => {
     // Given two changes separated by a single unchanged line
@@ -383,12 +381,12 @@ test.describe("Touch review", () => {
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
     // And the reviewer has approved the last hunk and returned to the first
-    await page.getByRole("button", { name: "Hunk 4", exact: true }).tap();
+    await page.getByRole("button", { name: "Hunk 4 Unreviewed" }).tap();
     await page.getByRole("button", { name: "Approve hunk" }).tap();
     // When the reviewer jumps backward
     await page.getByRole("button", { name: "Previous unreviewed hunk" }).tap();
     // Then the third hunk is selected
-    await expect(page.getByRole("button", { name: "Hunk 3", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("button", { name: "Hunk 3 Unreviewed" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -436,7 +434,7 @@ test.describe("Touch review", () => {
     await page.getByRole("button", { name: "Go to file" }).tap();
     await page.getByRole("option", { name: /a\.ts/ }).tap();
     // Then the second hunk is ready for review
-    await expect(page.getByRole("button", { name: "Hunk 2", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("button", { name: "Hunk 2 Unreviewed" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
