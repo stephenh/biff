@@ -212,17 +212,19 @@ function SnapshotReader(
           {stops.map((stop, i) => {
             if (stop.path !== current.path) return null;
             const selected = stop === current;
+            const approved = progress.reviewed(stop);
             return (
               <article
                 key={i}
                 data-mobile-hunk={i}
+                data-reviewed={approved || undefined}
                 ref={selected ? active : null}
                 aria-current={selected ? "step" : undefined}
                 onClick={() => selectHere(stop)}
               >
                 <button className="mobile-hunk-label" aria-pressed={selected} disabled={composing}>
                   Hunk {i + 1}
-                  {progress.reviewed(stop) && <span>✓ Reviewed</span>}
+                  {approved && <span>✓ Reviewed</span>}
                 </button>
                 {stop.kind === "metadata" ? (
                   <pre>{texts.get(stop)?.diffText || "File metadata changed"}</pre>
@@ -397,8 +399,14 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
             disableFileHeader: true,
             overflow: "wrap",
             hunkSeparators: "simple",
-            unsafeCSS:
-              "[data-line-index] { cursor: pointer } [data-biff-pinned] { box-shadow: inset 0 0 0 2px #a7e6bf; }",
+            unsafeCSS: `
+              [data-line-index] { cursor: pointer }
+              [data-line][data-line-type^="change-"]:not([data-biff-pinned]) {
+                opacity: var(--mobile-change-opacity, 1);
+                box-shadow: var(--mobile-change-stripe, none);
+              }
+              [data-biff-pinned] { box-shadow: inset 0 0 0 2px #a7e6bf; }
+            `,
           }}
         />
       </div>

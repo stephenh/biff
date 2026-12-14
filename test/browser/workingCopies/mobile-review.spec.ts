@@ -458,4 +458,27 @@ test.describe("Touch review", () => {
     // Then the file button shows one of two hunks, rather than one of three
     await expect(page.getByRole("button", { name: "Go to file" })).toHaveText(/1\/2\s*a\.ts/);
   });
+
+  test("returning to an approved hunk keeps it dim beside an unreviewed edit", async ({
+    page,
+    biff,
+  }) => {
+    // Given two edits in one file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { "demo.ts": { after: "const a = 1;\n\nconst b = 2;\n" } },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // And the reviewer approves the first edit
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // When the reviewer selects it again
+    await page.getByRole("button", { name: "Previous hunk" }).tap();
+    // Then only the approved line is dim
+    const edits = page
+      .locator('[data-line][data-line-type="change-addition"]')
+      .filter({ hasText: "const" });
+    await expect(edits.first()).toHaveCSS("opacity", "0.58");
+    await expect(edits.last()).toHaveCSS("opacity", "1");
+  });
 });

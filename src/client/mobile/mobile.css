@@ -195,6 +195,13 @@
   white-space: pre-wrap;
   padding: 16px;
   background: var(--surface);
+  opacity: var(--mobile-change-opacity, 1);
+  box-shadow: var(--mobile-change-stripe, none);
+}
+/* Pierre's rows inherit these through the shadow root without remounting the diff on approval. */
+.mobile-edit article[data-reviewed] {
+  --mobile-change-opacity: 0.58;
+  --mobile-change-stripe: inset -4px 0 #6caa87;
 }
 .mobile-hunk-label {
   width: 100%;
