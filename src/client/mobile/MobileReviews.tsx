@@ -27,11 +27,10 @@ export function MobileReviews() {
     <main className="mobile-reviews mobile-inbox">
       <div className="mobile-bar">
         <h1>Agent reviews</h1>
-        <button onClick={reviews.refresh}>Refresh</button>
-        <ActivityIndicator global />
+        <MobileActions />
       </div>
       {reviews.loading && !reviews.data && <p role="status">Loading reviews…</p>}
-      {reviews.error && <p role="alert">Couldn’t load reviews. Tap Refresh to retry.</p>}
+      {reviews.error && <p role="alert">Couldn’t load reviews. Reload Biff to retry.</p>}
       {reviews.data?.length === 0 && (
         <p>
           No active reviews. Run <code>/biff</code> in OpenCode to start one.
@@ -106,7 +105,7 @@ export function MobileSession(props: { id: string }) {
             {discussion ? "Back to code" : `Threads · ${session.threads.length}`}
           </button>
         )}
-        <ActivityIndicator global />
+        <MobileActions />
       </div>
       {error && <p role="alert">{error} Open Activity to retry.</p>}
       {!session && !error && <p role="status">Loading review…</p>}
@@ -114,6 +113,34 @@ export function MobileSession(props: { id: string }) {
         <SessionReview key={session.reviewId} session={session} discussion={discussion} />
       )}
     </main>
+  );
+}
+
+/** Standalone windows lack a browser reload button for picking up new releases. */
+function MobileActions() {
+  return (
+    <>
+      <button
+        className="mobile-reload"
+        aria-label="Reload Biff"
+        onClick={() => window.location.reload()}
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 11a8 8 0 1 0-.7 4.4M20 5v6h-6" />
+        </svg>
+      </button>
+      <ActivityIndicator global />
+    </>
   );
 }
 

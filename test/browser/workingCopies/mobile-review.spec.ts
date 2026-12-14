@@ -254,8 +254,10 @@ test.describe("Touch review", () => {
     );
     await page.getByRole("button", { name: "Approve hunk" }).tap();
     await saved;
-    // When the reviewer reloads the session
-    await page.reload();
+    // When the reviewer reloads from the mobile header
+    const reload = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+    await page.getByRole("button", { name: "Reload Biff" }).tap();
+    await reload;
     // Then the next edit is on screen above the toolbar
     await expect(
       page.locator("[data-content] [data-line]").filter({ hasText: "second" }),

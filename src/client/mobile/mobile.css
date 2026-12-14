@@ -22,7 +22,7 @@
 .mobile-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   padding: 6px 12px 6px 16px;
 }
 .mobile-bar > :is(h1, strong) {
@@ -44,6 +44,10 @@
   color: var(--mobile-green);
   border: 0;
   font-size: 15px;
+}
+.mobile-bar .mobile-reload {
+  flex: 0 0 44px;
+  justify-content: center;
 }
 .mobile-bar .activity-slot {
   flex-basis: 44px;
