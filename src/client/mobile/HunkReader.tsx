@@ -405,7 +405,7 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
               [data-line-type^="change-"] {
                 background-image: var(--mobile-change-shade, none);
               }
-              [data-line][data-line-type^="change-"]:not([data-biff-pinned]) {
+              [data-line]:not([data-biff-pinned]) {
                 opacity: var(--mobile-change-opacity, 1);
                 box-shadow: var(--mobile-change-stripe, none);
               }

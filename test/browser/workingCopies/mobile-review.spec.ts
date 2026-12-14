@@ -505,4 +505,22 @@ test.describe("Touch review", () => {
     // Then the focus bar returns to bright green
     await expect(hunk).toHaveCSS("border-left-color", "rgb(167, 230, 191)", { pseudo: "after" });
   });
+
+  test("approval dims the unchanged paragraph after a README edit", async ({ page, biff }) => {
+    // Given an added list followed by an unchanged paragraph
+    const paragraph = "You can keep typing while the agent edits.";
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "README.md": { before: `${paragraph}\n`, after: `- Approve the hunk.\n\n${paragraph}\n` },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    // When the reviewer approves the list
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // Then the trailing context dims with it
+    const context = page.locator("[data-content] [data-line]").filter({ hasText: paragraph });
+    await expect(context).toHaveCSS("opacity", "0.58");
+  });
 });
