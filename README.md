@@ -89,7 +89,9 @@ In OpenCode, run `/biff` to review your agent’s local changes. The plugin link
 
 To hide the browser controls, open `/mobile` and choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. Launch Biff from its icon to open the inbox. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
 
-The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to jump to another hunk. **Open full diff** switches to the desktop view with the same progress and discussion.
+For a GitHub PR, ask your agent to run `biff --mobile-pr https://github.com/OWNER/REPO/pull/NUMBER` and send you the link. Set `BIFF_BROWSER_ORIGIN` as above so the link works on your phone. It opens `/mobile/pr/OWNER/REPO/NUMBER` directly, without a checkout or agent session. Approvals track progress in Biff. **Save locally** adds a Biff comment; it does not post to GitHub.
+
+The mobile reader stacks the current file’s hunks vertically. Tap a hunk heading to select it, a line to comment, or the filename to choose a file. **Open full diff** switches to the desktop view with the same progress and discussion.
 
 - **‹ / ›** move one hunk at a time, including reviewed hunks.
 - **« / »** jump to the previous or next unreviewed hunk, wrapping across files without approving anything.

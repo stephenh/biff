@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { githubPullRequest } from "../../shared/reviewAlias";
 import { useActivity } from "../resources/activity";
 import { trpc } from "../resources/trpc";
 
@@ -9,22 +10,17 @@ export function OpenPullRequestForm() {
   const [prUrl, setPrUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/.*)?$/.exec(
-    prUrl.trim(),
-  );
-  const path = match ? `/pr/${match[1]}/${match[2]}/${match[3]}` : undefined;
+  const pr = githubPullRequest(prUrl);
   useActivity({ label: "Open PR from URL", loading: busy, error, retry: () => void openPR() });
 
   /** Remember URL-opened reviews before navigating so they survive the next inbox refresh. */
   async function openPR() {
-    if (!match || !path || busy) return;
+    if (!pr || busy) return;
     setBusy(true);
     setError("");
     try {
-      await trpc.inbox.track.mutate({
-        pr: { repo: `${match[1]}/${match[2]}`, number: Number(match[3]) },
-      });
-      navigate(path);
+      await trpc.inbox.track.mutate({ pr });
+      navigate(`/pr/${pr.repo}/${pr.number}`);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -46,7 +42,7 @@ export function OpenPullRequestForm() {
         value={prUrl}
         onChange={(event) => setPrUrl(event.target.value)}
       />
-      {path && (
+      {pr && (
         <button type="submit" disabled={busy}>
           Open PR
         </button>

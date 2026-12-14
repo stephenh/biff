@@ -21,6 +21,17 @@ export function prAlias(repo: string, number: number): string {
   return `${repo.toLowerCase()}/${number}`;
 }
 
+/** Accept GitHub PR links, including links copied from the Files changed tab or a comment. */
+export function githubPullRequest(url: string) {
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)(?:[/?#].*)?$/.exec(
+    url.trim(),
+  );
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return;
+  // Browsers would normalize these segments away in the Biff link.
+  if (match[1].split("/").some((part) => part === "." || part === "..")) return;
+  return { repo: match[1], number: Number(match[2]) };
+}
+
 /**
  * The repository and number a PR alias names, in the form GitHub calls take.
  *

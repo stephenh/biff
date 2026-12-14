@@ -11,7 +11,7 @@ import { useNavigationShortcuts } from "../navigation/useNavigationShortcuts";
 import { NavigationTarget, ShellNavigation } from "./ShellNavigation";
 import { pullRequestRoute, workingCopyRoute } from "../navigation/fileRoute";
 import "./style.css";
-import { MobileReviews, MobileSession } from "../mobile/MobileReviews";
+import { MobilePullRequest, MobileReviews, MobileSession } from "../mobile/MobileReviews";
 
 /** A plain SPA shell: every review has a normal URL and browser history. */
 function App() {
@@ -113,6 +113,15 @@ createRoot(document.getElementById("root")!).render(
       <ErrorBoundary>
         <MobileReviews />
       </ErrorBoundary>
+    </Route>
+    <Route path="/mobile/pr/:owner/:repo/:number">
+      {(params) => (
+        <ErrorBoundary key={`${params.owner}/${params.repo}/${params.number}`}>
+          <MobilePullRequest
+            pr={{ repo: `${params.owner}/${params.repo}`, number: Number(params.number) }}
+          />
+        </ErrorBoundary>
+      )}
     </Route>
     <Route path="/mobile/:id">
       {(params) => (

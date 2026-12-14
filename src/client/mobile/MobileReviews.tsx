@@ -1,14 +1,21 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import type { AgentSession } from "../../shared/agentSession";
-import { BiffThreadComposer, useLocalDiscussion } from "../discussions/LocalDiscussion";
+import type { PullRequestRef } from "../../server/trpc/refs";
+import { reviewAlias } from "../../shared/reviewAlias";
+import {
+  BiffThreadComposer,
+  type LocalDiscussion,
+  useLocalDiscussion,
+} from "../discussions/LocalDiscussion";
+import { useConversation } from "../discussions/useConversation";
+import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { useResource } from "../resources/resource";
 import { useResourceEvents } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 import { useDocumentTitle } from "../ui/reactHooks";
 import { useAgentSession } from "../workingCopies/WorkingCopyCollaboration";
-import { HunkReader } from "./HunkReader";
+import { HunkReader, type MobileDiff } from "./HunkReader";
 import "./mobile.css";
 
 /** The mobile inbox lists agent sessions rather than repositories. */
@@ -70,12 +77,79 @@ export function MobileReviews() {
   );
 }
 
-/** Keep navigation and connection recovery available even before a snapshot arrives. */
+/** Follow the agent's snapshots while keeping drafts attached to the original line. */
 export function MobileSession(props: { id: string }) {
   const { session, error } = useAgentSession(props.id);
+  const snapshot = session?.snapshot;
+  const local = useLocalDiscussion(
+    session && { workingCopy: session.snapshot.workingCopy.id, id: session.reviewId },
+    {
+      commitId: snapshot?.selected.commit_id,
+      baseCommitId: snapshot?.base?.commit_id,
+      session: snapshot,
+    },
+    undefined,
+  );
+  const diff: MobileDiff | undefined = snapshot && {
+    review: {
+      workingCopy: snapshot.workingCopy.id,
+      id: snapshot.reviewKey || snapshot.selected.change_id,
+    },
+    head: snapshot.selected.commit_id,
+    snapshotId: snapshot.snapshotId,
+    patch: snapshot.patch,
+    desktop: `/workspaces/${snapshot.workingCopy.id}?review=${props.id}`,
+    load: (file) =>
+      trpc.workingCopies.contents.mutate({
+        id: snapshot.workingCopy.id,
+        commit: snapshot.selected.commit_id,
+        path: file.name,
+        base: snapshot.changes === "all" ? snapshot.base?.commit_id : undefined,
+      }),
+  };
+  return (
+    <MobileReader
+      title={snapshot?.workingCopy.name ?? "Agent review"}
+      error={error}
+      diff={diff}
+      local={local}
+    />
+  );
+}
+
+/** Open all changes by PR identity, without requiring a checkout or agent session. */
+export function MobilePullRequest(props: { pr: PullRequestRef }) {
+  const pr = props.pr;
+  const { data, error } = usePullRequestDiff(pr);
+  const conversation = useConversation(pr);
+  const local = useLocalDiscussion(
+    data && pr,
+    { commitId: data?.pr.head.sha, baseCommitId: data?.pr.base.sha },
+    conversation.data?.viewer,
+    conversation.refresh,
+  );
+  const diff = data && {
+    review: pr,
+    head: data.pr.head.sha,
+    snapshotId: `${data.pr.base.sha}:${data.pr.head.sha}`,
+    patch: data.patch,
+    desktop: `/pr/${reviewAlias(pr)}`,
+    load: pullRequestSources(pr, data).loadDiffFiles,
+  };
+  const title = `#${pr.number} ${pr.repo.split("/")[1]}`;
+  return <MobileReader title={title} error={error} diff={diff} local={local} />;
+}
+
+/** Keep navigation and connection recovery available even before the diff arrives. */
+function MobileReader(props: {
+  title: string;
+  error?: string;
+  diff?: MobileDiff;
+  local: LocalDiscussion;
+}) {
   const [discussion, setDiscussion] = useState(false);
   const reader = useRef<HTMLElement>(null);
-  useDocumentTitle(session?.snapshot.workingCopy.name ?? "Agent review");
+  useDocumentTitle(props.title);
 
   // Mobile keyboards can shrink and pan only the visual viewport, leaving 100dvh unchanged.
   useLayoutEffect(() => {
@@ -99,18 +173,18 @@ export function MobileSession(props: { id: string }) {
     <main ref={reader} className="mobile-reviews mobile-reader">
       <div className="mobile-bar">
         <Link href="/mobile">‹ Reviews</Link>
-        <strong>{session?.snapshot.workingCopy.name}</strong>
-        {session && (
+        <strong>{props.title}</strong>
+        {props.diff && (
           <button aria-pressed={discussion} onClick={() => setDiscussion(!discussion)}>
-            {discussion ? "Back to code" : `Threads · ${session.threads.length}`}
+            {discussion ? "Back to code" : `Threads · ${props.local.allThreads.length}`}
           </button>
         )}
         <MobileActions />
       </div>
-      {error && <p role="alert">{error} Open Activity to retry.</p>}
-      {!session && !error && <p role="status">Loading review…</p>}
-      {session && (
-        <SessionReview key={session.reviewId} session={session} discussion={discussion} />
+      {props.error && <p role="alert">{props.error} Open Activity to retry.</p>}
+      {!props.diff && !props.error && <p role="status">Loading review…</p>}
+      {props.diff && (
+        <ReviewContent diff={props.diff} local={props.local} discussion={discussion} />
       )}
     </main>
   );
@@ -145,22 +219,12 @@ function MobileActions() {
 }
 
 /**
- * Keep the discussion and reader mounted as the user switches between code and replies.
+ * Keep the reader mounted so switching to threads preserves the scroll position.
  *
- * A new snapshot can move a draft's anchor. The shared discussion hook follows the original line.
+ * When the reviewer chooses a new line for a draft, show the diff even from the threads list.
  */
-function SessionReview(props: { session: AgentSession; discussion: boolean }) {
-  const session = props.session;
-  const snapshot = session.snapshot;
-  const local = useLocalDiscussion(
-    { workingCopy: snapshot.workingCopy.id, id: session.reviewId },
-    {
-      commitId: snapshot.selected.commit_id,
-      baseCommitId: snapshot.base?.commit_id,
-      session: snapshot,
-    },
-    undefined,
-  );
+function ReviewContent(props: { diff: MobileDiff; local: LocalDiscussion; discussion: boolean }) {
+  const local = props.local;
   const choosing = local.active?.choosing;
   const showThreads = props.discussion && !choosing;
   return (
@@ -190,7 +254,7 @@ function SessionReview(props: { session: AgentSession; discussion: boolean }) {
         </section>
       )}
       <div className="mobile-code" hidden={showThreads}>
-        <HunkReader session={session} local={local} />
+        <HunkReader diff={props.diff} local={local} />
       </div>
       <BiffThreadComposer local={local} docked />
     </>

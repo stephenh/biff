@@ -175,7 +175,9 @@ export function BiffThreadDialog(props: {
       disabled={busy || props.locating || !body.trim() || (!props.thread && props.outdated)}
       onClick={() => act("save")}
     >
-      {props.selection.docked ? "Send" : "Save locally"}
+      {props.selection.docked && props.followUpReview && "workingCopy" in props.followUpReview
+        ? "Send"
+        : "Save locally"}
     </button>
   );
   return (

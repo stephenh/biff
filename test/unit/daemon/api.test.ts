@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
@@ -324,6 +325,35 @@ describe("api", () => {
     await createApi(services)(request);
     // Then GitHub holds no comment
     expect(github.pr("example/project/12").published.comments).toEqual([]);
+  });
+
+  test("an agent can print a mobile PR link from a GitHub file URL without a daemon", async () => {
+    // Given a browser origin and a link copied from the Files changed tab
+    const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+    const url = "https://github.com/Example/Project/pull/12/files#diff-123";
+    // When the agent requests a link without a local checkout
+    const child = Bun.spawn([process.execPath, cli, "--mobile-pr", url], {
+      cwd: tmpdir(),
+      env: { ...process.env, BIFF_BROWSER_ORIGIN: publicOrigin, BIFF_PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+    // Then the link opens the full PR on the configured host
+    expect((await new Response(child.stdout).text()).trim()).toBe(
+      `${publicOrigin}/mobile/pr/example/project/12`,
+    );
+  });
+  test("the CLI rejects a GitHub URL that would change the mobile route", async () => {
+    // Given a URL with a parent directory instead of a repository
+    const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+    // When the agent requests a mobile link
+    const child = Bun.spawn(
+      [process.execPath, cli, "--mobile-pr", "https://github.com/example/../pull/12"],
+      { stderr: "pipe" },
+    );
+    // Then the command fails instead of linking to another review
+    expect(await child.exited).toBe(1);
   });
 });
 

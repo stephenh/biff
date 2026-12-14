@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
-import type { FileDiffMetadata } from "@pierre/diffs";
+import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import { Link } from "wouter";
-import type { AgentSession } from "../../shared/agentSession";
+import type { ReviewRef } from "../../server/trpc/refs";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
@@ -13,24 +13,31 @@ import { importGroups } from "../folds/importFolds";
 import { FilePicker } from "../navigation/FilePicker";
 import { lineLocation, rowOf } from "../navigation/navigation";
 import { useHunkProgress } from "../progress/useHunkProgress";
-import { trpc } from "../resources/trpc";
 import { ProgressRing } from "../ui/ProgressRing";
 import { diffContainer, findDiffLine, rowLineIndex } from "../viewer/diffViewport";
 import { parsePatch } from "../viewer/patches";
 import { useDiffSources } from "../viewer/useDiffSources";
 
+export interface MobileDiff {
+  review: ReviewRef;
+  head: string;
+  snapshotId?: string;
+  patch: string;
+  desktop: string;
+  load: FileDiffContentsLoader;
+}
+
 interface ReaderProps {
-  session: AgentSession;
+  diff: MobileDiff;
   local: LocalDiscussion;
 }
 
 /** Remember the edit, not its position. New snapshots can move a hunk into a different slot. */
 export function HunkReader(props: ReaderProps) {
   const [selected, select] = useState<HunkIdentity>();
-  const snapshot = props.session.snapshot;
-  if (!snapshot.patch.trim()) return <p>No changes in this review.</p>;
+  if (!props.diff.patch.trim()) return <p>No changes in this review.</p>;
   return (
-    <SnapshotReader key={snapshot.snapshotId} {...props} selected={selected} select={select} />
+    <SnapshotReader key={props.diff.snapshotId} {...props} selected={selected} select={select} />
   );
 }
 
@@ -43,31 +50,17 @@ export function HunkReader(props: ReaderProps) {
 function SnapshotReader(
   props: ReaderProps & { selected?: HunkIdentity; select(unit: HunkIdentity): void },
 ) {
-  const snapshot = props.session.snapshot;
-  const id = snapshot.workingCopy.id;
-  const head = snapshot.selected.commit_id;
-  const [files] = useState(() => parsePatch(snapshot.patch));
+  const diff = props.diff;
+  const [files] = useState(() => parsePatch(diff.patch));
   const [pickingFile, setPickingFile] = useState(false);
-  const progress = useHunkProgress(
-    files,
-    { workingCopy: id, id: snapshot.reviewKey || snapshot.selected.change_id },
-    head,
-  );
+  const progress = useHunkProgress(files, diff.review, diff.head);
   // The reader renders from the patch. Only ambiguous imports need full source.
   const imports = useMemo(() => files.filter(importSourceMayHelp), [files]);
   const sources = useDiffSources({
     files: imports,
     index: 0,
     file: imports[0] ?? files[0],
-    load: imports.length
-      ? (file) =>
-          trpc.workingCopies.contents.mutate({
-            id,
-            commit: head,
-            path: file.name,
-            base: snapshot.changes === "all" ? snapshot.base?.commit_id : undefined,
-          })
-      : undefined,
+    load: imports.length ? diff.load : undefined,
   });
   const stops = useMemo(
     () =>
@@ -269,7 +262,7 @@ function SnapshotReader(
           })}
         </div>
         {!composing && <p className="mobile-hint">Tap a line to comment</p>}
-        <Link className="mobile-desktop" href={`/workspaces/${id}?review=${props.session.id}`}>
+        <Link className="mobile-desktop" href={diff.desktop}>
           Open full diff
         </Link>
       </section>

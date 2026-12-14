@@ -12,16 +12,28 @@ import {
 import { TRPCClientError } from "@trpc/client";
 import { biffClient } from "./client";
 import { reviewCommand } from "./review";
+import { githubPullRequest, reviewAlias } from "../shared/reviewAlias";
 
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
   console.log(
-    "biff [@|@-|REV] [--no-open]\nbiff --dashboard\nbiff --prs\nbiff review start [--session ID] [--rev REV | --bookmark NAME] [--no-open]\nbiff review get|wait|refresh|finish ID\nbiff review wait ID [--after VERSION]\nbiff review reply ID THREAD --body TEXT\nbiff review resolve|reopen ID THREAD\nbiff review ack ID VERSION\n\nRegisters the current JJ or Git working copy and opens its diff. Agent reviews default to @. In Git, @ reviews working-tree edits and @- reviews HEAD; --bookmark selects a branch. BIFF_PORT defaults to 4567.",
+    "biff --mobile-pr GITHUB_PR_URL  (print a mobile link without opening a browser)\n" +
+      "biff [@|@-|REV] [--no-open]\nbiff --dashboard\nbiff --prs\nbiff review start [--session ID] [--rev REV | --bookmark NAME] [--no-open]\nbiff review get|wait|refresh|finish ID\nbiff review wait ID [--after VERSION]\nbiff review reply ID THREAD --body TEXT\nbiff review resolve|reopen ID THREAD\nbiff review ack ID VERSION\n\nRegisters the current JJ or Git working copy and opens its diff. Agent reviews default to @. In Git, @ reviews working-tree edits and @- reviews HEAD; --bookmark selects a branch. BIFF_PORT defaults to 4567.",
   );
 } else {
   try {
     const browserOrigin =
       parseOrigin("BIFF_BROWSER_ORIGIN", process.env.BIFF_BROWSER_ORIGIN)?.origin ?? daemonOrigin;
+    // Link generation also works outside a checkout or on an agent host without a local daemon.
+    if (args[0] === "--mobile-pr") {
+      const pr = githubPullRequest(args[1] ?? "");
+      if (!pr) {
+        console.error("Usage: biff --mobile-pr https://github.com/OWNER/REPO/pull/NUMBER");
+        process.exit(1);
+      }
+      console.log(`${browserOrigin}/mobile/pr/${reviewAlias(pr)}`);
+      process.exit(0);
+    }
     await ensureDaemon();
     if (args[0] === "review") {
       await reviewCommand(args.slice(1), browserOrigin);
