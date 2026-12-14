@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { Link } from "wouter";
 import type { AgentSession } from "../../shared/agentSession";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
@@ -9,6 +10,7 @@ import { diffHighlightOptions } from "../../shared/preferences";
 import { mobileReviewStops } from "../../shared/progress/hunkProgress";
 import type { LocalDiscussion } from "../discussions/LocalDiscussion";
 import { importGroups } from "../folds/importFolds";
+import { FilePicker } from "../navigation/FilePicker";
 import { lineLocation, rowOf } from "../navigation/navigation";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { trpc } from "../resources/trpc";
@@ -44,6 +46,7 @@ function SnapshotReader(
   const id = snapshot.workingCopy.id;
   const head = snapshot.selected.commit_id;
   const [files] = useState(() => parsePatch(snapshot.patch));
+  const [pickingFile, setPickingFile] = useState(false);
   const progress = useHunkProgress(
     files,
     { workingCopy: id, id: snapshot.reviewKey || snapshot.selected.change_id },
@@ -166,26 +169,27 @@ function SnapshotReader(
     <>
       <progress aria-label="Review progress" value={stops.length - remaining} max={stops.length} />
       <div className="mobile-position" hidden={composing}>
-        <label>
-          <strong>{current.path.split("/").at(-1)} ▾</strong>
-          <select
-            aria-label="Jump to hunk"
-            value={position}
-            onChange={(event) => props.select(stops[Number(event.target.value)])}
-          >
-            {stops.map((stop, i) => (
-              <option key={i} value={i}>
-                {progress.reviewed(stop) ? "✓ " : ""}
-                {i + 1}. {stop.path}
-                {stop.kind ? " · File change" : `:${stop.newLine || stop.oldLine}`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <button
+          aria-label={`Go to file: ${current.path}`}
+          aria-haspopup="dialog"
+          onClick={() => setPickingFile(true)}
+        >
+          <strong>{current.path.split("/").at(-1)}</strong> ▾
+        </button>
         <span aria-live="polite">
           Hunk {position + 1} of {stops.length}
         </span>
       </div>
+      {pickingFile && (
+        <MobileFilePicker
+          files={files}
+          stops={stops}
+          current={current}
+          reviewed={progress.reviewed}
+          select={props.select}
+          onClose={() => setPickingFile(false)}
+        />
+      )}
       {!composing && current.path.includes("/") && (
         <div className="mobile-path">{current.path}</div>
       )}
@@ -271,6 +275,44 @@ function SnapshotReader(
         </nav>
       )}
     </>
+  );
+}
+
+/**
+ * Show only files with reviewable stops.
+ *
+ * Count the same stops as the toolbar, including metadata changes and excluding folded imports.
+ */
+function MobileFilePicker(props: {
+  files: FileDiffMetadata[];
+  stops: HunkIdentity[];
+  current: HunkIdentity;
+  reviewed(stop: HunkIdentity): boolean;
+  select(stop: HunkIdentity): void;
+  onClose(): void;
+}) {
+  const byPath = new Map<string, { total: number; reviewed: number; target: HunkIdentity }>();
+  for (const stop of props.stops) {
+    // A completed file reopens at its first hunk. Before counting this stop, equal counts mean
+    // the reviewer approved every earlier stop. I.e. at 2/2, an unreviewed third stop becomes the target.
+    const entry = byPath.get(stop.path) ?? { total: 0, reviewed: 0, target: stop };
+    if (props.reviewed(stop)) entry.reviewed++;
+    else if (entry.reviewed === entry.total) entry.target = stop;
+    entry.total++;
+    byPath.set(stop.path, entry);
+  }
+
+  const files = props.files.filter((file) => byPath.has(file.name));
+  const entries = files.map((file) => byPath.get(file.name)!);
+  return (
+    <FilePicker
+      touch
+      files={files}
+      index={files.findIndex((file) => file.name === props.current.path)}
+      hunkProgress={entries}
+      onSelect={(index) => props.select(entries[index].target)}
+      onClose={props.onClose}
+    />
   );
 }
 

@@ -357,7 +357,8 @@ test.describe("Touch review", () => {
     // And the second hunk approved
     await page.getByRole("button", { name: "Next hunk" }).tap();
     await page.getByRole("button", { name: "Approve hunk" }).tap();
-    await page.getByRole("combobox", { name: "Jump to hunk" }).selectOption("0");
+    await page.getByRole("button", { name: "Go to file" }).tap();
+    await page.getByRole("option", { name: /a\.ts/ }).tap();
     // When the reviewer jumps forward from the first hunk
     await page.getByRole("button", { name: "Next unreviewed hunk" }).tap();
     // Then the third hunk is selected and three hunks still need review
@@ -383,6 +384,54 @@ test.describe("Touch review", () => {
     await page.getByRole("button", { name: "Previous unreviewed hunk" }).tap();
     // Then the third hunk is selected
     await expect(page.getByRole("button", { name: "Hunk 3", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+  test("the file picker shows unfinished files first with their hunk counts", async ({
+    page,
+    biff,
+  }) => {
+    // Given a finished file and a partially reviewed file
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "a.ts": { after: "const a = 1;\n" },
+        "b.ts": { after: "const b = 2;\n\nconst c = 3;\n" },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // When the reviewer opens the file picker
+    await page.getByRole("button", { name: "Go to file" }).tap();
+    // Then each file appears once, with the unfinished file first
+    await expect(page.getByRole("option")).toHaveText([/b\.ts.*1\/2/, /a\.ts.*1\/1/]);
+  });
+
+  test("picking a partially reviewed file skips its approved first hunk", async ({
+    page,
+    biff,
+  }) => {
+    // Given two files with the first hunk of a.ts approved
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: {
+        "a.ts": { after: "const a = 1;\n\nconst b = 2;\n" },
+        "b.ts": { after: "const c = 3;\n" },
+      },
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // And the reviewer has moved to b.ts
+    await page.getByRole("button", { name: "Next hunk" }).tap();
+    // When the reviewer returns to a.ts
+    await page.getByRole("button", { name: "Go to file" }).tap();
+    await page.getByRole("option", { name: /a\.ts/ }).tap();
+    // Then the second hunk is ready for review
+    await expect(page.getByRole("button", { name: "Hunk 2", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

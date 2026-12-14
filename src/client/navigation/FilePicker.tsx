@@ -13,8 +13,10 @@ interface FileHunkProgress {
   total: number;
 }
 
-/** Search file paths without loading source or changing the review until a result is accepted. */
+/** Browse files without loading source or changing the review until the reviewer picks a file. */
 export function FilePicker(props: {
+  /** Show counts directly and keep the software keyboard closed. */
+  touch?: boolean;
   files: FileDiffMetadata[];
   index: number;
   /** Files whose reviewable hunks are all approved. */
@@ -38,7 +40,7 @@ export function FilePicker(props: {
         (progress
           ? progress.total > progress.reviewed
           : !props.reviewedPaths?.has(file.name) && hunkStarts(file).length > 0);
-      return { file, index, unreviewed };
+      return { file, index, unreviewed, progress };
     })
     .filter((entry) => words.every((word) => entry.file.name.toLowerCase().includes(word)))
     .sort((a, b) => Number(b.unreviewed) - Number(a.unreviewed));
@@ -60,8 +62,10 @@ export function FilePicker(props: {
   }, []);
 
   useEffect(() => {
-    dialog.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [active, query]);
+    const option = dialog.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (props.touch) option?.focus({ preventScroll: true });
+    option?.scrollIntoView({ block: "nearest" });
+  }, [active, query, props.touch]);
 
   /** Mouse and keyboard acceptance share the same file navigation. */
   function accept(index: number) {
@@ -91,7 +95,7 @@ export function FilePicker(props: {
       }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
+        if (!props.touch && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
           event.preventDefault();
           input.current?.select();
           return;
@@ -116,34 +120,40 @@ export function FilePicker(props: {
         title="Go to file"
         closeLabel="Close file picker"
         onClose={props.onClose}
-        shortcuts={[
-          ...pickerShortcuts,
-          { keys: "j", description: "Next result (outside search field)" },
-          { keys: "k", description: "Previous result (outside search field)" },
-          { keys: "Mod+p", description: "Select search query" },
-        ]}
+        shortcuts={
+          props.touch
+            ? pickerShortcuts
+            : [
+                ...pickerShortcuts,
+                { keys: "j", description: "Next result (outside search field)" },
+                { keys: "k", description: "Previous result (outside search field)" },
+                { keys: "Mod+p", description: "Select search query" },
+              ]
+        }
       />
-      <div className="file-picker-input">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-          <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" strokeWidth="1.5" />
-          <path d="m13 13 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-        <input
-          ref={input}
-          role="combobox"
-          aria-label="Search files"
-          aria-autocomplete="list"
-          aria-expanded="true"
-          aria-controls={`${id}-results`}
-          aria-activedescendant={matches.length ? `${id}-${matches[active].index}` : undefined}
-          placeholder="Go to file…"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setSelected(-1);
-          }}
-        />
-      </div>
+      {!props.touch && (
+        <div className="file-picker-input">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" strokeWidth="1.5" />
+            <path d="m13 13 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <input
+            ref={input}
+            role="combobox"
+            aria-label="Search files"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls={`${id}-results`}
+            aria-activedescendant={matches.length ? `${id}-${matches[active].index}` : undefined}
+            placeholder="Go to file…"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSelected(-1);
+            }}
+          />
+        </div>
+      )}
       <div
         className="file-picker-results"
         id={`${id}-results`}
@@ -156,12 +166,12 @@ export function FilePicker(props: {
             id={`${id}-${entry.index}`}
             role="option"
             aria-selected={index === active}
-            tabIndex={-1}
+            tabIndex={props.touch && index === active ? 0 : -1}
             onClick={() => accept(entry.index)}
           >
             <HunkProgress
               file={entry.file}
-              progress={props.hunkProgress?.[entry.index]}
+              progress={entry.progress}
               ready={props.progressReady !== false}
               viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
             />
@@ -170,6 +180,11 @@ export function FilePicker(props: {
               {entry.file.name.split("/").at(-1)}
               <span className="file-picker-path">{entry.file.name}</span>
             </span>
+            {props.touch && entry.progress && (
+              <span aria-hidden="true">
+                {entry.progress.reviewed}/{entry.progress.total}
+              </span>
+            )}
             {Boolean(props.reviewedPaths?.has(entry.file.name)) && (
               <span className="file-picker-reviewed" aria-label="Reviewed">
                 ✓

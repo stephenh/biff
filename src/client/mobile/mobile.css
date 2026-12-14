@@ -141,9 +141,15 @@
   gap: 12px;
   padding: 6px 16px 0;
 }
-.mobile-position label {
+.mobile-position button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
   flex: 1;
-  position: relative;
   min-width: 0;
 }
 .mobile-position strong {
@@ -154,16 +160,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mobile-position select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  font-size: 16px;
+.mobile-reader .file-picker-name {
+  font-size: 15px;
 }
-.mobile-position label:focus-within {
-  outline: 2px solid var(--focus);
+.mobile-reader .file-picker-path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
 }
 .mobile-position span,
 .mobile-hint,
