@@ -9,7 +9,7 @@ import type {
   Virtualizer,
 } from "@pierre/diffs";
 import { diffHighlightOptions } from "../../shared/preferences";
-import { editableDiff, fullSourceDiff } from "./fullSourceDiff";
+import { fullSourceDiff } from "./fullSourceDiff";
 import type { ReviewFile } from "./patches";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
@@ -29,6 +29,8 @@ interface DiffSurfaceProps {
 
 /** One edit session on the diff's new file. */
 export interface DiffEdit {
+  /** Reuse the prepared diff across renders. Pierre treats a fresh object without a cache key as a new diff. */
+  diff: FileDiffMetadata;
   /** The new-file line that receives the caret; the first visible line when omitted. */
   line?: number;
   /**
@@ -134,11 +136,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
     <EditProvider createEditor={createEditor}>
       <VirtualizerContext.Provider value={props.virtualizer}>
         <FileDiff
-          fileDiff={
-            props.edit
-              ? editableDiff(props.file.original, props.contents)
-              : fullSourceDiff(props.file.original, props.contents)
-          }
+          fileDiff={props.edit?.diff ?? fullSourceDiff(props.file.original, props.contents)}
           metrics={props.metrics}
           edit={editing}
           editorOptions={{ onAttach: startEditing }}

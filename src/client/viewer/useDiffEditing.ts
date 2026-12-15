@@ -98,7 +98,7 @@ export function useDiffEditing(options: EditingOptions): {
       if (diff.isPartial) throw new Error("The full file is unavailable.");
       const save = await beginFileEdit(file.name, diff.additionLines.join(""));
       const line = location?.side === "RIGHT" ? location.line : undefined;
-      const ready = createSession(line, save, liveAnchor);
+      const ready = createSession(diff, line, save, liveAnchor);
       // If the reader cancels and starts another edit of the same file, ignore the first result or error.
       setRequest((active) => (active === pending ? { file, session: ready } : active));
     } catch (cause) {
@@ -127,6 +127,7 @@ export function useDiffEditing(options: EditingOptions): {
  * Navigation saves by default. Only a live diff can display the saved text in place.
  */
 function createSession(
+  diff: FileDiffMetadata,
   line: number | undefined,
   save: (contents: string) => void,
   liveAnchor: () => DiffEditingProps["liveEditAnchor"],
@@ -135,6 +136,7 @@ function createSession(
   let caret: ReturnType<typeof readCaretAnchor>;
   let changed: () => boolean = () => false;
   return {
+    diff,
     line,
     onAttach(check: () => boolean) {
       changed = check;

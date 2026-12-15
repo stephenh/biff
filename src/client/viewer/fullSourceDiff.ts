@@ -10,8 +10,6 @@ const hydratedFiles = new WeakMap<
   { contents: FileDiffLoadedFiles; file: FileDiffMetadata }
 >();
 
-const completeNewFiles = new WeakMap<FileDiffMetadata, FileDiffMetadata>();
-
 /**
  * Whether Pierre can fill in this file's omitted source: a partial diff of a changed or renamed
  * file.
@@ -66,13 +64,8 @@ export function editableDiff(
   contents?: FileDiffLoadedFiles,
 ): FileDiffMetadata {
   if (file.type !== "new" || !file.isPartial) return fullSourceDiff(file, contents);
-  const cached = completeNewFiles.get(file);
-  if (cached) return cached;
-
-  const complete = parseDiffFromFile(null, {
+  return parseDiffFromFile(null, {
     name: file.name,
     contents: file.additionLines.join(""),
   });
-  completeNewFiles.set(file, complete);
-  return complete;
 }
