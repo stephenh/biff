@@ -56,6 +56,7 @@ export function isTyping(event: KeyboardEvent): boolean {
       (target) =>
         target instanceof HTMLElement &&
         (target.isContentEditable ||
+          target.hasAttribute("data-editor-loading") ||
           target instanceof HTMLTextAreaElement ||
           target instanceof HTMLSelectElement ||
           (target instanceof HTMLInputElement &&

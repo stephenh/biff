@@ -1038,14 +1038,10 @@ describe("localReviews", () => {
   }, 15_000);
 
   test("Ctrl+S saves an edit started before the agent finished the review", async () => {
-    // Given the reader has typed into the agent's live diff
+    // Given the agent finishes while the reader edits the working copy
     const page = await browser.newPage();
     try {
-      await startFileEdit(page, `?review=${review.id}`);
-      await commentOutLine(page);
-      // And the agent finishes before the reader saves
-      await biff.agentSessions.finish.mutate({ id: review.id });
-      await page.getByText("Finished", { exact: true }).waitFor();
+      await finishWhileEditing(page);
       // When the reader explicitly saves the open edit
       await page.keyboard.press("Control+s");
       // Then the edit reaches disk while the finished diff stays pinned and read-only
@@ -1136,6 +1132,52 @@ describe("localReviews", () => {
       await page.close();
     }
   }, 15_000);
+
+  test("Ctrl+Z can undo a save made after the agent finished", async () => {
+    // Given the agent finishes while the reader edits the working copy
+    const page = await browser.newPage();
+    try {
+      await finishWhileEditing(page);
+      // And Biff has saved the edit to disk
+      await page.keyboard.press("Control+s");
+      await page
+        .getByText("Undo the last saved file edit", { exact: true })
+        .waitFor({ state: "attached" });
+      // When the reader undoes the save
+      await page.keyboard.press("Control+z");
+      // Then the working copy has the original text
+      await browserExpect
+        .poll(() => readFile(join(repo, "example.ts"), "utf8"))
+        .toBe("export const value = 2;\n");
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("ArrowLeft cannot leave the review while the file editor is loading", async () => {
+    // Given the reader has a previous page in their history and is waiting for the editor
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${uiOrigin}/workspaces`);
+      const held = await holdFileEdit(page);
+      // When the reader presses the left arrow before the file arrives
+      await page.keyboard.press("ArrowLeft");
+      await held.release();
+      // Then the editor takes focus in this review
+      await browserExpect(page.locator('[data-content][contenteditable="true"]')).toBeFocused();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  /** Wait for the finished snapshot with the reader's edit still open. */
+  async function finishWhileEditing(page: Page) {
+    await startFileEdit(page, `?review=${review.id}`);
+    await commentOutLine(page);
+    await biff.agentSessions.finish.mutate({ id: review.id });
+    await page.getByText("Finished", { exact: true }).waitFor();
+    await page.locator('[data-content][contenteditable="true"]:focus').waitFor();
+  }
 
   /** Keep a change in @ even when an earlier test advanced the parent to value 2. */
   async function holdFileEdit(page: Page) {

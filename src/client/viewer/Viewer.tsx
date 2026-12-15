@@ -1589,6 +1589,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
               <main
                 ref={attachViewport}
                 className="viewport"
+                data-editor-loading={editing.loading ? "" : undefined}
+                onKeyDownCapture={editing.onKeyDown}
                 aria-label="Diff reading surface"
                 aria-hidden={preparedFile.current !== file ? true : undefined}
                 inert={preparedFile.current !== file}

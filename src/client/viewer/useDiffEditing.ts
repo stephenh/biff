@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useState, type KeyboardEvent, type RefObject } from "react";
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { errorMessage } from "../../shared/errors";
 import { lineLocation } from "../navigation/navigation";
@@ -34,6 +34,7 @@ interface EditRequest {
 export function useDiffEditing(options: EditingOptions): {
   start(): Promise<void>;
   finish(discard?: boolean): void;
+  onKeyDown(event: KeyboardEvent): void;
   loading: boolean;
   session?: DiffEdit;
   error?: string;
@@ -48,32 +49,23 @@ export function useDiffEditing(options: EditingOptions): {
   // Pierre completes the previous file's session when its rows unmount.
   if (request && (!current || (!begin && !session))) setRequest(undefined);
 
-  useEffect(() => {
+  /** Leave Escape to the editor's find field. While loading, Space would scroll the viewport. */
+  function onKeyDown(event: KeyboardEvent) {
     if (!loading && !session) return;
-    window.addEventListener("keydown", finishOnKey, true);
-    return () => window.removeEventListener("keydown", finishOnKey, true);
+    const native = event.nativeEvent;
+    if (native.isComposing || native.composedPath()[0] instanceof HTMLInputElement) return;
+    if (loading && event.key === " ") event.preventDefault();
 
-    /** Leave Escape to the editor's find field and to panels outside the diff. */
-    function finishOnKey(event: KeyboardEvent) {
-      const path = event.composedPath();
-      if (
-        event.isComposing ||
-        path[0] instanceof HTMLInputElement ||
-        !path.includes(viewport.current!)
-      )
-        return;
-      const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      const save = mod && event.key.toLowerCase() === "s";
-      if (loading && event.key === " ") event.preventDefault();
-      if (!save && event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (loading && save) return;
-      if (!save && session?.changed() && !window.confirm(`Discard your edits to ${file.name}?`))
-        return;
-      finish(!save);
-    }
-  }, [loading, session]);
+    const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+    const save = mod && event.key.toLowerCase() === "s";
+    if (!save && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (loading && save) return;
+    if (!save && session?.changed() && !window.confirm(`Discard your edits to ${file.name}?`))
+      return;
+    finish(!save);
+  }
 
   /**
    * Resolve the focused row against the rendered diff because hydration changes row indexes.
@@ -118,7 +110,7 @@ export function useDiffEditing(options: EditingOptions): {
     viewport.current?.focus({ preventScroll: true });
   }
 
-  return { start, finish, loading, session, error: current?.error };
+  return { start, finish, onKeyDown, loading, session, error: current?.error };
 }
 
 /**

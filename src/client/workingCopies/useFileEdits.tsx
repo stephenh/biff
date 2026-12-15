@@ -52,14 +52,15 @@ export function useFileEdits(
   undo.current = undoLast;
 
   useEffect(() => {
-    if (!saved.length || !onSaved) return;
+    // The reader can undo a working-copy save even after an agent pins the review's final snapshot.
+    if (!saved.length) return;
     return registerShortcuts(undoShortcuts, (event) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey) return;
       if (!matchesShortcut(event, undoShortcuts)) return;
       event.preventDefault();
       undo.current();
     });
-  }, [saved.length > 0, Boolean(onSaved)]);
+  }, [saved.length > 0]);
 
   /** Allow edits from a parent revision when the file matches the working copy. */
   async function begin(path: string, original: string) {
