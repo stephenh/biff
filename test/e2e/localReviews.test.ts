@@ -1037,6 +1037,80 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("Ctrl+S saves an edit started before the agent finished the review", async () => {
+    // Given the reader has typed into the agent's live diff
+    const page = await browser.newPage();
+    try {
+      await startFileEdit(page, `?review=${review.id}`);
+      await commentOutLine(page);
+      // And the agent finishes before the reader saves
+      await biff.agentSessions.finish.mutate({ id: review.id });
+      await page.getByText("Finished", { exact: true }).waitFor();
+      // When the reader explicitly saves the open edit
+      await page.keyboard.press("Control+s");
+      // Then the edit reaches disk while the finished diff stays pinned and read-only
+      await browserExpect
+        .poll(() => readFile(join(repo, "example.ts"), "utf8"))
+        .toBe("// export const value = 2;\n");
+      await page
+        .locator('[data-content] > [data-line-type="change-addition"]')
+        .filter({ hasText: /^export const value = 2;/ })
+        .waitFor();
+      await page.getByRole("button", { name: "Edit file" }).waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("Space cannot approve a hunk while the file editor is loading", async () => {
+    // Given the reader pressed e and the working copy has not answered yet
+    const page = await browser.newPage();
+    try {
+      const held = await holdFileEdit(page);
+      // When the reader presses Space before the editor opens
+      await page.keyboard.press("Space");
+      await held.release();
+      await page.locator('[data-content][contenteditable="true"]').waitFor();
+      // Then the hunk still needs review
+      await browserExpect(page.getByLabel("Hunk review progress")).toHaveAttribute(
+        "aria-valuetext",
+        "0 of 1 hunks reviewed",
+      );
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("Escape cancels a file edit while the file editor is loading", async () => {
+    // Given the reader pressed e and the working copy has not answered yet
+    const page = await browser.newPage();
+    try {
+      const held = await holdFileEdit(page);
+      // When the reader cancels before the file arrives
+      await page.keyboard.press("Escape");
+      const response = page.waitForResponse("**/api/trpc/workingCopies.file*");
+      await held.release();
+      await (await response).finished();
+      // Let the browser render the response before checking that the editor stayed closed.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      // Then the reader can still start a new edit
+      await browserExpect(page.getByRole("button", { name: "Edit file" })).toBeEnabled();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  /** Keep a change in @ even when an earlier test advanced the parent to value 2. */
+  async function holdFileEdit(page: Page) {
+    await writeFile(join(repo, "example.ts"), "export const value = 4;\n");
+    const held = await holdRequests(page, "workingCopies.file");
+    await startFileEdit(page, "?rev=@");
+    await held.waitForHeld(1);
+    return held;
+  }
+
   /** Ask to edit the focused line once the requested JJ diff is visible. */
   async function startFileEdit(page: Page, query: string) {
     page.setDefaultTimeout(3000);

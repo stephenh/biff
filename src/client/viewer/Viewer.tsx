@@ -27,7 +27,7 @@ import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { deletionFoldLine } from "../folds/deletionFolds";
-import { holdLine, readCaretAnchor, readLineAnchor, takeHeldLine } from "./lineAnchor";
+import { readCaretAnchor, readLineAnchor, takeHeldLine } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
@@ -74,7 +74,7 @@ import { CollapseDeletedContext } from "../app/Settings";
 import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
-import { collapsedDeletionCSS, semanticDividerCSS } from "./DiffSurface";
+import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
@@ -101,8 +101,8 @@ import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
-import { DiffSurface, loadDiffEditor } from "./DiffSurface";
-import { canEditDiff, canLoadDiffSource, editableDiff } from "./fullSourceDiff";
+import { useDiffEditing } from "./useDiffEditing";
+import { canEditDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
@@ -296,55 +296,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
   ).length;
   const reviewThreadCount = unresolvedThreads.length;
 
-  // The file whose new side the reader is editing in the diff, and the line the caret starts on.
-  const [editing, setEditing] = useState<{
-    file: FileDiffMetadata;
-    line?: number;
-    save(contents: string): void;
-  }>();
-  const [editError, setEditError] = useState("");
-  const discardEdit = useRef(false);
-  // Where the caret's line was on screen when the reader finished editing.
-  const editCaret = useRef<{ line: number; offset: number }>(undefined);
-  // Whether the open edit session's text differs from the file it started from.
-  const editChanged = useRef<() => boolean>(undefined);
-  // An agent can finish the review while the editor loads or while the reader types.
-  const canStillEdit = useStableCallback(() => Boolean(props.beginFileEdit));
-  // Opening another file or receiving a reloaded diff ends the session, which saves its text.
-  const fileEdit = useMemo(
-    () =>
-      props.beginFileEdit && editing?.file === file
-        ? {
-            line: editing.line,
-            onComplete(path: string, original: string, contents: string) {
-              const discard = discardEdit.current;
-              const caret = editCaret.current;
-              discardEdit.current = false;
-              editCaret.current = undefined;
-              if (discard || contents === original || !canStillEdit()) return false;
-              editing.save(contents);
-              // Saving from @- changes @, not the revision the reader is looking at.
-              if (!props.liveDiff) return false;
-              if (caret) holdLine(path, caret.line, caret.offset);
-              return true;
-            },
-            onAttach: (changed: () => boolean) => {
-              editChanged.current = changed;
-            },
-          }
-        : undefined,
-    [editing, file, props.liveDiff, props.beginFileEdit, canStillEdit],
-  );
-  useEffect(() => {
-    if (editing && editing.file !== file) setEditing(undefined);
-  }, [editing, file]);
-  useEffect(() => setEditError(""), [file]);
-  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
-  const editDeletionCSS =
-    fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
-      ? collapsedDeletionCSS
-      : "";
-
   const activeDiff = useRef(file.original);
   const cursorScroll = useCursorScroll({
     viewport,
@@ -362,6 +313,22 @@ export function Viewer(props: ViewerProps): JSX.Element {
     index,
   });
   const needsImportSource = sources.needsImportSource;
+  const editing = useDiffEditing({
+    file,
+    activeDiff,
+    viewport,
+    fetchSource: sources.fetchSource,
+    begin: props.beginFileEdit,
+    liveDiff: props.liveDiff,
+    placeCursor: (line) =>
+      update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
+  });
+  const fileEdit = editing.session;
+  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
+  const editDeletionCSS =
+    fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
+      ? collapsedDeletionCSS
+      : "";
   // These show in the page header. The progress error uses the progress resource's own key, so
   // the two show as one entry.
   useActivity({
@@ -858,64 +825,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     viewport.current?.focus({ preventScroll: true });
   }
 
-  /**
-   * Make the open file's new-side lines editable in the diff, with the caret on the focused line.
-   *
-   * A focused deleted line has no position in the file on disk, so the caret starts on the first
-   * visible line instead. The editor needs its own code and the file's full source; if either
-   * fails to load, the diff stays read-only.
-   */
-  async function editFile() {
-    if (!props.beginFileEdit || !canEditDiff(file)) return;
-    const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
-    // The rows on screen belong to the rendered diff. With unmodified lines loaded, its row
-    // indexes differ from the patch's, and the patch would name a line further down the file.
-    const rendered = activeDiff.current.name === file.name ? activeDiff.current : file;
-    const location = row ? lineLocation(rendered, rowLineIndex(row)) : undefined;
-    const target = file;
-    setEditError("");
-
-    try {
-      const [source] = await Promise.all([
-        canLoadDiffSource(target) ? sources.fetchSource(target) : undefined,
-        loadDiffEditor(),
-      ]);
-      const diff = editableDiff(target.original, source);
-      if (diff.isPartial) throw new Error("The full file is unavailable.");
-      const save = await props.beginFileEdit(target.name, diff.additionLines.join(""));
-      if (latestNav.current.fileIndex !== index || !canStillEdit()) return;
-      discardEdit.current = false;
-      setEditing({
-        file: target,
-        line: location?.side === "RIGHT" ? location.line : undefined,
-        save,
-      });
-    } catch (cause) {
-      if (latestNav.current.fileIndex === index) setEditError(errorMessage(cause));
-    }
-  }
-
-  /** End the edit session, which saves its text unless `discard` is set. */
-  function finishEditing(discard = false) {
-    const caret = readCaretAnchor(diffRoot());
-    discardEdit.current = discard;
-    editCaret.current = caret?.side === "additions" ? caret : undefined;
-    // The review continues at the caret's line, which also anchors the rows Pierre rebuilds now.
-    if (editCaret.current) {
-      const line = editCaret.current.line;
-      update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" }));
-    }
-    editChanged.current = undefined;
-    setEditing(undefined);
-    viewport.current?.focus({ preventScroll: true });
-  }
-
-  /** Discard the edit session from Escape, which is easy to press by accident with text changed. */
-  function discardEditing() {
-    if (editChanged.current?.() && !window.confirm(`Discard your edits to ${file.name}?`)) return;
-    finishEditing(true);
-  }
-
   /** Capture source identity and reveal state without handing review focus to the reference. */
   function freezeLine() {
     const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
@@ -1219,33 +1128,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
     showFileComments(open);
   }
 
-  // Mod+S saves and Escape discards, from inside the diff; other panels keep their own Escape.
-  useEffect(() => {
-    if (!editing) return;
-    window.addEventListener("keydown", finishOnKey, true);
-    return () => window.removeEventListener("keydown", finishOnKey, true);
-
-    /** The editor's own find field closes on Escape, so a press from an input is left to it. */
-    function finishOnKey(event: KeyboardEvent) {
-      const path = event.composedPath();
-      const mod = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      const save = mod && event.key.toLowerCase() === "s";
-      if (event.isComposing || (!save && event.key !== "Escape")) return;
-      if (path[0] instanceof HTMLInputElement || !path.includes(viewport.current!)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (save) finishEditing();
-      else discardEditing();
-    }
-  }, [editing]);
-
   // Keep the line the reader types on in place when an edit adds or removes a row above it, such
   // as the strip for the line's deleted text. Pierre anchors its own full renders; the editor
   // also changes rows in place, without one.
   useEffect(() => {
     const element = viewport.current;
     const container = diffContainer(element);
-    if (!editing || !element || !container) return;
+    if (!fileEdit || !element || !container) return;
     const scroller = element;
     let typed: { line: number; offset: number; at: number } | undefined;
     // The editor adds the row a moment after the key, with or without resizing the container.
@@ -1291,11 +1180,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       if (Math.abs(top - typed.offset) >= 0.5) scroller.scrollTop += top - typed.offset;
     }
-  }, [editing]);
+  }, [fileEdit]);
 
   useEffect(() => {
     // While editing, a click belongs to the editor: selecting a row here would take its focus.
-    if (!viewport.current || editing) return;
+    if (!viewport.current || fileEdit) return;
     return installClickSelection(
       viewport.current,
       (lineIndex) => {
@@ -1303,7 +1192,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       },
       openDeletion,
     );
-  }, [file, editing]);
+  }, [file, fileEdit]);
 
   /**
    * Put the cursor on a clicked strip's first deleted line, which opens that strip.
@@ -1364,7 +1253,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     closeFileSearch: always(closeFileSearch),
     closeReference: always(closeFrozen),
     freezeLine: once(freezeLine),
-    editFile: once(() => void editFile()),
+    editFile: once(() => void editing.start()),
     copyLine: once(() => void yankLine()),
     flagFollowUp: once(followUpHunk),
     nextFollowUp: once(() => moveFollowUp(1)),
@@ -1418,7 +1307,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         ),
         searchOpen,
         followUpsOpen,
-        editing: Boolean(editing),
+        editing: editing.loading || Boolean(fileEdit),
         fileSearchOpen,
         referenceOpen: Boolean(frozen || historical),
         overlays: {
@@ -1598,26 +1487,29 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 )}
                 {props.beginFileEdit && !fileEdit && (
                   <button
-                    onClick={() => void editFile()}
-                    disabled={!canEditDiff(file)}
+                    onClick={() => void editing.start()}
+                    disabled={editing.loading || !canEditDiff(file)}
                     title="Edit the working copy at the focused line (e)"
                     aria-label="Edit file"
                   >
                     <FileToolbarIcon icon="edit" />
                   </button>
                 )}
-                {editError && (
+                {editing.loading && <span role="status">Opening editor…</span>}
+                {editing.error && (
                   <span className="error" role="alert">
-                    {editError}
+                    {editing.error}
                   </span>
                 )}
                 {fileEdit && (
                   <>
                     <span className="file-editing" role="status">
-                      {props.liveDiff ? "Editing" : "Editing working copy (@)"}
+                      {props.liveDiff && props.beginFileEdit
+                        ? "Editing"
+                        : "Editing working copy (@)"}
                     </span>
                     <button
-                      onClick={() => finishEditing()}
+                      onClick={() => editing.finish()}
                       title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
                       aria-label="Save"
                     >
@@ -1625,7 +1517,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                       Save
                     </button>
                     <button
-                      onClick={() => finishEditing(true)}
+                      onClick={() => editing.finish(true)}
                       title="Discard: leave the file as it is on disk (Escape)"
                       aria-label="Discard"
                     >

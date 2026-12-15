@@ -155,7 +155,7 @@ export function WorkingCopyReviewView(props: {
         />
       )}
       <LocalDiscussionPanel local={local} />
-      {props.onEdited && fileEdits.notice}
+      {fileEdits.notice}
       {props.children}
     </ReviewPage>
   );
