@@ -51,7 +51,13 @@ export function ReviewPage(props: {
 /** Explain why a review is not showing yet; Activity carries the error's Retry. */
 function LoadState(props: { loading: boolean; error?: string }) {
   if (props.error)
-    return <p className="empty-state">This review could not be loaded. Open Activity to retry.</p>;
+    return (
+      <div className="empty-state" role="alert">
+        <h2>This review could not be loaded</h2>
+        <p className="review-load-error">{props.error}</p>
+        Open Activity to retry.
+      </div>
+    );
   return props.loading ? (
     <p className="loading-state" role="status">
       Loading review…

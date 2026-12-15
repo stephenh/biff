@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { DiffHunksRenderer, type HunksRenderResult } from "@pierre/diffs";
 import { syntaxContextFixture } from "../../fixtures/syntaxContext";
 import { diffHighlightOptions } from "../../../src/shared/preferences";
-import { fullSourceDiff } from "../../../src/client/viewer/fullSourceDiff";
+import {
+  canEditDiff,
+  editableDiff,
+  fullSourceDiff,
+} from "../../../src/client/viewer/fullSourceDiff";
 import { parsePatch } from "../../../src/client/viewer/patches";
 
 type DiffNode = NonNullable<HunksRenderResult["unifiedContentAST"]>[number];
@@ -75,7 +79,74 @@ describe("fullSourceDiff", () => {
       sourceRows(partial).map((row) => (row.type === "element" ? row.properties : undefined)),
     );
   });
+
+  test("a new file's patch becomes a complete diff for the editor", () => {
+    // Given a new file, which the patch parser marks partial
+    const [file] = parsePatch(newFilePatch);
+
+    // When it is prepared for editing
+    const complete = editableDiff(file);
+
+    // Then the editor receives a complete diff
+    expect(complete.isPartial).toEqual(false);
+  });
+
+  test("an editable new file has the text its patch holds", () => {
+    // Given a new file whose last line has no line break
+    const [file] = parsePatch(newFilePatch);
+
+    // When it is prepared for editing
+    const complete = editableDiff(file);
+
+    // Then the editor starts from exactly the file's text
+    expect(complete.additionLines.join("")).toEqual("const a = 1;\nconst b = 2;");
+  });
+
+  test("a changed file is complete for the editor once its source loads", () => {
+    // Given a partial change and its loaded source
+    const contents = syntaxContextFixture();
+    const [file] = parsePatch(contents.patch);
+
+    // When it is prepared for editing
+    const complete = editableDiff(file, contents);
+
+    // Then the editor receives a complete diff
+    expect(complete.isPartial).toEqual(false);
+  });
+
+  test("a deleted file cannot be edited", () => {
+    // Given a file with no text in the working copy
+    const [file] = parsePatch(deletedFilePatch);
+
+    // When the viewer asks whether to offer editing
+    const editable = canEditDiff(file);
+
+    // Then it does not
+    expect(editable).toEqual(false);
+  });
 });
+
+const newFilePatch = [
+  "diff --git a/src/new.ts b/src/new.ts",
+  "new file mode 100644",
+  "--- /dev/null",
+  "+++ b/src/new.ts",
+  "@@ -0,0 +1,2 @@",
+  "+const a = 1;",
+  "+const b = 2;",
+  "\\ No newline at end of file",
+  "",
+].join("\n");
+
+const deletedFilePatch = [
+  "diff --git a/src/old.ts b/src/old.ts",
+  "deleted file mode 100644",
+  "--- a/src/old.ts",
+  "+++ /dev/null",
+  "@@ -1 +0,0 @@",
+  "-const a = 1;",
+  "",
+].join("\n");
 
 /** Read token text independently of the syntax span structure. */
 function text(node: DiffNode): string {

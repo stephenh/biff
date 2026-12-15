@@ -12,6 +12,7 @@ export type ViewerKeyCommand =
   | "closeFileSearch"
   | "closeReference"
   | "freezeLine"
+  | "editFile"
   | "copyLine"
   | "flagFollowUp"
   | "nextFollowUp"
@@ -55,6 +56,8 @@ export interface ViewerFeatures {
   historicalHunks: boolean;
   /** File search or a reference pane is open, so Escape closes it. */
   closable: boolean;
+  /** The diff shows a live working copy, whose files the reader can edit. */
+  edit: boolean;
 }
 
 /** Where focus and overlays are when a key is pressed, as the viewer reads them from the page. */
@@ -63,6 +66,8 @@ export interface ViewerKeyContext extends ViewerFeatures {
   pickerOpen: boolean;
   searchOpen: boolean;
   followUpsOpen: boolean;
+  /** The reader is editing the file in the diff, so keys are text for the editor. */
+  editing: boolean;
   fileSearchOpen: boolean;
   referenceOpen: boolean;
   /** Overlays open anywhere on the page. */
@@ -81,9 +86,10 @@ export interface ViewerKeyContext extends ViewerFeatures {
  * Decide which viewer command a key press means, or none.
  *
  * Mod+O, Mod+P, and Mod+F open search surfaces whenever no comment composer is open, even over
- * review search. Every other key waits until search, follow-ups, pickers, and dialogs close. Until
- * the open file is prepared, only file navigation works, so a stale cursor cannot act. A command
- * only applies when its feature is available, such as Space in a review.
+ * review search. Every other key waits until search, follow-ups, pickers, and dialogs close. It
+ * also waits while the reader edits the file, so a key typed before the editor takes focus does
+ * nothing. Until the open file is prepared, only file navigation works, so a stale cursor cannot
+ * act. A command only applies when its feature is available, such as Space in a review.
  *
  * I.e. pressing D with Shift while reading means "peekDeletions"; pressing it while file comments
  * is open means nothing.
@@ -101,7 +107,7 @@ export function viewerKeyCommand(
   if (mod && letter === "o" && context.symbols && !covered && !overlays.dialog) return "findSymbol";
   if (mod && letter === "p" && !covered) return "pickFile";
   if (mod && letter === "f" && !overlays.comment) return "searchReview";
-  if (context.searchOpen) return undefined;
+  if (context.searchOpen || context.editing) return undefined;
   if (context.followUpsOpen) return press.key === "Escape" ? "closeFollowUps" : undefined;
   if (covered || overlays.dialog || overlays.ariaDialog) return undefined;
   if (press.ctrlKey || press.metaKey || press.altKey) return undefined;
@@ -114,6 +120,7 @@ export function viewerKeyCommand(
   if (key === "Escape" && context.fileSearchOpen) return "closeFileSearch";
   if (key === "Escape" && context.referenceOpen) return "closeReference";
   if (key === "f") return "freezeLine";
+  if (key === "e" && context.edit) return "editFile";
   if (key === "y") return "copyLine";
   if (key === "!" && context.review) return "flagFollowUp";
   if (key === "N" && context.review) return "nextFollowUp";
@@ -159,6 +166,15 @@ export function viewerShortcutList(features: ViewerFeatures): Shortcut[] {
       ? [
           { keys: "c", description: "Open comments on focused line" },
           { keys: "C", description: "Open file comments" },
+        ]
+      : []),
+    ...(features.edit
+      ? [
+          {
+            keys: "e",
+            description:
+              "Edit the file in the diff at the focused line; Mod+S saves, Escape discards",
+          },
         ]
       : []),
     ...(features.closable

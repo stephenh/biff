@@ -65,7 +65,7 @@ export interface ViewerNavigation {
    */
   request?: ReviewLine;
   /** A new `id` asks the viewport to scroll once, in `mode`; the viewport remembers the last id. */
-  scroll: { mode: ScrollMode; id: number };
+  scroll: { mode: ScrollMode; id: number; offset?: number };
   reveal: RevealState;
   /** The key of the follow-up the reader opened last, or "" when navigation has moved on. */
   followUp: string;
@@ -297,21 +297,34 @@ export function selectRow(
 }
 
 /**
+ * Put the cursor on a source line of the open file and leave the viewport where it is.
+ *
+ * The reader stops editing with the caret on this line. The review continues from there, without
+ * a scroll back to wherever the cursor was when they started.
+ */
+export function placeCursor(nav: ViewerNavigation, cursor: ReviewLine): ViewerNavigation {
+  return { ...nav, cursor, request: undefined, scroll: { mode: "none", id: nav.scroll.id + 1 } };
+}
+
+/**
  * Ask for a source line in the open file, and show the hidden lines it needs.
  *
  * A deleted line needs the nearby deletions open. A line outside the patch's hunks needs the
  * unmodified lines open. `resolve` moves the cursor there once the rendered diff shows the line.
+ * After a save, `offset` keeps the edited line that many pixels below the viewport's top.
+ * Resize retries share this scroll request; the next navigation replaces it.
  */
 export function requestLine(
   nav: ViewerNavigation,
   line: ReviewLine,
   unmodified: boolean,
+  offset?: number,
 ): ViewerNavigation {
   const next = updateReveal(nav, {
     ...(line.side === "LEFT" && { deletions: true }),
     ...(unmodified && { unmodified: true }),
   });
-  return { ...next, request: line, scroll: { mode: "center", id: nav.scroll.id + 1 } };
+  return { ...next, request: line, scroll: { mode: "center", id: nav.scroll.id + 1, offset } };
 }
 
 /**

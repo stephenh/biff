@@ -163,6 +163,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       baseOverride,
       reviewKey,
       followWorkingCopy,
+      isWorkingCopy: Boolean(workingTree),
       workingTree,
     };
   }
@@ -419,6 +420,7 @@ export class GitWorkingCopyProvider implements WorkingCopyProvider {
       selected,
       revisions: [],
       patch,
+      isWorkingCopy: true,
       workingTree,
       reviewKey: selected.change_id,
     };

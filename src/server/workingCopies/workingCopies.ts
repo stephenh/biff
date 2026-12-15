@@ -3,10 +3,13 @@ import type {
   GitWorkingTree,
   LocalSnapshot,
   WorkingCopy,
+  WorkingFile,
+  WorkingFileWrite,
 } from "../../shared/workingCopies/workingCopies";
 import { runCommand, type RunCommand } from "../daemon/commands";
 import { LocalWorkingCopyProvider } from "./localWorkingCopyProvider";
 import type { WorkingCopyProvider } from "./workingCopyProvider";
+import { readWorkingFile, writeWorkingFile } from "./workingFiles";
 import {
   deleteWorkingCopy,
   queryWorkingCopies,
@@ -58,6 +61,11 @@ export class WorkingCopies {
     deleteWorkingCopy(this.storage.db, id);
   }
 
+  /** Apply a pending JJ workspace update only at the reader's request. */
+  async updateStale(id: string): Promise<void> {
+    await this.local.updateStale(this.workingCopy(id));
+  }
+
   /** Discovery is a local operation, limited to immediate children of the selected directory. */
   async discover(path: string): Promise<WorkingCopy[]> {
     const entries = await this.local.discover(path);
@@ -105,6 +113,21 @@ export class WorkingCopies {
       : undefined;
     const workingTree = json === undefined ? undefined : (JSON.parse(json) as GitWorkingTree);
     return this.provider.contents(this.workingCopy(id), commit, path, base, workingTree);
+  }
+
+  /** The text of one file as it is on disk now, for the in-browser editor. */
+  async readFile(id: string, path: string): Promise<WorkingFile> {
+    return readWorkingFile(this.storage, this.workingCopy(id), path);
+  }
+
+  /** Overwrite one file on disk, unless it no longer has the contents with `hash`. */
+  async writeFile(
+    id: string,
+    path: string,
+    contents: string,
+    hash: string,
+  ): Promise<WorkingFileWrite> {
+    return writeWorkingFile(this.storage, this.workingCopy(id), path, contents, hash);
   }
 
   /** A request selects a registered identity, never an arbitrary provider path. */

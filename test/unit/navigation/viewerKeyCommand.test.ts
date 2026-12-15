@@ -160,6 +160,50 @@ describe("viewerKeyCommand", () => {
     // Then c and C are not offered
     expect(keys.filter((key) => key === "c" || key === "C")).toEqual([]);
   });
+
+  it("starts editing the file with e in a live working copy", () => {
+    // Given a diff of files on disk
+    const context = reading();
+
+    // When the reader presses e
+    const command = viewerKeyCommand(press("e"), context);
+
+    // Then the file becomes editable
+    expect(command).toEqual("editFile");
+  });
+
+  it("ignores e where the diff's files cannot be edited", () => {
+    // Given a PR's diff, which shows no files on disk
+    const context = { ...reading(), edit: false };
+
+    // When the reader presses e
+    const command = viewerKeyCommand(press("e"), context);
+
+    // Then the viewer does nothing
+    expect(command).toEqual(undefined);
+  });
+
+  it("ignores review keys while the reader edits the file", () => {
+    // Given an open edit session whose editor has not taken focus yet
+    const context = { ...reading(), editing: true };
+
+    // When the reader types j
+    const command = viewerKeyCommand(press("j"), context);
+
+    // Then the cursor stays where it is
+    expect(command).toEqual(undefined);
+  });
+
+  it("lists the edit shortcut only where files can be edited", () => {
+    // Given a PR's diff, which shows no files on disk
+    const features = { ...reading(), edit: false };
+
+    // When its shortcuts are listed
+    const keys = viewerShortcutList(features).map((shortcut) => shortcut.keys);
+
+    // Then e is not offered
+    expect(keys.filter((key) => key === "e")).toEqual([]);
+  });
 });
 
 function press(key: string): KeyPress {
@@ -187,6 +231,8 @@ function reading(): ViewerKeyContext {
     comments: true,
     historicalHunks: true,
     closable: false,
+    edit: true,
+    editing: false,
     pickerOpen: false,
     searchOpen: false,
     followUpsOpen: false,

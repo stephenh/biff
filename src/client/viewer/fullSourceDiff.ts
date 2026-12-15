@@ -1,4 +1,9 @@
-import { hydratePartialDiff, type FileDiffLoadedFiles, type FileDiffMetadata } from "@pierre/diffs";
+import {
+  hydratePartialDiff,
+  parseDiffFromFile,
+  type FileDiffLoadedFiles,
+  type FileDiffMetadata,
+} from "@pierre/diffs";
 
 const hydratedFiles = new WeakMap<
   FileDiffMetadata,
@@ -35,4 +40,32 @@ export function fullSourceDiff(
   const hydrated = hydratePartialDiff("clone", file, contents);
   hydratedFiles.set(file, { contents, file: hydrated });
   return hydrated;
+}
+
+/**
+ * Whether the reader can edit this file's new side in the diff.
+ *
+ * The editor needs the new file's full text: a diff whose source can load, or a new file, whose
+ * patch holds every line. A deleted file has no text in the working copy.
+ */
+export function canEditDiff(file: FileDiffMetadata): boolean {
+  if (file.type === "deleted" || !file.hunks.length) return false;
+  return file.type === "new" || !file.isPartial || canLoadDiffSource(file);
+}
+
+/**
+ * The diff the editor attaches to, which Pierre requires to be complete.
+ *
+ * A changed file is complete once its source has loaded. Pierre marks a new file parsed from a
+ * patch as partial although its hunk holds every line, so this builds its diff from those lines.
+ */
+export function editableDiff(
+  file: FileDiffMetadata,
+  contents?: FileDiffLoadedFiles,
+): FileDiffMetadata {
+  if (file.type !== "new" || !file.isPartial) return fullSourceDiff(file, contents);
+  return parseDiffFromFile(null, {
+    name: file.name,
+    contents: file.additionLines.join(""),
+  });
 }

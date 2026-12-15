@@ -94,6 +94,8 @@ export function useCursorScroll(options: {
    *
    * A row outside the mounted window isn't marked. A pending scroll asks Pierre to mount it, and the
    * next render shows it; otherwise the viewport stays where the reader put it.
+   *
+   * When `scroll.offset` is set, keep the row that many pixels below the viewport's top.
    */
   function show(file: FileDiffMetadata, row: number | undefined, location: ReviewLine): boolean {
     const element = viewport.current;
@@ -116,17 +118,20 @@ export function useCursorScroll(options: {
     // The row is marked. Only scroll when a caller asked to.
     if (!pending()) return true;
 
-    const mode = options.navigation.current.scroll.mode;
+    const { mode, offset } = options.navigation.current.scroll;
     const bounds = line.getBoundingClientRect();
     // Animate navigation within a file, but avoid sweeping through unrelated code
     // when opening a new file. Repeated keypresses share one moving scroll target.
     const smooth =
-      lastScrolledFile.current === file && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      offset === undefined &&
+      lastScrolledFile.current === file &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const openingAtStart = lastScrolledFile.current !== file && mode === "fileStart";
     // Skip the centering spacer on file load so code starts beside the picker.
-    // Both branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
+    // All three branches compute a target scrollTop. `scrollTop + (rect.top - viewport top)`
     // is the scrollTop that puts that rect's top at the viewport's top.
     // - File start: that position for the diff, minus an 8px gap above the code.
+    // - After a save: that position for the edited row, minus its previous distance from the top.
     // - Centering: add half the row's height and subtract half the viewport's.
     //   I.e. scrollTop 1000, viewport top 50 and height 800, row top 650 and
     //   height 20: 1000 + 650 + 10 - 50 - 400 = 1210, which centers the row.
@@ -135,11 +140,13 @@ export function useCursorScroll(options: {
         content.getBoundingClientRect().top -
         element.getBoundingClientRect().top -
         8
-      : element.scrollTop +
-        bounds.top +
-        bounds.height / 2 -
-        element.getBoundingClientRect().top -
-        element.clientHeight / 2;
+      : offset !== undefined
+        ? element.scrollTop + bounds.top - element.getBoundingClientRect().top - offset
+        : element.scrollTop +
+          bounds.top +
+          bounds.height / 2 -
+          element.getBoundingClientRect().top -
+          element.clientHeight / 2;
     scrolling.current ??= createSmoothScroll(element);
     if (mode === "follow") scrolling.current.follow(top, smooth);
     else scrolling.current.to(top, smooth, "navigation");

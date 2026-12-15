@@ -27,7 +27,7 @@ import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { deletionFoldLine } from "../folds/deletionFolds";
-import { readLineAnchor } from "./lineAnchor";
+import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
@@ -53,6 +53,7 @@ import {
   openFile,
   openFollowUp,
   placeAtHunk,
+  placeCursor,
   requestLine,
   resolve,
   selectRow,
@@ -73,7 +74,7 @@ import { CollapseDeletedContext } from "../app/Settings";
 import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
-import { semanticDividerCSS } from "./DiffSurface";
+import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
@@ -100,7 +101,8 @@ import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
-import { DiffSurface } from "./DiffSurface";
+import { useDiffEditing, type DiffEditingProps } from "./useDiffEditing";
+import { canEditDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
@@ -122,7 +124,7 @@ import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 import { FileToolbarIcon } from "./FileToolbarIcon";
 
-export interface ViewerProps {
+export interface ViewerProps extends DiffEditingProps {
   symbolSource?: ReviewSymbolSource;
   /** The review whose progress, follow-ups and comments this diff shows; absent for one commit of a PR. */
   review?: ReviewRef;
@@ -307,6 +309,22 @@ export function Viewer(props: ViewerProps): JSX.Element {
     index,
   });
   const needsImportSource = sources.needsImportSource;
+  const editing = useDiffEditing({
+    file,
+    activeDiff,
+    viewport,
+    fetchSource: sources.fetchSource,
+    beginFileEdit: props.beginFileEdit,
+    liveEditAnchor: props.liveEditAnchor,
+    placeCursor: (line) =>
+      update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
+  });
+  const fileEdit = editing.session;
+  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
+  const editDeletionCSS =
+    fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
+      ? collapsedDeletionCSS
+      : "";
   // These show in the page header. The progress error uses the progress resource's own key, so
   // the two show as one entry.
   useActivity({
@@ -496,6 +514,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
     [file, sources.contentsOf(file), expanded, comments?.inlineThreads, deletions.resolve],
   );
   const getLayoutAnchor = useStableCallback((diff: FileDiffMetadata) => {
+    // While the reader edits, the line they type on stays still, not the review cursor. The
+    // editor has no caret yet when edit mode starts, so the cursor's line is the anchor then.
+    const caret = fileEdit ? readCaretAnchor(diffRoot()) : undefined;
+    if (caret) return caret;
     // Selection may already name the next row while the old fold layout is mounted.
     // Preserve that row, not whichever row Pierre happens to find near the center.
     // The spring targets the old layout. Retry navigation after Pierre restores
@@ -539,7 +561,16 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
-    if (opening.line && !props.focus) goToCode(opening.line);
+    const target = files[opening.fileIndex];
+    const held = props.liveEditAnchor?.current;
+    if (props.liveEditAnchor) props.liveEditAnchor.current = undefined;
+    if (props.focus) return;
+    // Restore the review cursor to the edited line only if the new patch still includes it.
+    if (held?.path === target.name) {
+      const line: ReviewLine = { path: target.name, line: held.line, side: "RIGHT" };
+      if (rowOf(target, line) !== undefined) return goToCode(line, held.offset);
+    }
+    if (opening.line) goToCode(opening.line);
   }, []);
 
   useEffect(
@@ -1067,7 +1098,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
    *
    * Files without text hunks still open. Only exact targets may expand unchanged source.
    */
-  function goToCode(location: CodeLocation) {
+  function goToCode(location: CodeLocation, offset?: number) {
     const fileIndex = files.findIndex(
       (entry) => entry.name === location.path || entry.prevName === location.path,
     );
@@ -1082,7 +1113,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         const count = line.side === "LEFT" ? section.deletionCount : section.additionCount;
         return line.line >= start && line.line < start + count;
       });
-      update((current) => requestLine(current, line, !included));
+      update((current) => requestLine(current, line, !included, offset));
     }
     setFileCommentsOpen(false);
     requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }));
@@ -1095,7 +1126,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
   }
 
   useEffect(() => {
-    if (!viewport.current) return;
+    // While editing, a click belongs to the editor: selecting a row here would take its focus.
+    if (!viewport.current || fileEdit) return;
     return installClickSelection(
       viewport.current,
       (lineIndex) => {
@@ -1103,7 +1135,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       },
       openDeletion,
     );
-  }, [file]);
+  }, [file, fileEdit]);
 
   /**
    * Put the cursor on a clicked strip's first deleted line, which opens that strip.
@@ -1144,6 +1176,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     comments: Boolean(comments?.onOpen),
     historicalHunks: Boolean(props.historical) && historicalHunkCount > 0,
     closable: Boolean(frozen || historical || fileSearchOpen),
+    edit: Boolean(props.beginFileEdit),
   };
   const shortcuts = viewerShortcutList(features);
   // Each command does its own work; viewerKeyCommand decides which one a key press means.
@@ -1163,6 +1196,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     closeFileSearch: always(closeFileSearch),
     closeReference: always(closeFrozen),
     freezeLine: once(freezeLine),
+    editFile: once(() => void editing.start()),
     copyLine: once(() => void yankLine()),
     flagFollowUp: once(followUpHunk),
     nextFollowUp: once(() => moveFollowUp(1)),
@@ -1216,6 +1250,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         ),
         searchOpen,
         followUpsOpen,
+        editing: editing.loading || Boolean(fileEdit),
         fileSearchOpen,
         referenceOpen: Boolean(frozen || historical),
         overlays: {
@@ -1393,6 +1428,44 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     {historicalHunkCount}
                   </button>
                 )}
+                {props.beginFileEdit && !fileEdit && (
+                  <button
+                    onClick={() => void editing.start()}
+                    disabled={editing.loading || !canEditDiff(file)}
+                    title="Edit the working copy at the focused line (e)"
+                    aria-label="Edit file"
+                  >
+                    <FileToolbarIcon icon="edit" />
+                  </button>
+                )}
+                {editing.loading && <span role="status">Opening editor…</span>}
+                {editing.error && (
+                  <span className="error" role="alert">
+                    {editing.error}
+                  </span>
+                )}
+                {fileEdit && (
+                  <>
+                    <span className="file-editing" role="status">
+                      {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
+                    </span>
+                    <button
+                      onClick={() => editing.finish()}
+                      title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
+                      aria-label="Save"
+                    >
+                      <FileToolbarIcon icon="save" />
+                      Save
+                    </button>
+                    <button
+                      onClick={() => editing.finish(true)}
+                      title="Discard: leave the file as it is on disk (Escape)"
+                      aria-label="Discard"
+                    >
+                      <FileToolbarIcon icon="discard" />
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={freezeLine}
                   title="Freeze: pin the current line in a reference pane (f)"
@@ -1511,6 +1584,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
               <main
                 ref={attachViewport}
                 className="viewport"
+                data-editor-loading={editing.loading ? "" : undefined}
+                onKeyDownCapture={editing.onKeyDown}
                 aria-label="Diff reading surface"
                 aria-hidden={preparedFile.current !== file ? true : undefined}
                 inert={preparedFile.current !== file}
@@ -1543,13 +1618,16 @@ export function Viewer(props: ViewerProps): JSX.Element {
                       contents={sources.contentsOf(file)}
                       virtualizer={virtualizer}
                       metrics={virtualMetrics}
+                      edit={fileEdit}
                       options={{
-                        resolveFoldedRanges,
+                        // The renderer rejects folded ranges while its rows are editable.
+                        resolveFoldedRanges: fileEdit ? undefined : resolveFoldedRanges,
                         getLayoutAnchor,
                         expandUnchanged: reveal.unmodified || reveal.unmodifiedPeek,
                         loadDiffFiles: props.loadDiffFiles ? loadDiffContents : undefined,
                         // Comment previews occupy the row's bottom padding; outline only its source text.
                         unsafeCSS: `${dividerCSS}
+              ${editDeletionCSS}
               ${approvalCSS}
               [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; }
               [data-biff-focused][data-biff-comment-row] { outline: none; box-shadow: none; }
