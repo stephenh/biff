@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
 import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
@@ -6,6 +6,7 @@ import { useResource } from "../resources/resource";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";
 import { Viewer, type ViewerProps } from "../viewer/Viewer";
+import type { EditAnchor } from "../viewer/lineAnchor";
 import { LocalReviewOptions } from "./LocalReviewOptions";
 import { useFileEdits } from "./useFileEdits";
 import { useDocumentTitle } from "../ui/reactHooks";
@@ -65,6 +66,8 @@ export function WorkingCopyReviewView(props: {
     id: data.reviewKey || data.selected.change_id,
   };
   const fileEdits = useFileEdits(props.id, props.onEdited);
+  // A save remounts the viewer, but the review that owns the edit survives.
+  const editAnchor = useRef<EditAnchor>(undefined);
   // Discussions, active time, and symbols need a logical review.
   const logical = data?.identity ? review : undefined;
   // A working copy's review has no PR conversation to name the reader's GitHub login.
@@ -142,7 +145,7 @@ export function WorkingCopyReviewView(props: {
           review={review}
           progressHead={data.selected.commit_id}
           beginFileEdit={props.onEdited && fileEdits.begin}
-          liveDiff={data.isWorkingCopy}
+          liveEditAnchor={props.onEdited && data.isWorkingCopy ? editAnchor : undefined}
           patch={data.patch}
           loadDiffFiles={(file) =>
             trpc.workingCopies.contents.mutate({

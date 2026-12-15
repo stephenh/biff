@@ -1037,7 +1037,7 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
-  test("Ctrl+S saves an edit started before the agent finished the review", async () => {
+  test("Ctrl+S saves an open edit without changing the finished review", async () => {
     // Given the agent finishes while the reader edits the working copy
     const page = await browser.newPage();
     try {
@@ -1170,6 +1170,29 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("a pending save cannot move the cursor in a different review of the same file", async () => {
+    // Given two reviews of the same two-line file
+    await writeFile(join(repo, "example.ts"), "const a = 1;\nconst b = 2;\n");
+    await biff.agentSessions.refresh.mutate({ id: review.id });
+    const page = await browser.newPage();
+    try {
+      // And a save on line 1 is still in flight
+      const held = await holdRequests(page, "workingCopies.writeFile");
+      await startFileEdit(page, "/f/example.ts?rev=@#R1");
+      await commentOutLine(page);
+      await page.keyboard.press("Control+s");
+      await held.waitForHeld(1);
+      // When the reader follows a link to line 2 in the agent's review
+      await page.evaluate((id) => history.pushState(null, "", `?review=${id}#R2`), review.id);
+      await page.getByText("Agent connected", { exact: true }).waitFor();
+      // Then the link decides where the cursor lands
+      await browserExpect(page.locator("[data-biff-focused]")).toHaveAttribute("data-line", "2");
+      await held.release();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
   /** Wait for the finished snapshot with the reader's edit still open. */
   async function finishWhileEditing(page: Page) {
     await startFileEdit(page, `?review=${review.id}`);
@@ -1179,8 +1202,9 @@ describe("localReviews", () => {
     await page.locator('[data-content][contenteditable="true"]:focus').waitFor();
   }
 
-  /** Keep a change in @ even when an earlier test advanced the parent to value 2. */
+  /** Pause the file request so the reader can press shortcuts while the editor loads. */
   async function holdFileEdit(page: Page) {
+    // Keep a change in @ even when an earlier test advanced the parent to value 2.
     await writeFile(join(repo, "example.ts"), "export const value = 4;\n");
     const held = await holdRequests(page, "workingCopies.file");
     await startFileEdit(page, "?rev=@");

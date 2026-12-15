@@ -6,16 +6,21 @@ import { useStableCallback } from "../ui/reactHooks";
 import { loadDiffEditor, type DiffEdit } from "./DiffSurface";
 import { diffContainer, rowLineIndex } from "./diffViewport";
 import { canEditDiff, canLoadDiffSource, editableDiff } from "./fullSourceDiff";
-import { holdLine, readCaretAnchor } from "./lineAnchor";
+import { readCaretAnchor, type EditAnchor } from "./lineAnchor";
 import type { ReviewFile } from "./patches";
 
-interface EditingOptions {
+export interface DiffEditingProps {
+  /** Check the new side against disk and return a save bound to that exact version. */
+  beginFileEdit?: (path: string, original: string) => Promise<(contents: string) => void>;
+  /** Only live reviews show the edit in place and restore the review cursor to the edited line. */
+  liveEditAnchor?: RefObject<EditAnchor | undefined>;
+}
+
+interface EditingOptions extends DiffEditingProps {
   file: ReviewFile;
   activeDiff: RefObject<FileDiffMetadata>;
   viewport: RefObject<HTMLElement | null>;
   fetchSource(file: FileDiffMetadata): Promise<FileDiffLoadedFiles>;
-  begin?: (path: string, original: string) => Promise<(contents: string) => void>;
-  liveDiff?: boolean;
   placeCursor(line: number): void;
 }
 
@@ -39,15 +44,15 @@ export function useDiffEditing(options: EditingOptions): {
   session?: DiffEdit;
   error?: string;
 } {
-  const { file, viewport, begin } = options;
+  const { file, viewport, beginFileEdit } = options;
   const [request, setRequest] = useState<EditRequest>();
   const current = request?.file === file ? request : undefined;
   const session = current?.session;
   const loading = Boolean(current && !session && !current.error);
-  const live = useStableCallback(() => Boolean(options.begin && options.liveDiff));
+  const liveAnchor = useStableCallback(() => options.liveEditAnchor);
 
   // Pierre completes the previous file's session when its rows unmount.
-  if (request && (!current || (!begin && !session))) setRequest(undefined);
+  if (request && (!current || (!beginFileEdit && !session))) setRequest(undefined);
 
   /** Leave Escape to the editor's find field. While loading, Space would scroll the viewport. */
   function onKeyDown(event: KeyboardEvent) {
@@ -68,16 +73,17 @@ export function useDiffEditing(options: EditingOptions): {
   }
 
   /**
-   * Resolve the focused row against the rendered diff because hydration changes row indexes.
+   * Open the editor at the focused line.
    *
    * A deleted line has no new-side coordinate, so Pierre starts on the first visible line.
    */
   async function start() {
-    if (!begin || loading || session || !canEditDiff(file)) return;
+    if (!beginFileEdit || loading || session || !canEditDiff(file)) return;
     const pending = { file };
     setRequest(pending);
     const root = diffContainer(viewport.current)?.shadowRoot;
     const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
+    // Loading unchanged lines can change row indexes, so use the diff currently on screen.
     const rendered = options.activeDiff.current;
     const location =
       row && rendered.name === file.name ? lineLocation(rendered, rowLineIndex(row)) : undefined;
@@ -90,9 +96,10 @@ export function useDiffEditing(options: EditingOptions): {
       ]);
       const diff = editableDiff(file.original, source);
       if (diff.isPartial) throw new Error("The full file is unavailable.");
-      const save = await begin(file.name, diff.additionLines.join(""));
+      const save = await beginFileEdit(file.name, diff.additionLines.join(""));
       const line = location?.side === "RIGHT" ? location.line : undefined;
-      const ready = createSession(line, save, live);
+      const ready = createSession(line, save, liveAnchor);
+      // If the reader cancels and starts another edit of the same file, ignore the first result or error.
       setRequest((active) => (active === pending ? { file, session: ready } : active));
     } catch (cause) {
       setRequest((active) => (active === pending ? { file, error: errorMessage(cause) } : active));
@@ -122,7 +129,7 @@ export function useDiffEditing(options: EditingOptions): {
 function createSession(
   line: number | undefined,
   save: (contents: string) => void,
-  live: () => boolean,
+  liveAnchor: () => DiffEditingProps["liveEditAnchor"],
 ) {
   let discard = false;
   let caret: ReturnType<typeof readCaretAnchor>;
@@ -141,8 +148,10 @@ function createSession(
       if (discard || contents === original) return false;
       save(contents);
       // Saving from @- or a finished review changes @, not the snapshot on screen.
-      if (!live()) return false;
-      if (caret?.side === "additions") holdLine(path, caret.line, caret.offset);
+      const anchor = liveAnchor();
+      if (!anchor) return false;
+      anchor.current =
+        caret?.side === "additions" ? { path, line: caret.line, offset: caret.offset } : undefined;
       return true;
     },
   };

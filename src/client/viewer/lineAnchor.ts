@@ -73,32 +73,9 @@ export function captureLineAnchor(
   };
 }
 
-/** A line for the next viewer of `path` to show `offset` px below the viewport's top. */
-interface HeldLine {
+/** Where to show the edited line when a save reloads this review. */
+export interface EditAnchor {
   path: string;
   line: number;
   offset: number;
-  expiresAt: number;
-}
-
-let heldLine: HeldLine | undefined;
-
-/**
- * Ask the viewer that opens `path` next to show a new-side `line` where it is on screen now.
- *
- * Saving an edit reloads the review, which mounts a new viewer that would center its saved
- * cursor. The request expires, so a reload that never arrives cannot move a later visit.
- */
-export function holdLine(path: string, line: number, offset: number) {
-  heldLine = { path, line, offset, expiresAt: performance.now() + 15_000 };
-}
-
-/** Take the line held for `path`, if a viewer asked for one in the last few seconds. */
-export function takeHeldLine(
-  path: string | undefined,
-): { line: number; offset: number } | undefined {
-  const held = heldLine;
-  if (!held || held.path !== path) return;
-  heldLine = undefined;
-  return performance.now() < held.expiresAt ? held : undefined;
 }

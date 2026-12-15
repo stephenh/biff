@@ -27,7 +27,7 @@ import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { deletionFoldLine } from "../folds/deletionFolds";
-import { readCaretAnchor, readLineAnchor, takeHeldLine } from "./lineAnchor";
+import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
@@ -101,7 +101,7 @@ import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress
 import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../discussions/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
-import { useDiffEditing } from "./useDiffEditing";
+import { useDiffEditing, type DiffEditingProps } from "./useDiffEditing";
 import { canEditDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
@@ -124,7 +124,7 @@ import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 import { FileToolbarIcon } from "./FileToolbarIcon";
 
-export interface ViewerProps {
+export interface ViewerProps extends DiffEditingProps {
   symbolSource?: ReviewSymbolSource;
   /** The review whose progress, follow-ups and comments this diff shows; absent for one commit of a PR. */
   review?: ReviewRef;
@@ -139,10 +139,6 @@ export interface ViewerProps {
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; one commit of a PR shows none. */
   comments?: ViewerComments;
-  /** Check the new side against disk and return a save bound to that exact version. */
-  beginFileEdit?: (path: string, original: string) => Promise<(contents: string) => void>;
-  /** Only a live diff should show the edit in place. Saved revisions stay pinned. */
-  liveDiff?: boolean;
 }
 
 /** A review's comment threads and what the viewer may do with them; the review owns every change. */
@@ -318,8 +314,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
     activeDiff,
     viewport,
     fetchSource: sources.fetchSource,
-    begin: props.beginFileEdit,
-    liveDiff: props.liveDiff,
+    beginFileEdit: props.beginFileEdit,
+    liveEditAnchor: props.liveEditAnchor,
     placeCursor: (line) =>
       update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
   });
@@ -566,10 +562,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
     const target = files[opening.fileIndex];
-    const held = takeHeldLine(target.name);
+    const held = props.liveEditAnchor?.current;
+    if (props.liveEditAnchor) props.liveEditAnchor.current = undefined;
     if (props.focus) return;
-    // Restore the caret only if the new patch still includes its line. Otherwise use the saved cursor.
-    if (held) {
+    // Restore the review cursor to the edited line only if the new patch still includes it.
+    if (held?.path === target.name) {
       const line: ReviewLine = { path: target.name, line: held.line, side: "RIGHT" };
       if (rowOf(target, line) !== undefined) return goToCode(line, held.offset);
     }
@@ -1450,9 +1447,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 {fileEdit && (
                   <>
                     <span className="file-editing" role="status">
-                      {props.liveDiff && props.beginFileEdit
-                        ? "Editing"
-                        : "Editing working copy (@)"}
+                      {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
                     </span>
                     <button
                       onClick={() => editing.finish()}
