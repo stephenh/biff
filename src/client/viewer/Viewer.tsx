@@ -187,11 +187,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const initialFollowUp = useRef(false);
   const initialReviewSelection = useRef(false);
   const [nav, setNav] = useState(() => initialNavigation(files, opening.fileIndex));
-  // The line the reader was typing on when a saved edit reloaded the review. This viewer opens
-  // with the cursor there and the line where it was on screen, instead of centering a saved cursor.
-  const [held] = useState(() => takeHeldLine(files[opening.fileIndex]?.name));
-  // The scroll that opened the held line. The line keeps its place until the reader navigates.
-  const heldScroll = useRef<number>(undefined);
   // Transitions read the latest navigation, so several updates in one handler build on each other.
   // Callbacks that run between renders, such as a slow source request, also see the latest move.
   const latestNav = useRef(nav);
@@ -604,18 +599,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
   useLayoutEffect(() => {
     // Seed the source request before the first rendered row can overwrite the saved cursor.
     const target = files[opening.fileIndex];
-    // A held line outside the patch's hunks would open the unmodified lines to show it.
-    const returning =
-      held !== undefined &&
-      target.hunks.some(
-        (section) =>
-          held.line >= section.additionStart &&
-          held.line < section.additionStart + section.additionCount,
-      );
-    const start = returning
-      ? { path: target.name, line: held.line, side: "RIGHT" as const }
-      : opening.line;
-    if (start && !props.focus) goToCode(start);
+    const held = takeHeldLine(target.name);
+    if (props.focus) return;
+    // Restore the caret only if the new patch still includes its line. Otherwise use the saved cursor.
+    if (held) {
+      const line: ReviewLine = { path: target.name, line: held.line, side: "RIGHT" };
+      if (rowOf(target, line) !== undefined) return goToCode(line, held.offset);
+    }
+    if (opening.line) goToCode(opening.line);
   }, []);
 
   useEffect(
@@ -925,18 +916,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     finishEditing(true);
   }
 
-  /**
-   * Where the held line belongs on screen, while the cursor is on it and the reader hasn't moved.
-   *
-   * Biff scrolls to the cursor again when its rows resize, with the same scroll `id`. Each of
-   * those scrolls puts the line back at its held place rather than centering it.
-   */
-  function heldOffset(): number | undefined {
-    if (!held || nav.cursor?.side !== "RIGHT" || nav.cursor.line !== held.line) return undefined;
-    heldScroll.current ??= nav.scroll.id;
-    return heldScroll.current === nav.scroll.id ? held.offset : undefined;
-  }
-
   /** Capture source identity and reveal state without handing review focus to the reference. */
   function freezeLine() {
     const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
@@ -1158,7 +1137,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       return;
     }
     const location = nav.cursor;
-    if (!cursorScroll.show(file, cursorRow(nav, structure), location, heldOffset())) return;
+    if (!cursorScroll.show(file, cursorRow(nav, structure), location)) return;
     navigation.showed(location);
     const hunk = focusedHunk(file, progress.hunks, location);
     if (hunk) history.see(hunk);
@@ -1213,7 +1192,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
    *
    * Files without text hunks still open. Only exact targets may expand unchanged source.
    */
-  function goToCode(location: CodeLocation) {
+  function goToCode(location: CodeLocation, offset?: number) {
     const fileIndex = files.findIndex(
       (entry) => entry.name === location.path || entry.prevName === location.path,
     );
@@ -1228,7 +1207,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
         const count = line.side === "LEFT" ? section.deletionCount : section.additionCount;
         return line.line >= start && line.line < start + count;
       });
-      update((current) => requestLine(current, line, !included));
+      update((current) => requestLine(current, line, !included, offset));
     }
     setFileCommentsOpen(false);
     requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }));

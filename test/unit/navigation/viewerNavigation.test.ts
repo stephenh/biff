@@ -475,6 +475,17 @@ describe("viewerNavigation", () => {
     // Then the viewport stays where the reader left it
     expect(next.scroll).toEqual({ mode: "none", id: nav.scroll.id + 1 });
   });
+
+  test("restoring an edited line keeps its offset after the diff loads", async () => {
+    // Given the reader saved line 9 at 120 pixels below the top of the viewport
+    const review = await structureOf(parsePatch(twoFiles));
+    const line = { path: "a.txt", line: 9, side: "RIGHT" as const };
+    const nav = requestLine(initialNavigation(review.files, 0), line, false, 120);
+    // When the new viewer locates that line
+    const next = resolve(nav, review, true).nav;
+    // Then it can restore the original position instead of centering the line
+    expect(next.scroll.offset).toBe(120);
+  });
 });
 
 /**
