@@ -1102,6 +1102,41 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("typing on a context line keeps it in place when its deletion strip appears", async () => {
+    // Given a scrollable file with a change every five lines and unchanged line 78 in the middle
+    const cwd = await mkdtemp(join(directory, "anchor-"));
+    await runCommand(["jj", "git", "init"], { cwd });
+    const lines = Array.from({ length: 160 }, (_, index) => `const value${index + 1} = 1;\n`);
+    await writeFile(join(cwd, "example.ts"), lines.join(""));
+    await runCommand(["jj", "new"], { cwd });
+    for (let i = 4; i < lines.length; i += 5) lines[i] = lines[i].replace("= 1", "= 2");
+    await writeFile(join(cwd, "example.ts"), lines.join(""));
+    const copy = await workingCopies.add(cwd);
+    const page = await browser.newPage();
+    try {
+      // And the reader starts editing line 78
+      await page.goto(`${uiOrigin}/workspaces/${copy.id}/f/example.ts?rev=@#R78`);
+      await page.locator('[data-biff-focused][data-line="78"]').waitFor();
+      await page.keyboard.press("e");
+      await browserExpect(page.locator('[data-content][contenteditable="true"]')).toBeFocused();
+      const row = page.locator(
+        '[data-content] > [data-line="78"]:not([data-line-type="change-deletion"])',
+      );
+      const top = await row.evaluate((el) => el.getBoundingClientRect().top);
+      // When Pierre replaces the context row with a deletion and an addition
+      await page.keyboard.type("// ");
+      await page
+        .locator('[data-content] > [data-line="78"][data-line-type="change-addition"]')
+        .waitFor();
+      // Then the new line stays where the reader was typing
+      await browserExpect
+        .poll(() => row.evaluate((el) => el.getBoundingClientRect().top))
+        .toBeCloseTo(top, 0);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
   /** Keep a change in @ even when an earlier test advanced the parent to value 2. */
   async function holdFileEdit(page: Page) {
     await writeFile(join(repo, "example.ts"), "export const value = 4;\n");

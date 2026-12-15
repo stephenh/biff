@@ -103,6 +103,11 @@ top of the viewport. It uses the focused review line until the editor has a
 caret, then uses the caret's line. If that line still exists after the reset,
 the virtualizer adjusts the scroll position to keep it at the same spot on screen.
 
+Pierre also replaces rows in `refreshUnifiedDiffView` without a full render.
+For example, typing on a context line can add a 10 px deletion strip above it.
+The patch captures the anchor just before replacing the rows and restores it
+immediately afterward. That preserves any scrolling since the last keystroke.
+
 ## Updating
 
 Review every patched dependency file on each upgrade. Do not loosen the pinned

@@ -1128,60 +1128,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     showFileComments(open);
   }
 
-  // Keep the line the reader types on in place when an edit adds or removes a row above it, such
-  // as the strip for the line's deleted text. Pierre anchors its own full renders; the editor
-  // also changes rows in place, without one.
-  useEffect(() => {
-    const element = viewport.current;
-    const container = diffContainer(element);
-    if (!fileEdit || !element || !container) return;
-    const scroller = element;
-    let typed: { line: number; offset: number; at: number } | undefined;
-    // The editor adds the row a moment after the key, with or without resizing the container.
-    const resized = new ResizeObserver(holdTypedLine);
-    const changed = new MutationObserver(holdTypedLine);
-    resized.observe(container);
-    if (container.shadowRoot)
-      changed.observe(container.shadowRoot, { childList: true, subtree: true });
-    // `beforeinput` follows the keydown of a key that edits. A key that only moves the caret, or
-    // the wheel, scrolls on purpose, and holding the line would undo that scroll.
-    window.addEventListener("keydown", forgetTypedLine, true);
-    window.addEventListener("wheel", forgetTypedLine, { capture: true, passive: true });
-    window.addEventListener("beforeinput", rememberTypedLine, true);
-    return () => {
-      resized.disconnect();
-      changed.disconnect();
-      window.removeEventListener("keydown", forgetTypedLine, true);
-      window.removeEventListener("wheel", forgetTypedLine, true);
-      window.removeEventListener("beforeinput", rememberTypedLine, true);
-    };
-
-    /** Stop holding a line once the reader presses another key or scrolls. */
-    function forgetTypedLine() {
-      typed = undefined;
-    }
-
-    /** Record where the caret's line is before the editor applies the edit. */
-    function rememberTypedLine() {
-      const anchor = readCaretAnchor(diffRoot());
-      typed =
-        anchor?.side === "additions"
-          ? { line: anchor.line, offset: anchor.offset, at: performance.now() }
-          : undefined;
-    }
-
-    /** Scroll by however far the edit moved that line; a change long after the key is not from it. */
-    function holdTypedLine() {
-      if (!typed || performance.now() - typed.at > 600) return;
-      const row = diffRoot()?.querySelector<HTMLElement>(
-        `[data-content] > [data-line="${typed.line}"]:not([data-line-type="change-deletion"])`,
-      );
-      if (!row) return;
-      const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      if (Math.abs(top - typed.offset) >= 0.5) scroller.scrollTop += top - typed.offset;
-    }
-  }, [fileEdit]);
-
   useEffect(() => {
     // While editing, a click belongs to the editor: selecting a row here would take its focus.
     if (!viewport.current || fileEdit) return;

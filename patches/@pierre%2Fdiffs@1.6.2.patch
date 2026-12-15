@@ -347,7 +347,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  			fileDiff: nextFileDiff,
  			fileContainer,
  			renderRange,
-@@ -720,6 +828,19 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -720,6 +828,29 @@ var VirtualizedFileDiff = class extends FileDiff {
  			...fileInput,
  			...fileInputProps
  		});
@@ -355,19 +355,29 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
 +			// Consume once, even if the requested row no longer survives this layout.
 +			// A later navigation must not revive an older restoration request.
 +			this.pendingLayoutAnchor = void 0;
-+			const indexes = this.getLineIndexForDiff(pendingRenderDiff, anchor.line, anchor.side);
-+			const row = indexes && fileContainer.shadowRoot?.querySelector(`[data-line][data-line-index^="${indexes[0]},"]`);
-+			const viewport = this.getSimpleVirtualizer()?.getRoot();
-+			if (row && viewport instanceof HTMLElement) {
-+				// Commit the projected window and its scroll correction in one paint.
-+				this.virtualizer.applyScrollFix(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.offset);
-+			}
++			this.restoreLayoutAnchor(anchor);
 +		}
 +		return rendered;
++	}
++	refreshUnifiedDiffView() {
++		// The editor replaces rows in place, bypassing render. Capture just before the
++		// replacement so a scroll since the last keystroke is part of the new position.
++		const anchor = this.captureLayoutAnchor();
++		super.refreshUnifiedDiffView();
++		if (anchor) this.restoreLayoutAnchor(anchor);
++	}
++	restoreLayoutAnchor(anchor) {
++		const indexes = this.getLineIndexForDiff(this.getRenderedDiff(), anchor.line, anchor.side);
++		const row = indexes && this.fileContainer?.shadowRoot?.querySelector(`[data-line][data-line-index^="${indexes[0]},"]`);
++		const viewport = this.getSimpleVirtualizer()?.getRoot();
++		if (!row || !(viewport instanceof HTMLElement)) return;
++		// If a deletion strip moves the row from 120 px to 130 px, scroll down 10 px before paint.
++		const delta = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.offset;
++		this.virtualizer.applyScrollFix(delta);
  	}
  	finalizeRender() {
  		if (!areDiffTargetsEqual(this.getRenderedDiff(), this.pendingRender?.diff)) throw new Error("VirtualizedFileDiff.render: rendered a different diff than its prepared layout");
-@@ -779,6 +900,17 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -779,6 +910,17 @@ var VirtualizedFileDiff = class extends FileDiff {
  	}
  	approximateLayoutCheckpoints(fileDiff) {
  		if (!this.layoutDirty && this.cache.checkpoints.length > 0 || fileDiff.hunks.length === 0 || this.options.collapsed === true) return;
@@ -385,7 +395,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  		const { disableFileHeader = false, expandUnchanged = false, collapsedContextThreshold = 1 } = this.options;
  		const finalHunkIndex = fileDiff.hunks.length - 1;
  		const canHydratePartialDiff = canHydrateCollapsedContext(fileDiff, this.options.loadDiffFiles != null);
-@@ -937,11 +1069,22 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -937,11 +1079,22 @@ var VirtualizedFileDiff = class extends FileDiff {
  		return count;
  	}
  	getLayoutLineCount(fileDiff, diffStyle) {
@@ -408,7 +418,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  		const { disableFileHeader = false, expandUnchanged = false, collapsedContextThreshold = 1 } = this.options;
  		const { hunkLineCount, lineHeight } = this.metrics;
  		const diffStyle = this.getDiffStyle();
-@@ -981,19 +1124,23 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -981,19 +1134,23 @@ var VirtualizedFileDiff = class extends FileDiff {
  		let absoluteLineTop = fileTop + (checkpoint?.top ?? codeRegionTop);
  		let currentLine = checkpoint?.renderedLineIndex ?? 0;
  		let firstVisibleHunk;
@@ -435,7 +445,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  				const gapAdjustment = (collapsedBefore > 0 ? getLeadingHunkSeparatorLayout({
  					type: hunkSeparators,
  					metrics: this.metrics,
-@@ -1011,7 +1158,10 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1011,7 +1168,10 @@ var VirtualizedFileDiff = class extends FileDiff {
  					}
  				}
  				const lineHeight = this.getLineHeight(diffStyle === "split" ? splitLineIndex : unifiedLineIndex, hasMetadata);
@@ -447,7 +457,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  				if (centerHunk == null && absoluteLineTop + lineHeight > viewportCenter) centerHunk = currentHunk;
  				if (overflowCounter == null && absoluteLineTop >= bottom && isAtHunkBoundary) overflowCounter = overflowHunks;
  				currentLine++;
-@@ -1022,7 +1172,10 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1022,7 +1182,10 @@ var VirtualizedFileDiff = class extends FileDiff {
  						metrics: this.metrics
  					});
  					if (trailingSeparator != null) {
@@ -459,7 +469,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  						if (centerHunk == null && absoluteLineTop + trailingSeparator.totalHeight > viewportCenter) centerHunk = currentHunk;
  						absoluteLineTop += trailingSeparator.totalHeight;
  					}
-@@ -1042,18 +1195,24 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1042,18 +1205,24 @@ var VirtualizedFileDiff = class extends FileDiff {
  			};
  		}
  		centerHunk ??= firstVisibleHunk;
@@ -487,7 +497,7 @@ index eb34dd4a774cb06add3280fe6abd5f0dc292505e..b6eb0952be25d2eb62203f369d0929e6
  			bufferBefore,
  			bufferAfter: Math.max(0, bufferAfter)
  		};
-@@ -1128,9 +1287,11 @@ function getHunkMetadataOffsets({ diffStyle, hunk, rowCount }) {
+@@ -1128,9 +1297,11 @@ function getHunkMetadataOffsets({ diffStyle, hunk, rowCount }) {
  	return offsets;
  }
  function hasDiffLayoutOptionChanged(previousOptions, nextOptions) {
