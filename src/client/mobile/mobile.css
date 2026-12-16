@@ -1,5 +1,5 @@
 .mobile-reviews {
-  --mobile-green: #a7e6bf;
+  --mobile-green: var(--hunk-focus);
   max-width: 820px;
   margin-inline: auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
@@ -202,7 +202,7 @@
 .mobile-edit article[data-reviewed] {
   /* The code background is already black. Shade the red and green fills behind the text. */
   --mobile-change-shade: linear-gradient(#0004, #0004);
-  --mobile-focus-bar: #488462;
+  --mobile-focus-bar: var(--hunk-focus-reviewed);
   --mobile-change-opacity: 0.58;
   --mobile-change-stripe: inset -4px 0 #6caa87;
 }

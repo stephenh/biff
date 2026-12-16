@@ -16,6 +16,8 @@
   --accent: #b4b8ff;
   --accent-surface: #292b43;
   --focus: #a1a1aa;
+  --hunk-focus: #a7e6bf;
+  --hunk-focus-reviewed: #488462;
   --biff-code-font: "IBM Plex Mono", monospace;
   /* Review prose needs a reading scale independent of the compact app controls. */
   --type-prose: 1.230769rem;

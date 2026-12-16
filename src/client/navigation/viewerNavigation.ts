@@ -144,10 +144,13 @@ export function cursorRow(nav: ViewerNavigation, structure: ReviewStructure): nu
  * files with no hunks, in hunk 0. I.e. with starts [3, 10, 17], row 12 is hunk 1, row 1 is hunk 0
  * and row 20 is hunk 2.
  */
-export function cursorHunk(nav: ViewerNavigation, structure: ReviewStructure): number {
+export function cursorHunk(
+  nav: ViewerNavigation,
+  structure: ReviewStructure,
+  starts = hunkStarts(structure.files[nav.fileIndex], false),
+): number {
   const row = cursorRow(nav, structure);
   if (row === undefined) return 0;
-  const starts = hunkStarts(structure.files[nav.fileIndex], false);
   const following = starts.findIndex((start) => start > row);
   return Math.max(0, (following < 0 ? starts.length : following) - 1);
 }

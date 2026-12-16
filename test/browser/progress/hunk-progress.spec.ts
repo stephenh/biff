@@ -615,6 +615,42 @@ test.describe("Hunk progress", () => {
       /linear-gradient/,
     );
   });
+
+  test("the focus bar marks only the active paragraph’s lines", async ({ page, biff }) => {
+    // Given two paragraphs in one added block
+    await openWorkingCopy(page, biff, {
+      "README.md": { after: "Open the reader.\n\nPick a file.\nRead the changes.\n" },
+    });
+    // When I move to the second paragraph
+    await page.keyboard.press("n");
+    // Then only the second paragraph has the bright green bar
+    const gutters = page.locator("[data-gutter] > [data-column-number]");
+    await expect
+      .poll(() =>
+        gutters.evaluateAll((rows) =>
+          rows.map((row) => {
+            const bar = getComputedStyle(row, "::before");
+            return bar.content === "none" ? "none" : bar.borderLeft;
+          }),
+        ),
+      )
+      .toEqual(["none", "none", "3px solid rgb(167, 230, 191)", "3px solid rgb(167, 230, 191)"]);
+  });
+
+  test("approving the last hunk dims its focus bar in place", async ({ page, biff }) => {
+    // Given one change in a pull request
+    await createPullRequest(biff, { "demo.ts": { after: "const value = 1;\n" } });
+    await page.goto("/pr/example/project/12");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When I approve it
+    await page.keyboard.press("Space");
+    // Then the bar stays on the approved hunk in muted green
+    await expect(page.locator('[data-column-number="1"]')).toHaveCSS(
+      "border-left",
+      "3px solid rgb(72, 132, 98)",
+      { pseudo: "before" },
+    );
+  });
 });
 
 const alias = "example/project/12";

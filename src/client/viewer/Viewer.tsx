@@ -31,6 +31,7 @@ import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
   closestDiffLine,
+  hunkStarts,
   lineLocation,
   lineText,
   rowOf,
@@ -429,9 +430,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
     expandedImports: folds.expandedIn,
     followUps: followUpTargets,
   };
+  // Individual commit views have navigation stops but no saved review progress.
+  const starts = useMemo(() => hunkStarts(file, false), [file]);
+  const currentHunkIndex = cursorHunk(nav, structure, starts);
   const currentHunk = progress.hunks.find(
-    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === cursorHunk(nav, structure),
+    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === currentHunkIndex,
   );
+  const hunkReviewed = currentHunk && progress.reviewed(currentHunk);
   // Cursor movement must not reclassify every file in a large review.
   const reviewedPaths = useMemo(
     () =>
@@ -474,7 +479,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
           );
       }
     }
-    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; }` : ""}`;
+    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
   }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
@@ -583,7 +588,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
     if (container) syncReviewedStyle(container);
-  }, [reviewedCSS, followUps.items, file]);
+  }, [reviewedCSS, followUps.items, file, currentHunkIndex, hunkReviewed]);
 
   // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
@@ -624,7 +629,18 @@ export function Viewer(props: ViewerProps): JSX.Element {
           );
       }
     }
+    // Only changed rows get the bar. I.e. with starts [3, 10], the first hunk stops
+    // before row 10 even if both hunks belong to one uninterrupted block of additions.
+    // The final hunk includes every remaining changed row.
+    const start = starts[currentHunkIndex];
+    const next = starts[currentHunkIndex + 1] ?? Infinity;
     for (const gutter of root.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]")) {
+      const row = rowLineIndex(gutter);
+      if (row >= start && row < next && gutter.dataset.lineType?.startsWith("change-")) {
+        gutter.dataset.biffHunkFocus = hunkReviewed ? "reviewed" : "unreviewed";
+      } else {
+        delete gutter.dataset.biffHunkFocus;
+      }
       if (!flaggedLines.has(`${gutter.dataset.lineType}:${gutter.dataset.columnNumber}`)) continue;
       gutter.style.position = "relative";
       const marker = document.createElement("span");
@@ -1620,6 +1636,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                       metrics={virtualMetrics}
                       edit={fileEdit}
                       options={{
+                        diffIndicators: "none",
                         // The renderer rejects folded ranges while its rows are editable.
                         resolveFoldedRanges: fileEdit ? undefined : resolveFoldedRanges,
                         getLayoutAnchor,
@@ -1629,6 +1646,15 @@ export function Viewer(props: ViewerProps): JSX.Element {
                         unsafeCSS: `${dividerCSS}
               ${editDeletionCSS}
               ${approvalCSS}
+              [data-biff-hunk-focus] { position: relative; }
+              [data-biff-hunk-focus]::before {
+                content: "";
+                position: absolute;
+                inset: 0 0 0 var(--biff-history-width, 0px);
+                pointer-events: none;
+                border-inline-start: 3px solid var(--hunk-focus);
+              }
+              [data-biff-hunk-focus="reviewed"]::before { border-inline-start-color: var(--hunk-focus-reviewed); }
               [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; }
               [data-biff-focused][data-biff-comment-row] { outline: none; box-shadow: none; }
               [data-biff-focused][data-biff-comment-row]::before { content: ""; position: absolute; inset: 0 0 var(--biff-comment-height); outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; pointer-events: none; }
