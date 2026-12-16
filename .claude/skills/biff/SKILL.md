@@ -7,6 +7,8 @@ description: Use when the user invokes /biff, asks to review changes in Biff, or
 
 Use the installed `biff` CLI (`bun link` from the Biff checkout). Inside the Biff checkout, `bun src/cli/biff.ts` also works.
 
+**Never start your own Biff daemon.** Use `biff review …` to connect to the existing service. During a restart, keep the review ID and resume the same review when the service returns. If it stays unavailable, tell the user. Do not run `bun start`, launch the daemon directly, or use bare `biff`, `biff --dashboard`, or `biff --prs` as a workaround. Those commands can take the service's port.
+
 ## Share a GitHub PR for mobile review
 
 Set `pr_url` to the GitHub URL the user supplied or the one returned by `gh pr create`. For the current branch, use `pr_url=$(gh pr view --json url --jq .url)`.

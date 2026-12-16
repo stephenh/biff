@@ -1193,6 +1193,72 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("biff review wait reconnects after a missed health check without starting a daemon", async () => {
+    // Given a review with feedback waiting for the agent
+    const session = await comment();
+    // And the service returns 503 on the first health check during a restart
+    const api = createApi(services);
+    let restarting = true;
+    const restartingServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (restarting) {
+          restarting = false;
+          return new Response(null, { status: 503 });
+        }
+        return api(request);
+      },
+    });
+    try {
+      // And BIFF_DATA_DIR points to a file, so starting a daemon would fail
+      const env = {
+        BIFF_PORT: String(restartingServer.port),
+        BIFF_DATA_DIR: join(repo, "example.ts"),
+      };
+      // When the agent polls for feedback
+      const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
+      const output = await runCommand([process.execPath, cli, "review", "wait", review.id], {
+        env,
+      });
+      // Then the original service delivers the pending feedback
+      expect(JSON.parse(output).threads).toEqual(session.threads);
+    } finally {
+      await restartingServer.stop(true);
+    }
+  });
+
+  test("biff review start asks the agent to retry when the service stops responding", async () => {
+    // Given a service that accepts connections but never answers a health check
+    const stalled = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
+    try {
+      // And BIFF_DATA_DIR points to a file, so starting a daemon would fail
+      const env = {
+        ...process.env,
+        BIFF_PORT: String(stalled.port),
+        BIFF_DATA_DIR: join(repo, "example.ts"),
+      };
+      // When the agent starts a review
+      const child = Bun.spawn([process.execPath, cli, "review", "start", "--no-open"], {
+        cwd: repo,
+        env,
+        stderr: "pipe",
+        timeout: 8000,
+      });
+      // Then the CLI reports the outage instead of trying to start a replacement daemon
+      expect((await new Response(child.stderr).text()).trim()).toBe(
+        `biff: No Biff service responded on port ${stalled.port}. Do not start a daemon. Retry when the service is available.`,
+      );
+    } finally {
+      await stalled.stop(true);
+    }
+  }, 10_000);
+
   /** Wait for the finished snapshot with the reader's edit still open. */
   async function finishWhileEditing(page: Page) {
     await startFileEdit(page, `?review=${review.id}`);

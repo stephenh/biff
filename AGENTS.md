@@ -62,5 +62,6 @@ It builds the commit in `~/.local/share/biff/releases/<sha>`, backs up the datab
 - The browser URL remains `https://biff.draconian.app`. Routine app updates do not require a Caddy restart.
 - Preserve the loopback-only listener at `127.0.0.1:4567`, the configured `BIFF_PUBLIC_ORIGIN`, and existing SQLite data at `/home/stephen/.local/share/biff/inbox.sqlite`.
 - Local CLI commands still reuse the service and print localhost browser URLs.
+- Agents must never start a Biff daemon. Use `biff review …` for agent sessions. If the service is restarting, keep the review ID and retry when it returns. Avoid bare `biff`, `biff --dashboard`, and `biff --prs` during a restart: they can start a competing daemon.
 
 See [deployment instructions](deploy/README.md) for service configuration, backups, Tailscale security requirements, and troubleshooting.

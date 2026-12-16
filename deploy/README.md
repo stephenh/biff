@@ -38,12 +38,12 @@ Any supplied Origin must exactly match the requested authority's expected origin
 
 ## CLI and browser URLs
 
-`biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon, whether started by the CLI or systemd. If no Biff daemon answers, it starts `src/server/daemon/index.ts` using the CLI's Bun executable, inherits the CLI environment, and appends logs to `$BIFF_DATA_DIR/daemon.log`.
+`biff` checks `http://127.0.0.1:$BIFF_PORT/api/health` for `{ "name": "biff" }` and reuses that daemon. Agent commands (`biff review …`, including `start` and `wait`) retry the health check during a restart and fail if the service stays down. They never start a daemon.
 
 - API calls, working copy registration, review commands, and agent connections stay on loopback. They do not depend on Caddy, DNS, or Tailscale connectivity.
 - Browser links default to loopback. Set `BIFF_BROWSER_ORIGIN=https://biff.draconian.app` in the environment running the CLI or OpenCode service to print and open HTTPS links instead. The OpenCode plugin runs `biff review start --no-open` and asks the agent to return the review link in chat. `BIFF_BROWSER_ORIGIN` does not grant API access, and `BIFF_PUBLIC_ORIGIN` does not change links.
 - Setting `BIFF_PUBLIC_ORIGIN` in a CLI shell does **not** reconfigure a daemon it reuses. Restart the daemon with that setting. The CLI and service must use the same `BIFF_PORT`.
-- If the service is stopped, running `biff` can start a CLI-owned daemon again. Avoid CLI/agent commands while a deploy restarts the service. Once systemd owns the listener again, the CLI simply reuses it.
+- Avoid interactive viewer commands such as `biff`, `biff --dashboard`, and `biff --prs` while the service is down. They can start `src/server/daemon/index.ts` with the CLI environment and log to `$BIFF_DATA_DIR/daemon.log`, taking the port before systemd can reclaim it.
 - Browser local storage is origin-specific. Server-side SQLite state is shared, but unsent browser drafts and display preferences do not move from localhost to the HTTPS origin automatically. Save important drafts before switching.
 
 ## Releases

@@ -49,7 +49,7 @@ export default Plugin.define({
             ...input.prompt,
             sessionID: input.sessionID,
             delivery: input.delivery,
-            text: `Biff review ${started.id} is ready. Include [Mobile review](${mobile}) and [Full diff](${started.url}) in your response. Load the biff skill. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
+            text: `Biff review ${started.id} is ready. Include [Mobile review](${mobile}) and [Full diff](${started.url}) in your response. Load the biff skill. Never start a Biff daemon. If the service restarts, reuse this review ID when it returns. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
           });
           watch(started);
         },
@@ -72,7 +72,7 @@ export default Plugin.define({
         const sessions = await biff.list.query({ workingCopy }, { signal: stop.signal });
         for (const session of sessions) watch(session);
       } catch (error) {
-        // Biff need not be running until the first /biff invocation.
+        // The plugin retries every ten seconds while the service is unavailable.
         if (!stop.signal.aborted && !isUnreachable(error)) console.error("Biff reconnect:", error);
       }
     }
