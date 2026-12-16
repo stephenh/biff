@@ -4,13 +4,13 @@ import { join, resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
 import {
   apiVersion,
+  type DaemonHealth,
   daemonOrigin,
   daemonPort,
   dataDirectory,
-  parseOrigin,
 } from "../server/daemon/daemonConfig";
 import { TRPCClientError } from "@trpc/client";
-import { biffClient } from "./client";
+import { agentBrowserOrigin, biffClient, browserOrigin, daemonHealth } from "./client";
 import { reviewCommand } from "./review";
 import { githubPullRequest, reviewAlias } from "../shared/reviewAlias";
 
@@ -22,8 +22,6 @@ if (args.includes("--help")) {
   );
 } else {
   try {
-    const browserOrigin =
-      parseOrigin("BIFF_BROWSER_ORIGIN", process.env.BIFF_BROWSER_ORIGIN)?.origin ?? daemonOrigin;
     // Link generation also works outside a checkout or on an agent host without a local daemon.
     if (args[0] === "--mobile-pr") {
       const pr = githubPullRequest(args[1] ?? "");
@@ -31,13 +29,15 @@ if (args.includes("--help")) {
         console.error("Usage: biff --mobile-pr https://github.com/OWNER/REPO/pull/NUMBER");
         process.exit(1);
       }
-      console.log(`${browserOrigin}/mobile/pr/${reviewAlias(pr)}`);
+      const origin = await agentBrowserOrigin();
+      console.log(`${origin}/mobile/pr/${reviewAlias(pr)}`);
       process.exit(0);
     }
     if (args[0] === "review") {
-      await ensureDaemon("connect-only");
-      await reviewCommand(args.slice(1), browserOrigin);
+      const health = await ensureDaemon("connect-only");
+      await reviewCommand(args.slice(1), health);
     } else {
+      const origin = browserOrigin() ?? daemonOrigin;
       await ensureDaemon("auto-start");
       let path = args.includes("--prs") ? "/prs" : "/workspaces";
       if (!args.includes("--dashboard") && !args.includes("--prs")) {
@@ -47,7 +47,7 @@ if (args.includes("--help")) {
         const revision = args.find((arg) => !arg.startsWith("--"));
         path = `/workspaces/${result.id}${revision ? `?rev=${encodeURIComponent(revision)}` : ""}`;
       }
-      const url = browserOrigin + path;
+      const url = origin + path;
       console.log(url);
       if (!args.includes("--no-open"))
         await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
@@ -66,13 +66,13 @@ if (args.includes("--help")) {
  * A review agent can poll during a deploy. If its daemon took the service's port,
  * the browser would connect to the agent's daemon instead of the service.
  */
-async function ensureDaemon(mode: "connect-only" | "auto-start"): Promise<void> {
+async function ensureDaemon(mode: "connect-only" | "auto-start"): Promise<DaemonHealth> {
   // Share the five-second startup window across probes, even when each one times out.
   const deadline = AbortSignal.timeout(5_000);
   for (let attempt = 0; !deadline.aborted; attempt++) {
-    const running = await runningVersion(deadline);
+    const running = await daemonHealth(deadline);
     if (running !== undefined) {
-      if (running >= apiVersion) return;
+      if (running.version >= apiVersion) return running;
       console.error(
         `biff: The daemon on port ${daemonPort} is older than this CLI. Ask the operator to update Biff.`,
       );
@@ -104,17 +104,4 @@ async function startDaemon(): Promise<void> {
   );
   child.unref();
   await log.close();
-}
-
-/** The API version of the Biff on the port, or undefined when nothing (or something other than Biff) answers. */
-async function runningVersion(deadline: AbortSignal): Promise<number | undefined> {
-  try {
-    const response = await fetch(`${daemonOrigin}/api/health`, {
-      signal: AbortSignal.any([deadline, AbortSignal.timeout(500)]),
-    });
-    const body = (await response.json()) as { name?: string; version: number };
-    return response.ok && body.name === "biff" ? body.version : undefined;
-  } catch {
-    return undefined;
-  }
 }

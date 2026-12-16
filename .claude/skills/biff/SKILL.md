@@ -13,17 +13,13 @@ Use the installed `biff` CLI (`bun link` from the Biff checkout). Inside the Bif
 
 Set `pr_url` to the GitHub URL the user supplied or the one returned by `gh pr create`. For the current branch, use `pr_url=$(gh pr view --json url --jq .url)`.
 
-Use `BIFF_BROWSER_ORIGIN` or the user's known HTTPS Biff origin. A phone cannot use a localhost or `127.0.0.1` link. On a systemd deployment, fall back to the service's public origin:
+The CLI uses `BIFF_BROWSER_ORIGIN` or Biff's configured public origin:
 
 ```sh
-origin=${BIFF_BROWSER_ORIGIN:-}
-if [ -z "$origin" ]; then
-  origin=$(systemctl --user show biff.service -p Environment --value | tr ' ' '\n' | sed -n 's/^BIFF_PUBLIC_ORIGIN=//p')
-fi
-BIFF_BROWSER_ORIGIN="${origin:?Missing Biff HTTPS origin}" biff --mobile-pr "$pr_url"
+biff --mobile-pr "$pr_url"
 ```
 
-If you can't determine the origin, ask the user for it. Return the printed URL as a clickable **Mobile review** link alongside the GitHub PR link.
+If the CLI prints a loopback link, ask for the user's HTTPS Biff origin and rerun the command with `BIFF_BROWSER_ORIGIN` set to it. Return the HTTPS URL as a clickable **Mobile review** link alongside the GitHub PR link.
 
 The link opens the PR directly. Do not start a working-copy review or run the feedback loop for this request. Approving a hunk tracks progress in Biff. **Save locally** keeps comments in Biff until the user explicitly publishes them to GitHub.
 
@@ -39,7 +35,7 @@ Otherwise run:
 biff review start --session <conversation-id>
 ```
 
-Use your real conversation ID when available. Otherwise generate a UUID once and retain it for this conversation; don't invent a host session ID or share one across conversations. Starting again with the same ID resumes an unfinished review. The command opens the browser and returns JSON containing `id`, `url`, `snapshot`, and `threads`.
+Use your real conversation ID when available. Otherwise generate a UUID once and retain it for this conversation; don't invent a host session ID or share one across conversations. Starting again with the same ID resumes an unfinished review. The command opens the browser and returns JSON containing `id`, `url`, `mobileUrl`, `snapshot`, and `threads`.
 
 The default target is the working copy (`@`), without inferring a parent bookmark. For an explicitly requested bookmark, use `biff review start --session <conversation-id> --bookmark <name>`. In OpenCode, `/biff` (or `/biff @`) selects the working copy and `/biff <bookmark>` selects that bookmark.
 

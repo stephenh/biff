@@ -1,41 +1,46 @@
 import { createHash } from "node:crypto";
 import type { AgentSession } from "../shared/agentSession";
 import { runCommand } from "../server/daemon/commands";
-import { daemonOrigin } from "../server/daemon/daemonConfig";
-import { biffClient } from "./client";
+import { type DaemonHealth, daemonOrigin } from "../server/daemon/daemonConfig";
+import { agentBrowserOrigin, biffClient } from "./client";
 
 /**
  * Run one `biff review` command and print the agent session it returns as JSON.
  *
- * `start` begins a session on the current directory's working copy, prints it with its browser
- * URL, and opens that URL unless `--no-open` is given. Every other command names the session's
+ * `start` and `get` include the mobile and full diff links. `start` opens the full diff
+ * unless `--no-open` is given. Every other command names the session's
  * ID. `reply` derives its submission ID from the session, thread and text, so running the same
  * reply twice adds it once. I.e. `biff review reply <id> <thread> --body "Fixed"` prints the
  * session with the new reply.
  */
-export async function reviewCommand(args: string[], browserOrigin: string) {
+export async function reviewCommand(args: string[], health: DaemonHealth): Promise<void> {
   const biff = biffClient(daemonOrigin).agentSessions;
   const action = args[0];
   const id = args[1];
-  let session: AgentSession;
-  if (action === "start") {
-    session = await biff.start.mutate({
-      path: process.cwd(),
-      revision: option(args, "--rev"),
-      bookmark: option(args, "--bookmark"),
-      agentSession: option(args, "--session"),
-    });
-    const url = `${browserOrigin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
-    console.log(JSON.stringify({ ...session, url }));
-    if (!args.includes("--no-open"))
+  if (action !== "start" && (!id || !/^[a-f0-9-]{36}$/.test(id)))
+    throw new Error("Expected a review ID; run biff review start first");
+
+  if (action === "start" || action === "get") {
+    const origin = await agentBrowserOrigin(health);
+    const session =
+      action === "start"
+        ? await biff.start.mutate({
+            path: process.cwd(),
+            revision: option(args, "--rev"),
+            bookmark: option(args, "--bookmark"),
+            agentSession: option(args, "--session"),
+          })
+        : await biff.get.query({ id });
+    const url = `${origin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
+    const mobileUrl = `${origin}/mobile/${session.id}`;
+    console.log(JSON.stringify({ ...session, url, mobileUrl }));
+    if (action === "start" && !args.includes("--no-open"))
       await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
     return;
   }
 
-  if (!id || !/^[a-f0-9-]{36}$/.test(id))
-    throw new Error("Expected a review ID; run biff review start first");
-  if (action === "get") session = await biff.get.query({ id });
-  else if (action === "wait") {
+  let session: AgentSession;
+  if (action === "wait") {
     // Long polls answer within about 25 seconds and can safely be repeated after disconnects.
     const after = option(args, "--after");
     session = await biff.wait.query({ id, after: after === undefined ? undefined : Number(after) });
