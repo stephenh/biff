@@ -44,7 +44,11 @@ To avoid this, hunk identity is `file path + hash(diff contents)`, ignoring lead
 
 A new file or a large addition can show up as one giant hunk, but really I want to read it incrementally, and only have to re-review smaller chunks of it that change while iterating.
 
-Biff splits additions and deletions at blank lines. When you replace text, Biff splits the added paragraphs and keeps all removed lines with the first one. For example, replacing five lines with three paragraphs gives you three hunks. Each hunk has its own progress:
+Biff splits additions and deletions at blank lines. When you replace text, Biff splits the added paragraphs and keeps all removed lines with the first one. For example, replacing five lines with three paragraphs gives you three hunks.
+
+In JavaScript and TypeScript (including JSX and TSX), Biff looks for extra review stops in paragraphs of **25 or more nonblank lines**. Within these 25+ line paragraphs, Biff also splits around multiline JSDoc, before standalone `//` comments, and before multiline `return (` statements, but only when both resulting hunks would have at least five lines.
+
+Each split hunk then has its own progress:
 
 [![A new EntityManager.visibility.test.ts file split into smaller hunks at blank lines, with 36 hunks tracked independently](docs/screenshots/large-hunks.png)](docs/screenshots/large-hunks.png)
 

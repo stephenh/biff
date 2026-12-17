@@ -628,7 +628,7 @@ describe("semanticChanges", () => {
     expect(hunks).toEqual(["  );\n\n", "  return result;\n}\n"]);
   });
 
-  test("large additions without blank lines remain one review unit", () => {
+  test("large additions without natural breaks remain one review unit", () => {
     // Given more than thirty consecutive changed lines without separators
     const source = Array.from(
       { length: 50 },
@@ -735,6 +735,49 @@ describe("semanticChanges", () => {
       { "data-line-type": "change-addition", "data-line": 4 },
       { "data-line-type": "change-addition", "data-line": 6 },
     ]);
+  });
+
+  test("a 25-line component splits at its JSDoc, query comment and multiline return", () => {
+    // Given a component with no blank lines
+    const docs = "/**\n * Compare costs.\n *\n * Show differing rows first.\n */\n";
+    const setup = "function Modal() {\n" + "  useEffect(refresh);\n".repeat(4);
+    const query = "  // Only load cells\n  // with lines.\n" + "  load();\n".repeat(4);
+    const view = "  return (\n    <>\n" + "      <Row />\n".repeat(4) + "    </>\n  );\n}\n";
+    const patch = createTwoFilesPatch("/dev/null", "Modal.tsx", "", docs + setup + query + view);
+    // When Biff splits the addition
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then each part gets a review stop and the two comment lines stay together
+    expect(hunks).toEqual([docs, setup, query, view]);
+  });
+
+  test("blank lines around a 24-line paragraph do not trigger extra review stops", () => {
+    // Given two short paragraphs with a comment in each
+    const paragraph = "setup();\n".repeat(12) + "// Run\n" + "run();\n".repeat(11);
+    // When Biff splits the whole change
+    const hunks = changedText(parsePatch(addition("\n" + paragraph + "\n\n" + paragraph))[0]);
+    // Then only the blank lines between paragraphs split the change
+    expect(hunks).toEqual(["\n" + paragraph + "\n\n", paragraph]);
+  });
+
+  test("nearby comments and a short tail stay with the surrounding code", () => {
+    // Given a deleted function with comments near both ends and just before its return
+    const setup = "function view() {\n  // Setup\n" + "  setup(); // Refresh\n".repeat(12);
+    const view =
+      "  // Render\n  return (\n" + "    row +\n".repeat(6) + "    // Last\n    end\n  );\n}\n";
+    // When Biff splits the deletion
+    const patch = createTwoFilesPatch("view.js", "/dev/null", setup + view, "");
+    // Then the only extra stop is the comment introducing the return
+    expect(changedText(parsePatch(patch)[0])).toEqual([setup, view]);
+  });
+
+  test("code on a JSDoc closing line does not hide later review stops", () => {
+    // Given a declaration that starts on the last line of its documentation
+    const setup = "/**\n * Show rows.\n */ function view() {\n" + "  setup();\n".repeat(10);
+    const query = "  // Fetch\n" + "  load();\n".repeat(11);
+    // When Biff splits the function
+    const hunks = changedText(parsePatch(addition(setup + query))[0]);
+    // Then the query still starts a new hunk
+    expect(hunks).toEqual([setup, query]);
   });
 });
 

@@ -1,7 +1,7 @@
 import type { ChangeContent, ContextContent, FileDiffMetadata } from "@pierre/diffs";
 
 /**
- * Split changes at blank lines for navigation and review progress.
+ * Split changes into review stops at blank lines and within long stretches of code.
  *
  * In a unified diff the removed lines precede all additions. Keep them with the first
  * added paragraph so later paragraphs can be reviewed independently.
@@ -36,7 +36,7 @@ function splitContent(
   // Keep edge whitespace attached to changed content rather than creating a
   // whitespace-only review stop before the first paragraph or after the last.
   const lines = file[`${side}Lines`].slice(start, start + count);
-  const cuts = hunkBreaks(lines);
+  const cuts = hunkBreaks(lines, file.name);
   if (!cuts.length) return [content];
   // Each chunk ends just before the next one starts. The last runs to the end of the change.
   const ends = [...cuts, count];
@@ -56,20 +56,58 @@ function splitContent(
 }
 
 /**
- * Return the start of each paragraph after the first.
+ * Return the start of each review stop after the first.
  *
  * I.e. ["a", "", "b", "c", "", "", "d"] splits at [2, 6]. Blank lines stay with
  * the preceding paragraph, so consecutive blanks never create empty hunks.
  */
-export function hunkBreaks(lines: string[]): number[] {
+export function hunkBreaks(lines: string[], path: string): number[] {
   const starts: number[] = [];
-  // The index of the last non-blank row so far, or -1 before the first one.
-  let previousContent = -1;
-  for (let line = 0; line < lines.length; line++) {
-    if (!lines[line].trim()) continue;
-    // A blank line stays with the preceding paragraph. Leading blanks never start a hunk.
-    if (previousContent >= 0 && previousContent < line - 1) starts.push(line);
-    previousContent = line;
+  const script = /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+  let line = 0;
+  while (line < lines.length) {
+    const first = line === 0;
+    // Skip separators before measuring the paragraph. Leading blanks belong to the first stop.
+    while (line < lines.length && !lines[line].trim()) line++;
+    if (line === lines.length) break;
+    const start = line;
+    while (line < lines.length && lines[line].trim()) line++;
+
+    // Start a hunk at each paragraph after the first. Only look for extra stops at 25+ nonblank lines.
+    if (!first) starts.push(start);
+    if (script && line - start >= 25) splitLongParagraph(lines, start, line, starts);
   }
   return starts;
+}
+
+/**
+ * Break up long JS and TS paragraphs without parsing incomplete patch fragments.
+ *
+ * Leave at least five lines on each side of a cut. I.e. after a cut at 10, skip
+ * a comment at 13 but allow a return at 15 if the paragraph runs through line 19.
+ */
+function splitLongParagraph(lines: string[], start: number, end: number, starts: number[]): void {
+  const minimum = 5;
+  let last = start;
+  let docStart = -1;
+  for (let line = start; line < end; line++) {
+    const text = lines[line].trim();
+    let cut = line;
+    if (docStart >= 0) {
+      // End a standalone JSDoc after its closing line. Short docs stay with the declaration.
+      if (!text.includes("*/")) continue;
+      cut = line + 1;
+      const length = cut - docStart;
+      docStart = -1;
+      if (length < minimum || !text.endsWith("*/")) continue;
+    } else {
+      if (text.startsWith("/**") && !text.includes("*/")) docStart = line;
+      else if (!text.startsWith("//") && !/^return\s*\($/.test(text)) continue;
+      // Keep a run of // lines together with the code it introduces, even before a return.
+      if (line > start && lines[line - 1].trimStart().startsWith("//")) continue;
+    }
+    if (cut - last < minimum || end - cut < minimum) continue;
+    starts.push(cut);
+    last = cut;
+  }
 }

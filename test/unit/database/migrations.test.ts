@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals, needsPrComparison } from "../../../src/server/progress/logicalHunks";
 import { upsertLogicalHunk } from "../../../src/server/progress/hunkStore";
 import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
 import { newReviewId } from "../../../src/server/reviews/reviews";
@@ -77,6 +77,7 @@ describe("migrations", () => {
       { version: 58 },
       { version: 59 },
       { version: 60 },
+      { version: 61 },
     ]);
   });
 
@@ -177,6 +178,7 @@ describe("migrations", () => {
       { version: 58 },
       { version: 59 },
       { version: 60 },
+      { version: 61 },
       { version: 999 },
     ]);
   });
@@ -1113,6 +1115,76 @@ describe("migrations", () => {
     migrate(db);
     // Then the trailing whitespace stays in the original hunk
     expect(db.query("SELECT id FROM logical_hunks").all()).toEqual([{ id: "original" }]);
+  });
+
+  test("split additions retain their approval and observed positions", async () => {
+    // Given an approved addition after line 10
+    const db = storage.db;
+    const text = "+setup();\n".repeat(12) + "+// Fetch\n" + "+load();\n".repeat(12);
+    db.exec(`DELETE FROM schema_migrations WHERE version=61;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
+        VALUES ('original','review','view.tsx','old',11,11,0,'${text}','head','2026-11-01');
+      INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,old_line,new_line)
+        VALUES ('original','head','base',10,11)`);
+    // When Biff upgrades the database and opens the same patch
+    migrate(db);
+    const files = parsePatch(
+      `--- a/view.tsx\n+++ b/view.tsx\n@@ -10,1 +10,26 @@\n context\n${text}`,
+    );
+    const hunks = await identifyHunks(files);
+    const texts = captureHunkTexts(files, hunks);
+    // Then the approved hunks match the viewer, including the insertion after line 10
+    expect(
+      db
+        .query(`SELECT h.hash,h.diff_text AS diffText,o.old_line AS oldLine,o.new_line AS newLine
+        FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
+        WHERE h.reviewed_head='head' ORDER BY o.new_line`)
+        .all(),
+    ).toEqual(hunks.map((hunk) => ({ hash: hunk.hash, ...texts.get(hunk) })));
+  });
+
+  test("a comment on deleted code follows its new review stop", () => {
+    // Given a comment on the first line after a deleted section heading
+    const db = storage.db;
+    const text = "-setup();\n".repeat(12) + "-// Fetch\n" + "-load();\n".repeat(12);
+    db.exec(`DELETE FROM schema_migrations WHERE version=61;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text)
+        VALUES ('original','review','file.ts','old',1,1,0,'${text}');
+      INSERT INTO review_threads (id,review_id,resolved,human_change_version) VALUES ('thread','review',0,0);
+      INSERT INTO thread_anchors (thread_id,hunk_id,path,side,line,end_line,commit_id,excerpt,line_offset,hunk_old_line,hunk_new_line)
+        VALUES ('thread','original','file.ts','LEFT',14,14,'head','load();',13,1,1)`);
+    // When Biff splits the deletion
+    migrate(db);
+    // Then the comment points one line into the new hunk and the right side stays put
+    expect(
+      db
+        .query(`SELECT h.old_line,h.new_line,a.line_offset,a.hunk_old_line,a.hunk_new_line
+      FROM thread_anchors a JOIN logical_hunks h ON h.id=a.hunk_id`)
+        .get(),
+    ).toEqual({
+      old_line: 13,
+      new_line: 1,
+      line_offset: 1,
+      hunk_old_line: 13,
+      hunk_new_line: 1,
+    });
+  });
+
+  test("splitting a PR hunk invalidates the cached comparison", () => {
+    // Given a cached comparison where imports and code shared a reviewable hunk
+    const db = storage.db;
+    const review = newReviewId();
+    const text = '+import "setup";\n'.repeat(5) + "+// Configure\n" + "+configure();\n".repeat(19);
+    db.exec(`DELETE FROM schema_migrations WHERE version=61;
+      INSERT INTO reviews (id,pr_reconciled_head,pr_reconciled_base) VALUES ('${review}','head','base');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,pr_head,diff_text)
+        VALUES ('original','${review}','file.ts','old',0,1,0,'head','${text}')`);
+    // When the migration separates the imports from the code
+    migrate(db);
+    // Then Biff needs another comparison for the same head and base
+    expect(needsPrComparison(storage, review, "head", "base")).toBe(true);
   });
 });
 
