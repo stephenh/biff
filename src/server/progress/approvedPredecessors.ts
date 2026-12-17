@@ -1,7 +1,7 @@
 import { diffChars } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
 import { hunkLineCounts } from "../../shared/diffs/hunkText";
-import { isProse, savedChange } from "../../shared/progress/hunkHistory";
+import { commentPrefix, isProse, savedChange } from "../../shared/progress/hunkHistory";
 import type { ComparisonHunk } from "./hunkStore";
 
 type Candidate = ComparisonHunk & ReturnType<typeof savedChange>;
@@ -186,9 +186,12 @@ function anchors(row: Candidate) {
       .map((line) => line.trim())
       .filter((line) => line.length > 10 && /[\p{L}\p{N}]/u.test(line)),
   );
-  if (isProse(row.added)) {
+  // A final word like "// kitchen." still belongs to the preceding sentence.
+  const prefix = commentPrefix(row.added);
+  const lines = prefix ? row.added.map((line) => line.replace(prefix, "")) : row.added;
+  if (isProse(lines)) {
     const words =
-      row.added
+      lines
         .join(" ")
         .toLowerCase()
         .match(/[\p{L}\p{N}]+/gu) ?? [];

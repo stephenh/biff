@@ -185,6 +185,19 @@ interface LineChange {
   newLine: number;
 }
 
+// Include indentation and trailing spaces so `  * text` and ` // text` both leave `text`.
+// The marker must be followed by whitespace or the end of the line. That lets us skip
+// a bare `*` or `//` on a blank comment line without stripping `*/` or `///`.
+const blockCommentPrefix = /^\s*\*(?:\s+|$)/;
+const lineCommentPrefix = /^\s*\/\/(?:\s+|$)/;
+
+/** Return the shared comment prefix if every nonblank line starts with the same marker. */
+export function commentPrefix(lines: string[]): RegExp | undefined {
+  return [blockCommentPrefix, lineCommentPrefix].find((pattern) =>
+    lines.every((line) => !line.trim() || pattern.test(line)),
+  );
+}
+
 /**
  * Only compare across line breaks when the text reads like a sentence.
  *

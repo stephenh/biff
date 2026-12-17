@@ -84,7 +84,7 @@ export function useApprovalEdits(
                 const hunk = byHash.get(match.hash);
                 if (!hunk || hunk.duplicate) continue;
                 const change = changes[hunk.hunkIndex];
-                const lines = approvalEdits(match.before, change.added);
+                const lines = approvalEdits(match.before, change.added, path);
                 // A match without any inline highlights doesn't get a gutter icon.
                 if (!lines.length) continue;
                 comparisons.set(hunk.hash, {
