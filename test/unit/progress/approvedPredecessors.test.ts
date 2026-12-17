@@ -513,6 +513,19 @@ describe("approvedPredecessors", () => {
     expect(matches).toEqual([]);
   });
 
+  test("a comment still matches when the last word wraps onto its own line", async () => {
+    // Given I approved a comment in a new file
+    await approve(first, "@@ -0,0 +1,2 @@\n+// The price includes a slab for\n+// each kitchen.\n");
+    // When one extra word pushes the last word onto a line of its own
+    const matches = await compare(
+      "@@ -0,0 +1,2 @@\n+// The price includes a slab for each new\n+// kitchen.\n",
+    );
+    // Then the shared phrase identifies the approved comment
+    expect(matches).toMatchObject([
+      { before: ["// The price includes a slab for", "// each kitchen."] },
+    ]);
+  });
+
   /** Focus the original setting without approving it. */
   async function readFirstSetting() {
     const [old] = await record(first, replacement("3"));

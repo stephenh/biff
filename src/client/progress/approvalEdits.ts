@@ -1,6 +1,6 @@
 import { diffArrays, diffChars, diffWords, type ArrayChange } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
-import { isProse } from "../../shared/progress/hunkHistory";
+import { commentPrefix, isProse } from "../../shared/progress/hunkHistory";
 
 /**
  * One line added or edited since approval. A hunk can have several `ApprovalEdit` entries.
@@ -28,10 +28,10 @@ interface CharacterEdit {
  * typo could mislead the reader into overlooking a removed guard. Reject the whole comparison.
  * Prose can rewrap, so compare its words before assigning each edit to a displayed line.
  */
-export function approvalEdits(before: string[], after: string[]): ApprovalEdit[] {
+export function approvalEdits(before: string[], after: string[], path: string): ApprovalEdit[] {
   // Skip minified lines over 500 columns.
   if ([...before, ...after].some((line) => line.length > 500)) return [];
-  const prose = proseEdits(before, after, 0);
+  const prose = proseEdits(before, after, 0, path);
   if (prose) return prose;
   // Give the line diff at most 10 ms and 40 insertions or deletions (20 replaced lines).
   const parts = diffArrays(before.map(normalizeIndentation), after.map(normalizeIndentation), {
@@ -59,7 +59,7 @@ export function approvalEdits(before: string[], after: string[]): ApprovalEdit[]
     // Skip a second word diff if we already tried the whole hunk above.
     const paragraph =
       parts.length > 2
-        ? proseEdits(part.value, after.slice(offset, offset + next.count), offset)
+        ? proseEdits(part.value, after.slice(offset, offset + next.count), offset, path)
         : undefined;
     const replacement = paragraph ?? replacementEdits(part.value, after, offset, next.count);
     if (!replacement) return [];
@@ -107,7 +107,23 @@ function replacementEdits(old: string[], after: string[], start: number, count: 
  * Join both versions with spaces so a wrap after a changed word doesn't add a
  * trailing space to its strike. A space takes the same column as the newline.
  */
-function proseEdits(before: string[], after: string[], start: number): ApprovalEdit[] | undefined {
+function proseEdits(
+  before: string[],
+  after: string[],
+  start: number,
+  path: string,
+): ApprovalEdit[] | undefined {
+  // Look for the same leading `//` or `*` in both versions.
+  // Skip Markdown, where `*` can start a list item.
+  const prefix = /\.(?:mdx?|markdown)$/i.test(path)
+    ? undefined
+    : commentPrefix([...before, ...after]);
+  if (prefix) {
+    // Remove the old prefixes so Biff strikes out `small gray`, not `small // gray`.
+    before = before.map((line) => line.replace(prefix, ""));
+    // Replace current prefixes with spaces so highlights stay aligned with the displayed text.
+    after = after.map((line) => line.replace(prefix, (match) => " ".repeat(match.length)));
+  }
   if (!isProse(before) || !isProse(after)) return;
   // The hunk may end with a blank separator. A deleted last sentence belongs on the preceding row.
   const current = after.join(" ").trimEnd();
