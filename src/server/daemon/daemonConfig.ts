@@ -8,7 +8,8 @@ import { join } from "node:path";
  * `BIFF_PORT` defaults to 4567. `BIFF_DATA_DIR` defaults to `$XDG_DATA_HOME/biff`, which is
  * `~/.local/share/biff` when `XDG_DATA_HOME` is unset.
  */
-export const daemonPort = Number(process.env.BIFF_PORT || 4567);
+export const defaultDaemonPort = 4567;
+export const daemonPort = Number(process.env.BIFF_PORT || defaultDaemonPort);
 
 /** The daemon's local origin, such as `http://127.0.0.1:4567`. */
 export const daemonOrigin = `http://127.0.0.1:${daemonPort}`;
@@ -24,6 +25,13 @@ export const dataDirectory =
  * Raise it when a change to the procedures would break a CLI talking to an older daemon.
  */
 export const apiVersion = 2;
+
+/** Older daemons omit publicOrigin. A daemon that reports null serves only loopback. */
+export interface DaemonHealth {
+  name: "biff";
+  version: number;
+  publicOrigin?: string | null;
+}
 
 /** Fail early for invalid origins. The CLI's link destination never grants access to the daemon. */
 export function parseOrigin(setting: string, value?: string): URL | undefined {

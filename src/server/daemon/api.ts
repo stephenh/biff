@@ -1,6 +1,6 @@
 import { join, resolve, sep } from "node:path";
 import type { Services } from "./services";
-import { apiVersion, parseOrigin } from "./daemonConfig";
+import { apiVersion, type DaemonHealth, parseOrigin } from "./daemonConfig";
 import { handleTrpc } from "../trpc/router";
 import { errorMessage } from "../../shared/errors";
 
@@ -39,7 +39,11 @@ export function createApi(services: Services, publicOrigin?: string) {
       const method = request.method;
       // Version 2 serves agent reviews and working-copy registration over tRPC; the CLI checks it.
       if (url.pathname === "/api/health" && method === "GET")
-        return json({ name: "biff", version: apiVersion });
+        return json({
+          name: "biff",
+          version: apiVersion,
+          publicOrigin: publicUrl?.origin ?? null,
+        } satisfies DaemonHealth);
       if (path[1] === "github" && path[2] === "attachment" && path.length === 4 && method === "GET")
         return await services.github.attachment(path[3]);
       return failure("API endpoint not found", 404);

@@ -43,13 +43,12 @@ export default Plugin.define({
             { cwd: session.location.directory },
           );
           // The reader may be on a different device from the OpenCode service.
-          const started: AgentSession & { url: string } = JSON.parse(output);
-          const mobile = new URL(`/mobile/${started.id}`, started.url);
+          const started: AgentSession & { url: string; mobileUrl: string } = JSON.parse(output);
           await ctx.session.prompt({
             ...input.prompt,
             sessionID: input.sessionID,
             delivery: input.delivery,
-            text: `Biff review ${started.id} is ready. Include [Mobile review](${mobile}) and [Full diff](${started.url}) in your response. Load the biff skill. Never start a Biff daemon. If the service restarts, reuse this review ID when it returns. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
+            text: `Biff review ${started.id} is ready. Include [Mobile review](${started.mobileUrl}) and [Full diff](${started.url}) in your response. Load the biff skill. Never start a Biff daemon. If the service restarts, reuse this review ID when it returns. Push delivery is active: do not run a wait loop or acknowledge feedback yourself. Posted feedback will arrive here automatically. Use biff review reply/refresh to respond in the UI.\n\n${input.prompt.text}`,
           });
           watch(started);
         },

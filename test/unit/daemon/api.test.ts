@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
@@ -31,7 +32,7 @@ describe("api", () => {
       const response = await api(new Request(`http://${host}:4567/api/health`));
 
       // Then the CLI health protocol is available
-      expect(await response.json()).toEqual({ name: "biff", version: 2 });
+      expect(await response.json()).toEqual({ name: "biff", version: 2, publicOrigin: null });
     },
   );
 
@@ -355,7 +356,104 @@ describe("api", () => {
     // Then the command fails instead of linking to another review
     expect(await child.exited).toBe(1);
   });
+
+  test.each([
+    { source: "the daemon", origin: publicOrigin, browser: undefined, expected: publicOrigin },
+    {
+      source: "the browser override",
+      origin: publicOrigin,
+      browser: "https://other.example:8443/",
+      expected: "https://other.example:8443",
+    },
+    { source: "loopback", origin: undefined, browser: undefined, expected: undefined },
+  ])("agent review links use $source while the CLI starts the session locally", async (config) => {
+    // Given a CLI that does not inherit the daemon's environment
+    const id = crypto.randomUUID();
+    const session = { id, snapshot: { workingCopy: { id: "wc" } } };
+    const api = createApi(services, config.origin);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (new URL(request.url).pathname === "/api/trpc/agentSessions.start")
+          return Response.json({ result: { data: session } });
+        return api(request);
+      },
+    });
+
+    try {
+      // When the agent starts a review without opening the browser
+      const output = await agentCli(["review", "start", "--no-open"], {
+        BIFF_PORT: String(server.port),
+        BIFF_BROWSER_ORIGIN: config.browser,
+      });
+      // Then both links take the reader to the same session
+      const origin = config.expected ?? server.url.origin;
+      expect(JSON.parse(output)).toMatchObject({
+        url: `${origin}/workspaces/wc?review=${id}`,
+        mobileUrl: `${origin}/mobile/${id}`,
+      });
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("an agent with only BIFF_PUBLIC_ORIGIN can share a PR without a daemon", async () => {
+    // Given a public origin in the agent's own environment
+    const env = { BIFF_PUBLIC_ORIGIN: publicOrigin, BIFF_PORT: "0" };
+    // When the agent requests a mobile link
+    const link = await agentCli(["--mobile-pr", "https://github.com/a/b/pull/1"], env);
+    // Then the link uses the public origin
+    expect(link).toBe(`${publicOrigin}/mobile/pr/a/b/1`);
+  });
+
+  if (process.platform === "linux") {
+    test.each(["same", "different"])(
+      "uses the service's origin only when its port matches the older daemon's port (%s port)",
+      async (port) => {
+        // Given a daemon that predates publicOrigin in the health response
+        const directory = await mkdtemp("/tmp/opencode/biff-service-");
+        const server = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: () => Response.json({ name: "biff", version: 2 }),
+        });
+        try {
+          // And an active user service with its own environment
+          const servicePort = port === "same" ? server.port : 1234;
+          await writeFile(
+            `${directory}/systemctl`,
+            `#!/bin/sh\necho active\necho BIFF_PORT=${servicePort} BIFF_PUBLIC_ORIGIN=${publicOrigin}\n`,
+            { mode: 0o755 },
+          );
+          // When the agent requests a mobile link
+          const link = await agentCli(["--mobile-pr", "https://github.com/a/b/pull/1"], {
+            BIFF_PORT: String(server.port),
+            PATH: directory,
+          });
+          // Then the CLI uses the service's origin only for its own daemon
+          const origin = port === "same" ? publicOrigin : server.url.origin;
+          expect(link).toBe(`${origin}/mobile/pr/a/b/1`);
+        } finally {
+          await server.stop(true);
+          await rm(directory, { recursive: true });
+        }
+      },
+    );
+  }
 });
+
+/** Keep the developer's link settings out of the agent's environment. */
+async function agentCli(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  const cli = new URL("../../../src/cli/biff.ts", import.meta.url).pathname;
+  const child = Bun.spawn([process.execPath, cli, ...args], {
+    env: { ...process.env, BIFF_BROWSER_ORIGIN: undefined, BIFF_PUBLIC_ORIGIN: undefined, ...env },
+    stderr: "pipe",
+  });
+  const output = await new Response(child.stdout).text();
+  if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text());
+  return output.trim();
+}
 
 /** Exercise a real JSON write without running jj or contacting GitHub. */
 function preferencesRequest(origin: string, headers: Record<string, string> = {}): Request {
