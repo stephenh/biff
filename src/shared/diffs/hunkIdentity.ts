@@ -6,8 +6,9 @@ import { splitSemanticChanges } from "./semanticChanges";
 /**
  * A review unit's content identity: one text hunk, or a file's non-text `metadata` unit.
  *
- * A text hunk is one run of deleted and added lines between context lines, or a piece of a
- * long run that `splitSemanticChanges` cuts at blank lines. So it can be smaller than a Git @@ section.
+ * A run of deleted and added lines between context lines can contain several text hunks.
+ * `splitSemanticChanges` divides the run at blank lines or within a long paragraph.
+ * So a hunk can be smaller than a Git @@ section.
  */
 export interface HunkIdentity {
   path: string;

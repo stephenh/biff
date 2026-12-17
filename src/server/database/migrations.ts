@@ -55,7 +55,8 @@ export const schemaMigrations: Migration[] = [
   { version: 57, apply: oneReader },
   { version: 58, apply: pullRequestLifecycle },
   { version: 59, apply: missedReviews },
-  { version: 60, apply: splitReplacements },
+  { version: 60, apply: (db) => splitSavedHunks(db, "replacements") },
+  { version: 61, apply: (db) => splitSavedHunks(db, "long paragraphs") },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -848,54 +849,79 @@ function missedReviews(db: Database): void {
 }
 
 /**
- * Split saved replacements at the same blank lines as the viewer.
+ * Give saved hunks the same boundaries as the viewer.
  *
- * Keep the original row and its follow-up on the first paragraph. Each added paragraph
+ * Keep the original row and its follow-up on the first hunk. Each new hunk
  * inherits the approval and all observed positions, including those before a rebase.
- * The comparison itself hasn't changed, so neither the PR nor the local review needs a refresh.
+ * A split can leave imports in their own hunk, so the next PR comparison must classify them again.
  */
-function splitReplacements(db: Database): void {
-  // Limit each read to 100 bodies. New rows contain only additions and won't match this query.
-  const replacements = db.query<
-    { rowid: number; id: string; review_id: string; path: string; diff_text: string },
-    [number]
+function splitSavedHunks(db: Database, scope: "replacements" | "long paragraphs"): void {
+  // Version 60 split replacements at blank lines. Version 61 also splits additions and deletions.
+  const filter = scope === "replacements" ? "diff_text GLOB '-*\n+*'" : "diff_text IS NOT NULL";
+  // Read 100 bodies at a time and stop before the rows we insert.
+  const last = db
+    .query<{ id: number }, []>("SELECT coalesce(max(rowid),0) AS id FROM logical_hunks")
+    .get()!.id;
+  const hunks = db.query<
+    {
+      rowid: number;
+      id: string;
+      review_id: string;
+      path: string;
+      diff_text: string;
+      pr_head: string | null;
+    },
+    [number, number]
   >(`
-    SELECT rowid,id,review_id,path,diff_text FROM logical_hunks
-    WHERE rowid>? AND kind='' AND diff_text GLOB '-*\n+*' ORDER BY rowid LIMIT 100`);
+    SELECT rowid,id,review_id,path,diff_text,pr_head FROM logical_hunks
+    WHERE rowid>? AND rowid<=? AND kind='' AND ${filter} ORDER BY rowid LIMIT 100`);
   let cursor = 0;
   while (true) {
-    const rows = replacements.all(cursor);
+    const rows = hunks.all(cursor, last);
     if (!rows.length) break;
     const changed = [];
     for (const row of rows) {
       cursor = row.rowid;
-      // Cut between the newline and the next + so each missing-newline marker stays with its source line.
-      const [removed, ...added] = row.diff_text.split(/(?<=\n)(?=\+)/);
-      // The patch always ends each source line with a newline. Ignore the + and any marker after it
-      // when testing for blank lines, but keep both in the saved text and hash input.
-      const cuts = hunkBreaks(added.map((line) => line.slice(1, line.indexOf("\n"))));
+      // Keep a replacement's removals with the first addition. For a pure deletion, indexOf
+      // returns -1, so split is 0 and we divide the deleted lines instead.
+      const text = row.diff_text;
+      const split = text.startsWith("-") ? text.indexOf("\n+") + 1 : 0;
+      const removed = text.slice(0, split);
+      // Keep missing-newline markers with their source line for hashing, but ignore them when splitting.
+      const lines = text.slice(split).split(/(?<=\n)(?=[+-])/);
+      // An empty path gives version 60 its original blank-line breaks even in JS and TS files.
+      const cuts = hunkBreaks(
+        lines.map((line) => line.slice(1, line.indexOf("\n"))),
+        scope === "replacements" ? "" : row.path,
+      );
       if (!cuts.length) continue;
 
-      // Work backwards so each comment moves at most once, even when it starts a paragraph.
+      // Clear only the current PR's classification. Keep its head so follow-ups still match.
+      if (scope === "long paragraphs" && row.pr_head)
+        db.query(
+          "UPDATE reviews SET pr_reconciled_base=NULL WHERE id=? AND pr_reconciled_head=?",
+        ).run(row.review_id, row.pr_head);
+
+      // Work backwards so each comment moves at most once, even when it starts a hunk.
       const deleted = hunkLineCounts(removed).old;
-      let end = added.length;
+      let end = lines.length;
       for (const start of cuts.reverse()) {
-        const hash = insertParagraph(db, row.id, added.slice(start, end).join(""), deleted, start);
+        const hash = insertParagraph(db, row.id, lines.slice(start, end).join(""), deleted, start);
         changed.push({ review_id: row.review_id, path: row.path, hash });
         end = start;
       }
-      const first = removed + added.slice(0, end).join("");
+      const first = removed + lines.slice(0, end).join("");
       const hash = storedHunkHash(first);
       db.query("UPDATE logical_hunks SET hash=?,diff_text=? WHERE id=?").run(hash, first, row.id);
       changed.push({ review_id: row.review_id, path: row.path, hash });
     }
-    // A paragraph can now match an edit that was already a standalone hunk in this file.
+    // A new hunk can match an edit that was already a standalone hunk in this file.
     resolveHunkCollisions(db, changed);
   }
 }
 
 /**
- * Copy the parent replacement's review state to a paragraph that is now a pure addition.
+ * Copy the original review state to a later hunk.
  *
  * I.e. replacing old line 10 with "a", a blank, then "b" puts "b" at offset 2.
  * Its identity points at the next old line (11), but its patch header names the gap after 10.
@@ -910,30 +936,41 @@ function insertParagraph(
 ): string {
   const id = crypto.randomUUID();
   const hash = storedHunkHash(text);
+  // A pure deletion advances only the old side. An addition advances past any replaced lines.
+  const deletion = text.startsWith("-");
+  const oldOffset = deletion ? start : deleted;
+  const newOffset = deletion ? 0 : start;
   db.query(`INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,local_head,pr_head,
     reviewed_head,reviewed_at,pr_reviewable,since_review,diff_text,seen_at)
     SELECT ?,review_id,path,?,old_line+?,new_line+?,duplicate,local_head,pr_head,
       reviewed_head,reviewed_at,pr_reviewable,since_review,?,seen_at FROM logical_hunks WHERE id=?`).run(
     id,
     hash,
-    deleted,
-    start,
+    oldOffset,
+    newOffset,
     text,
     parent,
   );
+  // Only replacements change from a nonempty old range to a gap in the patch header.
   db.query(`INSERT INTO logical_hunk_observations
     (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
     SELECT ?,comparison_head_sha,comparison_base_sha,observed_at,old_line+?,new_line+?
-    FROM logical_hunk_observations WHERE logical_hunk_id=?`).run(id, deleted - 1, start, parent);
-  // Left-side comments stay with the removed lines in the first hunk.
+    FROM logical_hunk_observations WHERE logical_hunk_id=?`).run(
+    id,
+    deleted ? deleted - 1 : oldOffset,
+    newOffset,
+    parent,
+  );
+  // For a replacement, left-side comments stay with the removed lines in the first hunk.
   db.query(`UPDATE thread_anchors SET hunk_id=?,hunk_old_line=hunk_old_line+?,
     hunk_new_line=hunk_new_line+?,line_offset=line_offset-?
-    WHERE hunk_id=? AND side='RIGHT' AND line_offset>=?`).run(
+    WHERE hunk_id=? AND side=? AND line_offset>=?`).run(
     id,
-    deleted,
-    start,
+    oldOffset,
+    newOffset,
     start,
     parent,
+    deletion ? "LEFT" : "RIGHT",
     start,
   );
   return hash;
