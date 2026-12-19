@@ -57,6 +57,8 @@ export const schemaMigrations: Migration[] = [
   { version: 59, apply: missedReviews },
   { version: 60, apply: (db) => splitSavedHunks(db, "replacements") },
   { version: 61, apply: (db) => splitSavedHunks(db, "long paragraphs") },
+  // Databases already at 61 still have whole JSDocs. Reapplying the splitter preserves existing stops.
+  { version: 62, apply: (db) => splitSavedHunks(db, "long paragraphs") },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */

@@ -1,5 +1,9 @@
 import type { ChangeContent, ContextContent, FileDiffMetadata } from "@pierre/diffs";
 
+// Look for extra stops only in long hunks, and avoid leaving tiny pieces on either side.
+const longHunkLines = 25;
+const minimumLines = 5;
+
 /**
  * Split changes into review stops at blank lines and within long stretches of code.
  *
@@ -75,7 +79,7 @@ export function hunkBreaks(lines: string[], path: string): number[] {
 
     // Start a hunk at each paragraph after the first. Only look for extra stops at 25+ nonblank lines.
     if (!first) starts.push(start);
-    if (script && line - start >= 25) splitLongParagraph(lines, start, line, starts);
+    if (script && line - start >= longHunkLines) splitLongParagraph(lines, start, line, starts);
   }
   return starts;
 }
@@ -87,27 +91,57 @@ export function hunkBreaks(lines: string[], path: string): number[] {
  * a comment at 13 but allow a return at 15 if the paragraph runs through line 19.
  */
 function splitLongParagraph(lines: string[], start: number, end: number, starts: number[]): void {
-  const minimum = 5;
+  // A change can start inside a JSDoc. Only count the leading comment lines in that case.
+  let fragmentEnd = start;
+  while (fragmentEnd < end && /^\s*\*(?:\s|$)/.test(lines[fragmentEnd])) fragmentEnd++;
+  if (fragmentEnd < end && lines[fragmentEnd].trim() === "*/") fragmentEnd++;
+  splitDocParagraphs(lines, start, fragmentEnd, starts);
+
   let last = start;
   let docStart = -1;
-  for (let line = start; line < end; line++) {
+  for (let line = fragmentEnd; line < end; line++) {
     const text = lines[line].trim();
     let cut = line;
     if (docStart >= 0) {
       // End a standalone JSDoc after its closing line. Short docs stay with the declaration.
       if (!text.includes("*/")) continue;
       cut = line + 1;
+      splitDocParagraphs(lines, docStart, cut, starts);
       const length = cut - docStart;
       docStart = -1;
-      if (length < minimum || !text.endsWith("*/")) continue;
+      if (length < minimumLines || !text.endsWith("*/")) continue;
     } else {
       if (text.startsWith("/**") && !text.includes("*/")) docStart = line;
       else if (!text.startsWith("//") && !/^return\s*\($/.test(text)) continue;
       // Keep a run of // lines together with the code it introduces, even before a return.
       if (line > start && lines[line - 1].trimStart().startsWith("//")) continue;
     }
-    if (cut - last < minimum || end - cut < minimum) continue;
+    if (cut - last < minimumLines || end - cut < minimumLines) continue;
     starts.push(cut);
     last = cut;
+  }
+  // The closing delimiter can be unchanged and outside the patch.
+  if (docStart >= 0) splitDocParagraphs(lines, docStart, end, starts);
+}
+
+/**
+ * Split a long JSDoc after lines containing only `*`.
+ *
+ * The opening and closing delimiters count toward the size when present.
+ */
+function splitDocParagraphs(lines: string[], start: number, end: number, starts: number[]): void {
+  if (end - start < longHunkLines) return;
+  let last = start;
+  let hasText = false;
+  // I.e. for 25 lines starting at index 0, a cut at 20 leaves exactly five lines.
+  for (let line = start; line <= end - minimumLines; line++) {
+    // Start on the next `* text` line so repeated separators stay with the preceding paragraph.
+    if (!/^\s*\*\s+\S/.test(lines[line])) continue;
+    // Ignore leading separators. I.e. five `*` lines alone don't make a paragraph.
+    if (hasText && line - last >= minimumLines && lines[line - 1].trim() === "*") {
+      starts.push(line);
+      last = line;
+    }
+    hasText = true;
   }
 }

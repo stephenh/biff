@@ -779,6 +779,82 @@ describe("semanticChanges", () => {
     // Then the query still starts a new hunk
     expect(hunks).toEqual([setup, query]);
   });
+
+  test("JSDoc paragraphs split when both comment delimiters are outside the change", () => {
+    // Given a replacement inside an existing JSDoc
+    const intro = " * Describe the options.\n".repeat(6) + " *  \n *\n";
+    const why = " * **Why we simplify.**\n" + " * Explain the rule.\n".repeat(4) + " *\n";
+    const example = " * Show an example.\n".repeat(11);
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "/**\n * Old description.\n */\n",
+      "/**\n" + intro + why + example + " */\n",
+    );
+    // When Biff splits the 25 added lines
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then each stop starts on prose and the removal stays with the first paragraph
+    expect(hunks).toEqual([" * Old description.\n" + intro, why, example]);
+  });
+
+  test("splitting a long JSDoc keeps the closing delimiter with its last paragraph", () => {
+    // Given a long JSDoc with a short final paragraph and a function below it
+    const intro = "/**\n" + " * Summary.\n".repeat(9) + " *\n";
+    const details = " * Details.\n".repeat(11) + " *\n * Note.\n */\n";
+    const code = "function run() {\n" + "  step();\n".repeat(5) + "}\n";
+    // When Biff splits the whole addition
+    const hunks = changedText(parsePatch(addition(intro + details + code))[0]);
+    // Then the note stays with the details and the function keeps its own stop
+    expect(hunks).toEqual([intro, details, code]);
+  });
+
+  test("a short JSDoc stays together above a long function", () => {
+    // Given a 24-line JSDoc above a long function
+    const docs =
+      "/**\n" + " * Summary.\n".repeat(10) + " *\n" + " * Details.\n".repeat(11) + " */\n";
+    const code = "function run() {\n" + "  step();\n".repeat(25) + "}\n";
+    // When Biff looks for extra stops
+    const hunks = changedText(parsePatch(addition(docs + code))[0]);
+    // Then the function's length does not trigger a split inside the docs
+    expect(hunks).toEqual([docs, code]);
+  });
+
+  test("a multiplication operator on its own line does not split code", () => {
+    // Given a long product with a line break on either side of the operator
+    const code =
+      "const total =\n" +
+      "  factor *\n".repeat(15) +
+      "  price\n  *\n" +
+      "  factor *\n".repeat(10) +
+      "  count;\n";
+    // When Biff looks for extra stops
+    const hunks = changedText(parsePatch(addition(code))[0]);
+    // Then the expression stays together
+    expect(hunks).toEqual([code]);
+  });
+
+  test("a one-line declaration does not count toward the JSDoc threshold", () => {
+    // Given a 24-line JSDoc and a declaration too short for its own stop
+    const source =
+      "/**\n" +
+      " * Summary.\n".repeat(10) +
+      " *\n" +
+      " * Details.\n".repeat(11) +
+      " */\nfunction run() {}\n";
+    // When Biff reviews the addition
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the comment and declaration stay together
+    expect(hunks).toEqual([source]);
+  });
+
+  test("leading blank comment lines stay with the first paragraph", () => {
+    // Given a fragment that starts with five empty JSDoc lines
+    const source = " *\n".repeat(5) + " * Details.\n".repeat(20);
+    // When Biff reviews the fragment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then there is no stop containing only separators
+    expect(hunks).toEqual([source]);
+  });
 });
 
 /** Build an all-green patch while retaining real new-file metadata. */
