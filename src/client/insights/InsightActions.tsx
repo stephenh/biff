@@ -118,7 +118,7 @@ function DraftEditor(props: DraftProps & { text: string; cancel(): void }) {
           }
           onClick={save}
         >
-          Save as Review Comment
+          Add to Review
         </button>
         <button onClick={props.cancel}>Cancel draft</button>
       </div>

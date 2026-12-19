@@ -10,6 +10,7 @@ import {
 import type { CommentSelection } from "./lineComments";
 import { commentOverlayStyle, sourceLineBounds } from "./commentOverlayStyle";
 import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
+import { diffContainer } from "../viewer/diffViewport";
 
 /** The shared browser supplies actions backed by its optimistic thread state. */
 export const EmbeddedThreadActions = createContext<ReactNode>(null);
@@ -53,20 +54,17 @@ export function CommentFrame(props: {
   useLayoutEffect(() => {
     const anchor = props.selection.anchor;
     const element = dialog.current;
-    if (!element || !anchor?.row || !anchor.viewport) return;
-    const root = anchor.row.getRootNode();
-    const index = anchor.row.dataset.lineIndex;
+    const viewport = anchor?.viewport;
+    const index = anchor?.row?.dataset.lineIndex;
+    if (!element || !viewport || !index) return;
+    const selector = `[data-content] > [data-line-index="${CSS.escape(index)}"]`;
 
     /** Update only dialog geometry; typing and comment rendering do not participate in scrolling. */
     function followLine() {
-      // Virtualization can replace the original DOM row while the spring is moving.
-      const row =
-        root instanceof ShadowRoot && index
-          ? root.querySelector<HTMLElement>(
-              `[data-content] > [data-line-index="${CSS.escape(index)}"]`,
-            )
-          : anchor!.row;
-      if (!row?.isConnected) return;
+      // The diff can replace the row while scrolling or when Ask AI adds its first preview.
+      // Look in the viewport because the original row can already be detached when the dialog opens.
+      const row = diffContainer(viewport)?.shadowRoot?.querySelector<HTMLElement>(selector);
+      if (!row) return;
       const bounds = sourceLineBounds(row);
       const style = commentOverlayStyle({
         ...props.selection,
@@ -78,10 +76,10 @@ export function CommentFrame(props: {
       }
     }
     followLine();
-    anchor.viewport.addEventListener("scroll", followLine);
+    viewport.addEventListener("scroll", followLine);
     window.addEventListener("resize", followLine);
     return () => {
-      anchor.viewport!.removeEventListener("scroll", followLine);
+      viewport.removeEventListener("scroll", followLine);
       window.removeEventListener("resize", followLine);
     };
   }, [props.selection]);

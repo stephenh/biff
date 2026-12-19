@@ -76,7 +76,7 @@ export function usePullRequestThreads(
    *
    * The pending review still saves and publishes against the server's latest comparison.
    */
-  async function postComment(comment: PendingComment & { id: string }, submissionId: string) {
+  async function postComment(comment: PendingComment & { id: string }) {
     const { id, path, side, line } = comment;
     const location = { path, side, line, commitId: head, baseCommitId: base, matched: true };
     setSubmissions((current) => new Map(current).set(id, { location, draft: comment }));
@@ -86,7 +86,8 @@ export function usePullRequestThreads(
         pr,
         commitId: head,
         comment,
-        submissionId,
+        // GitHub's receipt marker must still identify this pending comment after a reload.
+        submissionId: id,
       });
       setSubmissions((current) => new Map(current).set(id, { location }));
       // The raw GitHub response includes the hidden submission marker in the body.

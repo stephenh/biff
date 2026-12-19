@@ -1,13 +1,14 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import { reviewAlias } from "../../shared/reviewAlias";
 import {
   BiffThreadComposer,
   type LocalDiscussion,
   useLocalDiscussion,
 } from "../discussions/LocalDiscussion";
-import { useConversation } from "../discussions/useConversation";
+import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
 import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { useResource } from "../resources/resource";
@@ -15,7 +16,7 @@ import { useResourceEvents } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 import { useDocumentTitle } from "../ui/reactHooks";
 import { useAgentSession } from "../workingCopies/WorkingCopyCollaboration";
-import { HunkReader, MobileThread, type MobileDiff } from "./HunkReader";
+import { HunkReader, MobileThread, type MobileComments, type MobileDiff } from "./HunkReader";
 import "./mobile.css";
 
 /** The mobile inbox lists agent sessions rather than repositories. */
@@ -112,8 +113,10 @@ export function MobileSession(props: { id: string }) {
       title={snapshot?.workingCopy.name ?? "Agent review"}
       error={error}
       diff={diff}
-      local={local}
-    />
+      comments={mobileComments(local)}
+    >
+      <BiffThreadComposer local={local} docked />
+    </MobileReader>
   );
 }
 
@@ -121,14 +124,17 @@ export function MobileSession(props: { id: string }) {
 export function MobilePullRequest(props: { pr: PullRequestRef }) {
   const pr = props.pr;
   const { data, error } = usePullRequestDiff(pr);
-  const conversation = useConversation(pr);
-  const local = useLocalDiscussion(
-    data && pr,
-    { commitId: data?.pr.head.sha, baseCommitId: data?.pr.base.sha },
-    conversation.data?.viewer,
-    conversation.refresh,
-  );
-  const diff = data && {
+  const title = `#${pr.number} ${pr.repo.split("/")[1]}`;
+  if (!data) return <MobileReader title={title} error={error} />;
+  return <MobilePRContent key={reviewAlias(pr)} title={title} pr={pr} review={data} />;
+}
+
+/** Dock the same PR composer as the full diff, keeping local and AI replies in their threads. */
+function MobilePRContent(props: { title: string; pr: PullRequestRef; review: PullRequestDiff }) {
+  const { pr, review: data } = props;
+  const discussion = usePullRequestDiscussion(pr, data, { docked: true });
+  const { local } = discussion;
+  const diff = {
     review: pr,
     head: data.pr.head.sha,
     snapshotId: `${data.pr.base.sha}:${data.pr.head.sha}`,
@@ -136,8 +142,45 @@ export function MobilePullRequest(props: { pr: PullRequestRef }) {
     desktop: `/pr/${reviewAlias(pr)}`,
     load: pullRequestSources(pr, data).loadDiffFiles,
   };
-  const title = `#${pr.number} ${pr.repo.split("/")[1]}`;
-  return <MobileReader title={title} error={error} diff={diff} local={local} />;
+  return (
+    <MobileReader title={props.title} diff={diff} comments={mobileComments(local, discussion)}>
+      {discussion.unsentEdits}
+      {discussion.composerContent ?? <BiffThreadComposer local={local} docked />}
+    </MobileReader>
+  );
+}
+
+/**
+ * Pin a draft to the code only while Biff can locate its line in the current snapshot.
+ *
+ * The mobile list shows line threads. The full diff handles review summaries and moving drafts.
+ */
+function mobileComments(
+  local: LocalDiscussion,
+  pr?: ReturnType<typeof usePullRequestDiscussion>,
+): MobileComments {
+  const composer = pr?.composer;
+  const active = composer?.active ?? local.active;
+  const outdated =
+    composer?.needsReanchoring ||
+    composer?.thread?.outdated ||
+    (local.thread && local.outdated(local.thread));
+  const line =
+    local.active?.choosing || local.needsLine || local.locating || outdated
+      ? undefined
+      : (composer?.active?.line ?? local.line);
+  return {
+    active,
+    line,
+    threads: pr?.visibleThreads ?? local.threads,
+    allThreads: pr
+      ? pr.commentThreads.filter(
+          (thread) => !thread.kind && !thread.pendingComment?.needsReanchoring,
+        )
+      : local.allThreads,
+    open: pr?.open ?? local.open,
+    chooseLine: local.chooseLine,
+  };
 }
 
 /** Keep navigation and connection recovery available even before the diff arrives. */
@@ -145,7 +188,8 @@ function MobileReader(props: {
   title: string;
   error?: string;
   diff?: MobileDiff;
-  local: LocalDiscussion;
+  comments?: MobileComments;
+  children?: ReactNode;
 }) {
   const [discussion, setDiscussion] = useState(false);
   const reader = useRef<HTMLElement>(null);
@@ -174,18 +218,19 @@ function MobileReader(props: {
       <div className="mobile-bar">
         <Link href="/mobile">‹ Reviews</Link>
         <strong>{props.title}</strong>
-        {props.diff && (
+        {props.diff && props.comments && (
           <button aria-pressed={discussion} onClick={() => setDiscussion(!discussion)}>
-            {discussion ? "Back to code" : `Threads · ${props.local.allThreads.length}`}
+            {discussion ? "Back to code" : `Threads · ${props.comments.allThreads.length}`}
           </button>
         )}
         <MobileActions />
       </div>
       {props.error && <p role="alert">{props.error} Open Activity to retry.</p>}
       {!props.diff && !props.error && <p role="status">Loading review…</p>}
-      {props.diff && (
-        <ReviewContent diff={props.diff} local={props.local} discussion={discussion} />
+      {props.diff && props.comments && (
+        <ReviewContent diff={props.diff} comments={props.comments} discussion={discussion} />
       )}
+      {props.children}
     </main>
   );
 }
@@ -223,30 +268,30 @@ function MobileActions() {
  *
  * When the reviewer chooses a new line for a draft, show the diff even from the threads list.
  */
-function ReviewContent(props: { diff: MobileDiff; local: LocalDiscussion; discussion: boolean }) {
-  const local = props.local;
-  const choosing = local.active?.choosing;
+function ReviewContent(props: { diff: MobileDiff; comments: MobileComments; discussion: boolean }) {
+  const comments = props.comments;
+  const choosing = comments.active?.choosing;
   const showThreads = props.discussion && !choosing;
   return (
     <>
       {choosing && (
         <p>
-          Tap the new line. <button onClick={() => local.chooseLine(false)}>Back to draft</button>
+          Tap the new line.{" "}
+          <button onClick={() => comments.chooseLine(false)}>Back to draft</button>
         </p>
       )}
       {showThreads && (
-        <section className="mobile-threads" inert={Boolean(local.active)}>
+        <section className="mobile-threads" inert={Boolean(comments.active)}>
           <h2>Threads</h2>
-          {!local.allThreads.length && <p>Tap a line in the diff to start a thread.</p>}
-          {local.allThreads.map((thread) => (
-            <MobileThread key={thread.id} thread={thread} local={local} showPath />
+          {!comments.allThreads.length && <p>Tap a line in the diff to start a thread.</p>}
+          {comments.allThreads.map((thread) => (
+            <MobileThread key={thread.id} thread={thread} comments={comments} showPath />
           ))}
         </section>
       )}
       <div className="mobile-code" hidden={showThreads}>
-        <HunkReader diff={props.diff} local={local} />
+        <HunkReader diff={props.diff} comments={comments} />
       </div>
-      <BiffThreadComposer local={local} docked />
     </>
   );
 }

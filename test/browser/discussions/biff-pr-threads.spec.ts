@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
-import { holdResponses } from "../support/requests";
+import { failRequests, holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Biff threads on a PR", () => {
@@ -52,7 +52,7 @@ test.describe("Biff threads on a PR", () => {
     await page
       .getByRole("textbox", { name: "Thread reply", exact: true })
       .fill("This reply is still local.");
-    await page.getByRole("button", { name: "Save locally", exact: true }).click();
+    await page.getByRole("button", { name: "Reply in Biff", exact: true }).click();
     await expect(page.locator(".comment-detail")).toHaveCount(0);
     await page.locator(".file-comment-thread").click();
 
@@ -66,15 +66,18 @@ test.describe("Biff threads on a PR", () => {
     ).toBeVisible();
   });
 
-  test("a retry after a lost response saves a local comment once", async ({ page, biff }) => {
-    // Given the server saves the next local comment but its response is lost
+  test("retrying a private question after a lost response saves it once", async ({
+    page,
+    biff,
+  }) => {
+    // Given the server saves the question but the browser loses the response
     await createPullRequest(biff);
-    const lost = await holdResponses(page, "review.createThread");
+    const lost = await holdResponses(page, "insights.ask");
     await page.goto("/pr/example/project/12");
     await page.locator('[data-content] > [data-line-index="3,2"]').click();
     await page.keyboard.press("c");
     await page.getByLabel("Inline comment", { exact: true }).fill("Save this once.");
-    await page.getByRole("button", { name: "Save locally", exact: true }).click();
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
     await lost.answered;
     await lost.lose("Response lost");
     await activityFailure(page, "Response lost");
@@ -83,7 +86,7 @@ test.describe("Biff threads on a PR", () => {
     await retryInActivity(page);
     await expect(page.getByLabel("Inline comment", { exact: true })).toBeHidden();
 
-    // Then the server holds the comment once
+    // Then the discussion contains one copy of the question
     const discussion = await biff.api.review.discussion.query({ review: pr });
     expect(
       discussion.threads.flatMap((thread) =>
@@ -186,7 +189,7 @@ test.describe("Biff threads on a PR", () => {
     const draft = page.getByRole("textbox", { name: "Review comment draft" });
     await expect(draft).toHaveValue("Claude's answer");
     await draft.fill("Could you explain this?");
-    await page.getByRole("button", { name: "Save as Review Comment" }).click();
+    await page.getByRole("button", { name: "Add to Review" }).click();
     // Then only the edited text joins the pending review
     await expect
       .poll(async () =>
@@ -298,7 +301,7 @@ test.describe("Biff threads on a PR", () => {
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page.locator(".file-comment-thread").first().click();
     await page.getByRole("button", { name: "Draft review comment" }).click();
-    await page.getByRole("button", { name: "Save as Review Comment" }).click();
+    await page.getByRole("button", { name: "Add to Review" }).click();
     // Then the draft targets the moved line in the new comparison
     await expect
       .poll(async () => (await biff.api.pr.pendingReview.query({ pr })).comments)
@@ -537,6 +540,119 @@ test.describe("Biff threads on a PR", () => {
     await page.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
     // Then the header identifies it as local
     await expect(page.locator('.comment-header [data-thread-type="local"]')).toHaveText("Local");
+  });
+
+  test("desktop can retry a mobile question without starting a second conversation", async ({
+    page,
+    biff,
+  }) => {
+    // Given Biff saved the question but the browser lost the response
+    await createPullRequest(biff);
+    const lost = await holdResponses(page, "insights.ask");
+    await page.goto("/mobile/pr/example/project/12");
+    const line = page.locator('[data-content] > [data-line-index="3,2"]');
+    await line.click();
+    await page.getByLabel("Inline comment").fill("Why this size?");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await lost.answered;
+    await lost.lose("Response lost");
+    await activityFailure(page, "Response lost");
+    // When the reader opens the desktop diff, the new AI thread already occupies the line
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').waitFor();
+    await line.click({ position: { x: 10, y: 5 } });
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment").waitFor();
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByLabel("AI question").waitFor();
+    // Then Biff shows the original conversation
+    expect((await biff.api.review.discussion.query({ review: pr })).threads).toHaveLength(1);
+  });
+
+  test("Ask AI keeps the conversation directly below the selected line after scrolling", async ({
+    page,
+    biff,
+  }) => {
+    // Given a wrapped paragraph that the viewer scrolls up to make room for the composer
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 1440, height: 940 });
+    const before = Array.from({ length: 140 }, (_, index) => `Paragraph ${index + 1}.\n`);
+    const after = before.slice();
+    after[85] = `${"Describe the working copy here. ".repeat(7)}\n`;
+    await biff.fakes.pullRequests.create.mutate({
+      alias,
+      title: "Review the README",
+      files: { "README.md": { before: before.join(""), after: after.join("") } },
+    });
+    await page.goto("/pr/example/project/12/f/README.md#R86");
+    const line = page.locator('[data-content] [data-line="86"][data-line-type="change-addition"]');
+    await line.click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment").fill("Why this example?");
+    // When the new conversation adds its first preview below the code
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    const dialog = page.getByRole("dialog", { name: "AI conversation" });
+    await dialog.getByText("Claude's answer").waitFor();
+    // Then the dialog sits 8px below the text, where the preview starts
+    const preview = await line.locator("[data-biff-comment-preview]").boundingBox();
+    expect((await dialog.boundingBox())!.y - preview!.y).toBeCloseTo(8, 0);
+  });
+
+  test("a follow-up drafted after the first AI answer survives reopening", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader opens the private composer before writing the first question
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-content] > [data-line-index="3,2"]').click();
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByLabel("AI question").fill("Why this limit?");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByText("Claude's answer", { exact: true }).waitFor();
+    // And the reader leaves a follow-up unsent
+    await page.getByLabel("AI question").fill("What about the next page?");
+    await page.keyboard.press("Escape");
+    // When the reader reopens the same conversation
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // Then the reply box still holds the follow-up
+    await expect(page.getByLabel("AI question")).toHaveValue("What about the next page?");
+  });
+
+  test("a saved AI conversation offers Reply for follow-ups", async ({ page, biff }) => {
+    // Given an existing private conversation about the page size
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // When the reader opens the conversation from the diff
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // Then the action addresses the existing conversation
+    await expect(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
+  });
+
+  test("an AI draft can retry loading the pending review from the diff", async ({ page, biff }) => {
+    // Given the diff cannot load its pending review
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    const failed = await failRequests(page, "pr.pendingReview", "Pending review unavailable");
+    await page.goto("/pr/example/project/12");
+    await activityFailure(page, "Pending review unavailable");
+    // And the reader starts a draft from the answer
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    await page.getByRole("button", { name: "Draft review comment" }).click();
+    const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+    await retry.click({ trial: true });
+    // When the reader retries inside the draft editor
+    // Hold background refreshes too, so they cannot remove Retry before the click.
+    const loading = await holdRequests(page, "pr.pendingReview");
+    await failed.stop();
+    await retry.click();
+    await loading.waitForHeld(1);
+    await loading.release();
+    // Then the reader can add the draft to the review
+    await expect(page.getByRole("button", { name: "Add to Review" })).toBeEnabled();
   });
 });
 

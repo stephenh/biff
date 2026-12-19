@@ -2781,8 +2781,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
   padding: 10px 16px 16px;
   scrollbar-color: var(--border-strong) var(--surface);
 }
-.comment-actions .ask-ai,
-.comment-dock .ask-ai {
+.comment-actions .ask-ai {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));

@@ -81,7 +81,7 @@ test.describe("File comments", () => {
     const request = page.waitForRequest((request) =>
       request.url().includes("/api/trpc/pr.postComment"),
     );
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 
     // Then it targets the original GitHub thread
     expect((await request).postDataJSON()).toMatchObject({

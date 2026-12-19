@@ -24,7 +24,7 @@ test.describe("File comments", () => {
       .fill("Keep this failed reply");
 
     // When the reply fails
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await activity(page, /Activity: .*attention/).click();
     await page.getByText("Reply rejected", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Close activity", exact: true }).click();
@@ -210,7 +210,7 @@ test.describe("File comments", () => {
       .fill("Save this in the background");
 
     // When the reply is submitted
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 
     // Then the next thread is ready inside the still-open file-comments browser
     await expect(
@@ -235,7 +235,7 @@ test.describe("File comments", () => {
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
       .fill("Do not lose or duplicate this reply");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await activity(page, /Activity: .*attention/).click();
     await page.getByText("Publication interrupted", { exact: true }).waitFor();
 
@@ -261,7 +261,7 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: /^Comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("First reply");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     // And the reader reopened the thread and typed different text
     await page.locator(".file-comment-thread").filter({ hasText: "Current discussion" }).click();
     await page

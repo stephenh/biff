@@ -1,11 +1,12 @@
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { Storage } from "../database/storage";
-import type {
-  CommentKind,
-  GitHubClient,
-  InlinePendingComment,
-  ThreadResolution,
+import {
+  bodyDigest,
+  type CommentKind,
+  type GitHubClient,
+  type InlinePendingComment,
+  type ThreadResolution,
 } from "../github/githubClient";
 import { writeOutcomeUnknown } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
@@ -13,15 +14,22 @@ import { findOrCreateReview } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
 import { updateGitHubMessage, updateGitHubResolution } from "./threadStore";
 
+const missingReceipt =
+  "GitHub may already have published this comment. Retry checks for its receipt. If you confirm it is missing on GitHub, remove the draft and add it again.";
+
 /**
  * Publishes comments and reviews to GitHub at most once, and saves what GitHub accepted.
  *
- * A retry with the same submission ID joins the write while it's in flight. Afterwards, the retry
- * finds GitHub's copy by its hidden marker, so it never posts twice.
+ * A retry joins the write while it's in flight. Afterwards, it finds GitHub's copy by its
+ * hidden marker. Pending comments keep their ID across edits, so also match their text.
  */
 export class Publication {
   private commentWrites = new Map<string, Promise<GitHubComment>>();
   private reviewWrites = new Map<string, Promise<GitHubComment>>();
+  /** A second tab can try to post a comment before the first tab's review reaches GitHub. */
+  private reviewing = new Set<string>();
+  /** GitHub can accept a write before its comment lists show it, even if the gateway timed out. */
+  private receiptRequired = new Set<string>();
 
   constructor(
     private storage: Storage,
@@ -64,32 +72,59 @@ export class Publication {
     return comment;
   }
 
-  /** Publish one line comment against the exact head shown in the diff. */
+  /**
+   * Recover a previous post before requiring its hunk to still exist.
+   *
+   * A review and an immediate post claim the same pending comment. Older browsers also
+   * supplied a separate submission ID, which older servers used for the GitHub receipt.
+   */
   inlineComment(
     repo: string,
     number: number,
     commitId: string,
     comment: InlinePendingComment,
     submissionId?: string,
+    prepare?: () => Promise<{ commitId: string; comment: InlinePendingComment }>,
   ): Promise<GitHubComment> {
-    return this.publishComment(repo, number, "inline", submissionId, () =>
-      this.github.postInlineComment(repo, number, commitId, comment, submissionId),
+    const marker = comment.id ?? submissionId;
+    return this.publishComment(
+      repo,
+      number,
+      "inline",
+      marker,
+      async () => {
+        if (submissionId && submissionId !== marker) {
+          // The old submission ID named one version, even if the reader later edited it on GitHub.
+          const legacy = await this.github.findPublishedComment(
+            repo,
+            number,
+            "inline",
+            submissionId,
+          );
+          if (legacy) return legacy;
+        }
+        const target = prepare ? await prepare() : { commitId, comment };
+        try {
+          return await this.github.postInlineComment(
+            repo,
+            number,
+            target.commitId,
+            target.comment,
+            marker,
+          );
+        } catch (cause) {
+          // A gateway failure can hide an accepted post until GitHub's comment list catches up.
+          if (comment.id && writeOutcomeUnknown(cause))
+            this.receiptRequired.add(commentKey(repo, number, comment.id, comment.body));
+          throw cause;
+        }
+      },
+      comment.id ? comment.body : undefined,
     );
   }
 
-  /** Recover a published inline comment before requiring its old hunk to still exist. */
-  async submittedComment(
-    repo: string,
-    number: number,
-    submissionId: string,
-  ): Promise<GitHubComment | undefined> {
-    const pending = this.commentWrites.get(`${prAlias(repo, number)}:${submissionId}`);
-    if (pending) return pending;
-    return this.github.findPublishedComment(repo, number, "inline", submissionId);
-  }
-
   /**
-   * Post a comment at most once per `submissionId`, since an earlier post may have reached GitHub.
+   * Post each version of a comment once, since an earlier post may have reached GitHub.
    *
    * A retry joins a post still in flight, or finds GitHub's comment by its hidden marker, even
    * after a restart. Without a `submissionId`, `post` runs once.
@@ -100,15 +135,24 @@ export class Publication {
     kind: CommentKind,
     submissionId: string | undefined,
     post: () => Promise<GitHubComment>,
+    expectedBody?: string,
   ): Promise<GitHubComment> {
     if (submissionId === undefined) return post();
-    const key = `${prAlias(repo, number)}:${submissionId}`;
+    const key = commentKey(repo, number, submissionId, expectedBody);
+    if (this.reviewing.has(key))
+      return Promise.reject(
+        new Error("A review is already posting this comment. Refresh before retrying."),
+      );
     const pending = this.commentWrites.get(key);
     if (pending) return pending;
 
     const task = this.github
-      .findPublishedComment(repo, number, kind, submissionId)
-      .then((published) => published ?? post());
+      .findPublishedComment(repo, number, kind, submissionId, expectedBody)
+      .then((published) => {
+        if (published) return published;
+        if (this.receiptRequired.has(key)) throw new Error(missingReceipt);
+        return post();
+      });
     this.commentWrites.set(key, task);
     void task.catch(() => this.commentWrites.delete(key));
     return task;
@@ -120,34 +164,18 @@ export class Publication {
     number: number,
     submission: ReviewSubmission,
     submissionId?: string,
+    prepare?: () => Promise<ReviewSubmission>,
   ): Promise<GitHubComment> {
     if (submissionId !== undefined) {
       const key = `${prAlias(repo, number)}:${submissionId}`;
       const existing = this.reviewWrites.get(key);
       if (existing) return existing;
-      const task = this.publishReview(repo, number, submission, submissionId);
+      const task = this.publishReview(repo, number, submission, submissionId, prepare);
       this.reviewWrites.set(key, task);
       void task.catch(() => this.reviewWrites.delete(key));
       return task;
     }
-    return this.github.submitReview(repo, number, submission);
-  }
-
-  /**
-   * The review GitHub already accepted for `submissionId`, if any.
-   *
-   * Callers check it before validating anchors, because a published review's hunks may have
-   * changed since.
-   */
-  async submittedReview(
-    repo: string,
-    number: number,
-    submissionId: string,
-    submission?: ReviewSubmission,
-  ): Promise<GitHubComment | undefined> {
-    const pending = this.reviewWrites.get(`${prAlias(repo, number)}:${submissionId}`);
-    if (pending) return pending;
-    return this.github.findSubmittedReview(repo, number, submissionId, submission);
+    return this.publishReview(repo, number, submission, undefined, prepare);
   }
 
   /**
@@ -160,21 +188,56 @@ export class Publication {
     repo: string,
     number: number,
     submission: ReviewSubmission,
-    submissionId: string,
+    submissionId?: string,
+    prepare?: () => Promise<ReviewSubmission>,
   ): Promise<GitHubComment> {
+    // Claim the comments before the first GitHub read so two tabs cannot send them together.
+    const keys = submission.comments.flatMap((comment) =>
+      comment.id ? [commentKey(repo, number, comment.id, comment.body)] : [],
+    );
+    if (keys.some((key) => this.reviewing.has(key)))
+      throw new Error("Another review is posting this comment. Refresh before submitting.");
+    // An inline retry may have found a comment from this very review. Allow recovery, but
+    // block a new write even if GitHub's reads have not caught up with a standalone post yet.
+    const posted = keys.some((key) => this.commentWrites.has(key));
+    // Older callers omit the review ID. Give their review a marker so its individual comment
+    // receipts still prevent a second post after a restart. Summary-only calls stay unmarked.
+    if (keys.length) submissionId ??= crypto.randomUUID();
+    const github = this.github;
+    for (const key of keys) this.reviewing.add(key);
+    let receipt: GitHubComment | undefined;
     try {
-      const receipt = await this.github.findSubmittedReview(repo, number, submissionId, submission);
-      if (receipt) return receipt;
-      return await this.github.submitReview(repo, number, submission, submissionId);
-    } catch (cause) {
-      if (!writeOutcomeUnknown(cause)) throw cause;
-      try {
-        const receipt = await this.github.findSubmittedReview(
-          repo,
-          number,
-          submissionId,
-          submission,
+      if (submissionId) {
+        receipt = await github
+          .findSubmittedReview(repo, number, submissionId, submission, true)
+          .catch(recover);
+        if (receipt) return receipt;
+      }
+      if (posted)
+        throw new Error(
+          "A comment in this review is already posting or published. Refresh before submitting.",
         );
+      if (keys.some((key) => this.receiptRequired.has(key))) throw new Error(missingReceipt);
+      // A retry can recover its review even if the original hunks no longer exist.
+      const current = prepare ? await prepare() : submission;
+      receipt = await github.submitReview(repo, number, current, submissionId).catch((cause) => {
+        // Only a write can have reached GitHub. Failed lookups and diff reads leave drafts retryable.
+        if (writeOutcomeUnknown(cause)) for (const key of keys) this.receiptRequired.add(key);
+        return recover(cause);
+      });
+      return receipt;
+    } finally {
+      for (const key of keys) {
+        this.reviewing.delete(key);
+        if (receipt) this.receiptRequired.add(key);
+      }
+    }
+
+    /** A failed receipt lookup or write leaves publication uncertain. A failed diff read does not. */
+    async function recover(cause: unknown): Promise<GitHubComment> {
+      if (!submissionId || !writeOutcomeUnknown(cause)) throw cause;
+      try {
+        const receipt = await github.findSubmittedReview(repo, number, submissionId, submission);
         if (receipt) return receipt;
       } catch {
         /* No receipt means unconfirmed, not rejected or safe to resend automatically. */
@@ -215,4 +278,13 @@ export class Publication {
       throw new Error("Comment not found in this PR");
     updateGitHubMessage(this.storage.db, prAlias(repo, number), id, kind, body);
   }
+}
+
+/** A pending comment keeps its ID across edits. Other submissions have a fresh ID per version. */
+function commentKey(repo: string, number: number, submissionId: string, body?: string): string {
+  return JSON.stringify([
+    prAlias(repo, number),
+    submissionId,
+    body === undefined ? null : bodyDigest(body),
+  ]);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import { pullRequestSources, usePullRequestDiff } from "./usePullRequestDiff";
@@ -14,41 +14,19 @@ import { trpc } from "../resources/trpc";
 import { Viewer } from "../viewer/Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
-import { GitHubCommentThread } from "../discussions/GitHubCommentThread";
-import { usePendingReview } from "../discussions/usePendingReview";
-import { CommentOverlay } from "../discussions/CommentOverlay";
-import type { CommentSelection, LineThread } from "../discussions/lineComments";
+import type { CommentSelection } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
 import { useDocumentTitle } from "../ui/reactHooks";
-import {
-  LocalDiscussionPanel,
-  BiffThreadComposer,
-  useLocalDiscussion,
-} from "../discussions/LocalDiscussion";
-import { useCommentReads } from "../discussions/useCommentReads";
+import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
-import { resolveConversationThread } from "../discussions/githubCommentThreads";
-import { useConversation } from "../discussions/useConversation";
-import {
-  activities,
-  hasUnsavedWrites,
-  useActivity,
-  useActivityEntries,
-} from "../resources/activity";
+import { activities, hasUnsavedWrites, useActivityEntries } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
-import { usePullRequestThreads } from "../discussions/usePullRequestThreads";
-import { usePullRequestComposer } from "../discussions/usePullRequestComposer";
-
-/**
- * What the reader is moving to a new line: a saved review comment, or a published thread's
- * attachment in Biff. Moving one cancels moving the other.
- */
-type Reanchoring = { kind: "pendingComment"; id: string } | { kind: "thread"; githubId: number };
+import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
 
 /** One PR view supports the diff, the PR overview, and the shared comment browser. */
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
@@ -211,29 +189,25 @@ function PullRequestContent(props: {
   onReviewSubmitted(): void;
   onMarkReviewed(head: string): void;
 }) {
-  const alias = reviewAlias(props.pr);
   const pullRequest = props.review.pr;
-  const pendingReview = usePendingReview(props.pr, pullRequest.head.sha, pullRequest.base.sha);
-  useActivity({
-    activityKey: activityKeys.pendingReviewLoad(alias),
-    label: "Load pending review",
-    loading: !pendingReview.loaded,
-    error: pendingReview.storageError,
-    retry: () => void pendingReview.retryLoad(),
+  const discussion = usePullRequestDiscussion(props.pr, props.review, {
+    onOpenFromList: openBiffThread,
   });
-  const conversation = useConversation(props.pr);
+  const {
+    local,
+    pendingReview,
+    conversation,
+    pullRequestThreads,
+    composer,
+    composerContent,
+    reanchoring,
+    setReanchoring,
+    reads,
+  } = discussion;
+  const { active, setActive } = composer;
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
     initialCommentFocus,
   );
-  const [reanchoring, setReanchoring] = useState<Reanchoring>();
-  const pullRequestThreads = usePullRequestThreads(
-    props.pr,
-    pullRequest,
-    conversation,
-    pendingReview,
-  );
-  const threads = pullRequestThreads.threads;
-  const discussionThreads = pullRequestThreads.discussionThreads;
   const comparisonChanged = Boolean(
     (pendingReview.content.currentHead &&
       pendingReview.content.currentHead !== pullRequest.head.sha) ||
@@ -241,41 +215,6 @@ function PullRequestContent(props: {
       pendingReview.content.currentBase !== pullRequest.base.sha),
   );
   const { loadDiffFiles, symbolSource } = pullRequestSources(props.pr, props.review);
-  const local = useLocalDiscussion(
-    props.review.commit === "all" ? props.pr : undefined,
-    { commitId: pullRequest.head.sha, baseCommitId: pullRequest.base.sha },
-    conversation.data?.viewer,
-    conversation.refresh,
-    openBiffThread,
-  );
-  const composer = usePullRequestComposer({
-    pr: props.pr,
-    pullRequest,
-    pendingReview,
-    threads: pullRequestThreads,
-    local,
-    reanchorPendingCommentId: reanchoring?.kind === "pendingComment" ? reanchoring.id : undefined,
-    onReviewCommentSaved: () =>
-      setReanchoring((current) => (current?.kind === "pendingComment" ? undefined : current)),
-  });
-  const active = composer.active;
-  const setActive = composer.setActive;
-  const reads = useCommentReads(props.pr, discussionThreads, conversation.data?.commentReads);
-  const inlineReads = useMemo(
-    () =>
-      reads.threads.filter(
-        (entry) => entry.id.startsWith("comment-") || entry.id.startsWith("pending-"),
-      ),
-    [reads.threads],
-  );
-  const visibleThreads = useMemo(
-    () => [...inlineReads.filter((thread) => !thread.outdated), ...local.threads],
-    [inlineReads, local.threads],
-  );
-  const commentThreads = useMemo(
-    () => [...reads.threads, ...local.allThreads],
-    [reads.threads, local.allThreads],
-  );
 
   /** Outdated GitHub discussions remain accessible even when their line no longer exists. */
   function openFollowUpThread(id: string) {
@@ -284,7 +223,9 @@ function PullRequestContent(props: {
       local.openFollowUp(id);
       return;
     }
-    const target = threads.find((entry) => `github:${entry.comments[0]?.id}` === id);
+    const target = pullRequestThreads.threads.find(
+      (entry) => `github:${entry.comments[0]?.id}` === id,
+    );
     if (target) {
       if (!target.outdated) viewLine(target.location);
       setActive({ threadId: target.id, line: target.location });
@@ -294,14 +235,7 @@ function PullRequestContent(props: {
   /** Close the overview so it cannot cover a line's floating composer. */
   function openComments(selection: CommentSelection) {
     props.onClosePanel();
-    if (selection.threadId?.startsWith("local:")) local.open(selection);
-    else composer.open(selection);
-  }
-
-  /** Biff threads and GitHub threads each save their resolution to their own owner. */
-  function resolveComment(thread: LineThread, resolved: boolean, complete = false) {
-    if (thread.id.startsWith("local:")) local.resolveThread(thread, resolved);
-    else resolveConversationThread(props.pr, conversation, thread, resolved, complete);
+    discussion.open(selection);
   }
 
   /** Carry exact or best-effort discussion navigation into the viewer without opening its composer. */
@@ -322,70 +256,17 @@ function PullRequestContent(props: {
     props.onClosePanel();
   }
 
-  /** Attach the published thread being re-anchored at the open composer's line. */
-  function attachPublishedThread() {
-    if (!active || reanchoring?.kind !== "thread") return;
-    if (!pullRequestThreads.canReanchor(reanchoring.githubId)) return;
-    pullRequestThreads.reanchorThread(reanchoring.githubId, active.line);
-    setReanchoring(undefined);
-    setActive(undefined);
-  }
-
-  const readThread = reads.threads.find((entry) => entry.id === composer.thread?.id);
-  const composerContent =
-    active &&
-    (readThread && !readThread.pendingComment ? (
-      <GitHubCommentThread
-        key={readThread.id}
-        pr={props.pr}
-        selection={active}
-        thread={readThread}
-        reads={reads}
-        onClose={() => setActive(undefined)}
-        conversation={conversation}
-        onResolve={resolveComment}
-        onReanchor={
-          !readThread.kind && pullRequestThreads.canReanchor(readThread.comments[0].id)
-            ? () => {
-                setReanchoring({ kind: "thread", githubId: readThread.comments[0].id });
-                setActive(undefined);
-              }
-            : undefined
-        }
-      />
-    ) : (
-      <CommentOverlay
-        key={composer.bodyKey}
-        pr={props.pr}
-        selection={active}
-        thread={composer.thread}
-        reads={reads}
-        body={composer.body}
-        onBodyChange={composer.setBody}
-        stale={composer.stale}
-        saving={composer.saving}
-        locked={pendingReview.publishing}
-        onClose={() => setActive(undefined)}
-        onSaveComment={composer.saveComment}
-        onSaveReviewComment={composer.saveReviewComment}
-        onDeleteReviewComment={composer.deleteReviewComment}
-        onSaveLocalComment={composer.saveLocalComment}
-        onAsk={!composer.thread && !reanchoring && local.review ? composer.ask : undefined}
-        onCommentChanged={conversation.refresh}
-        onAttachThread={reanchoring?.kind === "thread" ? attachPublishedThread : undefined}
-      />
-    ));
-
   return (
     <>
       {comparisonChanged && props.updateTarget && (
         <UpdateNotice target={props.updateTarget} unsent={composer.unsent} />
       )}
       <LocalDiscussionPanel local={local} />
+      {discussion.unsentEdits}
       {reanchoring?.kind === "pendingComment" && (
         <p role="status">
-          Select the new line and press <kbd>c</kbd>, then Save as Review Comment to move your saved
-          comment. <button onClick={() => setReanchoring(undefined)}>Cancel re-anchoring</button>
+          Select the new line and press <kbd>c</kbd>, then Add to Review to move your saved comment.{" "}
+          <button onClick={() => setReanchoring(undefined)}>Cancel re-anchoring</button>
         </p>
       )}
       {reanchoring?.kind === "thread" && (
@@ -411,8 +292,10 @@ function PullRequestContent(props: {
             patch={props.review.patch}
             focus={focus}
             comments={{
-              inlineThreads: visibleThreads,
-              threads: commentThreads,
+              inlineThreads: discussion.visibleThreads,
+              threads: discussion.commentThreads,
+              choosingLine: Boolean(reanchoring),
+              hasLineDraft: composer.hasLineDraft,
               content: active?.embedded
                 ? composerContent
                 : local.activeThreadId && <BiffThreadComposer local={local} />,
@@ -421,7 +304,7 @@ function PullRequestContent(props: {
                 if (thread.id.startsWith("local:")) local.markRead(thread);
                 else reads.markRead(thread);
               },
-              onResolve: resolveComment,
+              onResolve: discussion.resolveComment,
               activityKeys: [conversation.activityKey, local.activityKey],
               onOpen: openComments,
               onOpenFollowUpThread: openFollowUpThread,

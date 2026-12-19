@@ -241,6 +241,23 @@ test.describe("Review update notice", () => {
     // Then the notice has one action rather than separate update text and a Reload link
     await expect(notice.getByRole("button")).toHaveText("Update available");
   });
+
+  test("a private question blocks switching comparisons until the reader finishes it", async ({
+    page,
+    biff,
+  }) => {
+    // Given an available update and an unsent private question on the old comparison
+    await createPullRequest(biff);
+    await openBehind(page, biff, () => push(biff));
+    await page.locator("[data-biff-focused]").waitFor();
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByLabel("AI question").fill("Why change this?");
+    // When the reader closes the private composer
+    await page.keyboard.press("Escape");
+    // Then the update cannot strand the question on the previous comparison
+    await expect(page.getByRole("button", { name: "Update available" })).toBeDisabled();
+  });
 });
 
 const pr = { repo: "example/repo", number: 1 };

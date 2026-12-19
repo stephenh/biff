@@ -1,7 +1,7 @@
 import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
-import { useDiscussionDraft } from "./useDiscussionDraft";
+import { useDiscussionDrafts } from "./useDiscussionDraft";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useConversation } from "./useConversation";
@@ -24,7 +24,8 @@ export function GitHubCommentThread(props: {
   const replyTo = props.thread.kind ? undefined : props.thread.comments[0].id;
   const alias = reviewAlias(props.pr);
   const draftKey = props.thread.kind ? props.thread.id : String(replyTo);
-  const draft = useDiscussionDraft(props.pr, draftKey);
+  const drafts = useDiscussionDrafts(props.pr);
+  const body = drafts.bodies[draftKey]?.body ?? "";
   // One Activity entry per thread, so a reopened thread sees its reply is still saving.
   const writeId = `${activityKeys.githubComments(alias)}:${draftKey}`;
   const saving = useActivityEntries().some(
@@ -35,12 +36,11 @@ export function GitHubCommentThread(props: {
    * Close the composer at once and publish the comment in the background.
    *
    * The text stays in the thread's draft until GitHub accepts it, so a failure reopens with the
-   * text and Activity offers Retry. The submission ID is fixed per click, so Retry cannot post twice.
+   * text and Activity offers Retry. Retrying the same draft reuses its submission ID.
    */
   function publish() {
-    if (!draft.comment.trim()) return;
-    const id = crypto.randomUUID();
-    const body = draft.comment;
+    if (!body.trim()) return;
+    const id = drafts.bodies[draftKey].id;
     backgroundWrite({
       id: writeId,
       activityKey: activityKeys.githubComments(alias),
@@ -56,7 +56,7 @@ export function GitHubCommentThread(props: {
         // Use the submitted thread snapshot so replies arriving during publication stay unread.
         props.reads.markRead(props.thread);
         // Text typed after this save stays in the draft for the next one.
-        draft.acknowledge();
+        drafts.acknowledge(draftKey);
         props.conversation.refresh();
       },
     });
@@ -70,9 +70,9 @@ export function GitHubCommentThread(props: {
       thread={props.thread}
       selection={props.selection}
       reads={props.reads}
-      body={draft.comment}
-      onBodyChange={draft.setComment}
-      stale={false}
+      body={body}
+      onBodyChange={(value) => drafts.setComment(draftKey, value)}
+      draftError={drafts.error(draftKey)}
       saving={saving}
       onClose={props.onClose}
       onSaveComment={publish}

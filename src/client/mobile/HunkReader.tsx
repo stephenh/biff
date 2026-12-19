@@ -29,9 +29,14 @@ export interface MobileDiff {
   load: FileDiffContentsLoader;
 }
 
+export type MobileComments = Pick<LocalDiscussion, "open" | "active" | "line" | "chooseLine"> & {
+  threads: LineThread[];
+  allThreads: LineThread[];
+};
+
 interface ReaderProps {
   diff: MobileDiff;
-  local: LocalDiscussion;
+  comments: MobileComments;
 }
 
 /** Remember the edit, not its position. New snapshots can move a hunk into a different slot. */
@@ -136,7 +141,7 @@ function SnapshotReader(
   const after = pending.filter((index) => index > position);
   const previous = before.at(-1) ?? after.at(-1);
   const next = after[0] ?? before[0];
-  const composing = Boolean(props.local.active && !props.local.active.choosing);
+  const composing = Boolean(props.comments.active && !props.comments.active.choosing);
 
   /** Select the visible hunk without changing the scroll position. */
   function selectHere(unit: HunkIdentity) {
@@ -257,7 +262,7 @@ function SnapshotReader(
                 {unit.kind === "metadata" ? (
                   <pre>{texts.get(unit)?.diffText || "File metadata changed"}</pre>
                 ) : (
-                  <HunkDiff path={unit.path} text={texts.get(unit)!} local={props.local} />
+                  <HunkDiff path={unit.path} text={texts.get(unit)!} comments={props.comments} />
                 )}
               </article>
             );
@@ -363,20 +368,14 @@ function MobileFilePicker(props: {
  *
  * The renderer puts both the code and the gutter in a shadow root.
  */
-function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion }) {
+function HunkDiff(props: { path: string; text: HunkText; comments: MobileComments }) {
   const file = useMemo(
     () => parsePatch(renderHunkTexts(props.path, [props.text]))[0],
     [props.path, props.text],
   );
-  const local = props.local;
+  const comments = props.comments;
   const diff = useRef<HTMLDivElement>(null);
-  const line =
-    local.active?.choosing ||
-    local.needsLine ||
-    local.locating ||
-    (local.thread && local.outdated(local.thread))
-      ? undefined
-      : local.line;
+  const line = comments.line;
   useLayoutEffect(() => {
     const element = diff.current;
     if (!element || line?.path !== props.path || rowOf(file, line) === undefined) return;
@@ -399,7 +398,7 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
         ?.removeAttribute("data-biff-pinned");
     };
   }, [file, line?.path, line?.line, line?.side, props.path]);
-  const threads = local.threads.filter(
+  const threads = comments.threads.filter(
     (thread) => thread.location.path === props.path && rowOf(file, thread.location) !== undefined,
   );
   return (
@@ -409,12 +408,12 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
         ref={diff}
         onClick={(event) => {
           // A tap while typing must not move the draft to a different line.
-          if (local.active && !local.active.choosing) return;
+          if (comments.active && !comments.active.choosing) return;
           if (window.getSelection()?.isCollapsed === false) return;
           const origin = event.nativeEvent.composedPath()[0];
           const row = origin instanceof Element && origin.closest<HTMLElement>("[data-line-index]");
           const line = row && lineLocation(file, rowLineIndex(row));
-          if (line) local.open({ line });
+          if (line) comments.open({ line });
         }}
       >
         <FileDiff
@@ -444,7 +443,7 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
       </div>
       <div className="mobile-threads">
         {threads.map((thread) => (
-          <MobileThread key={thread.id} thread={thread} local={local} />
+          <MobileThread key={thread.id} thread={thread} comments={comments} />
         ))}
       </div>
     </>
@@ -458,16 +457,16 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
  */
 export function MobileThread(props: {
   thread: LineThread;
-  local: LocalDiscussion;
+  comments: MobileComments;
   showPath?: boolean;
 }): ReactElement {
-  const { thread, local } = props;
+  const { thread, comments } = props;
   const { path, line } = thread.location;
   const preview = thread.marker.type === "ai" ? thread.comments[0] : thread.comments.at(-1);
   return (
     <button
-      disabled={Boolean(local.active)}
-      onClick={() => local.open({ line: thread.location, threadId: thread.id })}
+      disabled={Boolean(comments.active)}
+      onClick={() => comments.open({ line: thread.location, threadId: thread.id })}
     >
       <span>
         <ThreadLabel marker={thread.marker} /> ·{" "}

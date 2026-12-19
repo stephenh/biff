@@ -40,7 +40,7 @@ export function buildThreads(
     ...threads,
     ...pendingComments.map((comment, index): LineThread => ({
       // Publishing another draft can change this comment's index while its editor is open.
-      id: `pending-${comment.id ?? index}`,
+      id: pendingThreadId(comment.id ?? index),
       marker: { type: "draft", label: "Draft" },
       location: { path: comment.path, line: comment.line, side: comment.side },
       pendingComment: comment,
@@ -57,6 +57,11 @@ export function buildThreads(
       ],
     })),
   ];
+}
+
+/** The preview and its unsent edits share a key. Older comments used their array index. */
+export function pendingThreadId(id: string | number): string {
+  return `pending-${id}`;
 }
 
 /**

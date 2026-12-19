@@ -20,17 +20,18 @@ interface Props {
   thread?: LineThread;
   reads: ReturnType<typeof useCommentReads>;
   body: string;
-  stale: boolean;
+  draftError?: string;
   /** This composer's comment is still publishing, after the composer closed and reopened. */
   saving?: boolean;
-  /** The pending review is publishing, so nothing may be added to or removed from it. */
+  /** A pending comment or recovered edit still points to code that changed. */
+  needsReanchoring?: boolean;
+  /** Wait for the pending review to load or finish publishing before changing its comments. */
   locked?: boolean;
   onBodyChange(body: string): void;
   onClose(): void;
   onSaveComment(): void;
   onSaveReviewComment?(): void;
   onDeleteReviewComment?(): void;
-  onSaveLocalComment?(): Promise<void>;
   onAsk?(): Promise<void>;
   onCommentChanged(): void;
   /** Save the open thread's resolution in the background. */
@@ -74,18 +75,18 @@ export function CommentOverlay(props: Props) {
       : []),
   ];
 
-  /** Keep the local composer open until the comment saves; a failure stays in Activity with Retry. */
-  function saveLocalComment(ask: boolean) {
-    const save = ask ? props.onAsk : props.onSaveLocalComment;
-    if (!save) return;
+  /** Keep the question open until Biff accepts it. Activity offers Retry if the request fails. */
+  function ask() {
+    const send = props.onAsk;
+    if (!send) return;
     backgroundWrite({
       id: localCommentKey,
       activityKey: localCommentKey,
-      label: `${ask ? "Ask AI" : "Save local comment"} · ${props.selection.line.path}:${props.selection.line.line}`,
+      label: `Ask AI · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
         try {
-          await save();
+          await send();
         } finally {
           setBusy(false);
         }
@@ -105,6 +106,7 @@ export function CommentOverlay(props: Props) {
       <CommentHeader
         line={props.selection.line}
         embedded={props.selection.embedded}
+        docked={props.selection.docked}
         reviewWide={props.selection.reviewWide}
         hideLine={Boolean(kind)}
         hasMessages={Boolean(published && props.thread?.comments.length)}
@@ -153,18 +155,13 @@ export function CommentOverlay(props: Props) {
             )}
           </CommentMessages>
         )}
-        {props.thread?.needsReanchoring && (
+        {(props.needsReanchoring || props.thread?.needsReanchoring) && (
           <p className="error">
             This thread's original hunk changed or could not be found. Its text and GitHub link are
             kept; choose a new line to place it.
           </p>
         )}
-        {props.stale && !published && (
-          <p className="error" role="alert">
-            This pending review belongs to an older PR head. Start a fresh pending review in PR
-            overview before saving a review comment.
-          </p>
-        )}
+        {props.draftError && <p role="alert">{props.draftError}</p>}
         <label className="comment-composer" data-reply={published && !kind}>
           {kind && "Comment on PR"}
           <MentionTextarea
@@ -182,12 +179,9 @@ export function CommentOverlay(props: Props) {
               Attach thread here
             </button>
           )}
-          {props.onReanchor && props.thread?.needsReanchoring && (
-            <button onClick={props.onReanchor}>Choose new line</button>
-          )}
-          {!published && props.onSaveLocalComment && (
-            <button disabled={busy || !props.body.trim()} onClick={() => saveLocalComment(false)}>
-              Save locally
+          {props.onReanchor && (props.needsReanchoring || props.thread?.needsReanchoring) && (
+            <button disabled={busy || props.locked || props.saving} onClick={props.onReanchor}>
+              Choose new line
             </button>
           )}
           {props.onAsk && (
@@ -195,16 +189,18 @@ export function CommentOverlay(props: Props) {
               className="ask-ai"
               disabled={busy}
               title="Ask Claude privately in Biff"
-              onClick={() => saveLocalComment(true)}
+              onClick={ask}
             >
               Ask AI
             </button>
           )}
           <button
-            disabled={busy || props.saving || props.locked || !props.body.trim()}
+            disabled={
+              busy || props.saving || props.locked || props.needsReanchoring || !props.body.trim()
+            }
             onClick={props.onSaveComment}
           >
-            Save as Comment
+            Post to GitHub
           </button>
           {published &&
             !kind &&
@@ -230,13 +226,13 @@ export function CommentOverlay(props: Props) {
               disabled={
                 busy ||
                 props.locked ||
-                props.stale ||
                 !props.body.trim() ||
-                (props.saving && props.body === props.thread?.pendingComment?.body)
+                (props.saving &&
+                  (!props.thread || props.body === props.thread.pendingComment?.body))
               }
               onClick={props.onSaveReviewComment}
             >
-              Save as Review Comment
+              Add to Review
             </button>
           )}
           {props.thread?.pendingComment && props.onDeleteReviewComment && (

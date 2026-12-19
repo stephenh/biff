@@ -21,7 +21,7 @@ biff --mobile-pr "$pr_url"
 
 If the CLI prints a loopback link, ask for the user's HTTPS Biff origin and rerun the command with `BIFF_BROWSER_ORIGIN` set to it. Return the HTTPS URL as a clickable **Mobile review** link alongside the GitHub PR link.
 
-The link opens the PR directly. Do not start a working-copy review or run the feedback loop for this request. Approving a hunk tracks progress in Biff. **Save locally** keeps comments in Biff until the user explicitly publishes them to GitHub.
+The link opens the PR directly. Do not start a working-copy review or run the feedback loop for this request. Approving a hunk tracks progress in Biff. **Ask AI** starts a private conversation. **Post to GitHub** publishes immediately. **Add to Review** saves the comment until the user submits the review.
 
 ## Start or resume a working-copy review
 

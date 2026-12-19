@@ -4,10 +4,12 @@ import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
+import { activities, useActivity, useActivityEntries } from "../resources/activity";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { onReviewEvent, subscribeDiscussion } from "../resources/resourceEvents";
 import { errorMessage } from "../../shared/errors";
 import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
+import { retireReviewDrafts } from "./useDiscussionDraft";
 
 export type { PendingReview } from "../../shared/discussions/pendingReview";
 export type PendingReviewState = ReturnType<typeof usePendingReview>;
@@ -32,6 +34,23 @@ interface PendingReviewStore {
 const stores = new Map<string, PendingReviewStore>();
 const saveDelayMs = 300;
 
+/** The diff and inbox overview own Activity. Nested AI draft editors show their own inline retry. */
+export function usePendingReviewWithActivity(
+  pr: PullRequestRef,
+  commitId: string,
+  baseCommitId: string,
+): PendingReviewState {
+  const pending = usePendingReview(pr, commitId, baseCommitId);
+  useActivity({
+    activityKey: activityKeys.pendingReviewLoad(reviewAlias(pr)),
+    label: "Load pending review",
+    loading: !pending.loaded,
+    error: pending.storageError,
+    retry: pending.retryLoad,
+  });
+  return pending;
+}
+
 /**
  * The PR's pending review, shared by the inbox, the diff viewer and the review dialog.
  *
@@ -53,6 +72,7 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     () => store.snapshot,
   );
   const activityKey = activityKeys.pendingReview(alias);
+  const entries = useActivityEntries();
   const content = useMemo(
     () => ({
       ...snapshot.content,
@@ -105,7 +125,11 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     if (store.snapshot.loaded && !force) return Promise.resolve();
     const task = trpc.pr.pendingReview.query({ pr }).then(
       (remote) => {
-        update({ ...(store.pending ? {} : { content: remote }), loaded: true, storageError: "" });
+        update({
+          ...(store.pending ? {} : { content: remote }),
+          loaded: true,
+          storageError: "",
+        });
       },
       (cause: unknown) => {
         update({
@@ -130,7 +154,7 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
         (comment.commitId && comment.commitId !== commitId ? undefined : baseCommitId),
     }));
     store.pending = nextVersion();
-    update({ content: next });
+    update({ content: next }, true);
     clearTimeout(store.timer);
     store.timer = setTimeout(save, saveDelayMs);
   }
@@ -163,7 +187,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     });
     if (store.pending !== version) return;
     store.pending = 0;
-    update({ content: result });
+    retireReviewDrafts(alias, result.comments);
+    update({ content: result, storageError: "" });
   }
 
   /** Publication must wait until the server holds every edit on screen. */
@@ -200,6 +225,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
   /** Remove what GitHub published; text that changed since it was sent stays in the pending review. */
   function acknowledge(sent: Pick<PendingReview, "body" | "comments">) {
     const current = store.snapshot.content;
+    retireReviewDrafts(alias, sent.comments);
+    // update retires Retry only for removed comments. A newer version can have its own failure.
     update({
       content: {
         ...current,
@@ -212,8 +239,47 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     });
   }
 
-  /** Replace part of the shared snapshot, keep the browser copy current, and notify every view. */
-  function update(change: Partial<Snapshot>) {
+  /** Publishing or choosing Add to Review withdraws Retry for a failed immediate post. */
+  function retireFailedPost(commentId: string) {
+    const id = publishWriteId(commentId);
+    if (activities.getSnapshot().some((entry) => entry.id === id && entry.status === "error"))
+      activities.remove(id);
+  }
+
+  /** A refresh can remove a draft before the post fails. Don't offer Retry for deleted text. */
+  function postFailed(commentId: string) {
+    if (!store.snapshot.content.comments.some((entry) => entry.id === commentId))
+      activities.remove(publishWriteId(commentId));
+  }
+
+  /** Both the overview and the inline composer must exclude a post still waiting on GitHub. */
+  function isPosting(commentId: string | undefined): boolean {
+    return Boolean(
+      commentId &&
+      entries.some((entry) => entry.id === publishWriteId(commentId) && entry.status === "saving"),
+    );
+  }
+
+  /**
+   * Retire obsolete posts when either tab changes a pending comment.
+   *
+   * A refresh can drop the draft before GitHub answers. Keep the saving indicator so an edit
+   * to its preview gets a separate ID. If the post fails, postFailed checks for deletion.
+   */
+  function update(change: Partial<Snapshot>, localEdit = false) {
+    if (change.content) {
+      for (const previous of store.snapshot.content.comments) {
+        if (!previous.id) continue;
+        const replacement = change.content.comments.find((comment) => comment.id === previous.id);
+        if (replacement?.body === previous.body) continue;
+        if (localEdit) retireReviewDrafts(alias, [previous]);
+        // Local corrections need a new thread if GitHub accepts the original before we save.
+        if (localEdit && replacement && isPosting(previous.id))
+          replacement.id = crypto.randomUUID();
+        if (localEdit || replacement) activities.remove(publishWriteId(previous.id));
+        else retireFailedPost(previous.id);
+      }
+    }
     store.snapshot = { ...store.snapshot, ...change };
     persistBrowser(alias, store);
     store.listeners.forEach((listener) => listener());
@@ -225,8 +291,14 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     return store.sent;
   }
 
+  /** Identify the immediate post for this pending comment in Activity. */
+  function publishWriteId(commentId: string): string {
+    return `${activityKeys.githubComments(alias)}:${commentId}`;
+  }
+
   return {
     content,
+    confirmed: snapshot.loaded && !store.pending ? snapshot.content.comments : undefined,
     setContent,
     storageError: snapshot.storageError,
     loaded: snapshot.loaded,
@@ -235,6 +307,10 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     flush,
     retryLoad,
     publish,
+    publishWriteId,
+    isPosting,
+    postFailed,
+    retireFailedPost,
     acknowledge,
   };
 }

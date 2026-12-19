@@ -42,7 +42,9 @@ export function PullRequestOverview(props: {
       (entry) => entry.write && entry.activityKey === submissionKey && entry.status === "saving",
     );
   const stale = !props.pendingReview.loaded;
-  const included = content.comments.filter((comment) => !comment.needsReanchoring);
+  const included = content.comments.filter(
+    (comment) => !comment.needsReanchoring && !props.pendingReview.isPosting(comment.id),
+  );
 
   /** Each review action submits the same pending review with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
@@ -93,13 +95,6 @@ export function PullRequestOverview(props: {
     }
   }
 
-  useActivity({
-    activityKey: activityKeys.pendingReviewLoad(alias),
-    label: "Load pending review",
-    loading: !props.pendingReview.loaded,
-    error: props.pendingReview.storageError,
-    retry: () => void props.pendingReview.retryLoad(),
-  });
   const startKey = useActivity({
     label: `Submit review #${props.pullRequest.number}`,
     kind: "saving",
@@ -151,6 +146,7 @@ export function PullRequestOverview(props: {
               <span>
                 {entry.path}:{entry.line} · {entry.side}
                 {entry.needsReanchoring ? " · Needs a new location" : ""}
+                {props.pendingReview.isPosting(entry.id) ? " · Posting to GitHub" : ""}
               </span>
               {entry.needsReanchoring && props.onReanchor && entry.id && (
                 <button disabled={locked} onClick={() => props.onReanchor?.(entry.id!)}>

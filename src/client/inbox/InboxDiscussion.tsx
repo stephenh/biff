@@ -6,7 +6,7 @@ import { useResource, resourceLabel } from "../resources/resource";
 import { OverviewDialog } from "../pullRequests/OverviewDialog";
 import { PullRequestOverview } from "../pullRequests/PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
-import { usePendingReview } from "../discussions/usePendingReview";
+import { usePendingReviewWithActivity } from "../discussions/usePendingReview";
 import { useConversation } from "../discussions/useConversation";
 import { useLocalDiscussion } from "../discussions/LocalDiscussion";
 import { FileComments } from "../discussions/FileComments";
@@ -88,7 +88,7 @@ function InboxOverview(props: {
   onMarkReviewed(head: string): void;
   onClose(): void;
 }) {
-  const pendingReview = usePendingReview(
+  const pendingReview = usePendingReviewWithActivity(
     props.pr,
     props.pullRequest.head.sha,
     props.pullRequest.base.sha,

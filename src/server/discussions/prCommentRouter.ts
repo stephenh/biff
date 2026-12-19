@@ -5,7 +5,7 @@ import type {
   Conversation,
   GitHubComment,
 } from "../../shared/discussions/githubComments";
-import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
+import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
 import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
@@ -162,27 +162,24 @@ export const prCommentRouter = {
         body: "",
         comments: [input.comment],
       };
-      let comment: PendingComment = input.comment;
-      let head = input.commitId;
+      const posted = await services.publication.inlineComment(
+        repo,
+        number,
+        input.commitId,
+        input.comment,
+        input.submissionId,
+        input.comment.id ? preparePendingComment : undefined,
+      );
 
-      const receipt = input.submissionId
-        ? await services.publication.submittedComment(repo, number, input.submissionId)
-        : undefined;
-      if (!receipt && comment.id) {
-        // Save the comment in the pending review before posting it, so a failed post can't lose it.
-        // This holds even for a caller that never saved the pending review.
+      /** Save even a first-time post before following its hunk, so a failure leaves a draft. */
+      async function preparePendingComment() {
         await services.threadSync.savePendingReview(repo, number, submission, true);
         const current = await github.pullRequestDiff(repo, number, "all");
-        comment = (await services.threadSync.submission(repo, number, submission, current))[0];
-        head = current.pr.head.sha;
+        const [comment] = await services.threadSync.submission(repo, number, submission, current);
+        return { comment, commitId: current.pr.head.sha };
       }
 
-      const posted =
-        receipt ??
-        (await services.publication.inlineComment(repo, number, head, comment, input.submissionId));
-
-      // Save GitHub's receipt on the pending comment's message, which carries the submission's marker
-      // rather than its own.
+      // Link the receipt to the pending message even when a legacy marker names another ID.
       const storage = options.ctx.services.storage;
       await storage.serialize("review", async () =>
         storage.db.transaction(() =>
@@ -191,7 +188,7 @@ export const prCommentRouter = {
             reviewAlias(input.pr),
             posted,
             "inline_comment",
-            comment.id,
+            input.comment,
           ),
         )(),
       );

@@ -38,7 +38,8 @@ interface Snapshot {
 }
 
 interface OpenComment extends CommentSelection {
-  asking?: boolean;
+  /** Scope a new question to this comparison because a push can replace the selected line. */
+  questionKey?: string;
   /** Keep matching from the code the reader chose, even across several agent edits. */
   source?: LocalSnapshot;
   choosing?: boolean;
@@ -80,6 +81,20 @@ export function useLocalDiscussion(
   const allData = resource.data;
   const session = snapshot.session;
   const pr = review && "repo" in review ? review : undefined;
+  const comparison = `${alias}:${snapshot.baseCommitId}:${snapshot.commitId}`;
+  // Recheck on closing the private composer, before Update available can switch comparisons.
+  // Replies follow an existing thread and remain reachable across pushes.
+  const hasUnsentQuestion = useMemo(() => {
+    if (!pr) return false;
+    const prefix = `biff-local-comment:${comparison}:`;
+    try {
+      return Object.keys(localStorage).some(
+        (key) => key.startsWith(prefix) && key.endsWith(":ai") && localStorage.getItem(key)?.trim(),
+      );
+    } catch {
+      return false;
+    }
+  }, [comparison, active, pr]);
   const moved =
     active?.source &&
     session &&
@@ -374,6 +389,21 @@ export function useLocalDiscussion(
     return reads.threads.filter((entry) => visible.has(entry.id));
   }, [reads.threads, data?.threads, snapshot.commitId, snapshot.baseCommitId]);
 
+  /** Pressing c must still offer Ask AI when a new GitHub thread appears on this line. */
+  function hasQuestion(line: CommentSelection["line"]) {
+    try {
+      return Boolean(localStorage.getItem(questionKey(line))?.trim());
+    } catch {
+      // With storage disabled there is no saved question to reopen.
+      return false;
+    }
+  }
+
+  /** A private draft belongs to the selected code and stays separate from GitHub comments. */
+  function questionKey(line: CommentSelection["line"]) {
+    return `${draftKey(comparison, { line })}:ai`;
+  }
+
   return {
     threads: visibleThreads,
     allThreads: reads.threads,
@@ -382,10 +412,16 @@ export function useLocalDiscussion(
     open,
     openFollowUp,
     resolveThread,
-    create,
     ask,
     controlRun,
-    startQuestion: (selection: CommentSelection) => setActive({ ...selection, asking: true }),
+    hasQuestion,
+    hasUnsentQuestion,
+    startQuestion: (selection: CommentSelection) =>
+      setActive({
+        ...selection,
+        threadId: undefined,
+        questionKey: questionKey(selection.line),
+      }),
     pr,
     activityKey: resource.activityKey,
     /** The open thread when file comments embeds its composer. */
@@ -491,14 +527,16 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
   if (!review || !active || !local.line) return null;
   const selection = { ...active, line: local.line, docked: props.docked };
   const alias = reviewAlias(review);
+  // Once the conversation exists, follow-ups must use the same key as a reopened thread.
+  const questionKey = !thread ? active.questionKey : undefined;
+  const insight = Boolean(questionKey) || thread?.kind === "insight";
   const reviewId = local.data?.identity?.id ?? alias;
-  const insight = active.asking || thread?.kind === "insight";
   return (
     <BiffThreadDialog
       key={`${alias}:${active.threadId ?? (insight ? "ask" : "new")}`}
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
-      draftKey={draftKey(reviewId, selection) + (insight ? ":ai" : "")}
+      draftKey={questionKey ?? draftKey(reviewId, selection) + (insight ? ":ai" : "")}
       alias={alias}
       selection={selection}
       choosing={active.choosing}
@@ -518,13 +556,12 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
             }
           : undefined
       }
-      onAsk={
-        local.pr && !thread
-          ? (body, id, stillEditing) => local.ask(selection, body, id, stillEditing)
-          : undefined
-      }
       onClose={local.close}
-      onSave={(body, submissionId) => local.save(selection, body, submissionId)}
+      onSave={(body, id, stillEditing) =>
+        insight && !thread
+          ? local.ask(selection, body, id, stillEditing)
+          : local.save(selection, body, id)
+      }
       onResolve={local.toggleResolved}
       onEdit={local.editMessage}
       onDelete={local.deleteMessage}

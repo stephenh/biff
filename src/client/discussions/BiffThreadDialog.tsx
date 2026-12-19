@@ -46,10 +46,9 @@ export function BiffThreadDialog(props: {
   /** Reviews that can publish pass the PR to publish to, which is missing until the PR is open in Biff. */
   publication?: { pr?: string; onPublish(): Promise<void> };
   insight?: InsightControls;
-  onAsk?(body: string, submissionId: string, stillEditing: () => boolean): Promise<void>;
   onClose(): void;
   /** Save the text; `submissionId` lets the server ignore a repeat of the same message. */
-  onSave(body: string, submissionId: string): Promise<void>;
+  onSave(body: string, submissionId: string, stillEditing: () => boolean): Promise<void>;
   /** Resolve or reopen the thread in the background. */
   onResolve(): void;
   onEdit(messageId: string, body: string): Promise<void>;
@@ -57,6 +56,7 @@ export function BiffThreadDialog(props: {
 }) {
   const composer = useRef<HTMLTextAreaElement>(null);
   const insight = props.insight;
+  const aiAction = props.thread ? "Reply" : "Ask AI";
   const running = props.thread?.run && runActive(props.thread.run);
   // Retry belongs to the same Activity entry even when the draft moves to another storage key.
   const [activityKey] = useState(props.draftKey);
@@ -69,6 +69,8 @@ export function BiffThreadDialog(props: {
     }
   });
   const [draftError, setDraftError] = useState("");
+  // If a later write fails, the browser still holds this earlier version.
+  const storedBody = useRef(body);
   const [busy, setBusy] = useState(false);
 
   // Reopening the same line number must not silently accept replacement code.
@@ -85,6 +87,7 @@ export function BiffThreadDialog(props: {
     try {
       if (localStorage.getItem(next)) return;
       if (body) localStorage.setItem(next, body);
+      storedBody.current = body;
       const submission = localStorage.getItem(`${key}:submission`);
       if (submission) localStorage.setItem(`${next}:submission`, submission);
       clearDraft(key);
@@ -117,7 +120,8 @@ export function BiffThreadDialog(props: {
     if (body !== text) return;
     setBody("");
     try {
-      clearDraft(key);
+      // Another tab may have replaced the submitted text while this one waited for a reply.
+      if (localStorage.getItem(key) === storedBody.current) clearDraft(key);
     } catch {
       /* The durable save already succeeded. */
     }
@@ -127,7 +131,7 @@ export function BiffThreadDialog(props: {
   });
 
   /** Failed saves/publications keep the Biff thread and draft available; Activity offers Retry. */
-  function act(action: "save" | "publish" | "ask") {
+  function act(action: "save" | "publish") {
     const thread = props.readThread;
     const text = body;
     const submissionId = submissionFor(key, text);
@@ -137,20 +141,17 @@ export function BiffThreadDialog(props: {
       label:
         action === "publish"
           ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
-          : `${action === "ask" || insight ? "Ask AI" : "Save local comment"} · ${props.selection.line.path}:${props.selection.line.line}`,
+          : `${insight ? aiAction : "Save local comment"} · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
         try {
           if (action === "publish") await props.publication?.onPublish();
           else {
-            if (action === "ask") {
-              if (!props.onAsk) throw new Error("Open the PR's full diff to ask AI.");
-              await props.onAsk(text, submissionId, () => composer.current?.value === text);
-            } else await props.onSave(text, submissionId);
+            await props.onSave(text, submissionId, () => composer.current?.value === text);
             // A failed reply marks nothing read; a saved one marks the displayed messages read.
             // Marking them read is a separate save, so retrying it can't post the reply twice.
             if (thread) props.reads.markRead(thread);
-            saved(text, Boolean(insight) || action === "ask");
+            saved(text, Boolean(insight));
           }
         } finally {
           setBusy(false);
@@ -181,6 +182,7 @@ export function BiffThreadDialog(props: {
           setBody(event.target.value);
           try {
             localStorage.setItem(key, event.target.value);
+            storedBody.current = event.target.value;
             setDraftError("");
           } catch {
             setDraftError(
@@ -192,30 +194,21 @@ export function BiffThreadDialog(props: {
     </div>
   );
   const send = (
-    <>
-      {props.onAsk && !insight && (
-        <button
-          className="ask-ai"
-          disabled={busy || props.outdated || !body.trim()}
-          onClick={() => act("ask")}
-        >
-          Ask AI
-        </button>
-      )}
-      <button
-        className="primary"
-        disabled={
-          busy || running || props.locating || !body.trim() || (!props.thread && props.outdated)
-        }
-        onClick={() => act(insight && !props.thread ? "ask" : "save")}
-      >
-        {insight
-          ? "Ask AI"
-          : props.selection.docked && props.followUpReview && "workingCopy" in props.followUpReview
+    <button
+      className="primary"
+      disabled={
+        busy || running || props.locating || !body.trim() || (!props.thread && props.outdated)
+      }
+      onClick={() => act("save")}
+    >
+      {insight
+        ? aiAction
+        : props.followUpReview && "repo" in props.followUpReview
+          ? "Reply in Biff"
+          : props.selection.docked
             ? "Send"
             : "Save locally"}
-      </button>
-    </>
+    </button>
   );
   return (
     <CommentFrame

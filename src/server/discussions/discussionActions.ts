@@ -16,7 +16,7 @@ import { readSnapshot } from "../reviews/reviewSnapshots";
 import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/githubClient";
+import { findByMarker, publicationMarker } from "../github/githubClient";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
 import { parsePrAlias } from "../../shared/reviewAlias";
@@ -448,10 +448,7 @@ async function publishThread(thread: ReviewThread, pr: string, services: Service
     if (message.published) continue;
     const marker = publicationMarker(thread.id, message.id);
     const text = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}`;
-    let posted = findByMarker(
-      existing.filter((comment) => withoutPublicationMarker(comment.body ?? "") === text),
-      marker,
-    );
+    let posted = findByMarker(existing, marker, text);
     if (!posted) {
       const body = `${text}\n\n${marker}`;
       if (root) posted = await services.publication.comment(repo, number, body, root);

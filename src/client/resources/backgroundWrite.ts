@@ -37,12 +37,18 @@ export function backgroundWrite(write: BackgroundWrite): void {
       write: true,
       retry: () => void attempt(),
     };
-    activities.update({ ...entry, status: "saving" });
+    const saving = { ...entry, status: "saving" as const };
+    activities.update(saving);
     try {
       await write.send();
-      activities.update({ ...entry, status: "saved", savedAt: Date.now() });
+      if (activities.getSnapshot().includes(saving))
+        activities.update({ ...entry, status: "saved", savedAt: Date.now() });
     } catch (cause) {
+      // A replacement owns the same ID. Only the current attempt can roll back its change.
+      if (!activities.getSnapshot().includes(saving)) return;
       write.failed?.();
+      // The failure handler can remove a deleted draft. Leave its Retry retired.
+      if (!activities.getSnapshot().includes(saving)) return;
       activities.update({
         ...entry,
         status: "error",

@@ -1,6 +1,9 @@
 import type { RunCommand } from "../daemon/commands";
 import { errorMessage } from "../../shared/errors";
 
+/** A failed PR metadata read can abort publication before gh sends the write. */
+class GitHubReadError extends Error {}
+
 /**
  * GraphQL variables for `gh api graphql`: strings go as `-f` raw fields, and numbers as `-F` typed
  * fields.
@@ -77,10 +80,10 @@ export class GhCommand {
             error: message,
           });
         if (isConnectionError(cause))
-          throw new Error(
+          throw new GitHubReadError(
             "GitHub connection was interrupted. Your saved notes are safe; retry to check GitHub.",
           );
-        throw new Error(`${operation}: ${message}`);
+        throw new GitHubReadError(`${operation}: ${message}`);
       }
     }
   }
@@ -188,6 +191,7 @@ export function isConnectionError(cause: unknown): boolean {
  * GitHub accepted. A 4xx such as 422 means GitHub rejected the write.
  */
 export function writeOutcomeUnknown(cause: unknown): boolean {
+  if (cause instanceof GitHubReadError) return false;
   const message = errorMessage(cause);
   return (
     isConnectionError(cause) || /\bHTTP 5\d\d\b/.test(message) || /timed out after/.test(message)

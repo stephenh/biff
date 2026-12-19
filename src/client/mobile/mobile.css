@@ -323,6 +323,15 @@
 .mobile-reader .comment-actions {
   margin: 0;
 }
+.mobile-reader .comment-body > .comment-composer {
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 0;
+}
+.mobile-reader .comment-actions > button {
+  min-height: 44px;
+  padding-inline: 10px;
+}
 .mobile-reader .comment-dock {
   flex: none;
   display: flex;

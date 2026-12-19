@@ -1,5 +1,6 @@
+import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { PendingReview } from "../../shared/discussions/pendingReview";
+import type { PendingComment, PendingReview } from "../../shared/discussions/pendingReview";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { threadLocation, type ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
@@ -125,20 +126,29 @@ export async function clearPublishedPendingReview(
       if (publicationId !== undefined && !insertPublicationReceipt(db, reviewId, publicationId))
         return;
       updateSentSummaryCleared(db, reviewId, sent.body);
-      const before = new DiscussionThreads(db).get(reviewId);
-      const threads = structuredClone(before);
-      for (const comment of sent.comments) {
-        const thread = threads.find((entry) => entry.id === comment.id);
-        if (thread?.kind !== "pendingReview" || thread.discarded) continue;
-        if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
-        thread.discarded = true;
-      }
-      saveThreadChanges(db, reviewId, before, threads);
-      updateDiscussionVersion(db, reviewId);
+      clearPublishedComments(db, reviewId, sent.comments);
       changed = true;
     })(),
   );
   if (changed) notifyDiscussion(storage);
+}
+
+/** Retire published drafts in the receipt transaction, leaving newer unsent wording intact. */
+export function clearPublishedComments(
+  db: Database,
+  reviewId: ReviewId,
+  comments: PendingComment[],
+): void {
+  const before = new DiscussionThreads(db).get(reviewId);
+  const threads = structuredClone(before);
+  for (const comment of comments) {
+    const thread = threads.find((entry) => entry.id === comment.id);
+    if (thread?.kind !== "pendingReview" || thread.discarded) continue;
+    if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
+    thread.discarded = true;
+  }
+  saveThreadChanges(db, reviewId, before, threads);
+  updateDiscussionVersion(db, reviewId);
 }
 
 /** Comments whose attachment is missing stay in the pending review, so the reader can re-anchor them. */

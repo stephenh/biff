@@ -642,6 +642,7 @@ describe("githubClient", () => {
       id: 42,
       body: "Still reading, comments so far...",
       state: "COMMENTED",
+      commit_id: head,
       user: { login: "me" },
       html_url: "https://github.com/review/42",
     };
@@ -1173,7 +1174,102 @@ describe("githubClient", () => {
       blobs: { "file.ts": `modified:${"d".repeat(40)}` },
     });
   });
+
+  test("GitHub's implicit review for a standalone comment cannot acknowledge a review", async () => {
+    // Given GitHub grouped an immediate post under an empty COMMENTED review
+    const service = inlineReview("");
+    // When the reader tries to submit that comment in a review
+    const result = service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      inlineSubmission(),
+      true,
+    );
+    // Then the reader must refresh without recording a completed review
+    await expect(result).rejects.toThrow("Refresh");
+  });
+
+  test("a marked review with only inline comments can acknowledge an earlier attempt", async () => {
+    // Given Biff submitted the comment in a later review without a visible summary
+    const service = inlineReview("\n\n<!-- biff:abc:abc -->");
+    // When a retry checks for a matching submission
+    const result = await service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      inlineSubmission(),
+      true,
+    );
+    // Then GitHub's marked review confirms the submission
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a summary-free review retains its receipt if GitHub trims the leading newlines", async () => {
+    // Given GitHub returned only the hidden marker
+    const service = inlineReview("<!-- biff:abc:abc -->");
+    // When a retry looks for the review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then Biff recovers the original review
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a receipt survives CRLF paragraph breaks and trailing whitespace", async () => {
+    // Given GitHub returned the summary with Windows line endings
+    const service = inlineReview("Summary.\r\n\r\n<!-- biff:abc:abc --> \r\n");
+    // When a retry looks for the review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then Biff recovers the original review
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a quoted marker does not count as the review receipt", async () => {
+    // Given the summary quotes another review's marker
+    const service = inlineReview("> <!-- biff:abc:abc -->");
+    // When a retry looks for the original review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then the quoted text cannot acknowledge the submission
+    expect(result).toEqual(undefined);
+  });
+
+  test("an earlier approval cannot acknowledge a new head with the same comments", async () => {
+    // Given GitHub holds an approval of the previous head
+    const service = inlineReview("", "APPROVED");
+    // When Biff checks a fresh approval of a different commit
+    const result = service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      { ...inlineSubmission(), commitId: commit, event: "APPROVE" },
+      true,
+    );
+    // Then the reader must refresh before approving the new head
+    await expect(result).rejects.toThrow("Refresh");
+  });
 });
+
+/** GitHub returns the same review state for a standalone post and an explicit inline-only review. */
+function inlineReview(body: string, state = "COMMENTED"): GhClient {
+  return new GhClient(async (args) => {
+    if (args[2].endsWith("/reviews?per_page=100"))
+      return JSON.stringify([[{ id: 42, body, state, commit_id: head }]]);
+    if (args[2].endsWith("/comments?per_page=100"))
+      return JSON.stringify([
+        [{ id: 101, body: "Note.\n\n<!-- biff:def:def -->", pull_request_review_id: 42 }],
+      ]);
+    throw new Error(`Unexpected endpoint ${args[2]}`);
+  });
+}
+
+/** An explicit review with one comment and no summary. */
+function inlineSubmission() {
+  return {
+    commitId: head,
+    event: "COMMENT" as const,
+    body: "",
+    comments: [{ id: "def", path: "file.ts", line: 1, side: "RIGHT" as const, body: "Note." }],
+  };
+}
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */
 async function dashboardFixture(args: string[]): Promise<string> {
