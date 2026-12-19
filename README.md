@@ -83,11 +83,11 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 ### 7. Local Reviews with Agents
 
-Biff shows local changes in Jujutsu and Git working copies. You can use it in place of `jj diff` or `git diff` as you iterate with your agent before opening a PR.
+Besides GitHub PRs, Biff can show diffs of Jujutsu or Git working copies on your local machine, as a `jj diff` / `git diff` replacement, while iterating on pre-PR, WIP work with your agent harness.
 
-Biff's incremental progress tracking works especially well here: "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
+Biff's incremental progress tracking works especially well here, for "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
 
-For quick fixes, press `e` to edit directly in the desktop diff, then `Ctrl/Cmd+S` to save or `Escape` to discard. The new side of the diff must match the file on disk, apart from CRLF vs. LF line endings. Biff saves edits to your working copy. In Jujutsu, that means `@` even when you're reviewing `@-`.
+For quick fixes in a local review, Biff also supports inline editing, directly in the diff view: press `e`, then `Ctrl/Cmd+S` to save or `Escape` to discard. Edits go to the working copy, i.e. in Jujutsu they'll written to `@` even when you're reviewing `@-`.
 
 In OpenCode, run `/biff` to review your agent’s local changes. The plugin links to the full desktop diff and forwards your review comments to the same OpenCode session. Other hosts can use the `/biff` skill to poll for comments.
 
@@ -113,17 +113,15 @@ With Jujutsu, Biff carries your local approvals into the PR review when the book
 
 #### Ask AI on a GitHub PR
 
-When you're reviewing someone else's GitHub PR, you can ask Claude about the code without posting a comment on GitHub.
+While reviewing other author's GitHub PRs, Biff can also give you your own, private-to-you AI conversations/comment threads to ask questions about the PR.
 
-Select a line and press `c` as usual, or tap a line on mobile. Type your question and choose **Ask AI**.
+You start these agent threads by selecting a line, hit `c` to comment as normal, and use the **Ask AI** button. This will have Biff clone down a copy of the PR's repository (or reuse one if already existing), and boot-up a headless Claude Code session with your question.
 
-Biff clones the repository once and reuses it for later questions. It runs Claude Code headlessly on the latest PR revision, with the selected code, diff context, PR description, and conversation so far.
+When the agent replies, you'll see its response in the Biff comment thread, with all the unread/etc tracking as with other comment threads.
 
-Claude replies in the same thread, and Biff tracks unread replies just like other comments. You can ask follow-up questions there.
+These **Ask AI** threads never go through GitHub, and are only visible to you.
 
-Biff never publishes the thread to GitHub or forwards it to the PR author's coding agent. Anyone with access to your Biff instance can read it.
-
-The Biff host needs Git, `gh` with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`). **Use Ask AI only on trusted PRs.** Biff limits Claude's tools but doesn't sandbox the process.
+This features requires the Biff host to have `gh` configured with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`).
 
 ### 8. Vim-Style Shortcuts Everywhere
 
