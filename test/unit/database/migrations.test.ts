@@ -78,6 +78,8 @@ describe("migrations", () => {
       { version: 59 },
       { version: 60 },
       { version: 61 },
+      { version: 62 },
+      { version: 63 },
     ]);
   });
 
@@ -179,6 +181,8 @@ describe("migrations", () => {
       { version: 59 },
       { version: 60 },
       { version: 61 },
+      { version: 62 },
+      { version: 63 },
       { version: 999 },
     ]);
   });
@@ -1185,6 +1189,51 @@ describe("migrations", () => {
     migrate(db);
     // Then Biff needs another comparison for the same head and base
     expect(needsPrComparison(storage, review, "head", "base")).toBe(true);
+  });
+
+  test("approved JSDoc replacements keep their approval on each paragraph", () => {
+    // Given a saved replacement inside a long JSDoc
+    const db = storage.db;
+    const intro = "- * Old description.\n" + "+ * Summary.\n".repeat(11) + "+ *\n";
+    const example = "+ * Example.\n".repeat(13);
+    // And the reviewer approved it before migration 62
+    db.exec(`DELETE FROM schema_migrations WHERE version=62;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
+        VALUES ('original','review','file.ts','old',24,51,0,'${intro + example}','head','2026-12-18')`);
+    // When Biff upgrades the existing review
+    migrate(db);
+    // Then both paragraphs are approved and only the first contains the old text
+    expect(
+      db
+        .query(`SELECT old_line,new_line,diff_text FROM logical_hunks
+      WHERE reviewed_head='head' ORDER BY new_line`)
+        .all(),
+    ).toEqual([
+      { old_line: 24, new_line: 51, diff_text: intro },
+      { old_line: 25, new_line: 63, diff_text: example },
+    ]);
+  });
+
+  test("short JSDoc paragraphs inherit approvals saved by the preview", () => {
+    // Given two short paragraphs that shared an approval at version 62
+    const db = storage.db;
+    db.exec(`DELETE FROM schema_migrations WHERE version=63;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
+        VALUES ('original','review','file.ts','old',0,51,0,'+ * Summary.\n+ *\n+ * Example.\n','head','2026-12-18')`);
+    // When Biff upgrades the review
+    migrate(db);
+    // Then both paragraphs remain approved at their original positions
+    expect(
+      db
+        .query(`SELECT new_line,diff_text FROM logical_hunks
+      WHERE reviewed_head='head' ORDER BY new_line`)
+        .all(),
+    ).toEqual([
+      { new_line: 51, diff_text: "+ * Summary.\n+ *\n" },
+      { new_line: 53, diff_text: "+ * Example.\n" },
+    ]);
   });
 });
 

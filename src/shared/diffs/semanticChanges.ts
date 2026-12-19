@@ -1,5 +1,9 @@
 import type { ChangeContent, ContextContent, FileDiffMetadata } from "@pierre/diffs";
 
+// Only inferred boundaries have size limits. Authors mark paragraph breaks explicitly.
+const longHunkLines = 25;
+const minimumLines = 5;
+
 /**
  * Split changes into review stops at blank lines and within long stretches of code.
  *
@@ -73,41 +77,63 @@ export function hunkBreaks(lines: string[], path: string): number[] {
     const start = line;
     while (line < lines.length && lines[line].trim()) line++;
 
-    // Start a hunk at each paragraph after the first. Only look for extra stops at 25+ nonblank lines.
+    // Start a hunk at each paragraph after the first.
     if (!first) starts.push(start);
-    if (script && line - start >= 25) splitLongParagraph(lines, start, line, starts);
+    if (script) splitScriptParagraph(lines, start, line, starts);
   }
   return starts;
 }
 
 /**
- * Break up long JS and TS paragraphs without parsing incomplete patch fragments.
+ * Honor JSDoc paragraph breaks in any JS or TS change, including partial comments.
  *
- * Leave at least five lines on each side of a cut. I.e. after a cut at 10, skip
- * a comment at 13 but allow a return at 15 if the paragraph runs through line 19.
+ * Measure inferred stops separately so a paragraph break inside a comment doesn't
+ * move the boundary between that comment and its function.
  */
-function splitLongParagraph(lines: string[], start: number, end: number, starts: number[]): void {
-  const minimum = 5;
-  let last = start;
+function splitScriptParagraph(lines: string[], start: number, end: number, starts: number[]): void {
+  // The opening delimiter can be unchanged and outside the patch.
+  let fragmentEnd = start;
+  while (fragmentEnd < end && /^\s*\*(?:\s|$)/.test(lines[fragmentEnd])) fragmentEnd++;
+  if (fragmentEnd < end && lines[fragmentEnd].trim() === "*/") fragmentEnd++;
+  splitDocParagraphs(lines, start, fragmentEnd, starts);
+
+  const inferStops = end - start >= longHunkLines;
+  let lastInferred = start;
   let docStart = -1;
-  for (let line = start; line < end; line++) {
+  for (let line = fragmentEnd; line < end; line++) {
     const text = lines[line].trim();
     let cut = line;
     if (docStart >= 0) {
-      // End a standalone JSDoc after its closing line. Short docs stay with the declaration.
+      // For short JSDoc comments, keep the last paragraph with the declaration.
       if (!text.includes("*/")) continue;
       cut = line + 1;
+      splitDocParagraphs(lines, docStart, cut, starts);
       const length = cut - docStart;
       docStart = -1;
-      if (length < minimum || !text.endsWith("*/")) continue;
+      if (length < minimumLines || !text.endsWith("*/")) continue;
     } else {
       if (text.startsWith("/**") && !text.includes("*/")) docStart = line;
       else if (!text.startsWith("//") && !/^return\s*\($/.test(text)) continue;
       // Keep a run of // lines together with the code it introduces, even before a return.
       if (line > start && lines[line - 1].trimStart().startsWith("//")) continue;
     }
-    if (cut - last < minimum || end - cut < minimum) continue;
+    if (!inferStops || cut - lastInferred < minimumLines || end - cut < minimumLines) continue;
     starts.push(cut);
-    last = cut;
+    lastInferred = cut;
+  }
+  // The closing delimiter can be unchanged and outside the patch.
+  if (docStart >= 0) splitDocParagraphs(lines, docStart, end, starts);
+}
+
+/** Keep blank `*` lines with the preceding paragraph, just like ordinary blank lines. */
+function splitDocParagraphs(lines: string[], start: number, end: number, starts: number[]): void {
+  let hasText = false;
+  for (let line = start; line < end; line++) {
+    // A summary can start on the opening line. Bare delimiters and leading separators
+    // stay with the first paragraph, and the closing delimiter stays with the last.
+    const text = lines[line].trim();
+    if (text === "/**" || text === "*" || text.startsWith("*/")) continue;
+    if (hasText && lines[line - 1].trim() === "*") starts.push(line);
+    hasText = true;
   }
 }

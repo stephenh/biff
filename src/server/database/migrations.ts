@@ -57,6 +57,10 @@ export const schemaMigrations: Migration[] = [
   { version: 59, apply: missedReviews },
   { version: 60, apply: (db) => splitSavedHunks(db, "replacements") },
   { version: 61, apply: (db) => splitSavedHunks(db, "long paragraphs") },
+  // Databases already at 61 still have whole JSDocs. Reapplying the splitter preserves existing stops.
+  { version: 62, apply: (db) => splitSavedHunks(db, "long paragraphs") },
+  // The preview applied 62 with size limits, so split its remaining JSDoc paragraphs too.
+  { version: 63, apply: (db) => splitSavedHunks(db, "jsdoc") },
 ];
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
@@ -855,9 +859,13 @@ function missedReviews(db: Database): void {
  * inherits the approval and all observed positions, including those before a rebase.
  * A split can leave imports in their own hunk, so the next PR comparison must classify them again.
  */
-function splitSavedHunks(db: Database, scope: "replacements" | "long paragraphs"): void {
+function splitSavedHunks(db: Database, scope: "replacements" | "long paragraphs" | "jsdoc"): void {
   // Version 60 split replacements at blank lines. Version 61 also splits additions and deletions.
-  const filter = scope === "replacements" ? "diff_text GLOB '-*\n+*'" : "diff_text IS NOT NULL";
+  const filter = {
+    replacements: "diff_text GLOB '-*\n+*'",
+    "long paragraphs": "diff_text IS NOT NULL",
+    jsdoc: "instr(diff_text, '*') > 0",
+  }[scope];
   // Read 100 bodies at a time and stop before the rows we insert.
   const last = db
     .query<{ id: number }, []>("SELECT coalesce(max(rowid),0) AS id FROM logical_hunks")

@@ -739,15 +739,21 @@ describe("semanticChanges", () => {
 
   test("a 25-line component splits at its JSDoc, query comment and multiline return", () => {
     // Given a component with no blank lines
-    const docs = "/**\n * Compare costs.\n *\n * Show differing rows first.\n */\n";
+    const summary = "/**\n * Compare costs.\n *\n";
+    const details = " * Show differing rows first.\n */\n";
     const setup = "function Modal() {\n" + "  useEffect(refresh);\n".repeat(4);
     const query = "  // Only load cells\n  // with lines.\n" + "  load();\n".repeat(4);
     const view = "  return (\n    <>\n" + "      <Row />\n".repeat(4) + "    </>\n  );\n}\n";
-    const patch = createTwoFilesPatch("/dev/null", "Modal.tsx", "", docs + setup + query + view);
+    const patch = createTwoFilesPatch(
+      "/dev/null",
+      "Modal.tsx",
+      "",
+      summary + details + setup + query + view,
+    );
     // When Biff splits the addition
     const hunks = changedText(parsePatch(patch)[0]);
     // Then each part gets a review stop and the two comment lines stay together
-    expect(hunks).toEqual([docs, setup, query, view]);
+    expect(hunks).toEqual([summary, details, setup, query, view]);
   });
 
   test("blank lines around a 24-line paragraph do not trigger extra review stops", () => {
@@ -778,6 +784,112 @@ describe("semanticChanges", () => {
     const hunks = changedText(parsePatch(addition(setup + query))[0]);
     // Then the query still starts a new hunk
     expect(hunks).toEqual([setup, query]);
+  });
+
+  test("JSDoc paragraphs split when both comment delimiters are outside the change", () => {
+    // Given a replacement inside an existing JSDoc
+    const intro = " * Describe the options.\n".repeat(6) + " *  \n *\n";
+    const why = " * **Why we simplify.**\n" + " * Explain the rule.\n".repeat(4) + " *\n";
+    const example = " * Show an example.\n".repeat(11);
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "/**\n * Old description.\n */\n",
+      "/**\n" + intro + why + example + " */\n",
+    );
+    // When Biff splits the 25 added lines
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then each stop starts on prose and the removal stays with the first paragraph
+    expect(hunks).toEqual([" * Old description.\n" + intro, why, example]);
+  });
+
+  test("splitting a long JSDoc keeps the closing delimiter with its last paragraph", () => {
+    // Given a long JSDoc with a short final paragraph and a function below it
+    const intro = "/**\n" + " * Summary.\n".repeat(9) + " *\n";
+    const details = " * Details.\n".repeat(11) + " *\n";
+    const note = " * Note.\n */\n";
+    const code = "function run() {\n" + "  step();\n".repeat(5) + "}\n";
+    // When Biff splits the whole addition
+    const hunks = changedText(parsePatch(addition(intro + details + note + code))[0]);
+    // Then the note and closing delimiter share a stop before the function
+    expect(hunks).toEqual([intro, details, note, code]);
+  });
+
+  test("a 24-line JSDoc splits at its paragraph break above a long function", () => {
+    // Given a 24-line JSDoc above a long function
+    const summary = "/**\n" + " * Summary.\n".repeat(10) + " *\n";
+    const details = " * Details.\n".repeat(11) + " */\n";
+    const code = "function run() {\n" + "  step();\n".repeat(25) + "}\n";
+    // When Biff looks for extra stops
+    const hunks = changedText(parsePatch(addition(summary + details + code))[0]);
+    // Then both paragraphs and the function have their own stops
+    expect(hunks).toEqual([summary, details, code]);
+  });
+
+  test("a multiplication operator on its own line does not split code", () => {
+    // Given a long product with a line break on either side of the operator
+    const code =
+      "const total =\n" +
+      "  factor *\n".repeat(15) +
+      "  price\n  *\n" +
+      "  factor *\n".repeat(10) +
+      "  count;\n";
+    // When Biff looks for extra stops
+    const hunks = changedText(parsePatch(addition(code))[0]);
+    // Then the expression stays together
+    expect(hunks).toEqual([code]);
+  });
+
+  test("a short declaration stays with the last JSDoc paragraph", () => {
+    // Given two one-line paragraphs above a one-line function
+    const summary = "/**\n * Summary.\n *\n";
+    const details = " * Details.\n */\nfunction run() {}\n";
+    // When Biff reviews the addition
+    const hunks = changedText(parsePatch(addition(summary + details))[0]);
+    // Then only the author's paragraph break starts a hunk
+    expect(hunks).toEqual([summary, details]);
+  });
+
+  test("leading blank comment lines stay with the first paragraph", () => {
+    // Given a fragment that starts with five empty JSDoc lines
+    const source = " *\n".repeat(5) + " * Details.\n".repeat(20);
+    // When Biff reviews the fragment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then there is no stop containing only separators
+    expect(hunks).toEqual([source]);
+  });
+
+  test("a three-line JSDoc fragment splits even when both delimiters are unchanged", () => {
+    // Given a deletion inside an existing JSDoc
+    const removed = " * First.\n *\n * Second.\n";
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "/**\n" + removed + " */\n",
+      "/**\n */\n",
+    );
+    // When Biff splits the deletion
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then the second paragraph can be reviewed on its own
+    expect(hunks).toEqual([" * First.\n *\n", " * Second.\n"]);
+  });
+
+  test("a summary on the opening JSDoc line counts as a paragraph", () => {
+    // Given a comment with its first sentence on the opening line
+    const source = "/** Summary.\n *\n * Details.\n */\n";
+    // When Biff reviews the comment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the details start a new hunk
+    expect(hunks).toEqual(["/** Summary.\n *\n", " * Details.\n */\n"]);
+  });
+
+  test("Biff splits JSDoc paragraphs even without spaces after the comment markers", () => {
+    // Given a JSDoc with text immediately after each marker
+    const source = "/**Summary.\n *\n *Details.\n */\n";
+    // When Biff reviews the comment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the bare star still separates the paragraphs
+    expect(hunks).toEqual(["/**Summary.\n *\n", " *Details.\n */\n"]);
   });
 });
 
