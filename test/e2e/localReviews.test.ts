@@ -760,7 +760,10 @@ describe("localReviews", () => {
       // When the agent inserts a line above it and the reader finishes the comment
       await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
       await biff.agentSessions.refresh.mutate({ id: review.id });
-      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor({ timeout: 3000 });
+      await browserExpect(page.getByRole("dialog")).toHaveAccessibleDescription(
+        "example.ts, line 2",
+        { timeout: 3000 },
+      );
       await page.keyboard.type(" this value?");
       await page.getByRole("button", { name: "Save locally" }).click();
       await page.getByRole("dialog").waitFor({ state: "detached" });
@@ -803,7 +806,9 @@ describe("localReviews", () => {
       await openDraft(page);
       await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
       await biff.agentSessions.refresh.mutate({ id: review.id });
-      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor();
+      await browserExpect(page.getByRole("dialog")).toHaveAccessibleDescription(
+        "example.ts, line 2",
+      );
       // When the reader closes the dialog and opens it again at line 2
       await page.keyboard.press("Escape");
       await page
@@ -890,7 +895,9 @@ describe("localReviews", () => {
       await page.locator(".activity-failure").first().waitFor({ state: "attached" });
       await writeFile(join(repo, "example.ts"), "// inserted\nexport const value = 2;\n");
       await biff.agentSessions.refresh.mutate({ id: review.id });
-      await page.getByRole("dialog").getByText(":L2", { exact: true }).waitFor();
+      await browserExpect(page.getByRole("dialog")).toHaveAccessibleDescription(
+        "example.ts, line 2",
+      );
       // When the reader retries the original save
       await page
         .getByRole("button", { name: /Activity: .*attention/ })

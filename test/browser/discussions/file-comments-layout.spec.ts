@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "../support/server";
 import { openReview } from "../support/fileComments";
 
@@ -132,4 +133,94 @@ test.describe("File comments", () => {
       "16px",
     );
   });
+
+  test("the review comments dialog puts each avatar beside the first line of its message", async ({
+    page,
+    biff,
+  }) => {
+    // Given a review with a root comment and a reply
+    await openReview(page, biff);
+    // When the reader opens the review-wide list
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    const thread = page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" });
+    // Then both authors appear beside their text
+    await expect
+      .poll(() => initialsBesideText(thread.locator(".file-comment-message")))
+      .toEqual(["B", "A"]);
+  });
+
+  test("an inline thread puts the avatar beside the first line of text", async ({ page, biff }) => {
+    // Given a comment on the current line
+    await openReview(page, biff);
+    // When the reader opens it from the diff
+    await page.locator("[data-biff-comments]").click();
+    // Then Alice's avatar sits to the left of her comment
+    await expect
+      .poll(() => initialsBesideText(page.locator(".comment-overlay .discussion-comment")))
+      .toEqual(["A"]);
+  });
+
+  test("a comment that starts with code keeps the avatar beside the code block", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reviewer who posted a snippet without an introduction
+    await openReview(page, biff, { comments: { current: { body: "```ts\nreturn value;\n```" } } });
+    // When the reader opens the thread
+    await page.locator("[data-biff-comments]").click();
+    const dialog = page.getByRole("dialog");
+    const avatar = await dialog.locator(".comment-avatar").boundingBox();
+    const code = await dialog.locator("pre").boundingBox();
+    // Then the code starts level with the avatar
+    expect(code!.y).toBeCloseTo(avatar!.y, 0);
+  });
+
+  test("the inline comment header fits in a compact row", async ({ page, biff }) => {
+    // Given a comment on the current line
+    await openReview(page, biff);
+    // When the reader opens it from the diff
+    await page.locator("[data-biff-comments]").click();
+    const header = await page.locator(".comment-overlay .comment-header").boundingBox();
+    // Then the title and controls fit within 40 pixels
+    expect(header!.height).toBeLessThanOrEqual(40);
+  });
+
+  test("the fourth line expands a GitHub reply by one line", async ({ page, biff }) => {
+    // Given an empty reply on the current line
+    await openReview(page, biff);
+    await page.locator("[data-biff-comments]").click();
+    const reply = page.getByRole("combobox", { name: "Thread reply" });
+    const empty = await reply.boundingBox();
+    const lineHeight = await reply.evaluate((field) =>
+      parseFloat(getComputedStyle(field).lineHeight),
+    );
+    // When the reader writes four lines
+    await reply.fill("One\nTwo\nThree\nFour");
+    const filled = await reply.boundingBox();
+    // Then the first three lines fit and the fourth adds one line of height
+    expect(filled!.height - empty!.height).toBeCloseTo(lineHeight, 0);
+  });
 });
+
+/** Count an initial only if the first glyph of the message sits beside the avatar. */
+async function initialsBesideText(messages: Locator): Promise<string[]> {
+  return messages.evaluateAll((elements) =>
+    elements.map((element) => {
+      const avatar = element.querySelector(".comment-avatar");
+      const paragraph = element.querySelector(".markdown-body p");
+      const text = paragraph?.firstChild;
+      if (!avatar || !paragraph || !text) return "";
+      const circle = avatar.getBoundingClientRect();
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      const glyph = range.getBoundingClientRect();
+      const center = glyph.top + glyph.height / 2;
+      // An inline author would push the first word to the right of the paragraph's left edge.
+      if (Math.abs(glyph.left - paragraph.getBoundingClientRect().left) > 1) return "";
+      return circle.right < glyph.left && circle.top <= center && center <= circle.bottom
+        ? avatar.textContent
+        : "";
+    }),
+  );
+}

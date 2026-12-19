@@ -21,6 +21,7 @@ export function buildThreads(
     .filter((entry) => !entry.in_reply_to_id && entry.path)
     .map((entry) => ({
       id: `comment-${entry.id}`,
+      marker: { type: "github", label: `@${entry.user.login}` },
       location: entry.biffAttachment?.matched
         ? entry.biffAttachment
         : {
@@ -37,14 +38,22 @@ export function buildThreads(
     }));
   return [
     ...threads,
-    ...pendingComments.map((comment, index) => ({
-      id: `pending-${index}`,
-      location: comment,
-      pendingCommentIndex: index,
+    ...pendingComments.map((comment, index): LineThread => ({
+      // Publishing another draft can change this comment's index while its editor is open.
+      id: `pending-${comment.id ?? index}`,
+      marker: { type: "draft", label: "Draft" },
+      location: { path: comment.path, line: comment.line, side: comment.side },
+      pendingComment: comment,
       outdated: comment.needsReanchoring,
       needsReanchoring: comment.needsReanchoring,
       comments: [
-        { id: -index - 1, body: comment.body, user: { login: "You (pending)" }, html_url: "" },
+        {
+          id: -index - 1,
+          body: comment.body,
+          user: { login: "You" },
+          avatarLogin: conversation?.viewer,
+          html_url: "",
+        },
       ],
     })),
   ];
@@ -83,6 +92,7 @@ export function buildDiscussionThreads(
     .filter((review) => review.state !== "PENDING" && review.body?.trim())
     .map((review) => ({
       id: `review:${review.id}`,
+      marker: { type: "github", label: "GitHub" },
       kind: "review",
       location: { path: "Review summaries", line: 1, side: "RIGHT" },
       comments: [review],
@@ -108,6 +118,7 @@ export function buildDiscussionThreads(
 export function generalDiscussionThread(): LineThread {
   return {
     id: "general",
+    marker: { type: "github", label: "GitHub" },
     kind: "general",
     location: { path: "PR discussion", line: 1, side: "RIGHT" },
     comments: [],

@@ -328,13 +328,12 @@ test.describe("Line comments", () => {
     await page.keyboard.press("c");
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).waitFor();
 
-    // Then the thread box leaves the entire source line visible
-    await expect(page.locator("[data-biff-focused]")).toBeVisible();
-    const lineBottom = await page
-      .locator("[data-biff-focused]")
-      .evaluate((element) => element.getBoundingClientRect().bottom);
+    // Then the dialog sits 8px below the code, even after scrolling the line into view
+    const preview = await page
+      .locator("[data-biff-focused] [data-biff-comment-preview]")
+      .boundingBox();
     const dialog = await page.getByRole("dialog").boundingBox();
-    expect(dialog!.y - lineBottom).toBeGreaterThanOrEqual(7);
+    expect(dialog!.y - preview!.y).toBeCloseTo(8, 0);
   });
 
   test("short viewports retain a visible source line when commenting", async ({ page, biff }) => {
@@ -505,10 +504,11 @@ test.describe("Line comments", () => {
     await startThread(biff, review, question);
     await startThread(biff, review, secondQuestion);
     await openReview(page);
+    // The center of this row falls on a preview. Click the source text above both previews.
     await page
       .locator("[data-content] > [data-line]")
       .filter({ hasText: "const PAGE_SIZE = 50;" })
-      .click();
+      .click({ position: { x: 30, y: 10 } });
 
     // When choosing the second root from the keyboard
     await page.keyboard.press("c");
@@ -899,6 +899,54 @@ test.describe("Line comments", () => {
     await expect(page.locator("[data-biff-comment-preview], [data-biff-comment-row]")).toHaveCount(
       0,
     );
+  });
+
+  test("selecting a source row excludes thread previews", async ({ page, biff }) => {
+    // Given two open threads on the page size declaration
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await startThread(biff, review, secondQuestion);
+    await openReview(page);
+    const row = page.locator("[data-content] > [data-biff-comment-row]");
+    await row.locator("[data-biff-comment-preview]").nth(1).waitFor();
+    // When the reader selects the entire row, including the preview buttons
+    const text = await row.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.toString().trim();
+    });
+    // Then only the source text is in the selection
+    expect(text).toEqual("const PAGE_SIZE = 50;");
+  });
+
+  test("the inline dialog header omits the file and line", async ({ page, biff }) => {
+    // Given a focused line in the diff
+    await createWorkingCopy(biff);
+    await openReview(page);
+    // When the reader starts a comment
+    await page.keyboard.press("c");
+    const header = page.getByRole("dialog").locator(".comment-header");
+    await header.waitFor();
+    // Then the header has no second row for the file and line
+    await expect(header.locator(".comment-location")).toHaveCount(0);
+  });
+
+  test("the dialog stays beside the code when a line has multiple previews", async ({
+    page,
+    biff,
+  }) => {
+    // Given two previews under the same line
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await startThread(biff, review, secondQuestion);
+    await openReview(page);
+    const previews = page.locator("[data-biff-comment-preview]");
+    // When the reader opens the second thread
+    await previews.nth(1).click();
+    const dialog = await page.getByRole("dialog").boundingBox();
+    // Then the gap starts where the code ends, at the top of the first preview
+    const first = await previews.first().boundingBox();
+    expect(dialog!.y - first!.y).toBeCloseTo(8, 0);
   });
 });
 

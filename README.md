@@ -111,6 +111,18 @@ With Jujutsu, Biff carries your local approvals into the PR review when the book
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
 
+#### Ask AI on a GitHub PR
+
+Select a line in the full PR diff and press `c`, or tap a line on mobile. Type a question and choose **Ask AI**. You can close the dialog while Claude works. Reopen the conversation from the diff or **Review comments** to ask a follow-up, cancel a run, retry a failed question, or dismiss the thread.
+
+**AI · Biff only** conversations stay out of GitHub and the author's coding agent feedback. To share a passage, select it in Claude's answer and choose **Draft review comment**. With no selection, Biff copies the whole answer. Edit the text and save it to your pending review. You still decide when to submit that review.
+
+The Biff host needs Git, `gh` with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`). Each question uses your plan. Biff sends Claude the PR description, selected code, diff context, and this thread's messages. Claude can search and read the checked-out repository. **Use this only for trusted PRs**: Biff limits Claude's tools but doesn't sandbox the process.
+
+Biff keeps a full bare clone per repository in `agents/` under its data directory. Questions about the same PR head share a detached worktree. Biff removes the worktree after 15 idle minutes.
+
+Each question, retry, or follow-up uses the latest PR head and base when the turn starts. Threads follow their lines across pushes. If Biff can’t match the original lines, the conversation stays in **Review comments**. Claude gets the original excerpt as context for the latest code. Biff only offers a review draft when it can place the comment on the current diff.
+
 ### 8. Vim-Style Shortcuts Everywhere
 
 Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired.

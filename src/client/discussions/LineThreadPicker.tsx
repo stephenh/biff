@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { CommentSelection, LineThread } from "./lineComments";
+import { ThreadLabel } from "./ThreadLabel";
 import { ModalHeader } from "../ui/ModalHeader";
 import { isTyping } from "../app/shortcuts";
 
@@ -99,11 +100,13 @@ export function LineThreadPicker(props: {
             onClick={() => props.onSelect(thread)}
           >
             <span>
-              <strong>{thread.comments[0]?.user.login}</strong>
+              <ThreadLabel marker={thread.marker} />
               <span className="muted">
                 {thread.resolved
                   ? "Resolved"
-                  : `${Math.max(0, thread.comments.length - 1)} replies`}
+                  : thread.comments.length === 2
+                    ? "1 reply"
+                    : `${thread.comments.length - 1} replies`}
                 {thread.unreadCount ? " · Unread" : ""}
               </span>
             </span>

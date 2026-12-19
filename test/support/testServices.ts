@@ -19,5 +19,7 @@ export function testServices(
   github: GitHubClient = new FakeGitHub(),
   viewer = "reviewer",
 ): Services {
-  return createServices(storage, github, viewer);
+  return createServices(storage, github, viewer, undefined, async () => ({
+    body: "Claude's answer",
+  }));
 }

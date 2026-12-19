@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import { Link } from "wouter";
@@ -9,6 +9,8 @@ import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { diffHighlightOptions } from "../../shared/preferences";
 import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
 import type { LocalDiscussion } from "../discussions/LocalDiscussion";
+import type { LineThread } from "../discussions/lineComments";
+import { ThreadLabel } from "../discussions/ThreadLabel";
 import { importGroups } from "../folds/importFolds";
 import { FilePicker } from "../navigation/FilePicker";
 import { lineLocation, rowOf } from "../navigation/navigation";
@@ -442,18 +444,39 @@ function HunkDiff(props: { path: string; text: HunkText; local: LocalDiscussion 
       </div>
       <div className="mobile-threads">
         {threads.map((thread) => (
-          <button
-            key={thread.id}
-            disabled={Boolean(local.active)}
-            onClick={() => local.open({ line: thread.location, threadId: thread.id })}
-          >
-            <span>
-              Line {thread.location.line} · {thread.resolved ? "Resolved" : "Open"}
-            </span>
-            <strong>{thread.comments.at(-1)?.body}</strong>
-          </button>
+          <MobileThread key={thread.id} thread={thread} local={local} />
         ))}
       </div>
     </>
+  );
+}
+
+/**
+ * Show the same thread in its hunk and in the review-wide list, where the path matters too.
+ *
+ * Keep the original AI question visible even when a long answer arrives.
+ */
+export function MobileThread(props: {
+  thread: LineThread;
+  local: LocalDiscussion;
+  showPath?: boolean;
+}): ReactElement {
+  const { thread, local } = props;
+  const { path, line } = thread.location;
+  const preview = thread.marker.type === "ai" ? thread.comments[0] : thread.comments.at(-1);
+  return (
+    <button
+      disabled={Boolean(local.active)}
+      onClick={() => local.open({ line: thread.location, threadId: thread.id })}
+    >
+      <span>
+        <ThreadLabel marker={thread.marker} /> ·{" "}
+        {props.showPath ? `${path}:${line}` : `Line ${line}`}
+        {thread.outdated && " · Outdated"}
+        {thread.resolved && " · Resolved"}
+      </span>
+      {Boolean(thread.unreadCount) && <b>{thread.unreadCount} unread</b>}
+      <strong>{preview?.body}</strong>
+    </button>
   );
 }

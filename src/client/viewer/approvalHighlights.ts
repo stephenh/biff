@@ -15,16 +15,16 @@ export const approvalCSS = `
     user-select: none;
     pointer-events: none;
   }
-  /* Allow for the comment count, including the widest label, "99+". */
-  :host([data-comparisons="with-comments"]) { --biff-comment-space: 30px; }
+  /* Only move comparison icons right when one shares a line with a comment. */
+  :host([data-comparisons="with-comments"]) { --biff-comparison-offset: var(--biff-comment-space); }
   :host([data-comparisons]) [data-column-number] {
-    padding-left: calc(max(2ch, 21px) + var(--biff-comment-space, 0px));
+    padding-left: calc(max(2ch, 21px) + var(--biff-comparison-offset, 0px));
   }
   [data-comparison-icon] {
     position: absolute;
     top: .5lh;
     transform: translateY(-50%);
-    left: calc(6px + var(--biff-comment-space, 0px));
+    left: calc(6px + var(--biff-comparison-offset, 0px));
     width: clamp(13px, .82em, 20px);
     aspect-ratio: 1;
     background: #a2d6ad;

@@ -18,7 +18,9 @@ test.describe("Biff threads on a PR", () => {
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page.locator(".file-comment-thread").first().click();
     await expect(
-      page.getByRole("dialog").getByText("Local", { exact: true }).first(),
+      page
+        .getByRole("region", { name: "Local comment thread" })
+        .getByText("Local", { exact: true }),
     ).toBeVisible();
 
     // When the user explicitly publishes the saved thread
@@ -57,7 +59,7 @@ test.describe("Biff threads on a PR", () => {
     // Then that reply has its own unpublished badge despite the published root
     await expect(
       page
-        .getByRole("dialog")
+        .getByRole("region", { name: "Local comment thread" })
         .locator("article")
         .filter({ hasText: "This reply is still local." })
         .getByText("Local", { exact: true }),
@@ -131,7 +133,7 @@ test.describe("Biff threads on a PR", () => {
     await expect(page.getByText("1 thread · 1 unresolved", { exact: true })).toBeVisible();
   });
 
-  test("another person's GitHub reply shows under their login", async ({ page, biff }) => {
+  test("another reviewer's avatar tooltip shows their GitHub login", async ({ page, biff }) => {
     // Given a published Biff thread that alice answered on GitHub
     await createPullRequest(biff);
     await aliceReplies(biff, await startThread(biff));
@@ -141,14 +143,14 @@ test.describe("Biff threads on a PR", () => {
     await page.getByRole("button", { name: "Review comments", exact: true }).click();
     await page.locator(".file-comment-thread").click();
 
-    // Then alice's reply names her rather than the reader
+    // Then Alice's avatar identifies her by login
     await expect(
       page
         .getByRole("dialog")
         .locator("article")
         .filter({ hasText: "Zero is fine here." })
-        .getByText("alice", { exact: true }),
-    ).toBeVisible();
+        .getByRole("img", { name: "alice", exact: true }),
+    ).toHaveAttribute("title", "alice");
   });
 
   test("the reader can mark another person's GitHub reply read", async ({ page, biff }) => {
@@ -167,6 +169,375 @@ test.describe("Biff threads on a PR", () => {
       .poll(async () => (await biff.api.review.discussion.query({ review: pr })).commentReads)
       .toEqual([`github:${reply}`]);
   });
+
+  test("the reader can copy an AI answer into an editable pending comment", async ({
+    page,
+    biff,
+  }) => {
+    // Given a question on a changed line
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-content] > [data-line-index="3,2"]').click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment", { exact: true }).fill("Why does this matter?");
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    // When the reader edits the answer before saving a draft
+    await page.getByRole("button", { name: "Draft review comment" }).click();
+    const draft = page.getByRole("textbox", { name: "Review comment draft" });
+    await expect(draft).toHaveValue("Claude's answer");
+    await draft.fill("Could you explain this?");
+    await page.getByRole("button", { name: "Save as Review Comment" }).click();
+    // Then only the edited text joins the pending review
+    await expect
+      .poll(async () =>
+        (await biff.api.pr.pendingReview.query({ pr })).comments.map((comment) => comment.body),
+      )
+      .toEqual(["Could you explain this?"]);
+  });
+
+  test("Review comments hides Publish to PR for private AI threads", async ({ page, biff }) => {
+    // Given a question and answer on a PR
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    await page.goto("/pr/example/project/12");
+    // When the reader opens the saved thread in Review comments
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    await page.locator(".comment-header").getByText("AI", { exact: true }).waitFor();
+    // Then there is no whole-thread publication action
+    await expect(page.getByRole("button", { name: "Publish to PR" })).toHaveCount(0);
+  });
+
+  test("asking after closing a local thread starts a separate conversation", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader who just closed an embedded local thread
+    await createPullRequest(biff);
+    await startThread(biff);
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    await page.getByRole("button", { name: "Close review comments", exact: true }).click();
+    // When the reader asks about another line
+    await page.locator('[data-content] > [data-line="8"]').last().click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment", { exact: true }).fill("Why filter drafts?");
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    // Then the answer appears in its own dialog
+    await expect(
+      page.getByRole("dialog", { name: "AI conversation" }).getByText("Claude's answer"),
+    ).toBeVisible();
+  });
+
+  test("an Ask AI response preserves text entered while the request was in flight", async ({
+    page,
+    biff,
+  }) => {
+    // Given a question that Biff saved before the response reached the browser
+    await createPullRequest(biff);
+    const held = await holdResponses(page, "insights.ask");
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-content] > [data-line-index="3,2"]').click();
+    await page.keyboard.press("c");
+    const input = page.getByLabel("Inline comment", { exact: true });
+    await input.fill("Why?");
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    await held.answered;
+    // When the reader starts another draft before the response arrives
+    await input.fill("A new question");
+    await held.release();
+    await page.locator("dialog button.ask-ai:enabled").waitFor();
+    // Then the reader can keep typing in that draft
+    await expect(input).toHaveValue("A new question");
+  });
+
+  test("private Markdown never loads a remote image", async ({ page, biff }) => {
+    // Given an image in a private message
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-content] > [data-line-index="3,2"]').click();
+    await page.keyboard.press("c");
+    await page
+      .getByLabel("Inline comment", { exact: true })
+      .fill("What is ![this](https://example.invalid/x)?");
+    // When Biff renders the conversation
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    await page.getByText("Claude's answer", { exact: true }).waitFor();
+    // Then the browser has no image to fetch
+    await expect(page.locator('img[src="https://example.invalid/x"]')).toHaveCount(0);
+  });
+
+  test("a reader can draft a review comment from part of an answer", async ({ page, biff }) => {
+    // Given a reader who opened the private composer before typing
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-content] > [data-line-index="3,2"]').click();
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    await page.getByLabel("AI question").fill("Why?");
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    // When they select just the word "answer" and open a draft
+    await page.getByText("Claude's answer", { exact: true }).evaluate((element) => {
+      const node = element.firstChild!;
+      window.getSelection()!.setBaseAndExtent(node, 9, node, 15);
+    });
+    await page.getByRole("button", { name: "Draft review comment" }).click();
+    // Then only the selection is copied into the editor
+    await expect(page.getByLabel("Review comment draft")).toHaveValue("answer");
+  });
+
+  test("a draft from an AI thread follows its line to the new PR head", async ({ page, biff }) => {
+    // Given an AI answer on line 3
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // And the author moves the page size to line 4
+    const latest = await movePageSize(biff);
+    // When the reader adds the answer to the pending review
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    await page.getByRole("button", { name: "Draft review comment" }).click();
+    await page.getByRole("button", { name: "Save as Review Comment" }).click();
+    // Then the draft targets the moved line in the new comparison
+    await expect
+      .poll(async () => (await biff.api.pr.pendingReview.query({ pr })).comments)
+      .toMatchObject([{ line: 4, commitId: latest.activity.head, needsReanchoring: false }]);
+  });
+
+  test("Biff explains that Claude uses the latest PR when the original lines no longer match", async ({
+    page,
+    biff,
+  }) => {
+    // Given a question about the page size
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // And the latest diff has no matching line
+    await biff.fakes.pushes.create.mutate({
+      alias,
+      files: {
+        "src/reviews.ts": {
+          before: "\n\nconst PAGE_SIZE = 20;\n",
+          after: "\n\nconst PAGE_SIZE = 100;\n",
+        },
+      },
+    });
+    // When the reader reopens the question from Review comments
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    // Then the reader knows the next turn will still review the latest code
+    await expect(page.getByText(/Claude will use the latest PR/)).toBeVisible();
+  });
+
+  test("Biff offers no draft when two lines match the original selection", async ({
+    page,
+    biff,
+  }) => {
+    // Given a question about the page size
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // And a push duplicates the selected line
+    await biff.fakes.pushes.create.mutate({
+      alias,
+      files: {
+        "src/reviews.ts": {
+          before: "\n\nconst PAGE_SIZE = 20;\n",
+          after:
+            "function first() {\nconst PAGE_SIZE = 50;\n}\nfunction second() {\nconst PAGE_SIZE = 50;\n}\n",
+        },
+      },
+    });
+    // When the reader opens the answer
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").first().click();
+    await page
+      .getByRole("region", { name: "AI conversation" })
+      .getByText("Claude's answer", { exact: true })
+      .waitFor();
+    // Then the reader cannot accidentally draft a comment on either line
+    await expect(page.getByRole("button", { name: "Draft review comment" })).toHaveCount(0);
+  });
+
+  test("GitHub, draft, local and AI comments have distinct gutter markers", async ({
+    page,
+    biff,
+  }) => {
+    // Given four kinds of thread on the same file
+    await createPullRequest(biff);
+    await biff.fakes.comments.create.mutate({
+      alias,
+      author: "alice",
+      path: "src/reviews.ts",
+      line: 8,
+      body: "Can we keep the draft check here?",
+    });
+    // And a local note on line 3
+    await startThread(biff);
+    // And a private question about the sort order
+    await biff.api.insights.ask.mutate({
+      pr,
+      commitId: head,
+      baseCommitId: base,
+      path: "src/reviews.ts",
+      line: 9,
+      side: "RIGHT",
+      body: "Why does the newest review come first?",
+      submissionId: crypto.randomUUID(),
+    });
+    // And a pending review comment
+    await biff.api.pr.savePendingReview.mutate({
+      pr,
+      commitId: head,
+      version: 1,
+      body: "",
+      comments: [
+        {
+          id: crypto.randomUUID(),
+          path: "src/reviews.ts",
+          line: 14,
+          side: "RIGHT",
+          body: "Could we include the review number too?",
+        },
+      ],
+    });
+    // When the reader opens the diff
+    await page.goto("/pr/example/project/12");
+    // Then the gutter identifies each thread in source order
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-biff-comments]")
+          .evaluateAll((buttons) =>
+            buttons.map((button) => button.getAttribute("data-thread-type")),
+          ),
+      )
+      .toEqual(["local", "github", "ai", "draft"]);
+  });
+
+  test("a private preview on a shared line opens its own conversation", async ({ page, biff }) => {
+    // Given a local note and an AI question on line 3
+    await createPullRequest(biff);
+    await startThread(biff);
+    await askAboutPageSize(biff);
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "2 threads on line 3", exact: true }).waitFor();
+    // When the reader clicks the AI preview
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // Then the private answer opens directly
+    await expect(
+      page.getByRole("dialog", { name: "AI conversation" }).getByText("Claude's answer"),
+    ).toBeVisible();
+  });
+
+  test("a published Biff thread identifies its unpublished reply in the preview", async ({
+    page,
+    biff,
+  }) => {
+    // Given a published Biff note
+    await createPullRequest(biff);
+    const threadId = await startThread(biff);
+    await biff.api.review.publishThread.mutate({ review: pr, threadId });
+    // And a reply still in Biff
+    await biff.api.review.replyToThread.mutate({
+      review: pr,
+      threadId,
+      body: "Keep this local.",
+      submissionId: crypto.randomUUID(),
+    });
+    // When the reader opens the PR
+    await page.goto("/pr/example/project/12");
+    // Then the GitHub preview makes the unsent reply explicit
+    await expect(
+      page.locator('[data-biff-comment-preview][data-thread-type="github"]'),
+    ).toHaveAccessibleName(/Local reply/);
+  });
+
+  test("the AI thread identifies the reader and Claude through avatar tooltips", async ({
+    page,
+    biff,
+  }) => {
+    // Given a private question and answer
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    await page.goto("/pr/example/project/12");
+    // When the reader opens the conversation from the diff
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // Then the reader's login supplies the initial and each tooltip names the speaker
+    await expect(
+      page.locator('.comment-overlay [title="You"], .comment-overlay [title="Claude"]'),
+    ).toHaveText(["R", "C"]);
+  });
+
+  test("the Moved button appears before the Activity button in an AI thread", async ({
+    page,
+    biff,
+  }) => {
+    // Given an answer about the page size
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // And a push that moves the declaration to line 4
+    await movePageSize(biff);
+    // When the reader opens the moved thread
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // Then the short label keeps the full explanation in its tooltip
+    await expect(
+      page.locator(".comment-header [title]:has(+ .activity-slot)").filter({ hasText: "Moved" }),
+    ).toHaveAttribute(
+      "title",
+      "This thread moved with the code. Earlier answers may refer to an older revision.",
+    );
+  });
+
+  test("the reader can open the Moved explanation from Review comments with the keyboard", async ({
+    page,
+    biff,
+  }) => {
+    // Given a question whose line moved after a push
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    await movePageSize(biff);
+    // When the reader opens the conversation and activates Moved
+    await page.goto("/pr/example/project/12");
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+    await page.locator(".file-comment-thread").click();
+    await page.getByRole("button", { name: "Moved", exact: true }).press("Enter");
+    // Then the reader can see the warning without hovering
+    await expect(
+      page.getByText(
+        "This thread moved with the code. Earlier answers may refer to an older revision.",
+      ),
+    ).toBeVisible();
+  });
+  test("the AI badge aligns with the shared Comment title", async ({ page, biff }) => {
+    // Given a private conversation
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    // When the reader opens it from the diff
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    const header = page.locator(".comment-header");
+    const title = await header.getByText("Comment", { exact: true }).boundingBox();
+    const badge = await header.getByText("AI", { exact: true }).boundingBox();
+    // Then the badge and title share a vertical center
+    expect(badge!.y + badge!.height / 2).toBeCloseTo(title!.y + title!.height / 2, 0);
+  });
+
+  test("a local thread uses the same marker in its header as in the diff", async ({
+    page,
+    biff,
+  }) => {
+    // Given a saved local note
+    await createPullRequest(biff);
+    await startThread(biff);
+    // When the reader opens it from the diff
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
+    // Then the header identifies it as local
+    await expect(page.locator('.comment-header [data-thread-type="local"]')).toHaveText("Local");
+  });
 });
 
 const alias = "example/project/12";
@@ -178,6 +549,34 @@ const base = "b".repeat(40);
 
 /** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
+
+/** Insert a comment above the page size, moving the declaration from line 3 to line 4. */
+function movePageSize(biff: Biff) {
+  return biff.fakes.pushes.create.mutate({
+    alias,
+    files: {
+      "src/reviews.ts": {
+        before: "\n\nconst PAGE_SIZE = 20;\n",
+        after: "\n\n// Larger pages\nconst PAGE_SIZE = 50;\n",
+      },
+    },
+  });
+}
+
+/** Ask about the page size on line 3 of the original diff. */
+async function askAboutPageSize(biff: Biff): Promise<void> {
+  await biff.api.pr.openDiff.query({ pr });
+  await biff.api.insights.ask.mutate({
+    pr,
+    commitId: head,
+    baseCommitId: base,
+    side: "RIGHT",
+    line: 3,
+    path: "src/reviews.ts",
+    body: "Why?",
+    submissionId: crypto.randomUUID(),
+  });
+}
 
 /** Open my PR 12, "Improve the viewer", whose one commit is `demo.diff`. */
 async function createPullRequest(biff: Biff): Promise<void> {

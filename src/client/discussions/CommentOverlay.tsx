@@ -3,7 +3,7 @@ import { Markdown } from "../ui/Markdown";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { MentionTextarea } from "../ui/MentionTextarea";
 import { EditableComment } from "./EditableComment";
-import { CommentHeader } from "./CommentHeader";
+import { CommentBadge, CommentHeader } from "./CommentHeader";
 import { FollowUpButton } from "../progress/FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
 import { CommentMessages } from "./CommentMessages";
@@ -31,6 +31,7 @@ interface Props {
   onSaveReviewComment?(): void;
   onDeleteReviewComment?(): void;
   onSaveLocalComment?(): Promise<void>;
+  onAsk?(): Promise<void>;
   onCommentChanged(): void;
   /** Save the open thread's resolution in the background. */
   onResolve?(resolved: boolean): void;
@@ -49,7 +50,7 @@ export function CommentOverlay(props: Props) {
   const alias = reviewAlias(props.pr);
   const localCommentKey = activityKeys.localComment(alias, props.selection.line);
   const [busy, setBusy] = useState(false);
-  const published = props.thread && props.thread.pendingCommentIndex === undefined;
+  const published = props.thread && !props.thread.pendingComment;
   const kind = props.thread?.kind;
   // The dialog's header shows Activity for the pending review, the composer, and mention suggestions.
   // A published thread adds marking its messages read and editing them. A review summary can't be
@@ -74,13 +75,13 @@ export function CommentOverlay(props: Props) {
   ];
 
   /** Keep the local composer open until the comment saves; a failure stays in Activity with Retry. */
-  function saveLocalComment() {
-    const save = props.onSaveLocalComment;
+  function saveLocalComment(ask: boolean) {
+    const save = ask ? props.onAsk : props.onSaveLocalComment;
     if (!save) return;
     backgroundWrite({
       id: localCommentKey,
       activityKey: localCommentKey,
-      label: `Save local comment · ${props.selection.line.path}:${props.selection.line.line}`,
+      label: `${ask ? "Ask AI" : "Save local comment"} · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
         try {
@@ -102,79 +103,54 @@ export function CommentOverlay(props: Props) {
       onClose={props.onClose}
     >
       <CommentHeader
-        title={
-          kind === "general"
-            ? "PR discussion"
-            : kind === "review"
-              ? "Review summary"
-              : published
-                ? "Comment thread"
-                : props.thread
-                  ? "Review comment"
-                  : "New comment"
-        }
         line={props.selection.line}
         embedded={props.selection.embedded}
         reviewWide={props.selection.reviewWide}
         hideLine={Boolean(kind)}
+        hasMessages={Boolean(published && props.thread?.comments.length)}
         outdated={props.thread?.outdated}
         busy={busy}
         activityKeys={overlayActivityKeys}
         onClose={props.onClose}
         status={
-          <span
-            className={`comment-visibility ${published ? "published" : "local"}`}
-            title={published ? "Published to GitHub" : "Not published to GitHub"}
-          >
-            {published ? "GitHub" : "Local"}
-          </span>
+          props.thread?.comments.length ? <CommentBadge type={props.thread.marker.type} /> : null
         }
       />
       <div className="comment-body">
         {published && (
           <CommentMessages thread={props.thread} reads={props.reads}>
-            {props.thread!.comments.map((comment) => (
-              <article className="discussion-comment" key={comment.id}>
-                {kind === "review" ? (
-                  <>
-                    <div className="comment-author">
-                      <strong>{comment.user.login}</strong>
-                    </div>
-                    <Markdown body={comment.body} />
-                  </>
-                ) : (
-                  <EditableComment
-                    activityKey={activityKeys.commentEdit(
-                      alias,
-                      `${kind ?? "inline"}:${comment.id}`,
-                    )}
-                    own={Boolean(comment.own)}
-                    header={<strong>{comment.user.login}</strong>}
-                    body={comment.body}
-                    onEdit={async (body) => {
-                      await trpc.pr.editOrDeleteComment.mutate({
-                        pr: props.pr,
-                        id: comment.id,
-                        kind: kind ?? "inline",
-                        action: "edit",
-                        body,
-                      });
-                      props.onCommentChanged();
-                    }}
-                    onDelete={async () => {
-                      await trpc.pr.editOrDeleteComment.mutate({
-                        pr: props.pr,
-                        id: comment.id,
-                        kind: kind ?? "inline",
-                        action: "delete",
-                      });
-                      props.onCommentChanged();
-                      props.onClose();
-                    }}
-                  />
-                )}
-              </article>
-            ))}
+            {props.thread!.comments.map((comment) =>
+              kind === "review" ? (
+                <Markdown key={comment.id} body={comment.body} />
+              ) : (
+                <EditableComment
+                  key={comment.id}
+                  activityKey={activityKeys.commentEdit(alias, `${kind ?? "inline"}:${comment.id}`)}
+                  own={Boolean(comment.own)}
+                  body={comment.body}
+                  onEdit={async (body) => {
+                    await trpc.pr.editOrDeleteComment.mutate({
+                      pr: props.pr,
+                      id: comment.id,
+                      kind: kind ?? "inline",
+                      action: "edit",
+                      body,
+                    });
+                    props.onCommentChanged();
+                  }}
+                  onDelete={async () => {
+                    await trpc.pr.editOrDeleteComment.mutate({
+                      pr: props.pr,
+                      id: comment.id,
+                      kind: kind ?? "inline",
+                      action: "delete",
+                    });
+                    props.onCommentChanged();
+                    props.onClose();
+                  }}
+                />
+              ),
+            )}
           </CommentMessages>
         )}
         {props.thread?.needsReanchoring && (
@@ -189,8 +165,8 @@ export function CommentOverlay(props: Props) {
             overview before saving a review comment.
           </p>
         )}
-        <label className="comment-composer">
-          {kind ? "Comment on PR" : published ? "Reply" : "Comment"}
+        <label className="comment-composer" data-reply={published && !kind}>
+          {kind && "Comment on PR"}
           <MentionTextarea
             pr={props.pr}
             textareaRef={composer}
@@ -210,8 +186,18 @@ export function CommentOverlay(props: Props) {
             <button onClick={props.onReanchor}>Choose new line</button>
           )}
           {!published && props.onSaveLocalComment && (
-            <button disabled={busy || !props.body.trim()} onClick={saveLocalComment}>
+            <button disabled={busy || !props.body.trim()} onClick={() => saveLocalComment(false)}>
               Save locally
+            </button>
+          )}
+          {props.onAsk && (
+            <button
+              className="ask-ai"
+              disabled={busy}
+              title="Ask Claude privately in Biff"
+              onClick={() => saveLocalComment(true)}
+            >
+              Ask AI
             </button>
           )}
           <button
@@ -241,14 +227,23 @@ export function CommentOverlay(props: Props) {
           {!published && props.onSaveReviewComment && (
             <button
               className="primary"
-              disabled={busy || props.locked || props.stale || !props.body.trim()}
+              disabled={
+                busy ||
+                props.locked ||
+                props.stale ||
+                !props.body.trim() ||
+                (props.saving && props.body === props.thread?.pendingComment?.body)
+              }
               onClick={props.onSaveReviewComment}
             >
               Save as Review Comment
             </button>
           )}
-          {props.thread?.pendingCommentIndex !== undefined && props.onDeleteReviewComment && (
-            <button disabled={busy || props.locked} onClick={props.onDeleteReviewComment}>
+          {props.thread?.pendingComment && props.onDeleteReviewComment && (
+            <button
+              disabled={busy || props.locked || props.saving}
+              onClick={props.onDeleteReviewComment}
+            >
               Delete
             </button>
           )}

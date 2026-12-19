@@ -245,18 +245,7 @@ test.describe("Pending reviews", () => {
     await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
     await expect.poll(async () => (await pendingComments(biff)).length).toBe(1);
     // And a push puts 10 unrelated lines above the edit, on both sides of the diff
-    const files = filesFromPatch(demoPatch);
-    const reviews = files["src/reviews.ts"]!;
-    const above = Array.from({ length: 10 }, (_, index) => `// Line ${index + 1}\n`).join("");
-    await push(
-      biff,
-      "d".repeat(40),
-      demoPatch.replace("@@ -1,15 +1,21 @@", "@@ -11,15 +11,21 @@"),
-      {
-        ...files,
-        "src/reviews.ts": { before: above + reviews.before, after: above + reviews.after },
-      },
-    );
+    await pushWithHeader(biff);
 
     // When reopening the updated PR
     await page.reload();
@@ -381,6 +370,160 @@ test.describe("Pending reviews", () => {
       "The server's summary.",
     );
   });
+
+  test("a pending review refresh keeps the preview while the post response is delayed", async ({
+    page,
+    biff,
+  }) => {
+    // Given a comment on line 3
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Keep this preview.");
+    // And the browser is still waiting for both sources of the published comment
+    const posted = await holdResponses(page, "pr.postInlineComment");
+    const conversation = await holdResponses(page, "pr.conversation");
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await posted.answered;
+
+    // When the tab regains focus and learns that the pending review is empty
+    await refreshPendingReview(page);
+
+    // Then the inline preview is still available on the original line
+    await expect(
+      page.getByRole("button", { name: /Open comments on line 3: .*Keep this preview/ }),
+    ).toBeVisible();
+    await posted.release();
+    await conversation.release();
+  });
+
+  test("a comment published after a push stays on the line in the open diff", async ({
+    page,
+    biff,
+  }) => {
+    // Given a comment composed on line 3
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Keep the original line.");
+    // And a push moves the unchanged hunk down ten lines
+    await pushWithHeader(biff);
+
+    // When Biff publishes on line 13 and refreshes the GitHub conversation
+    const refreshed = await holdResponses(page, "pr.conversation", (input) =>
+      Boolean(input.refresh),
+    );
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await refreshed.answered;
+    await refreshed.release();
+
+    // Then the GitHub preview still appears on line 3 in the open diff
+    await expect(
+      page.locator('[data-biff-comment-preview][data-thread-type="github"]'),
+    ).toHaveAccessibleName(/Open comments on line 3: .*Keep the original line/);
+  });
+
+  test("a GitHub poll replaces the draft even if the publication response arrives later", async ({
+    page,
+    biff,
+  }) => {
+    // Given a comment on line 3 whose publication response is delayed
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Show me once.");
+    const posted = await holdResponses(page, "pr.postInlineComment");
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await posted.answered;
+
+    // When the conversation poll reports the published comment first
+    await page.locator('[data-biff-comment-preview][data-thread-type="github"]').waitFor();
+
+    // Then the gutter counts the comment once
+    await expect(
+      page.getByRole("button", { name: "1 comment on line 3", exact: true }),
+    ).toBeVisible();
+    await posted.release();
+  });
+
+  test("reloading after publication shows the GitHub preview at its new line", async ({
+    page,
+    biff,
+  }) => {
+    // Given a push moves the selected line from 3 to 13
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Follow the edit.");
+    await pushWithHeader(biff);
+    // And GitHub accepts the comment on the new head
+    const posted = page.waitForResponse(/\/api\/trpc\/pr\.postInlineComment$/);
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await (await posted).finished();
+
+    // When the reader opens the new diff
+    await page.reload();
+
+    // Then the preview follows the hunk to line 13
+    await expect(
+      page.getByRole("button", { name: /Open comments on line 13: .*Follow the edit/ }),
+    ).toBeVisible();
+  });
+
+  test("saving new text while the post response is delayed creates a separate draft", async ({
+    page,
+    biff,
+  }) => {
+    // Given the server has published the comment but the browser still shows its draft
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Original comment.");
+    const posted = await holdResponses(page, "pr.postInlineComment");
+    const conversation = await holdResponses(page, "pr.conversation");
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await posted.answered;
+    // And the pending review has already dropped the original comment
+    await refreshPendingReview(page);
+
+    // When the reader reopens the preview and saves different text for review
+    await page.getByRole("button", { name: /Open comments on line 3: .*Original comment/ }).click();
+    await page.getByLabel("Inline comment", { exact: true }).fill("Save this for later.");
+    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await posted.release();
+    await conversation.release();
+
+    // Then publication of the original comment leaves the new draft intact
+    await expect
+      .poll(() => pendingComments(biff))
+      .toMatchObject([{ body: "Save this for later." }]);
+  });
+
+  test("the Review comments panel shows the same line as the open diff after a push", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader composes a comment on line 3
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Check this line.");
+    // And the hunk moves to line 13 before GitHub accepts the comment
+    await pushWithHeader(biff);
+    const refreshed = await holdResponses(page, "pr.conversation", (input) =>
+      Boolean(input.refresh),
+    );
+    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await refreshed.answered;
+    await refreshed.release();
+
+    // When the reader opens Review comments without loading the newer diff
+    await page.getByRole("button", { name: "Review comments", exact: true }).click();
+
+    // Then the thread points to the line the reader selected
+    const thread = page.locator(".file-comment-thread").filter({ hasText: "Check this line." });
+    await expect(thread.locator(".file-comment-path")).toHaveText("src/reviews.ts:L3");
+  });
 });
 
 const alias = "example/project/12";
@@ -427,6 +570,17 @@ async function push(
   await biff.fakes.pushes.create.mutate({ alias, head: sha, files, patch });
 }
 
+/** Move the unchanged hunk down ten lines on both sides of the diff. */
+async function pushWithHeader(biff: Biff): Promise<void> {
+  const files = filesFromPatch(demoPatch);
+  const reviews = files["src/reviews.ts"]!;
+  const above = Array.from({ length: 10 }, (_, index) => `// Line ${index + 1}\n`).join("");
+  await push(biff, "d".repeat(40), demoPatch.replace("@@ -1,15 +1,21 @@", "@@ -11,15 +11,21 @@"), {
+    ...files,
+    "src/reviews.ts": { before: above + reviews.before, after: above + reviews.after },
+  });
+}
+
 /** Have Biff read both inbox tabs from GitHub, so My PRs lists PR 12. */
 async function syncInbox(biff: Biff): Promise<void> {
   for (const tab of ["authored", "requested"] as const) {
@@ -460,4 +614,11 @@ async function savedSummary(biff: Biff): Promise<string> {
 async function composeComment(page: Page): Promise<void> {
   await page.locator('[data-content] > [data-line-index="3,2"]').click();
   await page.keyboard.press("c");
+}
+
+/** Regaining focus refreshes the pending review independently of the GitHub conversation. */
+async function refreshPendingReview(page: Page): Promise<void> {
+  const refreshed = page.waitForResponse(/\/api\/trpc\/pr\.pendingReview\?/);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await refreshed).finished();
 }

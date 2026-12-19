@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { usePullRequestThreads } from "./usePullRequestThreads";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -28,20 +28,22 @@ export function PullRequestComments(props: {
   onClose(): void;
   onGoToCode?(line: CodeLocation): void;
   onChooseLine?(githubId: number): void;
-  pendingComments?: PendingComment[];
+  reviewThreads?: ReturnType<typeof usePullRequestThreads>;
   onOpenPendingComment?(selection: CommentSelection): void;
   onReanchorPendingComment?(id: string): void;
 }) {
   const [active, setActive] = useState<CommentSelection>();
   const alias = reviewAlias(props.pr);
+  // Go to code must use the same lines as the open diff. The inbox has no diff open.
   const threads = useMemo(
     () =>
+      props.reviewThreads?.discussionThreads ??
       buildDiscussionThreads(
         props.conversation.data,
-        buildThreads(props.conversation.data, props.pendingComments ?? []),
+        buildThreads(props.conversation.data, []),
         props.pullRequest.user.login,
       ),
-    [props.conversation.data, props.pullRequest.user.login, props.pendingComments],
+    [props.conversation.data, props.pullRequest.user.login, props.reviewThreads?.discussionThreads],
   );
   const reads = useCommentReads(props.pr, threads, props.conversation.data?.commentReads);
   const allThreads = useMemo(
@@ -116,8 +118,8 @@ export function PullRequestComments(props: {
       context={
         <>
           <strong>{props.pullRequest.title}</strong>
-          {props.pendingComments
-            ?.filter((comment) => comment.needsReanchoring && comment.id)
+          {props.reviewThreads?.pendingComments
+            .filter((comment) => comment.needsReanchoring && comment.id)
             .map((comment) => (
               <div key={comment.id}>
                 <span>

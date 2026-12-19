@@ -576,9 +576,7 @@ test.describe("Unread comment inbox", () => {
 
     // When opening the rendered preview and editing my reply
     await expect(page.locator(".file-comment-thread strong")).toHaveText([
-      "alice",
       "this constant",
-      "reviewer",
       "formatted",
     ]);
     await expect(page.locator(".file-comment-thread a")).toHaveCount(0);

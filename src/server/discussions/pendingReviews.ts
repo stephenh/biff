@@ -1,7 +1,7 @@
 import type { Storage } from "../database/storage";
 import type { PendingReview } from "../../shared/discussions/pendingReview";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import type { ReviewThread } from "../../shared/discussions/discussion";
+import { threadLocation, type ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
 import { queryThreadReviewId } from "./threadStore";
@@ -67,6 +67,8 @@ export async function savePendingReview(
         if (owner && owner !== reviewId) throw new Error("This comment belongs to another review.");
         const existing = threads.find((entry) => entry.id === thread.id);
         if (existing) {
+          if (existing.kind === "insight")
+            throw new Error("Copy the text into a new review comment.");
           if (addOnly || existing.discarded || existing.messages[0]?.published) continue;
           existing.messages[0].body = thread.messages[0].body;
           if (pendingReview.comments.find((comment) => comment.id === thread.id)?.reanchor) {
@@ -127,7 +129,7 @@ export async function clearPublishedPendingReview(
       const threads = structuredClone(before);
       for (const comment of sent.comments) {
         const thread = threads.find((entry) => entry.id === comment.id);
-        if (!thread || thread.discarded) continue;
+        if (thread?.kind !== "pendingReview" || thread.discarded) continue;
         if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
         thread.discarded = true;
       }
@@ -151,7 +153,7 @@ function pendingReviewOf(threads: ReviewThread[], state?: PendingReviewRow): Pen
           thread.kind === "pendingReview" && !thread.discarded && !thread.messages[0]?.published,
       )
       .map((thread) => {
-        const location = thread.attachment?.matched ? thread.attachment : thread.anchor;
+        const location = threadLocation(thread);
         return {
           id: thread.id,
           path: location.path,

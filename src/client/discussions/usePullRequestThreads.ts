@@ -1,11 +1,19 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import type { CommentAttachment, GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import type { useConversation } from "./useConversation";
+import type { PendingReviewState } from "./usePendingReview";
 import { trpc } from "../resources/trpc";
+
+/** Once GitHub answers, only the line in the open diff is needed. */
+interface Submission {
+  location: CommentAttachment;
+  draft?: PendingComment;
+}
 
 /**
  * Assemble a PR's GitHub threads and saved review comments, and re-anchor published threads.
@@ -18,10 +26,31 @@ export function usePullRequestThreads(
   pr: PullRequestRef,
   pullRequest: PullRequest,
   conversation: ReturnType<typeof useConversation>,
-  pendingComments: PendingComment[],
+  pendingReview: PendingReviewState,
 ) {
   const head = pullRequest.head.sha;
   const base = pullRequest.base.sha;
+  const [submissions, setSubmissions] = useState(() => new Map<string, Submission>());
+
+  // The pending review can drop a draft before the post returns. Keep its preview at the
+  // selected line. For older drafts without IDs, use their current array index.
+  const pendingComments = useMemo(() => {
+    const comments = new Map<string | number, PendingComment>(
+      pendingReview.content.comments.map((draft, index) => [draft.id ?? index, draft]),
+    );
+    for (const [id, submission] of submissions) {
+      const current = comments.get(id);
+      if (submission.draft && (!current || current.body === submission.draft.body))
+        comments.set(id, submission.draft);
+    }
+    // A poll can show the published thread first. Hide only the draft with the same text,
+    // so an edit made during publication stays visible.
+    for (const comment of conversation.data?.inline ?? []) {
+      if (comment.biffThreadId && comments.get(comment.biffThreadId)?.body === comment.body)
+        comments.delete(comment.biffThreadId);
+    }
+    return [...comments.values()];
+  }, [pendingReview.content.comments, submissions, conversation.data]);
   const savedAttachments = useMemo(
     () =>
       new Map(
@@ -32,32 +61,48 @@ export function usePullRequestThreads(
     [conversation.data],
   );
   const threads = useMemo(() => {
-    const current = conversation.data
-      ? {
-          ...conversation.data,
-          inline: conversation.data.inline.map((comment) => {
-            const attachment = comment.biffAttachment;
-            return attachment
-              ? {
-                  ...comment,
-                  biffAttachment: {
-                    ...attachment,
-                    matched:
-                      attachment.matched &&
-                      attachment.commitId === head &&
-                      attachment.baseCommitId === base,
-                  },
-                }
-              : comment;
-          }),
-        }
-      : undefined;
-    return buildThreads(current, pendingComments);
-  }, [conversation.data, pendingComments, head, base]);
+    const data = conversation.data;
+    if (!data) return buildThreads(undefined, pendingComments);
+    const inline = data.inline.map((comment) => placeComment(comment, submissions, head, base));
+    return buildThreads({ ...data, inline }, pendingComments);
+  }, [conversation.data, pendingComments, head, base, submissions]);
   const discussionThreads = useMemo(
     () => buildDiscussionThreads(conversation.data, threads, pullRequest.user.login),
     [conversation.data, threads, pullRequest.user.login],
   );
+
+  /**
+   * Keep the selected line in this open diff while the server follows the hunk across pushes.
+   *
+   * The pending review still saves and publishes against the server's latest comparison.
+   */
+  async function postComment(comment: PendingComment & { id: string }, submissionId: string) {
+    const { id, path, side, line } = comment;
+    const location = { path, side, line, commitId: head, baseCommitId: base, matched: true };
+    setSubmissions((current) => new Map(current).set(id, { location, draft: comment }));
+    try {
+      await pendingReview.flush();
+      const result = await trpc.pr.postInlineComment.mutate({
+        pr,
+        commitId: head,
+        comment,
+        submissionId,
+      });
+      setSubmissions((current) => new Map(current).set(id, { location }));
+      // The raw GitHub response includes the hidden submission marker in the body.
+      conversation.addComment("inline", { ...result, body: comment.body, biffThreadId: id });
+      pendingReview.acknowledge({ body: "", comments: [comment] });
+      conversation.refresh();
+    } catch (cause) {
+      // A rejected post leaves the saved review comment available for Retry.
+      setSubmissions((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+      throw cause;
+    }
+  }
 
   /** Whether Biff holds an attachment for this published thread that it can move. */
   function canReanchor(githubId: number): boolean {
@@ -99,5 +144,28 @@ export function usePullRequestThreads(
     );
   }
 
-  return { threads, discussionThreads, canReanchor, reanchorThread };
+  return { threads, discussionThreads, pendingComments, postComment, canReanchor, reanchorThread };
+}
+
+/**
+ * Prefer Biff's saved placement when it belongs to the open comparison.
+ *
+ * A push can move line 3 to line 13 while GitHub accepts a comment. The reader still sees
+ * line 3, so use the selected line until they load the new diff. Without a selection, mark
+ * a different comparison's attachment outdated or keep GitHub's placement if Biff has none.
+ */
+function placeComment(
+  comment: GitHubComment,
+  submissions: Map<string, Submission>,
+  head: string,
+  base: string,
+): GitHubComment {
+  const saved = comment.biffAttachment;
+  if (saved?.commitId === head && saved.baseCommitId === base) return comment;
+  const selected = comment.biffThreadId
+    ? submissions.get(comment.biffThreadId)?.location
+    : undefined;
+  if (selected?.commitId === head && selected.baseCommitId === base)
+    return { ...comment, biffAttachment: selected };
+  return saved ? { ...comment, biffAttachment: { ...saved, matched: false } } : comment;
 }

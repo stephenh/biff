@@ -49,4 +49,67 @@ test.describe("Mobile pull request links", () => {
       },
     ]);
   });
+
+  test("the phone keeps follow-ups in the private conversation", async ({ page, biff }) => {
+    // Given a mobile reader asking about the newly added title
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/project/13",
+      title: "Update the title",
+      author: "reviewer",
+      head: "c".repeat(40),
+      base: "b".repeat(40),
+      files: { "README.md": { after: "# Welcome\n" } },
+    });
+    await page.goto("/mobile/pr/example/project/13");
+    await page.locator('[data-content] [data-line="1"]').tap();
+    await page.getByLabel("Inline comment").fill("Why this title?");
+    await page.getByRole("button", { name: "Ask AI" }).tap();
+    await page.getByText("Claude's answer", { exact: true }).first().waitFor();
+    // When they reply from the same dialog
+    await page.getByLabel("AI question").fill("What was there before?");
+    await page.getByRole("button", { name: "Ask AI" }).tap();
+    // Then the saved thread contains both answers
+    await expect
+      .poll(async () =>
+        (
+          await biff.api.review.discussion.query({
+            review: { repo: "example/project", number: 13 },
+          })
+        ).threads[0].messages.map((message) => message.body),
+      )
+      .toEqual(["Why this title?", "Claude's answer", "What was there before?", "Claude's answer"]);
+  });
+
+  test("the mobile preview keeps the private question visible after Claude answers", async ({
+    page,
+    biff,
+  }) => {
+    // Given an answered question about the new title
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/project/13",
+      title: "Update the title",
+      author: "reviewer",
+      head: "c".repeat(40),
+      base: "b".repeat(40),
+      files: { "README.md": { after: "# Welcome\n" } },
+    });
+    const pr = { repo: "example/project", number: 13 };
+    await biff.api.pr.openDiff.query({ pr });
+    await biff.api.insights.ask.mutate({
+      pr,
+      path: "README.md",
+      side: "RIGHT",
+      line: 1,
+      commitId: "c".repeat(40),
+      baseCommitId: "b".repeat(40),
+      body: "Why this title?",
+      submissionId: crypto.randomUUID(),
+    });
+    // When the reviewer returns to the hunk on a phone
+    await page.goto("/mobile/pr/example/project/13");
+    // Then the preview identifies both the question and its status
+    await expect(page.locator(".mobile-edit .mobile-threads button")).toHaveAccessibleName(
+      /AI · Answered.*Why this title/,
+    );
+  });
 });

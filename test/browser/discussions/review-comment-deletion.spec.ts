@@ -167,6 +167,16 @@ test.describe("Pending comment deletion", () => {
       "Keep my newer summary",
     );
   });
+  test("a saved review comment shows the pending review badge", async ({ page, biff }) => {
+    // Given a comment saved for the next review
+    await stageComments(page, biff);
+    // When the reader reopens the draft
+    await openPendingComment(page);
+    // Then the header uses the draft marker for the pending review
+    await expect(page.locator('.comment-header [data-thread-type="draft"]')).toHaveText(
+      "Pending review",
+    );
+  });
 });
 
 const pr = { repo: "example/repo", number: 1 };

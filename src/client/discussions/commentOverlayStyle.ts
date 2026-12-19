@@ -34,11 +34,24 @@ export function commentOverlayStyle(selection: CommentSelection) {
   return { top, bottom: "auto", maxHeight: `calc(100dvh - ${top + 20}px)` };
 }
 
+/** Measure the source line without its comment previews. */
+export function sourceLineBounds(row: HTMLElement): {
+  top: number;
+  bottom: number;
+  height: number;
+} {
+  const bounds = row.getBoundingClientRect();
+  // The first preview starts where the code ends, even when the source wraps onto several lines.
+  const preview = row.querySelector("[data-biff-comment-preview]");
+  const bottom = preview?.getBoundingClientRect().top ?? bounds.bottom;
+  return { top: bounds.top, bottom, height: bottom - bounds.top };
+}
+
 /** Retarget the line-navigation spring and let the dialog follow the moving source row. */
-export function prepareCommentAnchor(row: HTMLElement) {
+export function prepareCommentAnchor(row: HTMLElement): NonNullable<CommentSelection["anchor"]> {
   const root = row.getRootNode();
   const viewport = (root instanceof ShadowRoot ? root.host : row).closest<HTMLElement>(".viewport");
-  const bounds = row.getBoundingClientRect();
+  const bounds = sourceLineBounds(row);
   // How far the viewport will actually scroll, in pixels. Positive scrolls down.
   let shift = 0;
   if (viewport) {
@@ -63,7 +76,7 @@ export function prepareCommentAnchor(row: HTMLElement) {
       !matchMedia("(prefers-reduced-motion: reduce)").matches,
     );
   }
-  const current = row.getBoundingClientRect();
+  const current = sourceLineBounds(row);
   // Choose a side using the destination, so the box never flips sides during the animation.
   // Scrolling down by `shift` moves the row up by `shift`.
   return {

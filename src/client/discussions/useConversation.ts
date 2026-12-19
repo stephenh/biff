@@ -15,13 +15,13 @@ export function useConversation(pr: PullRequestRef) {
 
   /** Show a comment GitHub just accepted, without waiting for the next read to include it. */
   function addComment(kind: "comments" | "inline", comment: GitHubComment) {
-    resource.setData(
-      (current) =>
-        current && {
-          ...current,
-          [kind]: [...current[kind].filter((entry) => entry.id !== comment.id), comment],
-        },
-    );
+    resource.setData((current) => {
+      // A fast post can finish before the first conversation read.
+      const data = current ?? { comments: [], inline: [], reviews: [] };
+      // A poll that beat the receipt may already include permissions or a later edit.
+      if (data[kind].some((entry) => entry.id === comment.id)) return data;
+      return { ...data, [kind]: [...data[kind], comment] };
+    });
   }
 
   return { ...resource, addComment };

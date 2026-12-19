@@ -55,6 +55,6 @@ export function useCommentReads(
 
 /** Local UUIDs survive edits, publication, and switching between collaboration and ordinary reviews. */
 function messageKeys(thread: LineThread): string[] {
-  if (thread.pendingCommentIndex !== undefined) return [];
+  if (thread.pendingComment) return [];
   return thread.readKeys ?? thread.comments.map((comment) => `github:${comment.id}`);
 }

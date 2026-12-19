@@ -1,17 +1,21 @@
-import type { ReactNode } from "react";
+import { useId, type ReactElement, type ReactNode } from "react";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import { ModalHeader } from "../ui/ModalHeader";
 import { messageShortcuts } from "../app/shortcutDefinitions";
+import type { ThreadMarker } from "./lineComments";
 
 /**
- * Show the file and line below the dialog title or in its place on mobile.
+ * Keep the location in the comments browser and mobile header.
+ *
+ * Inline dialogs sit directly beside the code, so the dialog description supplies the location.
  */
 export function CommentHeader(props: {
-  title: string;
   line: ReviewLine;
-  status: ReactNode;
+  status?: ReactNode;
+  hasMessages: boolean;
   busy: boolean;
   outdated?: boolean;
+  moved?: boolean;
   embedded?: boolean;
   docked?: boolean;
   reviewWide?: boolean;
@@ -19,9 +23,9 @@ export function CommentHeader(props: {
   /** The keys the dialog's header claims; an embedded thread's outer dialog claims them instead. */
   activityKeys: readonly (string | undefined)[];
   onClose(): void;
-}) {
+}): ReactElement {
   const location = (
-    <div className="comment-location">
+    <span className="comment-location">
       <span title={props.line.path}>{props.line.path}</span>
       {!props.hideLine && (
         <span className="comment-coordinate">
@@ -29,8 +33,14 @@ export function CommentHeader(props: {
           {props.line.side === "LEFT" ? " · old" : ""}
         </span>
       )}
+    </span>
+  );
+  const heading = (
+    <span className="comment-heading">
+      {props.embedded || props.docked ? location : <span>Comment</span>}
+      {props.status}
       {props.outdated && <span className="comment-outdated">Outdated snapshot</span>}
-    </div>
+    </span>
   );
 
   if (props.embedded)
@@ -44,33 +54,72 @@ export function CommentHeader(props: {
         >
           ← All comments
         </button>
-        {location}
+        {heading}
       </div>
     );
 
   return (
     <div className="comment-header">
       <ModalHeader
-        title={
-          props.docked ? (
-            location
-          ) : (
-            <>
-              {props.title} {props.status}
-            </>
-          )
-        }
+        title={heading}
         titleId="comment-overlay-title"
+        actions={props.moved && <MovedTag />}
         closeLabel="Close comment thread"
         closeDisabled={props.busy}
         activityKeys={props.activityKeys}
         onClose={props.onClose}
         shortcuts={[
-          ...(props.title !== "New comment" ? messageShortcuts : []),
+          ...(props.hasMessages ? messageShortcuts : []),
           ...(!props.busy ? [{ keys: "Escape", description: "Close" }] : []),
         ]}
       />
-      {!props.docked && location}
     </div>
+  );
+}
+
+/** Pair the diff marker with the comment's publication status. */
+export function CommentBadge(props: {
+  type: ThreadMarker["type"];
+  flavor?: ThreadMarker["flavor"];
+  url?: string;
+}): ReactElement {
+  const badge = {
+    ai: { label: "AI", title: "Private to Biff. Not posted to GitHub." },
+    draft: { label: "Pending review", title: "Included when you submit your review" },
+    local: { label: "Local", title: "Not published to GitHub" },
+    github: { label: "GitHub", title: "Published on GitHub" },
+  }[props.type];
+  return (
+    <span
+      className="comment-visibility"
+      data-thread-type={props.type}
+      data-flavor={props.flavor}
+      title={badge.title}
+    >
+      {props.url ? (
+        <a href={props.url} target="_blank" rel="noreferrer">
+          {badge.label}
+        </a>
+      ) : (
+        badge.label
+      )}
+    </span>
+  );
+}
+
+/** Tapping or activating Moved offers the same explanation as hovering. */
+export function MovedTag(): ReactElement {
+  const id = useId();
+  const explanation =
+    "This thread moved with the code. Earlier answers may refer to an older revision.";
+  return (
+    <>
+      <span id={id} className="comment-moved-explanation" popover="auto">
+        {explanation}
+      </span>
+      <button type="button" className="comment-moved" title={explanation} popoverTarget={id}>
+        Moved
+      </button>
+    </>
   );
 }

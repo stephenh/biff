@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { CommentSelection } from "./lineComments";
-import { commentOverlayStyle } from "./commentOverlayStyle";
+import { commentOverlayStyle, sourceLineBounds } from "./commentOverlayStyle";
 import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
 
 /** The shared browser supplies actions backed by its optimistic thread state. */
@@ -67,7 +67,7 @@ export function CommentFrame(props: {
             )
           : anchor!.row;
       if (!row?.isConnected) return;
-      const bounds = row.getBoundingClientRect();
+      const bounds = sourceLineBounds(row);
       const style = commentOverlayStyle({
         ...props.selection,
         anchor: { ...anchor, top: bounds.top, bottom: bounds.bottom },
@@ -122,12 +122,14 @@ export function CommentFrame(props: {
       </section>
     );
 
+  const { path, side, line } = props.selection.line;
   return (
     <dialog
       ref={dialog}
       className="comment-overlay"
       data-comment-overlay
       aria-label={props.label}
+      aria-description={`${path}, ${side === "LEFT" ? "old " : ""}line ${line}`}
       style={commentOverlayStyle(props.selection)}
       onCancel={(event) => {
         event.preventDefault();

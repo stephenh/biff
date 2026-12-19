@@ -1,8 +1,12 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
+import { AgentRuns, type ExecuteTurn } from "../agentSessions/agentRuns";
+import { updateInterruptedRuns } from "../agentSessions/agentRunStore";
 import { Publication } from "../discussions/publication";
 import { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient } from "../github/githubClient";
 import { Inbox } from "../inbox/inbox";
+import { answerQuestion } from "../insights/insights";
+import { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
 import { RepositoryUsers } from "../pullRequests/repositoryUsers";
@@ -24,6 +28,8 @@ export interface Services {
   repositoryUsers: RepositoryUsers;
   workingCopies: WorkingCopies;
   agentSessions: AgentSessions;
+  agentRuns: AgentRuns;
+  managedWorkingCopies: ManagedWorkingCopies;
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
@@ -47,19 +53,24 @@ export function createServices(
   github: GitHubClient,
   viewer: string,
   workingCopyProvider?: WorkingCopyProvider,
+  executeTurn?: ExecuteTurn,
 ): Services {
   const fileSources = new FileSources(github);
   const threadSync = new ThreadSync(storage, viewer, github, fileSources);
+  const managedWorkingCopies = new ManagedWorkingCopies(storage);
+  const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
-    storage,
+    ...questionServices,
     viewer,
-    github,
     fileSources,
-    threadSync,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
     workingCopies: new WorkingCopies(storage, undefined, workingCopyProvider),
     agentSessions: new AgentSessions(storage),
+    agentRuns: new AgentRuns(
+      storage,
+      executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
+    ),
     prReads: new PullRequestReads(storage, viewer, github, threadSync),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github, threadSync),
@@ -67,13 +78,15 @@ export function createServices(
   };
 }
 
-/** Start the daemon's background polling: inbox discovery. */
+/** Mark unfinished turns as interrupted and start inbox discovery once the daemon is listening. */
 export function startServices(services: Services): void {
+  updateInterruptedRuns(services.storage.db);
+  void services.managedWorkingCopies.cleanOrphans().catch(console.error);
   services.inbox.start();
 }
 
 /**
- * Close live streams, stop polling, let work already started finish, then close the database.
+ * Close streams, stop polling, cancel active AI turns and drain other work before closing the database.
  *
  * `responses` is the HTTP server's stop, which settles once its open responses finish. Closing
  * live streams and answering long polls first lets it settle. Background work can wait on GitHub
@@ -89,6 +102,8 @@ export async function stopServices(
   const drained = Promise.allSettled([
     responses,
     services.inbox.stop(),
+    services.agentRuns.stop(),
+    services.managedWorkingCopies.stop(),
     services.prReads.drain(),
     settleReviewReconciliations(services.storage),
   ]);

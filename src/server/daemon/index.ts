@@ -10,7 +10,6 @@ const app = serveApp(resolve(import.meta.dir, "../../../dist"));
 const storage = new Storage(join(dataDirectory, "inbox.sqlite"));
 const github = new GhClient(runCommand);
 const services = createServices(storage, github, await github.viewer());
-startServices(services);
 const api = createApi(services, process.env.BIFF_PUBLIC_ORIGIN);
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -21,6 +20,8 @@ const server = Bun.serve({
     return new URL(request.url).pathname.startsWith("/api/") ? api(request) : app(request);
   },
 });
+// Only the process that acquired the listener can recover interrupted runs and remove worktrees.
+startServices(services);
 console.log(`Biff: ${server.url}`);
 
 // systemd stops the service with SIGTERM; a terminal stops it with Ctrl-C.

@@ -15,7 +15,7 @@ import { useResourceEvents } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
 import { useDocumentTitle } from "../ui/reactHooks";
 import { useAgentSession } from "../workingCopies/WorkingCopyCollaboration";
-import { HunkReader, type MobileDiff } from "./HunkReader";
+import { HunkReader, MobileThread, type MobileDiff } from "./HunkReader";
 import "./mobile.css";
 
 /** The mobile inbox lists agent sessions rather than repositories. */
@@ -239,17 +239,7 @@ function ReviewContent(props: { diff: MobileDiff; local: LocalDiscussion; discus
           <h2>Threads</h2>
           {!local.allThreads.length && <p>Tap a line in the diff to start a thread.</p>}
           {local.allThreads.map((thread) => (
-            <button
-              key={thread.id}
-              onClick={() => local.open({ threadId: thread.id, line: thread.location })}
-            >
-              <span>
-                {thread.location.path}:{thread.location.line} {thread.outdated && " · Outdated"}{" "}
-                {thread.resolved && " · Resolved"}
-              </span>
-              {Boolean(thread.unreadCount) && <b>{thread.unreadCount} unread</b>}
-              <strong>{thread.comments.at(-1)?.body}</strong>
-            </button>
+            <MobileThread key={thread.id} thread={thread} local={local} showPath />
           ))}
         </section>
       )}

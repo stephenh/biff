@@ -230,7 +230,7 @@ function PullRequestContent(props: {
     props.pr,
     pullRequest,
     conversation,
-    pendingReview.content.comments,
+    pendingReview,
   );
   const threads = pullRequestThreads.threads;
   const discussionThreads = pullRequestThreads.discussionThreads;
@@ -252,8 +252,7 @@ function PullRequestContent(props: {
     pr: props.pr,
     pullRequest,
     pendingReview,
-    conversation,
-    threads: discussionThreads,
+    threads: pullRequestThreads,
     local,
     reanchorPendingCommentId: reanchoring?.kind === "pendingComment" ? reanchoring.id : undefined,
     onReviewCommentSaved: () =>
@@ -335,7 +334,7 @@ function PullRequestContent(props: {
   const readThread = reads.threads.find((entry) => entry.id === composer.thread?.id);
   const composerContent =
     active &&
-    (readThread && readThread.pendingCommentIndex === undefined ? (
+    (readThread && !readThread.pendingComment ? (
       <GitHubCommentThread
         key={readThread.id}
         pr={props.pr}
@@ -371,6 +370,7 @@ function PullRequestContent(props: {
         onSaveReviewComment={composer.saveReviewComment}
         onDeleteReviewComment={composer.deleteReviewComment}
         onSaveLocalComment={composer.saveLocalComment}
+        onAsk={!composer.thread && !reanchoring && local.review ? composer.ask : undefined}
         onCommentChanged={conversation.refresh}
         onAttachThread={reanchoring?.kind === "thread" ? attachPublishedThread : undefined}
       />
@@ -463,7 +463,7 @@ function PullRequestContent(props: {
           pullRequest={pullRequest}
           conversation={conversation}
           local={local}
-          pendingComments={pendingReview.content.comments}
+          reviewThreads={pullRequestThreads}
           onOpenPendingComment={(selection) => {
             setActive({ ...selection, embedded: false });
             props.onClosePanel();

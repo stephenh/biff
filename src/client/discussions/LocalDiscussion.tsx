@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Discussion, ReviewMessage, ReviewThread } from "../../shared/discussions/discussion";
+import {
+  threadLocation,
+  type Discussion,
+  type ReviewThread,
+} from "../../shared/discussions/discussion";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import {
   anchorComment,
@@ -24,7 +28,6 @@ import {
   ThreadPublication,
   biffLineThread,
   draftNeedsLine,
-  messageAuthor,
 } from "./BiffThreadDialog";
 import { Markdown } from "../ui/Markdown";
 
@@ -35,6 +38,7 @@ interface Snapshot {
 }
 
 interface OpenComment extends CommentSelection {
+  asking?: boolean;
   /** Keep matching from the code the reader chose, even across several agent edits. */
   source?: LocalSnapshot;
   choosing?: boolean;
@@ -75,6 +79,7 @@ export function useLocalDiscussion(
   const [panelOpen, setPanelOpen] = useState(false);
   const allData = resource.data;
   const session = snapshot.session;
+  const pr = review && "repo" in review ? review : undefined;
   const moved =
     active?.source &&
     session &&
@@ -93,11 +98,15 @@ export function useLocalDiscussion(
         ? {
             ...allData,
             threads: allData.threads
-              .filter((thread) => thread.kind === "biff" && !thread.discarded)
+              .filter(
+                (thread) =>
+                  !thread.discarded &&
+                  (thread.kind === "biff" || (pr && thread.kind === "insight")),
+              )
               .map((thread) => (session ? sessionThread(thread, session, current) : thread)),
           }
         : undefined,
-    [allData, session, current],
+    [allData, session, current, pr],
   );
   const thread = data?.threads.find((entry) => `local:${entry.id}` === active?.threadId);
   const locating = moved && (original === undefined || current === undefined);
@@ -174,6 +183,54 @@ export function useLocalDiscussion(
     setActive({ ...selection, source: unmatched ? undefined : session, unmatched });
   }
 
+  /** Keep the conversation open after enqueueing. The discussion stream delivers the answer. */
+  async function ask(
+    selection: CommentSelection,
+    body: string,
+    submissionId: string,
+    stillEditing: () => boolean,
+  ) {
+    const { commitId, baseCommitId } = snapshot;
+    if (!pr || !commitId || !baseCommitId) throw new Error("Open the PR's full diff to ask AI.");
+    const result = await trpc.insights.ask.mutate({
+      pr,
+      ...selection.line,
+      commitId,
+      baseCommitId,
+      body,
+      submissionId,
+    });
+    resource.setData(result);
+    if (stillEditing()) {
+      const created = result.threads.find(
+        (entry) => entry.kind === "insight" && entry.messages[0]?.id === submissionId,
+      );
+      if (created) setActive({ ...selection, threadId: `local:${created.id}` });
+    }
+  }
+
+  /** Both operations identify one attempt, so a delayed retry cannot affect a newer answer. */
+  function controlRun(action: "cancel" | "retry") {
+    if (!pr || !thread?.run) return;
+    const input = { pr, threadId: thread.id, runId: thread.run.id };
+    resource.mutate(
+      `${action === "retry" ? "Retry" : "Cancel"} AI question · ${thread.anchor.path}:${thread.anchor.line}`,
+      (current) =>
+        current && {
+          ...current,
+          threads: current.threads.map((entry) =>
+            entry.run?.id === input.runId
+              ? {
+                  ...entry,
+                  run: { ...entry.run, status: action === "retry" ? "queued" : "cancelled" },
+                }
+              : entry,
+          ),
+        },
+      () => trpc.insights[action].mutate(input),
+    );
+  }
+
   /**
    * Resolve the recorded Biff thread without moving its anchor or discarding a reply draft.
    *
@@ -238,6 +295,11 @@ export function useLocalDiscussion(
   function save(selection: CommentSelection, body: string, submissionId: string): Promise<void> {
     if (locating || needsLine) throw new Error("Choose a line on the current diff before saving.");
     if (selection.threadId && !thread) throw new Error("Comment thread not found");
+    if (pr && thread?.kind === "insight") {
+      return trpc.insights.reply
+        .mutate({ pr, threadId: thread.id, body, submissionId })
+        .then(resource.setData);
+    }
     return thread
       ? mutate((ref) =>
           trpc.review.replyToThread.mutate({
@@ -297,7 +359,6 @@ export function useLocalDiscussion(
           location: threadLocation(entry),
           outdated: isOutdated(entry, snapshot),
           canResolve: true,
-          author: (message) => localAuthor(message, entry, viewer),
           viewer,
         }),
       ),
@@ -322,6 +383,10 @@ export function useLocalDiscussion(
     openFollowUp,
     resolveThread,
     create,
+    ask,
+    controlRun,
+    startQuestion: (selection: CommentSelection) => setActive({ ...selection, asking: true }),
+    pr,
     activityKey: resource.activityKey,
     /** The open thread when file comments embeds its composer. */
     activeThreadId: active?.embedded ? active.threadId : undefined,
@@ -394,7 +459,11 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
                   <ThreadPublication thread={entry} />
                   <FollowUpButton review={review} thread={`local:${entry.id}`} />
                   <button className="comment-preview" onClick={() => local.openFromList(entry)}>
-                    <Markdown body={entry.messages[0].body} preview />
+                    <Markdown
+                      body={entry.messages[0].body}
+                      hideImages={entry.kind === "insight"}
+                      preview
+                    />
                   </button>
                 </section>
               );
@@ -423,12 +492,13 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
   const selection = { ...active, line: local.line, docked: props.docked };
   const alias = reviewAlias(review);
   const reviewId = local.data?.identity?.id ?? alias;
+  const insight = active.asking || thread?.kind === "insight";
   return (
     <BiffThreadDialog
-      key={`${alias}:${active.threadId ?? "new"}`}
+      key={`${alias}:${active.threadId ?? (insight ? "ask" : "new")}`}
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
-      draftKey={draftKey(reviewId, selection)}
+      draftKey={draftKey(reviewId, selection) + (insight ? ":ai" : "")}
       alias={alias}
       selection={selection}
       choosing={active.choosing}
@@ -438,7 +508,21 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
       viewer={local.viewer}
       outdated={local.needsLine || Boolean(thread && local.outdated(thread))}
       followUpReview={review}
-      publication={{ pr: local.data?.identity?.pr, onPublish: local.publish }}
+      publication={insight ? undefined : { pr: local.data?.identity?.pr, onPublish: local.publish }}
+      insight={
+        insight && local.pr
+          ? {
+              pr: local.pr,
+              control: local.controlRun,
+              activityKey: local.activityKey,
+            }
+          : undefined
+      }
+      onAsk={
+        local.pr && !thread
+          ? (body, id, stillEditing) => local.ask(selection, body, id, stillEditing)
+          : undefined
+      }
       onClose={local.close}
       onSave={(body, submissionId) => local.save(selection, body, submissionId)}
       onResolve={local.toggleResolved}
@@ -453,11 +537,6 @@ function draftKey(reviewId: string | undefined, selection: CommentSelection) {
   const { path, line, side } = selection.line;
   const target = selection.threadId?.slice("local:".length) ?? JSON.stringify({ path, line, side });
   return `biff-local-comment:${reviewId}:${target}`;
-}
-
-/** An outdated thread still shows where the reader first commented. */
-function threadLocation(thread: ReviewThread) {
-  return thread.attachment?.matched ? thread.attachment : thread.anchor;
 }
 
 /**
@@ -494,18 +573,6 @@ function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
         attachment.baseCommitId !== (snapshot.baseCommitId ?? "")
     : thread.anchor.commitId !== snapshot.commitId ||
         thread.anchor.baseCommitId !== snapshot.baseCommitId;
-}
-
-/** A published root must not hide the presence of local replies in the inline preview. */
-function localAuthor(
-  message: ReviewMessage,
-  thread: ReviewThread,
-  viewer: string | undefined,
-): string {
-  const status = message.published
-    ? `GitHub${thread.messages.some((entry) => !entry.published) ? " · Local" : ""}`
-    : "Local";
-  return `${messageAuthor(message, viewer)} · ${status}`;
 }
 
 /**

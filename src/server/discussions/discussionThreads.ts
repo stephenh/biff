@@ -38,6 +38,7 @@ import {
   storeAttachment,
 } from "./anchorStore";
 import { newReviewId } from "../reviews/reviews";
+import { queryLatestRun, upsertAgentRun } from "../agentSessions/agentRunStore";
 
 /**
  * A discussion as the server reads it, whose identity carries the review's ReviewId.
@@ -111,6 +112,7 @@ export class DiscussionThreads {
         !row || row.body !== message.body || row.github_id !== (message.published?.id ?? null);
       upsertMessage(this.db, thread.id, message, changed ? now : null);
     }
+    if (thread.run) upsertAgentRun(this.db, thread.id, thread.run);
   }
 
   /**
@@ -256,13 +258,13 @@ export function newMessage(
  *
  * GitHub publication recovers a lost response the same way: the client's ID is stored with what it
  * created, so a retry finds the earlier success instead of appending again. A reply names its
- * `threadId`; a new thread has no ID yet, so the match must be some thread's first message.
+ * thread. A new thread has no ID yet, so the match must be the first message of the same kind of thread.
  * An ID that already names a different message is rejected rather than treated as a retry.
  */
 export function hasSubmittedMessage(
   threads: ReviewThread[],
   submissionId: string | undefined,
-  threadId?: string,
+  target: "biff" | "insight" | ReviewThread,
 ): boolean {
   if (submissionId === undefined) return false;
   const thread = threads.find((entry) =>
@@ -270,7 +272,9 @@ export function hasSubmittedMessage(
   );
   if (!thread) return false;
   const same =
-    threadId === undefined ? thread.messages[0].id === submissionId : thread.id === threadId;
+    typeof target === "string"
+      ? thread.kind === target && thread.messages[0].id === submissionId
+      : thread.id === target.id && thread.messages[0].id !== submissionId;
   if (!same) throw new Error("This submission ID belongs to another comment.");
   return true;
 }
@@ -293,6 +297,8 @@ export function editVersion(discussion: Pick<Discussion, "version">): number {
  * Agent replies don't call this, so they never wake the agent that wrote them.
  */
 export function humanChange(discussion: StoredDiscussion, thread?: ReviewThread): void {
+  // The author's coding agent must never receive a private question as feedback.
+  if (thread?.kind === "insight") return;
   discussion.humanChangeVersion = editVersion(discussion);
   if (thread) thread.humanChangeVersion = discussion.humanChangeVersion;
 }
@@ -316,6 +322,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
   return {
     id: row.id,
     kind: row.kind,
+    ...(row.insight_kind ? { insightKind: row.insight_kind, run: queryLatestRun(db, row.id) } : {}),
     ...(row.discarded ? { discarded: true } : {}),
     resolved: Boolean(row.resolved),
     humanChangeVersion: row.human_change_version,
