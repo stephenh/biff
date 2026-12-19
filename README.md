@@ -46,9 +46,9 @@ A new file or a large addition can show up as one giant hunk, but really I want 
 
 Biff splits additions and deletions at blank lines. When you replace text, Biff splits the added paragraphs and keeps all removed lines with the first one. For example, replacing five lines with three paragraphs gives you three hunks.
 
-In JavaScript and TypeScript (including JSX and TSX), Biff looks for extra review stops in paragraphs of **25 or more nonblank lines**. Within these 25+ line paragraphs, Biff also splits around multiline JSDoc, before standalone `//` comments, and before multiline `return (` statements, but only when both resulting hunks would have at least five lines.
+In JavaScript and TypeScript (including JSX and TSX), Biff treats a line containing only `*` inside JSDoc just like a blank line. Each paragraph gets its own review stop, even if it's only one line.
 
-If a change includes at least 25 lines of a JSDoc comment, Biff treats lines containing only `*` as paragraph breaks. The same five-line minimum applies, so short paragraphs stay together.
+Within blocks of **25 or more nonblank lines**, Biff also looks for breaks around multiline JSDoc, before standalone `//` comments, and before multiline `return (` statements. Biff leaves at least five lines between these inferred breaks and at each end of the block. Paragraph breaks inside JSDoc don't count toward that limit.
 
 Each split hunk then has its own progress:
 

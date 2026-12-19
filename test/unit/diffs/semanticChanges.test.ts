@@ -739,15 +739,21 @@ describe("semanticChanges", () => {
 
   test("a 25-line component splits at its JSDoc, query comment and multiline return", () => {
     // Given a component with no blank lines
-    const docs = "/**\n * Compare costs.\n *\n * Show differing rows first.\n */\n";
+    const summary = "/**\n * Compare costs.\n *\n";
+    const details = " * Show differing rows first.\n */\n";
     const setup = "function Modal() {\n" + "  useEffect(refresh);\n".repeat(4);
     const query = "  // Only load cells\n  // with lines.\n" + "  load();\n".repeat(4);
     const view = "  return (\n    <>\n" + "      <Row />\n".repeat(4) + "    </>\n  );\n}\n";
-    const patch = createTwoFilesPatch("/dev/null", "Modal.tsx", "", docs + setup + query + view);
+    const patch = createTwoFilesPatch(
+      "/dev/null",
+      "Modal.tsx",
+      "",
+      summary + details + setup + query + view,
+    );
     // When Biff splits the addition
     const hunks = changedText(parsePatch(patch)[0]);
     // Then each part gets a review stop and the two comment lines stay together
-    expect(hunks).toEqual([docs, setup, query, view]);
+    expect(hunks).toEqual([summary, details, setup, query, view]);
   });
 
   test("blank lines around a 24-line paragraph do not trigger extra review stops", () => {
@@ -800,23 +806,24 @@ describe("semanticChanges", () => {
   test("splitting a long JSDoc keeps the closing delimiter with its last paragraph", () => {
     // Given a long JSDoc with a short final paragraph and a function below it
     const intro = "/**\n" + " * Summary.\n".repeat(9) + " *\n";
-    const details = " * Details.\n".repeat(11) + " *\n * Note.\n */\n";
+    const details = " * Details.\n".repeat(11) + " *\n";
+    const note = " * Note.\n */\n";
     const code = "function run() {\n" + "  step();\n".repeat(5) + "}\n";
     // When Biff splits the whole addition
-    const hunks = changedText(parsePatch(addition(intro + details + code))[0]);
-    // Then the note stays with the details and the function keeps its own stop
-    expect(hunks).toEqual([intro, details, code]);
+    const hunks = changedText(parsePatch(addition(intro + details + note + code))[0]);
+    // Then the note and closing delimiter share a stop before the function
+    expect(hunks).toEqual([intro, details, note, code]);
   });
 
-  test("a short JSDoc stays together above a long function", () => {
+  test("a 24-line JSDoc splits at its paragraph break above a long function", () => {
     // Given a 24-line JSDoc above a long function
-    const docs =
-      "/**\n" + " * Summary.\n".repeat(10) + " *\n" + " * Details.\n".repeat(11) + " */\n";
+    const summary = "/**\n" + " * Summary.\n".repeat(10) + " *\n";
+    const details = " * Details.\n".repeat(11) + " */\n";
     const code = "function run() {\n" + "  step();\n".repeat(25) + "}\n";
     // When Biff looks for extra stops
-    const hunks = changedText(parsePatch(addition(docs + code))[0]);
-    // Then the function's length does not trigger a split inside the docs
-    expect(hunks).toEqual([docs, code]);
+    const hunks = changedText(parsePatch(addition(summary + details + code))[0]);
+    // Then both paragraphs and the function have their own stops
+    expect(hunks).toEqual([summary, details, code]);
   });
 
   test("a multiplication operator on its own line does not split code", () => {
@@ -833,18 +840,14 @@ describe("semanticChanges", () => {
     expect(hunks).toEqual([code]);
   });
 
-  test("a one-line declaration does not count toward the JSDoc threshold", () => {
-    // Given a 24-line JSDoc and a declaration too short for its own stop
-    const source =
-      "/**\n" +
-      " * Summary.\n".repeat(10) +
-      " *\n" +
-      " * Details.\n".repeat(11) +
-      " */\nfunction run() {}\n";
+  test("a short declaration stays with the last JSDoc paragraph", () => {
+    // Given two one-line paragraphs above a one-line function
+    const summary = "/**\n * Summary.\n *\n";
+    const details = " * Details.\n */\nfunction run() {}\n";
     // When Biff reviews the addition
-    const hunks = changedText(parsePatch(addition(source))[0]);
-    // Then the comment and declaration stay together
-    expect(hunks).toEqual([source]);
+    const hunks = changedText(parsePatch(addition(summary + details))[0]);
+    // Then only the author's paragraph break starts a hunk
+    expect(hunks).toEqual([summary, details]);
   });
 
   test("leading blank comment lines stay with the first paragraph", () => {
@@ -854,6 +857,39 @@ describe("semanticChanges", () => {
     const hunks = changedText(parsePatch(addition(source))[0]);
     // Then there is no stop containing only separators
     expect(hunks).toEqual([source]);
+  });
+
+  test("a three-line JSDoc fragment splits even when both delimiters are unchanged", () => {
+    // Given a deletion inside an existing JSDoc
+    const removed = " * First.\n *\n * Second.\n";
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "/**\n" + removed + " */\n",
+      "/**\n */\n",
+    );
+    // When Biff splits the deletion
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then the second paragraph can be reviewed on its own
+    expect(hunks).toEqual([" * First.\n *\n", " * Second.\n"]);
+  });
+
+  test("a summary on the opening JSDoc line counts as a paragraph", () => {
+    // Given a comment with its first sentence on the opening line
+    const source = "/** Summary.\n *\n * Details.\n */\n";
+    // When Biff reviews the comment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the details start a new hunk
+    expect(hunks).toEqual(["/** Summary.\n *\n", " * Details.\n */\n"]);
+  });
+
+  test("Biff splits JSDoc paragraphs even without spaces after the comment markers", () => {
+    // Given a JSDoc with text immediately after each marker
+    const source = "/**Summary.\n *\n *Details.\n */\n";
+    // When Biff reviews the comment
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the bare star still separates the paragraphs
+    expect(hunks).toEqual(["/**Summary.\n *\n", " *Details.\n */\n"]);
   });
 });
 
