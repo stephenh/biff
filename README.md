@@ -83,11 +83,11 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 ### 7. Local Reviews with Agents
 
-Besides GitHub PRs, Biff can show diffs of Jujutsu or Git working copies on your local machine, as a `jj diff` / `git diff` replacement.
+Biff shows local changes in Jujutsu and Git working copies. You can use it in place of `jj diff` or `git diff` as you iterate with your agent before opening a PR.
 
-Biff's incremental progress tracking works especially well for "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
+Biff's incremental progress tracking works especially well here: "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
 
-For quick fixes in a local review, press `e` in the desktop diff to edit inline, then `Ctrl/Cmd+S` to save or `Escape` to discard. The new side of the diff must match the file on disk, apart from CRLF vs. LF line endings. Edits go to the working copy (`@`), even when you're reviewing `@-`.
+For quick fixes, press `e` to edit directly in the desktop diff, then `Ctrl/Cmd+S` to save or `Escape` to discard. The new side of the diff must match the file on disk, apart from CRLF vs. LF line endings. Biff saves edits to your working copy. In Jujutsu, that means `@` even when you're reviewing `@-`.
 
 In OpenCode, run `/biff` to review your agent’s local changes. The plugin links to the full desktop diff and forwards your review comments to the same OpenCode session. Other hosts can use the `/biff` skill to poll for comments.
 
@@ -113,15 +113,17 @@ With Jujutsu, Biff carries your local approvals into the PR review when the book
 
 #### Ask AI on a GitHub PR
 
-Select a line in the full PR diff and press `c`, or tap a line on mobile. Type a question and choose **Ask AI**. You can close the dialog while Claude works. Reopen the conversation from the diff or **Review comments** to ask a follow-up, cancel a run, retry a failed question, or dismiss the thread.
+When you're reviewing someone else's GitHub PR, you can ask Claude about the code without posting a comment on GitHub.
 
-**AI · Biff only** conversations stay out of GitHub and the author's coding agent feedback. To share a passage, select it in Claude's answer and choose **Draft review comment**. With no selection, Biff copies the whole answer. Edit the text and save it to your pending review. You still decide when to submit that review.
+Select a line and press `c` as usual, or tap a line on mobile. Type your question and choose **Ask AI**.
 
-The Biff host needs Git, `gh` with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`). Each question uses your plan. Biff sends Claude the PR description, selected code, diff context, and this thread's messages. Claude can search and read the checked-out repository. **Use this only for trusted PRs**: Biff limits Claude's tools but doesn't sandbox the process.
+Biff clones the repository once and reuses it for later questions. It runs Claude Code headlessly on the latest PR revision, with the selected code, diff context, PR description, and conversation so far.
 
-Biff keeps a full bare clone per repository in `agents/` under its data directory. Questions about the same PR head share a detached worktree. Biff removes the worktree after 15 idle minutes.
+Claude replies in the same thread, and Biff tracks unread replies just like other comments. You can ask follow-up questions there.
 
-Each question, retry, or follow-up uses the latest PR head and base when the turn starts. Threads follow their lines across pushes. If Biff can’t match the original lines, the conversation stays in **Review comments**. Claude gets the original excerpt as context for the latest code. Biff only offers a review draft when it can place the comment on the current diff.
+Biff never publishes the thread to GitHub or forwards it to the PR author's coding agent. Anyone with access to your Biff instance can read it.
+
+The Biff host needs Git, `gh` with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`). **Use Ask AI only on trusted PRs.** Biff limits Claude's tools but doesn't sandbox the process.
 
 ### 8. Vim-Style Shortcuts Everywhere
 
