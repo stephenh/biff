@@ -3,9 +3,13 @@
 [data-gutter] > [data-line-index] {
   position: relative;
 }
-/* Reserve room for the icon, "99+" and the unread dot so the first comment doesn't rewrap code. */
+/* Reserve space for the badge and 3px on each side so the first comment doesn't rewrap code. */
 :host {
-  --biff-comment-space: 54px;
+  --biff-badge-width: 32px;
+  --biff-comment-space: calc(var(--biff-badge-width) + 6px);
+}
+[data-column-number] {
+  padding-right: 0.5ch;
 }
 :host(:not([data-comparisons])) [data-column-number] {
   padding-left: var(--biff-comment-space);
@@ -25,19 +29,22 @@
 [data-biff-comments] {
   top: calc(50% - var(--biff-comment-height, 0px) / 2);
   transform: translateY(-50%);
-  left: 4px;
+  left: 3px;
   z-index: 3;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
   box-sizing: border-box;
-  /* Leave 4px on each side of the badge. */
-  width: calc(var(--biff-comment-space) - 8px);
+  width: var(--biff-badge-width);
   height: 22px;
-  padding: 0 4px;
+  padding: 0;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--thread-color) 20%, #101014);
+}
+[data-biff-comments]::before {
+  width: 12px;
+  height: 12px;
 }
 [data-biff-comments]:not([data-unresolved]) {
   background: #121216;

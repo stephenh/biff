@@ -729,8 +729,8 @@ test.describe("Historical diff", () => {
     page,
     biff,
   }) => {
-    // Given 112 characters fit on one line at 1600px until the comparison icon widens the gutter
-    const lines = `${"x".repeat(112)}\nnext();`;
+    // Given 114 characters fit on one line at 1600px until the comparison icon widens the gutter
+    const lines = `${"x".repeat(114)}\nnext();`;
     await createPullRequest(biff, { "example.ts": change(`timeout: 5,\n${lines}`) });
     await approveFirstHunk(biff);
     await push(biff, { "example.ts": change(`timeout: 50,\n${lines}`) });
