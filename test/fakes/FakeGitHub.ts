@@ -3,6 +3,7 @@ import {
   findByMarker,
   findReviewByComments,
   markedInlineBody,
+  overviewAndStatus,
   publicationMarker,
   stripPublicationMarker,
   type CommentKind,
@@ -299,6 +300,8 @@ export class FakeGitHub implements GitHubClient {
   async status(repo: string, number: number): Promise<PullRequestStatus> {
     return this.statusOf(this.find(prAlias(repo, number)));
   }
+
+  overviewAndStatus = overviewAndStatus;
 
   async failedChecks(repo: string, number: number): Promise<FailedCheck[]> {
     return structuredClone(this.find(prAlias(repo, number)).failedChecks);
@@ -830,8 +833,8 @@ export class FakeGitHub implements GitHubClient {
   }
 }
 
-/** A `GitHubClient` method a test can hold or fail, such as `contents`. */
-export type GitHubMethod = keyof GitHubClient;
+/** Tests can hold or fail a request. For `overviewAndStatus`, target `pullRequest` or `status` individually. */
+export type GitHubMethod = Exclude<keyof GitHubClient, "overviewAndStatus">;
 
 /** A hold or failure on calls to `method`. With `argument` set, it applies only to calls that pass it. */
 interface Fault {

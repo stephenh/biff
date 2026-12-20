@@ -185,6 +185,27 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  test("a refresh releases an old checkout while status and conversation are still loading", async () => {
+    // Given the author pushed after the last question
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision") });
+    // And GitHub delays the status and conversation
+    const status = github.hold("status");
+    const conversation = github.hold("conversation");
+    // When GitHub returns the overview during a refresh
+    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await waitForCleanup(cwd);
+      // Then Biff has already removed the old checkout
+      expect(existsSync(cwd)).toBe(false);
+    } finally {
+      status.release();
+      conversation.release();
+      await refresh;
+    }
+  });
+
   test("Biff keeps the overview's checkout when an older status arrives first", async () => {
     // Given the PR status still shows the old head
     const remote = github.open("example/project/12", { head: await commit("First revision") });

@@ -17,14 +17,30 @@ export function withHeadObservations(
       onHeadObserved(prAlias(repo, number), pr.head.sha, started);
       return pr;
     },
-    async status(repo, number, overview) {
+    async status(repo, number) {
       const started = performance.now();
       const status = await client.status(repo, number);
-      // A push can separate the two reads. Ask AI uses the overview, so report the
-      // status head only if the caller skipped the overview or the overview failed.
-      if (!overview || !(await overview.catch(() => undefined)))
-        onHeadObserved(prAlias(repo, number), status.head, started);
+      onHeadObserved(prAlias(repo, number), status.head, started);
       return status;
+    },
+    overviewAndStatus(repo, number) {
+      const alias = prAlias(repo, number);
+      // A late overview failure must not let this status replace a head from a newer refresh.
+      const started = performance.now();
+      const pair = client.overviewAndStatus(repo, number);
+      // A push can separate the reads. Prefer the overview because Ask AI uses its head.
+      // Handle a status failure now because it can arrive before the overview finishes.
+      const fallback = pair.status.catch(() => undefined);
+      void pair.overview
+        .then(
+          (pr) => onHeadObserved(alias, pr.head.sha, started),
+          async () => {
+            const status = await fallback;
+            if (status) onHeadObserved(alias, status.head, started);
+          },
+        )
+        .catch(console.error);
+      return pair;
     },
     async openPullRequests(repo) {
       const started = performance.now();

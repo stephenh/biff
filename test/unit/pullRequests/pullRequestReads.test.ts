@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
+import { overviewAndStatus } from "../../../src/server/github/githubClient";
 import {
   updateGitHubMessage,
   updateGitHubResolution,
@@ -225,6 +226,24 @@ describe("pullRequestReads", () => {
     expect(response).toMatchObject({
       data: { title: "A saved PR", body: "PR description" },
       sync: { error: "Status unavailable" },
+    });
+  });
+
+  it("saves a new status for a cached PR when the overview fails", async () => {
+    // Given the cache already holds a PR with passing checks
+    await reads.refresh("example/repo", 1);
+    // And GitHub now reports failing checks but cannot load the overview
+    const status = await source.status();
+    source.status = async () => ({ ...status, checks: "Failing" });
+    source.pullRequest = async () => {
+      throw new Error("Overview unavailable");
+    };
+    // When the reader refreshes the PR
+    await reads.refresh("example/repo", 1);
+    // Then the cache shows the new checks alongside the overview error
+    expect(await reads.read("example/repo", 1, "status")).toMatchObject({
+      data: { checks: "Failing" },
+      sync: { error: "Overview unavailable" },
     });
   });
 
@@ -526,6 +545,7 @@ function published(body: string): Conversation {
 /** Keep the external boundary controllable while all persistence and API reads are real. */
 function fixture() {
   return {
+    overviewAndStatus,
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",

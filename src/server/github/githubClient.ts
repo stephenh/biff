@@ -95,8 +95,9 @@ export interface GitHubClient {
   searchPullRequests(tab: InboxTab): Promise<PullRequestRead[]>;
   trackedPullRequests(aliases: string[]): Promise<TrackedPullRequest[]>;
   pullRequest(repo: string, number: number): Promise<PullRequest>;
-  /** Pass the overview request so Biff reports the status head only if the overview fails. */
-  status(repo: string, number: number, overview?: Promise<PullRequest>): Promise<PullRequestStatus>;
+  status(repo: string, number: number): Promise<PullRequestStatus>;
+  /** Start both requests together. Separate promises let callers use either result if the other fails. */
+  overviewAndStatus(repo: string, number: number): OverviewAndStatus;
   failedChecks(repo: string, number: number): Promise<FailedCheck[]>;
   openPullRequests(repo: string): Promise<StackPullRequest[]>;
   // Conversation
@@ -182,6 +183,20 @@ export interface GitHubClient {
     head: string,
   ): Promise<void>;
   removeReviewRequest(repo: string, number: number): Promise<number | undefined>;
+}
+
+interface OverviewAndStatus {
+  overview: Promise<PullRequest>;
+  status: Promise<PullRequestStatus>;
+}
+
+/** Share the parallel reads between the real client and the fake, including any holds or failures. */
+export function overviewAndStatus(
+  this: Pick<GitHubClient, "pullRequest" | "status">,
+  repo: string,
+  number: number,
+): OverviewAndStatus {
+  return { overview: this.pullRequest(repo, number), status: this.status(repo, number) };
 }
 
 /** The GitHub client over `gh`, which uses gh's existing credentials, never browser tokens. */
@@ -434,6 +449,8 @@ export class GhClient implements GitHubClient {
   async pullRequest(repo: string, number: number): Promise<RestPullRequest> {
     return this.gh.get<RestPullRequest>(pullEndpoint(repo, number));
   }
+
+  overviewAndStatus = overviewAndStatus;
 
   /**
    * The PR's diff, for every change (`"all"`) or one of its commits, with the PR and its commits.

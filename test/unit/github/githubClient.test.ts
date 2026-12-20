@@ -853,6 +853,45 @@ describe("githubClient", () => {
     });
   });
 
+  test("a paired read returns the status while the overview is still loading", async () => {
+    // Given GitHub holds the overview but can answer the status request
+    const held = Promise.withResolvers<string>();
+    const { client } = pairedFixture(held.promise);
+    // When Biff requests both resources
+    const pair = client.overviewAndStatus("example/project", 12);
+    try {
+      // Then the caller can read the original status before the overview arrives
+      expect(await pair.status).toMatchObject({ head, checks: "Failing" });
+    } finally {
+      held.resolve(JSON.stringify({ head: { sha: commit } }));
+      await pair.overview;
+    }
+  });
+
+  test("a paired read reports only the overview head when a push separates the reads", async () => {
+    // Given GitHub shows an older head in the status
+    const overview = Promise.resolve(JSON.stringify({ head: { sha: commit } }));
+    const { client, heads } = pairedFixture(overview);
+    // When both requests finish
+    const pair = client.overviewAndStatus("example/project", 12);
+    await Promise.all([pair.overview, pair.status]);
+    // Then the client reports just the overview's head for Ask AI
+    expect(heads).toEqual([commit]);
+  });
+
+  test("a paired read reports the status head when the overview fails late", async () => {
+    // Given GitHub has returned only the status
+    const held = Promise.withResolvers<string>();
+    const { client, heads } = pairedFixture(held.promise);
+    const pair = client.overviewAndStatus("example/project", 12);
+    await pair.status;
+    // When the overview fails
+    held.reject(new Error("Overview unavailable"));
+    await Promise.allSettled([pair.overview, pair.status]);
+    // Then the client has reported the status head
+    expect(heads).toEqual([head]);
+  });
+
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {
     // Given GitHub could not read status
     const service = new GhClient(async (args) =>
@@ -1362,6 +1401,17 @@ async function dashboardFixture(args: string[]): Promise<string> {
       ],
     ]);
   throw new Error(`Unexpected dashboard request: ${args.join(" ")}`);
+}
+
+/** Let the test control the overview while GitHub answers the status request immediately. */
+function pairedFixture(overview: Promise<string>) {
+  const status = statusFixture("ERROR");
+  const github = new GhClient((args) =>
+    args[2] === "repos/example/project/pulls/12" ? overview : status(args),
+  );
+  const heads: string[] = [];
+  const client = withHeadObservations(github, (_, sha) => heads.push(sha));
+  return { client, heads };
 }
 
 /** Model GitHub's review decision and head check rollup for a direct PR lookup. */
