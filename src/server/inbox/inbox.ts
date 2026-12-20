@@ -1,5 +1,4 @@
 import { findOrCreateReview } from "../reviews/reviews";
-import type { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import { commentReadsByAlias } from "../discussions/commentReads";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
@@ -108,7 +107,6 @@ export class Inbox {
       | "removeReviewRequest"
     >,
     private threadSync: Pick<ThreadSync, "refresh">,
-    private managedWorkingCopies: Pick<ManagedWorkingCopies, "observeHead">,
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
@@ -203,7 +201,7 @@ export class Inbox {
    * Opening it restores nothing from the archive and marks nothing read.
    */
   async track(repo: string, number: number): Promise<void> {
-    const [result] = await this.readHeads(this.github.trackedPullRequests([prAlias(repo, number)]));
+    const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => this.saveRead(result))();
     await this.refreshDetails(result);
@@ -348,7 +346,7 @@ export class Inbox {
    * runs last, because it needs each PR's conversation to know whether anything is unread.
    */
   private async fetch(tab: InboxTab, includeArchived: boolean, force: boolean) {
-    const discovered = await this.readHeads(this.github.searchPullRequests(tab));
+    const discovered = await this.github.searchPullRequests(tab);
     const discoveredIds = new Set(discovered.map((read) => prId(read.pr)));
     // Automatic archives still need reply discovery. Only explicit manual archives opt out.
     // `remembered` is this tab's tracked PRs that discovery did not return, least
@@ -376,9 +374,7 @@ export class Inbox {
         ? remembered
         : [...remembered.filter((row) => row.state === "OPEN"), ...completed]
     ).map((row) => row.id);
-    const retained = missing.length
-      ? await this.readHeads(this.github.trackedPullRequests(missing))
-      : [];
+    const retained = missing.length ? await this.github.trackedPullRequests(missing) : [];
     const reads = [...discovered, ...retained];
     const ids = reads.map((read) => prId(read.pr));
     this.db.transaction(() => {
@@ -396,15 +392,6 @@ export class Inbox {
     // refresh at once. `refreshDetails` saves its own failure, so none of them throws.
     await forEachLimited(reads, 3, (read) => this.refreshDetails(read));
     this.archiveEligible(tab, ids);
-  }
-
-  /** Release old checkouts as each batch arrives, before slow PRs can delay cleanup for the whole tab. */
-  private async readHeads<T extends PullRequestRead>(request: Promise<T[]>): Promise<T[]> {
-    const readStarted = performance.now();
-    const reads = await request;
-    for (const read of reads)
-      this.managedWorkingCopies.observeHead(prId(read.pr), read.status.head, readStarted);
-    return reads;
   }
 
   /** Refresh one PR's details after its status is saved; tab refreshes and `track` share each run. */

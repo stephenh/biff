@@ -14,7 +14,7 @@ import type { PullRequest, PullRequestStatus } from "../../../src/shared/pullReq
 import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
-import { idleCheckouts, idleThreadSync } from "../../fakes/FakeGitHub";
+import { idleThreadSync } from "../../fakes/FakeGitHub";
 import {
   readDiscussion,
   updateDiscussion,
@@ -31,7 +31,7 @@ describe("pullRequestReads", () => {
 
   /** Open the PR cache for this viewer using the test clock. */
   function openReads(viewer = "me"): PullRequestReads {
-    return new PullRequestReads(storage, viewer, source, idleThreadSync, idleCheckouts, () => now);
+    return new PullRequestReads(storage, viewer, source, idleThreadSync, () => now);
   }
 
   beforeEach(() => {

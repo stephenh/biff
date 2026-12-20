@@ -58,13 +58,11 @@ export const prRouter = router({
       const repo = options.input.pr.repo;
       const number = options.input.pr.number;
       const alias = prAlias(repo, number);
-      const readStarted = performance.now();
       const diff = await services.github.pullRequestDiff(
         repo,
         number,
         options.input.commit || "all",
       );
-      services.managedWorkingCopies.observeHead(alias, diff.pr.head.sha, readStarted);
       await recordPullRequest(
         services.storage,
         alias,

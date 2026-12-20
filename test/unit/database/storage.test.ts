@@ -19,7 +19,7 @@ import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { FakeGitHub, idleCheckouts, idleThreadSync } from "../../fakes/FakeGitHub";
+import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";
 
 describe("Storage", () => {
@@ -150,7 +150,7 @@ describe("Storage", () => {
   test("repository preference updates survive a restart", async () => {
     // Given an inbox on a fresh database
     const source = new FakeGitHub();
-    const inbox = new Inbox(storage, "me", source, idleThreadSync, idleCheckouts);
+    const inbox = new Inbox(storage, "me", source, idleThreadSync);
     inbox.preferences("authored", { repository: "example/old" });
 
     // When the selected repository changes and the database reopens
@@ -158,16 +158,14 @@ describe("Storage", () => {
     await reopen();
 
     // Then the latest filter is available through the inbox API
-    expect(
-      new Inbox(storage, "me", source, idleThreadSync, idleCheckouts).preferences("authored"),
-    ).toEqual({
+    expect(new Inbox(storage, "me", source, idleThreadSync).preferences("authored")).toEqual({
       repository: "example/new",
     });
   });
 
   test("unsaved repository preferences default to all repositories", () => {
     // Given an inbox without saved preferences
-    const inbox = new Inbox(storage, "me", new FakeGitHub(), idleThreadSync, idleCheckouts);
+    const inbox = new Inbox(storage, "me", new FakeGitHub(), idleThreadSync);
 
     // When the filter is read for the first time
     const preferences = inbox.preferences("requested");

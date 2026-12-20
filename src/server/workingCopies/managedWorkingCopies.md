@@ -39,15 +39,18 @@ Biff uses [`Storage.serialize`](../database/storage.ts) to prepare and remove ch
 
 ## Who reports a PR head
 
-Only an AI turn requests a checkout. These callers also tell `observeHead` which revision GitHub reported:
+[`createServices`](../daemon/services.ts) connects the GitHub client's [`onHeadObserved`](../github/pullRequestHeads.ts) callback to `ManagedWorkingCopies.observeHead`. All services use the same client. The client reports heads from these reads:
 
-- **Ask AI, Reply, Retry:** [`insightsRouter`](../insights/insightsRouter.ts) calls [`AgentRuns.start`](../agentSessions/agentRuns.ts). When a worker takes the turn, [`answerQuestion`](../insights/insights.ts) fetches the overview and calls `withWorktree` before refreshing the thread's location. A turn still waiting for a worker has no lease.
-- **Inbox discovery and tracking:** [`Inbox.track` and `Inbox.fetch`](../inbox/inbox.ts) use `readHeads` to report each batch of search results or tracked PRs before loading conversations.
-- **PR refresh:** [`PullRequestReads.fetch`](../pullRequests/pullRequestReads.ts) reports the overview's head without waiting for the conversation. It falls back to the status head if the overview fails.
-- **Opening a diff:** [`pr.openDiff`](../pullRequests/prRouter.ts) reports `diff.pr.head.sha`, even when the reader selects an individual commit.
-- **Moving thread attachments:** [`ThreadSync.sync`](../discussions/threadSync.ts) reports the head when it fetches the PR itself. When `openDiff` supplies a diff, sync uses it without reporting its head again.
+- **Overview:** `pullRequest` returns the head for a question, a [thread refresh](../discussions/threadSync.ts) or any other caller.
+- **PR refresh:** [`PullRequestReads.fetch`](../pullRequests/pullRequestReads.ts) requests the overview and status together. The client uses the overview's head as soon as it arrives. It uses the status head only if the overview fails.
+- **Diff:** `pullRequestDiff` reads the overview first, so Biff learns the current head even if a push removed the [selected commit](../pullRequests/prRouter.ts). Thread sync can reuse the diff after Biff has seen a newer head. Reporting the old head as a fresh read could remove the newer checkout.
+- **Writes:** The [GitHub client](../github/githubClient.ts) checks the PR before posting inline comments, submitting reviews, removing review requests or marking files viewed. If a push prevents a write, Biff still learns the new head.
+- **Inbox:** `searchPullRequests` and `trackedPullRequests` report each PR's head before the [inbox](../inbox/inbox.ts) loads conversations.
+- **Stack:** `openPullRequests` reports each available head in the [repository's list of open PRs](../pullRequests/prStack.ts).
 
-Callers record `performance.now()` when they request the PR head. If an earlier request finishes late, `observeHead` keeps the head from the later request. The manager keeps one SHA and request start time per PR until the daemon exits, even when the PR has no checkouts.
+Only an AI turn requests a checkout. For Ask AI, Reply and Retry, [`insightsRouter`](../insights/insightsRouter.ts) calls [`AgentRuns.start`](../agentSessions/agentRuns.ts). A turn waiting for a worker has no lease. When a worker takes the turn, [`answerQuestion`](../insights/insights.ts) fetches the overview and calls `withWorktree` before refreshing the thread's location.
+
+The client records `performance.now()` when each request starts. If an earlier request finishes late, `observeHead` keeps the head from the later request. The manager keeps one SHA and request start time per PR until the daemon exits, even when the PR has no checkouts.
 
 For example, Biff has an idle checkout for head A. At `10 ms`, a question requests the PR. At `20 ms`, the inbox starts a refresh that reports head B. Biff removes the idle checkout for A. When GitHub finally returns A to the question, Biff recreates A to match the question's diff. When the last reader finishes, Biff still has B on record, so it releases A again.
 

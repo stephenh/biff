@@ -18,6 +18,12 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviewAlias";
 import { GhCommand } from "./ghCommand";
 
+/** GitHub includes these fields on the PR itself. Only the client needs them for writes. */
+interface RestPullRequest extends PullRequest {
+  node_id: string;
+  requested_reviewers: { login: string }[];
+}
+
 interface StatusPR {
   headRefOid: string;
   reviewDecision: string;
@@ -89,7 +95,8 @@ export interface GitHubClient {
   searchPullRequests(tab: InboxTab): Promise<PullRequestRead[]>;
   trackedPullRequests(aliases: string[]): Promise<TrackedPullRequest[]>;
   pullRequest(repo: string, number: number): Promise<PullRequest>;
-  status(repo: string, number: number): Promise<PullRequestStatus>;
+  /** Pass the overview request so Biff reports the status head only if the overview fails. */
+  status(repo: string, number: number, overview?: Promise<PullRequest>): Promise<PullRequestStatus>;
   failedChecks(repo: string, number: number): Promise<FailedCheck[]>;
   openPullRequests(repo: string): Promise<StackPullRequest[]>;
   // Conversation
@@ -278,9 +285,7 @@ export class GhClient implements GitHubClient {
   async removeReviewRequest(repo: string, number: number): Promise<number | undefined> {
     const endpoint = pullEndpoint(repo, number);
     const viewer = await this.viewer();
-    const pr = await this.gh.get<{ state: string; requested_reviewers: { login: string }[] }>(
-      endpoint,
-    );
+    const pr = await this.pullRequest(repo, number);
     if (
       pr.state !== "open" ||
       !pr.requested_reviewers.some(
@@ -399,10 +404,10 @@ export class GhClient implements GitHubClient {
   }
 
   /**
-   * Change GitHub's personal Viewed mark rather than publishing a review.
+   * Change the reader's personal Viewed mark on GitHub.
    *
-   * `head` is the commit the reader reviewed. After a newer push, GitHub's marks describe a diff the
-   * reader hasn't seen, so this changes nothing; the next save on the new head sets the mark.
+   * The reader reviewed `head`. If the author has pushed since then, the mark would apply
+   * to a different diff. Biff skips the write until the reader saves on the new head.
    */
   async setFileViewed(
     repo: string,
@@ -411,9 +416,7 @@ export class GhClient implements GitHubClient {
     viewed: boolean,
     head: string,
   ): Promise<void> {
-    const pr = await this.gh.get<{ node_id: string; head: { sha: string } }>(
-      pullEndpoint(repo, number),
-    );
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== head) return;
     const action = viewed ? "markFileAsViewed" : "unmarkFileAsViewed";
     const query = `mutation($pullRequestId: ID!, $path: String!) {
@@ -427,9 +430,9 @@ export class GhClient implements GitHubClient {
     return this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
   }
 
-  /** Read PR lifecycle state without downloading its diff. */
-  async pullRequest(repo: string, number: number): Promise<PullRequest> {
-    return this.gh.get<PullRequest>(pullEndpoint(repo, number));
+  /** Read the PR overview, including its current head, without downloading the diff. */
+  async pullRequest(repo: string, number: number): Promise<RestPullRequest> {
+    return this.gh.get<RestPullRequest>(pullEndpoint(repo, number));
   }
 
   /**
@@ -441,7 +444,7 @@ export class GhClient implements GitHubClient {
   async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
     const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
-      this.gh.get<PullRequest>(endpoint),
+      this.pullRequest(repo, number),
       this.gh.pages<Commit>(`${endpoint}/commits`),
     ]);
     if (commit !== "all" && !commits.some((entry) => entry.sha === commit))
@@ -779,7 +782,7 @@ export class GhClient implements GitHubClient {
     marked = false,
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
-    const pr = await this.gh.get<PullRequest>(endpoint);
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== submission.commitId)
       throw new Error(
         "The PR has new commits. Your comments are still saved in Biff. Refresh to follow unchanged hunks before submitting.",
@@ -836,7 +839,7 @@ export class GhClient implements GitHubClient {
     submissionId?: string,
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
-    const pr = await this.gh.get<PullRequest>(endpoint);
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== commitId)
       throw new Error(
         "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",

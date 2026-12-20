@@ -4,6 +4,7 @@ import { updateInterruptedRuns } from "../agentSessions/agentRunStore";
 import { Publication } from "../discussions/publication";
 import { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient } from "../github/githubClient";
+import { withHeadObservations } from "../github/pullRequestHeads";
 import { Inbox } from "../inbox/inbox";
 import { answerQuestion } from "../insights/insights";
 import { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
@@ -50,7 +51,7 @@ const drainTimeoutMs = 10_000;
  */
 export function createServices(
   storage: Storage,
-  github: GitHubClient,
+  client: GitHubClient,
   viewer: string,
   options: {
     workingCopyProvider?: WorkingCopyProvider;
@@ -58,10 +59,12 @@ export function createServices(
     managedWorkingCopies?: ManagedWorkingCopies;
   } = {},
 ): Services {
-  const fileSources = new FileSources(github);
-  // Each manager owns its leases. PR refreshes must notify the same manager that serves Ask AI.
   const managedWorkingCopies = options.managedWorkingCopies ?? new ManagedWorkingCopies(storage);
-  const threadSync = new ThreadSync(storage, viewer, github, fileSources, managedWorkingCopies);
+  const github = withHeadObservations(client, (alias, head, started) =>
+    managedWorkingCopies.observeHead(alias, head, started),
+  );
+  const fileSources = new FileSources(github);
+  const threadSync = new ThreadSync(storage, viewer, github, fileSources);
   const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
     ...questionServices,
@@ -75,9 +78,9 @@ export function createServices(
       storage,
       options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
-    prReads: new PullRequestReads(storage, viewer, github, threadSync, managedWorkingCopies),
+    prReads: new PullRequestReads(storage, viewer, github, threadSync),
     symbols: new SymbolIndexes(storage),
-    inbox: new Inbox(storage, viewer, github, threadSync, managedWorkingCopies),
+    inbox: new Inbox(storage, viewer, github, threadSync),
     stopping: new AbortController(),
   };
 }

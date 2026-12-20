@@ -21,7 +21,6 @@ import {
   FakeGitHub,
   type FakeActivity,
   type FakePullRequest,
-  idleCheckouts,
   idleThreadSync,
 } from "../../fakes/FakeGitHub";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
@@ -51,7 +50,7 @@ describe("Inbox", () => {
 
   /** Open the inbox with the current database and test clock. */
   function openInbox(github = source, viewer = "me"): Inbox {
-    return new Inbox(storage, viewer, github, idleThreadSync, idleCheckouts, () => now);
+    return new Inbox(storage, viewer, github, idleThreadSync, () => now);
   }
 
   /** GitHub reports the PR merged at `closedAt`, and its queue searches no longer find it. */

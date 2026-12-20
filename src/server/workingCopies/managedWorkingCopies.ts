@@ -63,18 +63,18 @@ export class ManagedWorkingCopies {
    * Run `work` in a detached checkout of `head`, shared with other readers of that PR revision.
    * A push cannot change the files under a running agent.
    *
-   * When GitHub supplies the head, pass `readStarted` from the start of that request.
-   * Otherwise Biff treats the head as current at the time of this call.
+   * The GitHub client may already have reported a newer head. Requesting a checkout
+   * for an older comparison never makes that revision current again.
    */
   async withWorktree<T>(
     pr: PullRequestRef,
     head: string,
     base: string,
     work: (cwd: string) => Promise<T>,
-    options: { signal?: AbortSignal; readStarted?: number } = {},
+    cancellation?: AbortSignal,
   ): Promise<T> {
-    const signal = options.signal
-      ? AbortSignal.any([this.stopping.signal, options.signal])
+    const signal = cancellation
+      ? AbortSignal.any([this.stopping.signal, cancellation])
       : this.stopping.signal;
     const repo = pr.repo.toLowerCase();
     if (
@@ -88,7 +88,6 @@ export class ManagedWorkingCopies {
     const cwd = join(folder, `${pr.number}-${head}`);
     signal.throwIfAborted();
     const alias = prAlias(repo, pr.number);
-    this.observeHead(alias, head, options.readStarted ?? performance.now());
 
     // Count readers waiting for Git too. A push must not remove their checkout before they use it.
     let lease = this.leases.get(cwd);
@@ -105,8 +104,9 @@ export class ManagedWorkingCopies {
       return await work(cwd);
     } finally {
       if (--lease.readers === 0) {
-        // A push can supersede this checkout or restore it while the agent is reading.
-        const current = this.heads.get(alias)!.head === head;
+        // The author can change or restore the head while the agent reads.
+        // Keep the checkout only if it matches the manager's latest observation.
+        const current = this.heads.get(alias)?.head === head;
         if (!lease.ready || !current || this.stopping.signal.aborted) {
           // Saving the answer must not wait behind unrelated Git operations in the repository queue.
           void this.release(lease).catch(console.error);

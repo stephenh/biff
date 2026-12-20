@@ -103,6 +103,7 @@ describe("managedWorkingCopies", () => {
   test("Biff removes the old checkout after its last reader finishes", async () => {
     // Given two readers of the original head
     const head = await commit("First revision", { "example.ts": "original\n" });
+    copies.observeHead("example/project/12", head, performance.now());
     const cwd = await copies.withWorktree(pr, head, head, async (path) => {
       await copies.withWorktree(pr, head, head, async () => {
         // And a third reader starts on the new head
@@ -120,6 +121,7 @@ describe("managedWorkingCopies", () => {
   test("Biff returns the answer before Git finishes removing the old checkout", async () => {
     // Given an agent is reading the original head
     const head = await commit("First revision");
+    copies.observeHead("example/project/12", head, performance.now());
     const busy = Promise.withResolvers<void>();
     const blocked = Promise.withResolvers<void>();
     const answer = copies.withWorktree(pr, head, head, async (cwd) => {
@@ -159,6 +161,46 @@ describe("managedWorkingCopies", () => {
     await waitForCleanup(current);
     // Then Biff still has the checkout for the new head
     expect(existsSync(current)).toBe(true);
+  });
+
+  test("Biff removes the old checkout when a service reads the overview after a push", async () => {
+    // Given the author pushed after the last question
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision") });
+    // When any service reads the PR from GitHub
+    await services.github.pullRequest("Example/Project", pr.number);
+    await waitForCleanup(cwd);
+    // Then Biff removes the old checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("a stack lookup releases the old checkout after a push", async () => {
+    // Given the author pushed after the last question
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision") });
+    // When GitHub lists the open PRs in the repository
+    await services.github.openPullRequests(pr.repo);
+    await waitForCleanup(cwd);
+    // Then Biff removes the old checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("Biff keeps the overview's checkout when an older status arrives first", async () => {
+    // Given the PR status still shows the old head
+    const remote = github.open("example/project/12", { head: await commit("First revision") });
+    const held = github.hold("pullRequest");
+    // And a question has already checked out the new head
+    const head = await commit("New revision");
+    const cwd = await read(head);
+    // When the overview returns the new head after the status arrives
+    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    remote.activity.head = head;
+    held.release();
+    await refresh;
+    await waitForCleanup(cwd);
+    // Then Biff keeps the checkout for the overview's head
+    expect(existsSync(cwd)).toBe(true);
   });
 
   test("Biff uses the PR status to remove an old checkout when the overview fails", async () => {
@@ -242,13 +284,15 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
-  test("opening the diff after a push releases the previous checkout", async () => {
-    // Given a push after the last question
-    const cwd = await read(await commit("First revision"));
+  test("Biff removes the old checkout when a reader opens an earlier commit after a push", async () => {
+    // Given the last question used the first commit
+    const first = await commit("First revision");
+    const cwd = await read(first);
+    // And the author pushed a new commit
     const head = await commit("New revision");
-    github.open("example/project/12", { head });
-    // When the reader opens the new commit
-    await createCaller(services).pr.openDiff({ pr, commit: head });
+    github.open("example/project/12", { head, commits: [commitAt(first), commitAt(head)] });
+    // When the reader opens the first commit
+    await createCaller(services).pr.openDiff({ pr, commit: first });
     await waitForCleanup(cwd);
     // Then the old checkout is gone
     expect(existsSync(cwd)).toBe(false);
@@ -296,7 +340,7 @@ describe("managedWorkingCopies", () => {
     // And GitHub is preparing a diff for a subsequent push
     const pushed = await commit("New revision");
     github.open("example/project/12", { head: pushed });
-    const held = github.hold("pullRequestDiff");
+    const held = github.hold("pullRequest");
     const opening = createCaller(services).pr.openDiff({ pr, commit: pushed });
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a second question sees the original head again after a force push
@@ -334,6 +378,7 @@ describe("managedWorkingCopies", () => {
     // Given two PRs share a commit
     const head = await commit("Shared revision");
     await read(head);
+    copies.observeHead("example/project/13", head, performance.now());
     const other = await copies.withWorktree({ ...pr, number: 13 }, head, head, async (cwd) => cwd);
     // When the reader refreshes PR 12 after a push
     github.open("example/project/12", { head: await commit("Update PR 12") });
@@ -369,16 +414,21 @@ describe("managedWorkingCopies", () => {
     const base = await commit("Base");
     const head = await commit("Add example", { "example.ts": "first\n" });
     const cwd = await read(head, base);
-    // And a question requested that head before the push
-    const readStarted = performance.now();
+    // And GitHub has prepared the old overview but the question is still waiting for it
+    const remote = github.open("example/project/12", { head, base });
+    const overview = await github.pullRequest(pr.repo, pr.number);
+    const held = Promise.withResolvers<typeof overview>();
+    github.pullRequest = () => held.promise;
+    const answer = answerQuestion(questionAt(base, head, 1, "first"), services, async (path) => ({
+      body: await readFile(join(path, "example.ts"), "utf8"),
+    }));
     // And the inbox sees the new head and removes the only checkout
-    github.open("example/project/12", { head: await commit("New revision"), base });
+    remote.activity.head = await commit("New revision");
     await services.inbox.track(pr.repo, pr.number);
     await waitForCleanup(cwd);
     // When GitHub returns the old head, the question still reads its original revision
-    await copies.withWorktree(pr, head, base, async (path) => readFile(join(path, "example.ts")), {
-      readStarted,
-    });
+    held.resolve(overview);
+    await answer;
     await waitForCleanup(cwd);
     // Then Biff removes the old checkout again without waiting for the idle timer
     expect(existsSync(cwd)).toBe(false);
@@ -387,6 +437,7 @@ describe("managedWorkingCopies", () => {
   test("Biff keeps an active checkout when a force push restores its head", async () => {
     // Given an agent is reading the original head
     const head = await commit("First revision");
+    copies.observeHead("example/project/12", head, performance.now());
     const cwd = await copies.withWorktree(pr, head, head, async (path) => {
       // And another question uses the new head
       await read(await commit("New revision"));
@@ -456,9 +507,7 @@ describe("managedWorkingCopies", () => {
       return directory;
     });
     // When the agent attempts to clone the repository
-    const result = copies.withWorktree(pr, head, head, async (cwd) => cwd, {
-      signal: controller.signal,
-    });
+    const result = copies.withWorktree(pr, head, head, async (cwd) => cwd, controller.signal);
     // Then Biff reports why the reader cancelled the question
     await expect(result).rejects.toThrow("Question cancelled");
   });
@@ -697,8 +746,9 @@ describe("managedWorkingCopies", () => {
     await git("reset", "--hard", base);
   }
 
-  /** Return the path after the reader finishes. Tests can omit the base when only the head matters. */
+  /** Simulate a fresh GitHub read and return the checkout path after the reader finishes. */
   async function read(head: string, base = head) {
+    copies.observeHead("example/project/12", head, performance.now());
     return copies.withWorktree(pr, head, base, async (cwd) => cwd);
   }
 

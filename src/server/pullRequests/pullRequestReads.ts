@@ -10,7 +10,6 @@ import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
 import { announceConversation, saveConversation } from "./conversationImport";
 import { readConversation } from "./conversation";
-import type { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import {
   queryHasPullRequest,
   queryPullRequestRow,
@@ -56,7 +55,6 @@ export class PullRequestReads {
     private viewer: string,
     private github: Pick<GitHubClient, "pullRequest" | "status" | "conversation">,
     private threadSync: Pick<ThreadSync, "refresh">,
-    private managedWorkingCopies: Pick<ManagedWorkingCopies, "observeHead">,
     private now: () => number = Date.now,
   ) {}
 
@@ -155,23 +153,11 @@ export class PullRequestReads {
     const db = this.storage.db;
     const startedAt = Date.now();
     const viewer = this.viewer;
-    const readStarted = performance.now();
     const overviewRead = this.github.pullRequest(repo, number);
-    const statusRead = this.github.status(repo, number);
-    // Ask AI uses the overview's head. Check it without waiting for the conversation.
-    // Only use the status if the overview fails, since a push can separate the two reads.
-    const cleanup = overviewRead.then(
-      (pr) => this.managedWorkingCopies.observeHead(alias, pr.head.sha, readStarted),
-      () =>
-        statusRead.then((status) =>
-          this.managedWorkingCopies.observeHead(alias, status.head, readStarted),
-        ),
-    );
     const [overview, status, discussion] = await Promise.allSettled([
       overviewRead,
-      statusRead,
+      this.github.status(repo, number, overviewRead),
       this.github.conversation(repo, number),
-      cleanup,
     ]);
     const saved = await this.storage.serialize("review", async () => {
       const now = this.now();

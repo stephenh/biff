@@ -24,7 +24,6 @@ export async function answerQuestion(
 ): Promise<{ body: string }> {
   const { pr, thread, signal } = turn;
   const { anchor } = thread;
-  const readStarted = performance.now();
   const overview = await services.github.pullRequest(pr.repo, pr.number);
   const commitId = overview.head.sha;
   const baseCommitId = overview.base.sha;
@@ -68,7 +67,7 @@ ${JSON.stringify(thread.messages.map((message) => ({ author: message.author, bod
       await turn.ready();
       return ask(cwd, prompt, signal);
     },
-    { signal, readStarted },
+    signal,
   );
 }
 

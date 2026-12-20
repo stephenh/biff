@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { GhClient } from "../../../src/server/github/githubClient";
+import { withHeadObservations } from "../../../src/server/github/pullRequestHeads";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import { conversationActivity } from "../../../src/shared/discussions/commentActivity";
 
@@ -140,6 +141,19 @@ describe("githubClient", () => {
     // Then the single-commit diff is returned with the complete commit list
     expect(review.patch).toBe("single commit diff");
     expect(review.commits.map((entry) => entry.sha)).toEqual([commit, head]);
+  });
+
+  test("Biff reports the new head when a force push removes the selected commit", async () => {
+    // Given the selected commit is no longer in the PR
+    const removed = "d".repeat(40);
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When the reader requests its diff
+    await client.pullRequestDiff("example/project", 12, removed).catch((error) => {
+      if (error.message !== "That commit is not in this PR. Refresh the commit list.") throw error;
+    });
+    // Then the client still reports the new head
+    expect(heads.get("example/project/12")).toEqual(head);
   });
 
   test("discussion includes comments beyond the first page", async () => {
@@ -1059,6 +1073,29 @@ describe("githubClient", () => {
     await github.setFileViewed("example/project", 12, "src/viewed.ts", true, older);
     // Then GitHub receives no mutation
     expect(written).toEqual([]);
+  });
+
+  test("Biff reports the new head when it skips an outdated Viewed mark", async () => {
+    // Given the reader reviewed an older commit
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When Biff checks the head before marking the file
+    await client.setFileViewed("example/project", 12, "src/viewed.ts", true, commit);
+    // Then the client reports the current head
+    expect(heads.get("example/project/12")).toEqual(head);
+  });
+
+  test("Biff reports the new head when the inbox requests an outdated diff", async () => {
+    // Given a push changed the PR since the inbox loaded it
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When Biff checks the old head before fetching the diff
+    await client.verifiedPrDiff("example/project", 12, commit).catch((error) => {
+      if (error.message !== "PR changed while refreshing follow-ups; retrying on the next refresh")
+        throw error;
+    });
+    // Then the client reports the new head
+    expect(heads.get("example/project/12")).toEqual(head);
   });
 
   test("an outstanding review request is dated by GitHub's latest request for me", async () => {

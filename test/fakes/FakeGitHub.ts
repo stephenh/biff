@@ -37,9 +37,6 @@ import type { ReviewSubmission } from "../../src/shared/discussions/pendingRevie
 /** Skip attachment updates in tests that don't need a diff. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
 
-/** Inbox and PR read tests that never check out a PR have nothing to release. */
-export const idleCheckouts = { observeHead() {} };
-
 /**
  * A PR's status and discussion as tests describe them.
  *
@@ -360,11 +357,12 @@ export class FakeGitHub implements GitHubClient {
 
   /** The PR, its commits, and the whole diff or one commit's diff. */
   async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
+    const overview = await this.pullRequest(repo, number);
     const pr = this.find(prAlias(repo, number));
     if (commit !== "all" && !pr.commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
     const patch = commit === "all" ? currentDiff(pr) : (pr.commitPatches[commit] ?? "");
-    return { pr: metadata(pr), commits: structuredClone(pr.commits), patch, commit };
+    return { pr: overview, commits: structuredClone(pr.commits), patch, commit };
   }
 
   /** The diff between two commits: one of a PR's `comparisons`, or its current diff. */
