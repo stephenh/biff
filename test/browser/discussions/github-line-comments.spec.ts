@@ -9,6 +9,45 @@ import { holdRequests, holdResponses, recordRequests } from "../support/requests
 test.describe("GitHub line comments", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
+  test("adding the first comment to a file keeps the code in the same column", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file without comments
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    const line = page.locator('[data-content] > [data-line-index="3,2"]');
+    await line.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const left = await line.evaluate((row) => row.getBoundingClientRect().left);
+
+    // When the first comment badge appears in the gutter
+    await composeComment(page);
+    await page.getByLabel("Inline comment").fill("Check the page size.");
+    await page.getByRole("button", { name: "Add to Review" }).click();
+    await commentBadge(page).waitFor();
+
+    // Then the code still starts at the same horizontal position
+    expect(await line.evaluate((row) => row.getBoundingClientRect().left)).toEqual(left);
+  });
+
+  test("comment badges keep the same width for one or more threads", async ({ page, biff }) => {
+    // Given one thread on line 3
+    await createPullRequest(biff);
+    await comment(biff, { body: "Check the page size." });
+    // And two threads on line 8
+    await comment(biff, { line: 8, body: "Check the filter." });
+    await comment(biff, { line: 8, body: "Include drafts?" });
+    // When the reader opens the diff
+    await page.goto("/pr/example/project/12");
+    const shared = page.getByRole("button", { name: "2 threads on line 8", exact: true });
+    await shared.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    // Then the badge with a chevron is as wide as the badge without one
+    const width = await commentBadge(page).evaluate((badge) => badge.getBoundingClientRect().width);
+    expect(await shared.evaluate((badge) => badge.getBoundingClientRect().width)).toEqual(width);
+  });
+
   test("opening an inline thread does not reflow the code", async ({ page, biff }) => {
     // Given a published thread with a reply on the first added line
     await createPullRequest(biff);

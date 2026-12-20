@@ -3,11 +3,11 @@
 [data-gutter] > [data-line-index] {
   position: relative;
 }
-/* Reserve enough space for the icon, "99+" and an unread dot, even on small line numbers. */
-:host([data-biff-threads]) {
+/* Reserve room for the icon, "99+" and the unread dot so the first comment doesn't rewrap code. */
+:host {
   --biff-comment-space: 54px;
 }
-:host([data-biff-threads]:not([data-comparisons="with-comments"])) [data-column-number] {
+:host(:not([data-comparisons])) [data-column-number] {
   padding-left: var(--biff-comment-space);
 }
 [data-biff-comments],
@@ -29,7 +29,9 @@
   z-index: 3;
   justify-content: center;
   gap: 3px;
-  min-width: 32px;
+  box-sizing: border-box;
+  /* Leave 4px on each side of the badge. */
+  width: calc(var(--biff-comment-space) - 8px);
   height: 22px;
   padding: 0 4px;
   border-radius: 5px;

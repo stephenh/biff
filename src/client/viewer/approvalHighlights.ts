@@ -15,16 +15,15 @@ export const approvalCSS = `
     user-select: none;
     pointer-events: none;
   }
-  /* Only move comparison icons right when one shares a line with a comment. */
-  :host([data-comparisons="with-comments"]) { --biff-comparison-offset: var(--biff-comment-space); }
+  /* Reserve the comment space so the first badge doesn't move the comparison icon. */
   :host([data-comparisons]) [data-column-number] {
-    padding-left: calc(max(2ch, 21px) + var(--biff-comparison-offset, 0px));
+    padding-left: calc(max(2ch, 21px) + var(--biff-comment-space, 0px));
   }
   [data-comparison-icon] {
     position: absolute;
     top: .5lh;
     transform: translateY(-50%);
-    left: calc(6px + var(--biff-comparison-offset, 0px));
+    left: calc(6px + var(--biff-comment-space, 0px));
     width: clamp(13px, .82em, 20px);
     aspect-ratio: 1;
     background: #a2d6ad;
@@ -59,19 +58,20 @@ export const approvalCSS = `
 export function syncApprovalEditsInDOM(
   container: HTMLElement,
   comparisons: InlineComparisons | undefined,
-  sharedGutter = false,
 ): void {
   const root = container.shadowRoot;
   const edits = comparisons?.edits;
   CSS.highlights.delete("biff-approval");
-  if (!root || (!edits?.size && !container.dataset.comparisons)) return;
-  // Widening the gutter can wrap code above the cursor before we even insert a strike.
+  const hasComparisons = Boolean(edits?.size);
+  const hadComparisons = container.hasAttribute("data-comparisons");
+  if (!root || (!hasComparisons && !hadComparisons)) return;
+
+  // Adding or removing comparison icons can rewrap code above the cursor.
+  // Capture the focused line before the gutter changes width so it stays in place.
   let restore: ReturnType<typeof captureLineAnchor>;
-  const layout = edits?.size ? (sharedGutter ? "with-comments" : "alone") : undefined;
-  if (container.dataset.comparisons !== layout) {
+  if (hadComparisons !== hasComparisons) {
     restore = captureLineAnchor(root);
-    if (layout) container.dataset.comparisons = layout;
-    else delete container.dataset.comparisons;
+    container.toggleAttribute("data-comparisons", hasComparisons);
   }
   syncComparisonIcons(root, comparisons?.icons);
   const highlight = new Highlight();

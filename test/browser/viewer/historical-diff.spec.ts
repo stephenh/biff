@@ -677,6 +677,33 @@ test.describe("Historical diff", () => {
     await held.release();
   });
 
+  test("the comparison icon stays in place when its line gets the first comment", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file with a comparison icon and no comments
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 50,") });
+    await page.goto("/pr/example/repo/1");
+    const icon = page.getByRole("img", { name: "Previously approved · needs review" });
+    await icon.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await icon.boundingBox();
+
+    // When the reader comments on the same line
+    await page
+      .locator('[data-content] > [data-line="1"][data-line-type="change-addition"]')
+      .click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment").fill("Check the timeout.");
+    await page.getByRole("button", { name: "Add to Review" }).click();
+    await page.locator("[data-biff-comments]").waitFor();
+
+    // Then the icon keeps its original size and position
+    expect(await icon.boundingBox()).toEqual(before);
+  });
+
   test("a comment count leaves room for the comparison icon on the same line", async ({
     page,
     biff,

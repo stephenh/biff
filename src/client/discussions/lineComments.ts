@@ -77,11 +77,6 @@ export function syncLineComments(
     root.append(style);
   }
 
-  // Reserve space for the entire file so scrolling past the last badge doesn't rewrap the code.
-  container.toggleAttribute(
-    "data-biff-threads",
-    threads.some((thread) => thread.location.path === file.name),
-  );
   const gutters = new Map(
     Array.from(root.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]")).map(
       (gutter) => [gutter.dataset.lineIndex, gutter],
