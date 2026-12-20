@@ -95,6 +95,123 @@ test.describe("Biff threads on a PR", () => {
     ).toEqual(1);
   });
 
+  test("Biff saves a reply once when browser storage recovers before a retry", async ({
+    page,
+    biff,
+  }) => {
+    // Given the browser saves the reply text but fails to save its first submission ID
+    await createPullRequest(biff);
+    await startThread(biff);
+    await page.goto("/pr/example/project/12");
+    const preview = page.locator('[data-biff-comment-preview][data-thread-type="local"]');
+    const reply = page.getByRole("button", { name: "Reply in Biff" });
+    await preview.click();
+    await page.getByLabel("Thread reply", { exact: true }).fill("Check the tests.");
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (!key.endsWith(":submission")) return save.call(this, key, value);
+        Storage.prototype.setItem = save;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      };
+    });
+    // And Biff saves the reply but the response gets lost
+    const lost = await holdResponses(page, "review.replyToThread");
+    await reply.click();
+    await lost.answered;
+    await lost.lose("Response lost");
+    await activityFailure(page, "Response lost");
+    // And storage recovers before Activity retries, but the second response gets lost too
+    const retry = await holdResponses(page, "review.replyToThread");
+    await retryInActivity(page);
+    await retry.answered;
+    await retry.lose("Retry response lost");
+    await activityFailure(page, "Retry response lost");
+    // When the reader reloads and sends the restored draft again
+    await page.reload();
+    await preview.click();
+    await reply.click();
+    await page.getByLabel("Thread reply", { exact: true }).waitFor({ state: "hidden" });
+    // Then the thread has one copy of the reply
+    const discussion = await biff.api.review.discussion.query({ review: pr });
+    expect(discussion.threads[0]!.messages.slice(1).map((message) => message.body)).toEqual([
+      "Check the tests.",
+    ]);
+  });
+
+  test("retrying a local reply after another tab sends different text saves each reply once", async ({
+    page,
+    biff,
+  }) => {
+    // Given one tab has a reply ready
+    await createPullRequest(biff);
+    await startThread(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
+    await page.getByLabel("Thread reply", { exact: true }).fill("Check the tests.");
+    // And the other tab loses the response after Biff saves a different reply
+    const other = await page.context().newPage();
+    const lost = await holdResponses(other, "review.replyToThread");
+    await other.goto(page.url());
+    await other.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
+    await other.getByLabel("Thread reply", { exact: true }).fill("Check the docs.");
+    await other.getByRole("button", { name: "Reply in Biff" }).click();
+    await lost.answered;
+    await lost.lose("Response lost");
+    await activityFailure(other, "Response lost");
+    // When the first tab sends its reply and the other retries after a reload
+    await page.getByRole("button", { name: "Reply in Biff" }).click();
+    await page.getByLabel("Thread reply", { exact: true }).waitFor({ state: "hidden" });
+    await other.reload();
+    await other.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
+    await other.getByRole("button", { name: "Reply in Biff" }).click();
+    await other.getByLabel("Thread reply", { exact: true }).waitFor({ state: "hidden" });
+    // Then Biff has one copy of each reply
+    const discussion = await biff.api.review.discussion.query({ review: pr });
+    expect(discussion.threads[0]!.messages.slice(1).map((message) => message.body)).toEqual([
+      "Check the docs.",
+      "Check the tests.",
+    ]);
+  });
+
+  test("retrying a private draft from an earlier release reopens its original conversation", async ({
+    page,
+    biff,
+  }) => {
+    // Given Biff saved the question but the browser kept its text and submission ID
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    const original = await biff.api.review.discussion.query({ review: pr });
+    const message = original.threads[0]!.messages[0]!;
+    await page.addInitScript(
+      (draft) => {
+        localStorage.setItem(draft.key, draft.body);
+        localStorage.setItem(
+          `${draft.key}:submission`,
+          JSON.stringify({ body: draft.body, id: draft.id }),
+        );
+      },
+      {
+        key: `biff-local-comment:${alias}:${base}:${head}:{"path":"src/reviews.ts","line":3,"side":"RIGHT"}:ai`,
+        body: message.body,
+        id: message.id,
+      },
+    );
+    // When the reader reopens the line and sends the restored private draft
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').waitFor();
+    await page
+      .locator('[data-content] > [data-line-index="3,2"]')
+      .click({ position: { x: 10, y: 5 } });
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByLabel("AI question").waitFor();
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByText("Claude's answer", { exact: true }).waitFor();
+    // Then the original conversation is still the only one
+    expect((await biff.api.review.discussion.query({ review: pr })).threads).toHaveLength(1);
+  });
+
   test("a local message can't be edited while its thread is publishing", async ({ page, biff }) => {
     // Given a PR with an unpublished local note
     await createPullRequest(biff);

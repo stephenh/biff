@@ -23,12 +23,8 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { DiscussionDrawer } from "./DiscussionDrawer";
-import {
-  BiffThreadDialog,
-  ThreadPublication,
-  biffLineThread,
-  draftNeedsLine,
-} from "./BiffThreadDialog";
+import { BiffThreadDialog, ThreadPublication, biffLineThread } from "./BiffThreadDialog";
+import { draftNeedsLine, localDraftKey, useQuestionDrafts } from "./localDrafts";
 import { Markdown } from "../ui/Markdown";
 
 interface Snapshot {
@@ -81,20 +77,7 @@ export function useLocalDiscussion(
   const allData = resource.data;
   const session = snapshot.session;
   const pr = review && "repo" in review ? review : undefined;
-  const comparison = `${alias}:${snapshot.baseCommitId}:${snapshot.commitId}`;
-  // Recheck on closing the private composer, before Update available can switch comparisons.
-  // Replies follow an existing thread and remain reachable across pushes.
-  const hasUnsentQuestion = useMemo(() => {
-    if (!pr) return false;
-    const prefix = `biff-local-comment:${comparison}:`;
-    try {
-      return Object.keys(localStorage).some(
-        (key) => key.startsWith(prefix) && key.endsWith(":ai") && localStorage.getItem(key)?.trim(),
-      );
-    } catch {
-      return false;
-    }
-  }, [comparison, active, pr]);
+  const questions = useQuestionDrafts(pr ? alias : undefined, snapshot);
   const moved =
     active?.source &&
     session &&
@@ -194,7 +177,7 @@ export function useLocalDiscussion(
     const unmatched =
       !selection.threadId &&
       !active?.choosing &&
-      draftNeedsLine(draftKey(data?.identity?.id ?? alias, selection));
+      draftNeedsLine(localDraftKey(data?.identity?.id ?? alias, selection));
     setActive({ ...selection, source: unmatched ? undefined : session, unmatched });
   }
 
@@ -389,21 +372,6 @@ export function useLocalDiscussion(
     return reads.threads.filter((entry) => visible.has(entry.id));
   }, [reads.threads, data?.threads, snapshot.commitId, snapshot.baseCommitId]);
 
-  /** Pressing c must still offer Ask AI when a new GitHub thread appears on this line. */
-  function hasQuestion(line: CommentSelection["line"]) {
-    try {
-      return Boolean(localStorage.getItem(questionKey(line))?.trim());
-    } catch {
-      // With storage disabled there is no saved question to reopen.
-      return false;
-    }
-  }
-
-  /** A private draft belongs to the selected code and stays separate from GitHub comments. */
-  function questionKey(line: CommentSelection["line"]) {
-    return `${draftKey(comparison, { line })}:ai`;
-  }
-
   return {
     threads: visibleThreads,
     allThreads: reads.threads,
@@ -414,13 +382,13 @@ export function useLocalDiscussion(
     resolveThread,
     ask,
     controlRun,
-    hasQuestion,
-    hasUnsentQuestion,
+    hasQuestion: questions.hasDraft,
+    hasUnsentQuestion: questions.hasUnsentQuestion,
     startQuestion: (selection: CommentSelection) =>
       setActive({
         ...selection,
         threadId: undefined,
-        questionKey: questionKey(selection.line),
+        questionKey: questions.key(selection.line),
       }),
     pr,
     activityKey: resource.activityKey,
@@ -536,7 +504,7 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
       key={`${alias}:${active.threadId ?? (insight ? "ask" : "new")}`}
       reads={local.reads}
       readThread={local.reads.threads.find((entry) => entry.id === `local:${thread?.id}`)}
-      draftKey={questionKey ?? draftKey(reviewId, selection) + (insight ? ":ai" : "")}
+      draftKey={questionKey ?? localDraftKey(reviewId, selection, insight)}
       alias={alias}
       selection={selection}
       choosing={active.choosing}
@@ -567,13 +535,6 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
       onDelete={local.deleteMessage}
     />
   );
-}
-
-/** Replies follow the thread ID. New drafts follow the selected line. */
-function draftKey(reviewId: string | undefined, selection: CommentSelection) {
-  const { path, line, side } = selection.line;
-  const target = selection.threadId?.slice("local:".length) ?? JSON.stringify({ path, line, side });
-  return `biff-local-comment:${reviewId}:${target}`;
 }
 
 /**
