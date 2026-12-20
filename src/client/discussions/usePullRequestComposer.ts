@@ -2,14 +2,11 @@ import { useEffect, useState } from "react";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
-import { activityKeys } from "../resources/activityKeys";
-import { backgroundWrite } from "../resources/backgroundWrite";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { pendingThreadId } from "./githubCommentThreads";
 import type { LocalDiscussion } from "./LocalDiscussion";
 import type { PendingReviewState } from "./usePendingReview";
-import type { usePullRequestThreads } from "./usePullRequestThreads";
+import type { useConversation } from "./useConversation";
 import { useStableCallback } from "../ui/reactHooks";
 import { inReview, useDiscussionDrafts, type DiscussionDraftEntry } from "./useDiscussionDraft";
 
@@ -26,7 +23,7 @@ export function usePullRequestComposer(options: {
   pullRequest: PullRequest;
   pendingReview: PendingReviewState;
   threads: LineThread[];
-  postComment: ReturnType<typeof usePullRequestThreads>["postComment"];
+  conversation: ReturnType<typeof useConversation>;
   local: LocalDiscussion;
   /** The saved review comment the reader is moving to a new line. */
   reanchorPendingCommentId?: string;
@@ -35,7 +32,6 @@ export function usePullRequestComposer(options: {
 }) {
   const pr = options.pr;
   const pendingReview = options.pendingReview;
-  const alias = reviewAlias(pr);
   const head = options.pullRequest.head.sha;
   const base = options.pullRequest.base.sha;
   const reanchorId = options.reanchorPendingCommentId;
@@ -87,22 +83,11 @@ export function usePullRequestComposer(options: {
     });
   }
 
-  /**
-   * Add or update a pending comment before posting it or leaving it for the review.
-   *
-   * Both actions finish moving a comment. Only an immediate post asks GitHub to publish it.
-   */
+  /** Add the comment to the pending review or post it to GitHub immediately. */
   function save(publish: boolean) {
     if (!active || !body.trim() || (publish && needsReanchoring)) return;
-    // Leave an in-flight post alone. Otherwise replace the previous draft in place.
-    const existing = moving ?? (saving ? undefined : draft);
-    // Editing the words never confirms that the same line number still holds the same code.
-    // Only a new comment or an explicit move uses the open comparison.
-    const location = recovered?.needsReanchoring
-      ? recovered
-      : { ...active.line, commitId: head, baseCommitId: base };
-    // A detached edit can be a retry of a post whose response was lost. Keep that receipt ID.
-    // Adding it back to the review instead needs a new thread because the old one is gone.
+    // Ask before adding a separate copy of a comment GitHub may have accepted. An immediate
+    // retry reuses the original ID, and an outdated edit still needs a new line before publication.
     if (
       recovered?.id &&
       !publish &&
@@ -112,42 +97,28 @@ export function usePullRequestComposer(options: {
       )
     )
       return;
-    const retryId = publish ? recovered?.id : undefined;
-    const id = existing?.id ?? retryId ?? bodyEntry?.postId ?? crypto.randomUUID();
-    const comment = moving
-      ? { ...location, body, id, reanchor: true }
-      : { ...(existing ?? location), body, id };
-    pendingReview.setContent((current) => ({
-      ...current,
-      comments: current.comments.some((entry) => entry.id === id)
-        ? current.comments.map((entry) => (entry.id === id ? comment : entry))
-        : [...current.comments, comment],
-    }));
+
+    const edit = {
+      line: active.line,
+      body,
+      existing: moving ?? draft,
+      recovered,
+      reanchor: Boolean(moving),
+      draft: drafts.submission(bodyKey),
+    };
+    const id = publish
+      ? pendingReview.postComment(edit, options.conversation)
+      : pendingReview.addComment(edit);
     options.onReviewCommentSaved();
-    // Choosing Add to Review also withdraws a failed immediate post with unchanged text.
-    if (!publish) pendingReview.retireFailedPost(recovered?.id ?? id);
     setActive(undefined);
-    if (!publish) return comment.id;
-    backgroundWrite({
-      id: pendingReview.publishWriteId(comment.id),
-      activityKey: activityKeys.githubComments(alias),
-      label: `Comment ${comment.path}:${comment.line}`,
-      send: () => options.postComment(comment),
-      failed: () => {
-        // A recovered edit can still be in the composer after its original thread disappeared.
-        if (!drafts.isCurrent(bodyKey)) pendingReview.postFailed(comment.id);
-      },
-    });
-    active.onSubmitted?.();
+    if (publish) active.onSubmitted?.();
+    return id;
   }
 
   /** Remove only this pending comment; publication and the other pending comments are unchanged. */
   function deleteReviewComment() {
-    if (!draft?.id) return;
-    pendingReview.setContent((current) => ({
-      ...current,
-      comments: current.comments.filter((entry) => entry.id !== draft.id),
-    }));
+    if (!draft) return;
+    pendingReview.deleteComment(draft);
     drafts.acknowledge(bodyKey);
     setActive(undefined);
   }

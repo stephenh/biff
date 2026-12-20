@@ -55,12 +55,18 @@ export function useDiscussionDrafts(pr: PullRequestRef, comparison?: string) {
     if (isCurrent(key)) saveDraft(alias, key, undefined);
   }
 
+  /** A failed post can still be retried while this version remains in the editor. */
+  function submission(key: string) {
+    const entry = draft.bodies[key];
+    if (entry) return { postId: entry.postId, isCurrent: () => isCurrent(key) };
+  }
+
   /** Saving a different draft does not repair a failed browser write on this line. */
   function error(key: string) {
     if (draft.failed.has(key))
       return "Draft retained in this tab, but browser storage failed. Avoid reloading before publishing.";
   }
-  return { bodies: draft.bodies, setComment, isCurrent, acknowledge, error };
+  return { bodies: draft.bodies, setComment, submission, acknowledge, error };
 }
 
 /**

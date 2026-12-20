@@ -700,6 +700,30 @@ test.describe("GitHub line comments", () => {
     ).toHaveCount(0);
   });
 
+  test("Add to Review withdraws Retry even when the reader keeps the rejected wording", async ({
+    page,
+    biff,
+  }) => {
+    // Given GitHub rejected an immediate post
+    await createPullRequest(biff);
+    await biff.fakes.githubFailures.create.mutate({
+      method: "postInlineComment",
+      message: "Rejected post",
+    });
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment").fill("Check the limit.");
+    await page.getByRole("button", { name: "Post to GitHub" }).click();
+    await activityFailure(page, "Rejected post");
+    // When the reader saves the same comment for the review
+    await commentBadge(page).click();
+    await page.getByRole("button", { name: "Add to Review" }).click();
+    // Then Activity can no longer post it separately
+    await expect(
+      page.locator(".activity-failure").filter({ hasText: "Rejected post" }),
+    ).toHaveCount(0);
+  });
+
   test("closing an empty edit restores the saved pending comment", async ({ page, biff }) => {
     // Given a saved review comment
     await createPullRequest(biff);

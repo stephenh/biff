@@ -58,7 +58,7 @@ export function usePullRequestDiscussion(
     pullRequest,
     pendingReview,
     threads: reads.threads,
-    postComment: pullRequestThreads.postComment,
+    conversation,
     local,
     reanchorPendingCommentId: reanchoring?.kind === "pendingComment" ? reanchoring.id : undefined,
     onReviewCommentSaved: () =>

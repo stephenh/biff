@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import type { CommentAttachment, GitHubComment } from "../../shared/discussions/githubComments";
+import { useMemo } from "react";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine } from "../../shared/discussions/discussion";
@@ -8,12 +8,6 @@ import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import type { useConversation } from "./useConversation";
 import type { PendingReviewState } from "./usePendingReview";
 import { trpc } from "../resources/trpc";
-
-/** Once GitHub answers, only the line in the open diff is needed. */
-interface Submission {
-  location: CommentAttachment;
-  draft?: PendingComment;
-}
 
 /**
  * Assemble a PR's GitHub threads and saved review comments, and re-anchor published threads.
@@ -30,7 +24,7 @@ export function usePullRequestThreads(
 ) {
   const head = pullRequest.head.sha;
   const base = pullRequest.base.sha;
-  const [submissions, setSubmissions] = useState(() => new Map<string, Submission>());
+  const submissions = pendingReview.submissions;
 
   // The pending review can drop a draft before the post returns. Keep its preview at the
   // selected line. For older drafts without IDs, use their current array index.
@@ -70,40 +64,6 @@ export function usePullRequestThreads(
     () => buildDiscussionThreads(conversation.data, threads, pullRequest.user.login),
     [conversation.data, threads, pullRequest.user.login],
   );
-
-  /**
-   * Keep the selected line in this open diff while the server follows the hunk across pushes.
-   *
-   * The pending review still saves and publishes against the server's latest comparison.
-   */
-  async function postComment(comment: PendingComment & { id: string }) {
-    const { id, path, side, line } = comment;
-    const location = { path, side, line, commitId: head, baseCommitId: base, matched: true };
-    setSubmissions((current) => new Map(current).set(id, { location, draft: comment }));
-    try {
-      await pendingReview.flush();
-      const result = await trpc.pr.postInlineComment.mutate({
-        pr,
-        commitId: head,
-        comment,
-        // GitHub's receipt marker must still identify this pending comment after a reload.
-        submissionId: id,
-      });
-      setSubmissions((current) => new Map(current).set(id, { location }));
-      // The raw GitHub response includes the hidden submission marker in the body.
-      conversation.addComment("inline", { ...result, body: comment.body, biffThreadId: id });
-      pendingReview.acknowledge({ body: "", comments: [comment] });
-      conversation.refresh();
-    } catch (cause) {
-      // A rejected post leaves the saved review comment available for Retry.
-      setSubmissions((current) => {
-        const next = new Map(current);
-        next.delete(id);
-        return next;
-      });
-      throw cause;
-    }
-  }
 
   /** Whether Biff holds an attachment for this published thread that it can move. */
   function canReanchor(githubId: number): boolean {
@@ -145,7 +105,7 @@ export function usePullRequestThreads(
     );
   }
 
-  return { threads, discussionThreads, pendingComments, postComment, canReanchor, reanchorThread };
+  return { threads, discussionThreads, pendingComments, canReanchor, reanchorThread };
 }
 
 /**
@@ -157,7 +117,7 @@ export function usePullRequestThreads(
  */
 function placeComment(
   comment: GitHubComment,
-  submissions: Map<string, Submission>,
+  submissions: PendingReviewState["submissions"],
   head: string,
   base: string,
 ): GitHubComment {
@@ -167,6 +127,6 @@ function placeComment(
     ? submissions.get(comment.biffThreadId)?.location
     : undefined;
   if (selected?.commitId === head && selected.baseCommitId === base)
-    return { ...comment, biffAttachment: selected };
+    return { ...comment, biffAttachment: { ...selected, baseCommitId: base, matched: true } };
   return saved ? { ...comment, biffAttachment: { ...saved, matched: false } } : comment;
 }

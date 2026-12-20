@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
 import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
-import type { PendingReview, PendingReviewState } from "../discussions/usePendingReview";
+import type { PendingReviewState } from "../discussions/usePendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { trpc } from "../resources/trpc";
 import { MentionTextarea } from "../ui/MentionTextarea";
 import { OverviewDialog } from "./OverviewDialog";
 import { Markdown } from "../ui/Markdown";
@@ -27,7 +26,6 @@ export function PullRequestOverview(props: {
   onReanchor?(id: string): void;
 }) {
   const content = props.pendingReview.content;
-  const setContent = props.pendingReview.setContent;
   const locked = props.pendingReview.publishing;
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
@@ -42,9 +40,7 @@ export function PullRequestOverview(props: {
       (entry) => entry.write && entry.activityKey === submissionKey && entry.status === "saving",
     );
   const stale = !props.pendingReview.loaded;
-  const included = content.comments.filter(
-    (comment) => !comment.needsReanchoring && !props.pendingReview.isPosting(comment.id),
-  );
+  const included = props.pendingReview.included;
 
   /** Each review action submits the same pending review with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
@@ -55,36 +51,29 @@ export function PullRequestOverview(props: {
     try {
       const sent = structuredClone({
         ...content,
+        event,
         commitId: props.pullRequest.head.sha,
         baseCommitId: props.pullRequest.base.sha,
         comments: included,
       });
-      const submission = await submissionId(alias, event, sent);
+      const submission = await submissionId(alias, sent);
       // One Activity entry per PR: a new submission replaces an earlier failed one, so that
       // failure's Retry cannot publish words the reader has since changed.
       backgroundWrite({
         id: submissionKey,
         activityKey: submissionKey,
         label: `Submit review ${props.pullRequest.number}`,
-        send: () =>
-          props.pendingReview.publish(async () => {
-            await props.pendingReview.flush();
-            await trpc.pr.submitReview.mutate({
-              pr: props.pr,
-              ...sent,
-              event,
-              submissionId: submission.id,
-            });
-            props.pendingReview.acknowledge(sent);
-            try {
-              if (localStorage.getItem(submission.key) === submission.id)
-                localStorage.removeItem(submission.key);
-            } catch {
-              /* Publication is acknowledged even if browser cleanup fails. */
-            }
-            props.onSubmitted?.();
-            announceReviewEvent("review-submitted", alias);
-          }),
+        send: async () => {
+          await props.pendingReview.publish(sent, submission.id);
+          try {
+            if (localStorage.getItem(submission.key) === submission.id)
+              localStorage.removeItem(submission.key);
+          } catch {
+            // GitHub accepted the review. A browser cleanup failure must not offer Retry.
+          }
+          props.onSubmitted?.();
+          announceReviewEvent("review-submitted", alias);
+        },
       });
       props.onClose();
     } catch (error) {
@@ -137,7 +126,7 @@ export function PullRequestOverview(props: {
             label="Review summary"
             value={content.body}
             disabled={locked}
-            onValueChange={(body) => setContent((current) => ({ ...current, body }))}
+            onValueChange={props.pendingReview.setSummary}
           />
         </label>
         {content.comments.map((entry, index) => (
@@ -153,15 +142,7 @@ export function PullRequestOverview(props: {
                   Choose new line
                 </button>
               )}
-              <button
-                disabled={locked}
-                onClick={() =>
-                  setContent((current) => ({
-                    ...current,
-                    comments: current.comments.filter((_, item) => item !== index),
-                  }))
-                }
-              >
+              <button disabled={locked} onClick={() => props.pendingReview.deleteComment(entry)}>
                 Remove
               </button>
             </div>
@@ -170,14 +151,7 @@ export function PullRequestOverview(props: {
               label={`Pending comment ${index + 1}`}
               value={entry.body}
               disabled={locked}
-              onValueChange={(body) =>
-                setContent((current) => ({
-                  ...current,
-                  comments: current.comments.map((item, itemIndex) =>
-                    itemIndex === index ? { ...item, body } : item,
-                  ),
-                }))
-              }
+              onValueChange={(body) => props.pendingReview.editComment(entry, body)}
             />
           </div>
         ))}
@@ -240,19 +214,18 @@ export function PullRequestOverview(props: {
 }
 
 /**
- * The submission ID for this review content, kept in localStorage. Submitting the same words again
- * reuses it, even after a restart, so the review can't post twice.
+ * Reuse the saved ID when the review action, summary, comment IDs and text match.
+ * After a lost response, the server can then recover the original publication.
  */
 async function submissionId(
   alias: string,
-  event: ReviewSubmission["event"],
-  content: PendingReview,
+  content: ReviewSubmission,
 ): Promise<{ id: string; key: string }> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(
       JSON.stringify([
-        event,
+        content.event,
         content.body,
         content.comments.map((comment) => [comment.id, comment.body]),
       ]),

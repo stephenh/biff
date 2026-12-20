@@ -86,10 +86,7 @@ function DraftEditor(props: DraftProps & { text: string; cancel(): void }) {
     (pending.content.currentBase && pending.content.currentBase !== baseCommitId);
 
   function save() {
-    pending.setContent((current) => ({
-      ...current,
-      comments: [...current.comments, { path, side, line, body, commitId, baseCommitId }],
-    }));
+    pending.addComment({ line: { path, side, line }, body });
     props.onClose();
   }
 
