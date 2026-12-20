@@ -63,6 +63,32 @@ describe("insights", () => {
     ]);
   });
 
+  test("Biff saves a third question as queued while both workers are busy", async () => {
+    // Given an agent that has yet to answer
+    const answer = Promise.withResolvers<{ body: string }>();
+    services.agentRuns.execute = () => answer.promise;
+    try {
+      // And two questions in progress
+      await api.insights.ask(question);
+      await api.insights.ask({ ...question, submissionId: crypto.randomUUID() });
+      // When the reader asks a third question
+      const third = { ...question, submissionId: crypto.randomUUID() };
+      await api.insights.ask(third);
+      // Then Biff has saved the question and its queued attempt together
+      const discussion = await readDiscussion(services.storage, alias);
+      expect(discussion.threads).toMatchObject([
+        { run: { status: "preparing" } },
+        { run: { status: "preparing" } },
+        {
+          messages: [{ id: third.submissionId }],
+          run: { status: "queued", questionId: third.submissionId },
+        },
+      ]);
+    } finally {
+      answer.resolve({ body: "Done" });
+    }
+  });
+
   test("the local thread publisher rejects private conversations", async () => {
     // Given a private conversation
     const thread = (await api.insights.ask(question)).threads[0];
@@ -86,6 +112,23 @@ describe("insights", () => {
     await services.agentRuns.drain();
     // Then the feedback version is unchanged
     expect((await readDiscussion(services.storage, alias)).humanChangeVersion).toEqual(0);
+  });
+
+  test("concurrent submissions of the same follow-up share one attempt", async () => {
+    // Given an answered question
+    const thread = (await api.insights.ask(question)).threads[0];
+    await services.agentRuns.drain();
+    // When two requests arrive with the same follow-up
+    const reply = { pr, threadId: thread.id, body: "Where?", submissionId: crypto.randomUUID() };
+    const [first, second] = await Promise.all([
+      api.insights.reply(reply),
+      api.insights.reply(reply),
+    ]);
+    // Then both requests return the same run for that message
+    expect(second.threads[0].run).toMatchObject({
+      id: first.threads[0].run!.id,
+      questionId: reply.submissionId,
+    });
   });
 
   test("retrying a failed turn answers the original question", async () => {
@@ -119,6 +162,27 @@ describe("insights", () => {
     expect((await api.review.discussion({ review: pr })).threads[0]).toMatchObject({
       run: { status: "cancelled" },
       messages: [{ body: question.body }],
+    });
+  });
+
+  test("a stale cancellation cannot stop a retry", async () => {
+    // Given a cancelled attempt
+    const answer = Promise.withResolvers<{ body: string }>();
+    services.agentRuns.execute = () => answer.promise;
+    const thread = (await api.insights.ask(question)).threads[0];
+    const original = { pr, threadId: thread.id, runId: thread.run!.id };
+    await api.insights.cancel(original);
+    // And a new attempt to answer the same question
+    const retry = await api.insights.retry(original);
+    // When another tab cancels the original attempt again
+    await api.insights.cancel(original);
+    answer.resolve({ body: "Recovered" });
+    await services.agentRuns.drain();
+    // Then the new attempt completes
+    expect((await readDiscussion(services.storage, alias)).threads[0].run).toMatchObject({
+      id: retry.threads[0].run!.id,
+      questionId: question.submissionId,
+      status: "completed",
     });
   });
 

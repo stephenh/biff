@@ -26,6 +26,8 @@ export type DiscussionSource =
   | { alias: string; repo: string; number: number }
   | { alias: string; workingCopy: string };
 
+export type ThreadSources = Pick<Services, "storage" | "github" | "fileSources" | "workingCopies">;
+
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
   path: string;
@@ -41,24 +43,41 @@ export interface NewThread {
   submissionId?: string;
 }
 
-/**
- * Start a local comment or a private AI conversation. Only local comments can be published.
- *
- * Anchors include both source versions, so a changed PR base cannot silently move a comment.
- */
+/** Start a local comment and wake attached agents only for a new submission. */
 export async function createThread(
-  services: Services,
+  services: ThreadSources,
   source: DiscussionSource,
   input: NewThread,
-  question?: { runId: string },
 ): Promise<Discussion> {
+  const prepared = await prepareThread(services, source, input, "biff");
+  if ("saved" in prepared) return prepared.saved;
+  return updateDiscussion(services.storage, source.alias, (discussion) => {
+    const thread = prepared.append(discussion);
+    if (thread) humanChange(discussion, thread);
+  });
+}
+
+/**
+ * Find a previous submission or anchor a new thread before entering the discussion's write queue.
+ *
+ * For a local comment, the caller records the reader's change so attached agents wake.
+ * For a private question, it saves the first AI run in the same write as the thread.
+ * Anchors include both source versions, so a changed PR base cannot silently move a comment.
+ */
+export async function prepareThread(
+  services: ThreadSources,
+  source: DiscussionSource,
+  input: NewThread,
+  kind: "biff" | "insight",
+): Promise<
+  { saved: Discussion } | { append(discussion: StoredDiscussion): ReviewThread | undefined }
+> {
   const storage = services.storage;
   const { path, side, line, commitId } = input;
-  const kind = question ? "insight" : "biff";
   // Recognize a retry before checking the anchor: the PR may have moved on since the first attempt saved it.
   if (input.submissionId !== undefined) {
     const saved = await readDiscussion(storage, source.alias);
-    if (hasSubmittedMessage(saved.threads, input.submissionId, kind)) return saved;
+    if (hasSubmittedMessage(saved.threads, input.submissionId, kind)) return { saved };
   }
   if ("repo" in source && input.baseCommitId === undefined)
     throw new Error("Invalid comment text or anchor");
@@ -129,7 +148,10 @@ export async function createThread(
         }
       : { excerpt: hunk!.text.replace(/\n$/, "") }),
   };
-  return updateDiscussion(storage, source.alias, (discussion) => {
+  return { append };
+
+  /** Append to the latest discussion to preserve edits made while Biff read the files. */
+  function append(discussion: StoredDiscussion): ReviewThread | undefined {
     // Two copies of one submission can both pass the check above; the second finds the first here.
     if (hasSubmittedMessage(discussion.threads, input.submissionId, kind)) return;
     const thread: ReviewThread = {
@@ -141,12 +163,9 @@ export async function createThread(
       messages: [newMessage("user", input.body, editVersion(discussion), input.submissionId)],
       ...(hunk ? { hunk } : {}),
     };
-    if (question) {
-      thread.insightKind = "question";
-      thread.run = { id: question.runId, questionId: thread.messages[0].id, status: "queued" };
-    } else humanChange(discussion, thread);
     discussion.threads.push(thread);
-  });
+    return thread;
+  }
 }
 
 /**

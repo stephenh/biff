@@ -64,6 +64,7 @@ export function createServices(
     managedWorkingCopies.observeHead(alias, head, started),
   );
   const fileSources = new FileSources(github);
+  const workingCopies = new WorkingCopies(storage, undefined, options.workingCopyProvider);
   const threadSync = new ThreadSync(storage, viewer, github, fileSources);
   const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
@@ -72,10 +73,10 @@ export function createServices(
     fileSources,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
-    workingCopies: new WorkingCopies(storage, undefined, options.workingCopyProvider),
+    workingCopies,
     agentSessions: new AgentSessions(storage),
     agentRuns: new AgentRuns(
-      storage,
+      { storage, github, fileSources, workingCopies },
       options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
     prReads: new PullRequestReads(storage, viewer, github, threadSync),

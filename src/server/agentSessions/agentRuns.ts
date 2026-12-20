@@ -6,8 +6,18 @@ import {
 } from "../../shared/discussions/discussion";
 import { errorMessage } from "../../shared/errors";
 import { reviewAlias } from "../../shared/reviewAlias";
-import type { Storage } from "../database/storage";
-import { editVersion, newMessage, updateDiscussion } from "../discussions/discussionThreads";
+import {
+  prepareThread,
+  type NewThread,
+  type ThreadSources,
+} from "../discussions/discussionActions";
+import {
+  editVersion,
+  hasSubmittedMessage,
+  newMessage,
+  updateDiscussion,
+  type StoredDiscussion,
+} from "../discussions/discussionThreads";
 import type { PullRequestRef } from "../trpc/refs";
 
 export interface AgentTurn {
@@ -26,21 +36,58 @@ export class AgentRuns {
   private workers = new Set<Promise<void>>();
 
   constructor(
-    private storage: Storage,
+    private sources: ThreadSources,
     public execute: ExecuteTurn,
   ) {}
 
-  /** Only the request which created this run can enqueue it, even after a lost response. */
-  start(pr: PullRequestRef, discussion: Discussion, runId: string): void {
-    const thread = discussion.threads.find((entry) => entry.run?.id === runId);
-    if (!thread) return;
-    this.queued.set(runId, () => this.run(pr, thread, runId));
-    this.pump();
+  /** Start a private conversation about the reader's selection in a PR. */
+  async ask(input: NewThread & { pr: PullRequestRef; submissionId: string }): Promise<Discussion> {
+    const { pr, submissionId } = input;
+    const source = { ...pr, alias: reviewAlias(pr) };
+    const prepared = await prepareThread(this.sources, source, input, "insight");
+    if ("saved" in prepared) return prepared.saved;
+    return this.enqueue(pr, (discussion) => {
+      const thread = prepared.append(discussion);
+      if (!thread) return;
+      thread.insightKind = "question";
+      return { thread, questionId: submissionId };
+    });
+  }
+
+  /** Reopen the conversation for a follow-up once the previous attempt has finished. */
+  reply(input: {
+    pr: PullRequestRef;
+    threadId: string;
+    body: string;
+    submissionId: string;
+  }): Promise<Discussion> {
+    const { pr, threadId, body, submissionId } = input;
+    return this.enqueue(pr, (discussion) => {
+      const thread = discussion.threads.find((entry) => entry.id === threadId);
+      if (thread?.kind !== "insight") throw new Error("AI thread not found.");
+      if (hasSubmittedMessage(discussion.threads, submissionId, thread)) return;
+      if (thread.run && runActive(thread.run))
+        throw new Error("Wait for this answer or cancel it first.");
+      thread.messages.push(newMessage("user", body, editVersion(discussion), submissionId));
+      thread.resolved = false;
+      return { thread, questionId: submissionId };
+    });
+  }
+
+  /** Retry a failed, cancelled or interrupted attempt only if it is still the latest one. */
+  retry(pr: PullRequestRef, threadId: string, runId: string): Promise<Discussion> {
+    return this.enqueue(pr, (discussion) => {
+      const thread = discussion.threads.find((entry) => entry.id === threadId);
+      if (thread?.run?.id !== runId) return;
+      if (runActive(thread.run) || thread.run.status === "completed")
+        throw new Error("This run cannot be retried.");
+      return { thread, questionId: thread.run.questionId };
+    });
   }
 
   /** Cancel a specific attempt. A stale tab cannot stop its replacement. */
   cancel(pr: PullRequestRef, threadId: string, runId: string): Promise<Discussion> {
-    return updateDiscussion(this.storage, reviewAlias(pr), (discussion) => {
+    return updateDiscussion(this.sources.storage, reviewAlias(pr), (discussion) => {
       const thread = discussion.threads.find((entry) => entry.id === threadId);
       if (thread?.run?.id !== runId || !runActive(thread.run)) return;
       thread.run.status = "cancelled";
@@ -59,6 +106,32 @@ export class AgentRuns {
   /** Wait for every turn, including those waiting for a free slot. */
   async drain(): Promise<void> {
     while (this.workers.size) await Promise.all(this.workers);
+  }
+
+  /** Save the queued attempt with its question and start work only after the transaction commits. */
+  private async enqueue(
+    pr: PullRequestRef,
+    change: (
+      discussion: StoredDiscussion,
+    ) => { thread: ReviewThread; questionId: string } | undefined,
+  ): Promise<Discussion> {
+    let queued: { thread: ReviewThread; id: string } | undefined;
+    const discussion = await updateDiscussion(this.sources.storage, reviewAlias(pr), (current) => {
+      const question = change(current);
+      // A duplicate submission or stale retry must never schedule the existing run again.
+      if (!question) return;
+      const { thread, questionId } = question;
+      const id = crypto.randomUUID();
+      thread.run = { id, questionId, status: "queued" };
+      queued = { thread, id };
+    });
+
+    if (queued) {
+      const { thread, id } = queued;
+      this.queued.set(id, () => this.run(pr, thread, id));
+      this.pump();
+    }
+    return discussion;
   }
 
   private pump(): void {
@@ -86,7 +159,7 @@ export class AgentRuns {
     const controller = new AbortController();
     this.active.set(id, controller);
     const signal = controller.signal;
-    const storage = this.storage;
+    const storage = this.sources.storage;
     try {
       await save("preparing");
       signal.throwIfAborted();
