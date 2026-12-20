@@ -13,6 +13,7 @@ import { needsFollowUpDiff } from "../../../src/server/progress/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
+import { markedInlineBody } from "../../../src/server/github/githubClient";
 import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import type { PendingReview } from "../../../src/shared/discussions/pendingReview";
@@ -248,19 +249,57 @@ describe("reviewThreads", () => {
     });
   });
 
-  test("publication translates an old draft into current GitHub coordinates", async () => {
-    // Given a draft whose unchanged hunk has moved since composing
+  test("a standalone comment follows its unchanged hunk to the new head", async () => {
+    // Given a draft on line 11 of the first head
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    // And the author moved the hunk from line 10 to line 40
     remote.activity.head = second;
-    const current = await github.pullRequestDiff("example/project", 12, "all");
+    // When the reader posts the comment on its own
+    await apiClient(createApi(services)).pr.postInlineComment.mutate({
+      pr: { repo: "example/project", number: 12 },
+      commitId: first,
+      comment: sent.comments[0],
+    });
+    // Then GitHub puts the comment on the new line
+    expect(remote.published.inline).toMatchObject([
+      { line: 41, commit_id: second, body: markedInlineBody(sent.comments[0], id) },
+    ]);
+  });
 
-    // When translating its hunk-relative comments for publication
-    const translated = await threadSync.submission("example/project", 12, sent, current);
+  test("Biff rejects a changed head even when the review omits its base", async () => {
+    // Given the client supplied the review's head but omitted its base
+    const submission = { ...draft(), event: "COMMENT" as const };
+    // And the author moved the edit in a new commit
+    remote.activity.head = second;
+    // When Biff prepares the whole review for GitHub
+    const result = threadSync.prepareReview("example/project", 12, submission);
+    // Then the reader must check the new head before submitting
+    await expect(result).rejects.toThrow("review the latest changes before submitting");
+  });
 
-    // Then the publication uses the latest exact coordinate
-    expect(translated).toMatchObject([
+  test("a review keeps new comments as drafts when the head changes", async () => {
+    // Given the author moved the edit after the reader wrote a comment
+    remote.activity.head = second;
+    // When the reader submits the unsaved review against the original head
+    await submitReview(createApi(services), draft(), crypto.randomUUID()).catch((error) => {
+      if (!error.message.includes("review the latest changes before submitting")) throw error;
+    });
+    // Then the comment stays in the pending review at its new location
+    expect((await readPendingReview(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
       { id, line: 41, commitId: second, body: "Keep this comment." },
     ]);
+  });
+
+  test("a review rejects a changed base even when the comment still matches", async () => {
+    // Given a review of the first head against the original base
+    const submission = { ...draft(), event: "COMMENT" as const, baseCommitId: base };
+    // And the base advances without changing the diff
+    remote.base = "d".repeat(40);
+    remote.comparisons[`${remote.base}...${first}`] = patch(10);
+    // When Biff prepares the review for GitHub
+    const result = threadSync.prepareReview("example/project", 12, submission);
+    // Then the reader must check the new comparison before submitting
+    await expect(result).rejects.toThrow("review the latest changes before submitting");
   });
 
   test("a changed head during synchronization cannot install an obsolete attachment", async () => {
@@ -821,14 +860,29 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("a failed diff read reports why the review could not be prepared", async () => {
-    // Given GitHub cannot supply the diff needed to prepare a saved comment
+  test("Biff can prepare a review when its cached diff is still current", async () => {
+    // Given Biff already loaded the comparison to locate a saved comment
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
-    github.pullRequestDiff = async () => {
-      throw new Error("Read diff: gh: HTTP 502");
-    };
+    // And GitHub stops serving diffs
+    github.fail("patch", "Read diff: gh: HTTP 502");
+    github.fail("pullRequestDiff", "Read diff: gh: HTTP 502");
+    // When the reader submits the review on the same head and base
+    const review = await threadSync.prepareReview("example/project", 12, {
+      ...sent,
+      event: "COMMENT",
+    });
+    // Then Biff can still place the comment on the reviewed line
+    expect(review.comments).toMatchObject([{ id, line: 11, commitId: first }]);
+  });
+
+  test("a failed diff read reports why the review could not be prepared", async () => {
+    // Given Biff restarted with a saved comment and an empty comparison cache
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const restarted = testServices(storage, github);
+    // And GitHub cannot supply the diff
+    github.fail("patch", "Read diff: gh: HTTP 502");
     // When the reader tries to submit the review
-    const result = submitReview(createApi(services), sent, crypto.randomUUID());
+    const result = submitReview(createApi(restarted), sent, crypto.randomUUID());
     // Then the error identifies the failed read before publication
     await expect(result).rejects.toThrow("Read diff: gh: HTTP 502");
   });

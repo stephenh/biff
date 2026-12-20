@@ -5,7 +5,6 @@ import type {
   Conversation,
   GitHubComment,
 } from "../../shared/discussions/githubComments";
-import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
 import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
@@ -153,31 +152,19 @@ export const prCommentRouter = {
     .mutation(async (options): Promise<GitHubComment> => {
       const input = options.input;
       const services = options.ctx.services;
-      const github = services.github;
       const repo = input.pr.repo;
       const number = input.pr.number;
-      const submission: ReviewSubmission = {
-        event: "COMMENT",
-        commitId: input.commitId,
-        body: "",
-        comments: [input.comment],
-      };
       const posted = await services.publication.inlineComment(
         repo,
         number,
         input.commitId,
         input.comment,
         input.submissionId,
-        input.comment.id ? preparePendingComment : undefined,
+        input.comment.id
+          ? () =>
+              services.threadSync.prepareInlineComment(repo, number, input.commitId, input.comment)
+          : undefined,
       );
-
-      /** Save even a first-time post before following its hunk, so a failure leaves a draft. */
-      async function preparePendingComment() {
-        await services.threadSync.savePendingReview(repo, number, submission, true);
-        const current = await github.pullRequestDiff(repo, number, "all");
-        const [comment] = await services.threadSync.submission(repo, number, submission, current);
-        return { comment, commitId: current.pr.head.sha };
-      }
 
       // Link the receipt to the pending message even when a legacy marker names another ID.
       const storage = options.ctx.services.storage;

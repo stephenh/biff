@@ -95,7 +95,6 @@ export const pendingReviewRouter = {
     .mutation(async (options): Promise<GitHubComment> => {
       const input = options.input;
       const services = options.ctx.services;
-      const github = services.github;
       const storage = services.storage;
       const repo = input.pr.repo;
       const number = input.pr.number;
@@ -135,7 +134,7 @@ export const pendingReviewRouter = {
           );
       }
 
-      /** Save the line comments before following their hunks, so a rejected review keeps them. */
+      /** Keep the reviewed hunks for the next "since review" diff before a refresh can replace them. */
       async function prepareReview(): Promise<ReviewSubmission> {
         await waitForReviewState(storage, alias);
         comparison = await captureComparison();
@@ -143,20 +142,7 @@ export const pendingReviewRouter = {
           throw new Error(
             "The reviewed comparison is no longer current. Refresh the PR before submitting.",
           );
-        if (!submission.comments.length) return submission;
-        await services.threadSync.savePendingReview(repo, number, submission, true);
-        const current = await github.pullRequestDiff(repo, number, "all");
-        if (
-          current.pr.head.sha !== submission.commitId ||
-          (submission.baseCommitId && current.pr.base.sha !== submission.baseCommitId)
-        )
-          throw new Error(
-            "The PR changed. Your comments are saved; review the latest changes before submitting.",
-          );
-        return {
-          ...submission,
-          comments: await services.threadSync.submission(repo, number, submission, current),
-        };
+        return services.threadSync.prepareReview(repo, number, submission);
       }
 
       // Remove the sent text from the pending review, and record the review for the inbox and for

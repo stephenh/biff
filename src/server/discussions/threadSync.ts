@@ -15,7 +15,11 @@ import {
   type CommentHunks,
 } from "../../shared/discussions/commentHunks";
 import type { CommentAttachment, GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment, PendingReview } from "../../shared/discussions/pendingReview";
+import type {
+  PendingComment,
+  PendingReview,
+  ReviewSubmission,
+} from "../../shared/discussions/pendingReview";
 import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
 import type { GitHubClient } from "../github/githubClient";
@@ -186,17 +190,58 @@ export class ThreadSync {
     return attachment;
   }
 
-  /** Translate a pinned review immediately before publication; changed or ambiguous edits remain unsent. */
-  async submission(
+  /** Follow a standalone comment's hunk to the current head before posting it. */
+  async prepareInlineComment(
     repo: string,
     number: number,
-    pendingReview: PendingReview,
-    current: PullRequestDiff,
-  ): Promise<PendingComment[]> {
+    commitId: string,
+    comment: PendingComment,
+  ): Promise<{ commitId: string; comment: PendingComment }> {
+    const [translated] = await this.prepareComments(repo, number, {
+      commitId,
+      body: "",
+      comments: [comment],
+    });
+    return { commitId: translated.commitId, comment: translated };
+  }
+
+  /** Check the reviewed head and, when the client supplies it, the base before posting line comments. */
+  async prepareReview(
+    repo: string,
+    number: number,
+    submission: ReviewSubmission,
+  ): Promise<ReviewSubmission> {
+    if (!submission.comments.length) return submission;
+    const comments = await this.prepareComments(repo, number, submission);
+    return { ...submission, comments };
+  }
+
+  /** Save new comments before reading the diff so a failed publication leaves a draft. */
+  private async prepareComments(
+    repo: string,
+    number: number,
+    draft: PendingReview | ReviewSubmission,
+  ) {
+    await this.savePendingReview(repo, number, draft, true);
+    // The PR can move during the save. Read its head and base again, then reuse their immutable diff.
+    const current = await this.github.pullRequest(repo, number);
+    const head = current.head.sha;
+    const base = current.base.sha;
+
+    // A review event applies to the whole comparison, even if every individual hunk still matches.
+    if (
+      "event" in draft &&
+      (head !== draft.commitId || (draft.baseCommitId && base !== draft.baseCommitId))
+    )
+      throw new Error(
+        "The PR changed. Your comments are saved; review the latest changes before submitting.",
+      );
+
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
-    const hunks = await this.hunks(repo, current.pr.base.sha, current.pr.head.sha, current.patch);
-    return pendingReview.comments.map((comment) => {
+    const hunks = await this.hunks(repo, base, head);
+    return draft.comments.map((comment) => {
       const thread = discussion.threads.find((entry) => entry.id === comment.id);
+      // The refresh can recover a missing hunk from the saved thread's original coordinates.
       const hunk = thread?.hunk ?? comment.anchor;
       const followed = hunk ? followComment(hunks, { ...comment, anchor: hunk }) : undefined;
       if (!followed)
@@ -205,8 +250,8 @@ export class ThreadSync {
         );
       return {
         ...followed,
-        commitId: current.pr.head.sha,
-        baseCommitId: current.pr.base.sha,
+        commitId: head,
+        baseCommitId: base,
         needsReanchoring: false,
       };
     });
@@ -337,13 +382,8 @@ export class ThreadSync {
   }
 
   /** Historical comment anchors share the current comparison's immutable patch cache. */
-  private async hunks(
-    repo: string,
-    base: string,
-    head: string,
-    patch?: string,
-  ): Promise<CommentHunks> {
-    return (await this.comparison(repo, base, head, patch)).hunks;
+  private async hunks(repo: string, base: string, head: string): Promise<CommentHunks> {
+    return (await this.comparison(repo, base, head)).hunks;
   }
 
   /** Cache immutable comparisons, not the PR overview, which changes; failed reads remain retryable. */
