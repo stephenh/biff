@@ -9,7 +9,7 @@ import { stopServices, type Services } from "../../../src/server/daemon/services
 import { Storage } from "../../../src/server/database/storage";
 import { answerQuestion } from "../../../src/server/insights/insights";
 import { createCaller } from "../../../src/server/trpc/router";
-import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
+import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
 import { testServices } from "../../support/testServices";
 import { ManagedWorkingCopies } from "../../../src/server/workingCopies/managedWorkingCopies";
 
@@ -20,8 +20,6 @@ describe("managedWorkingCopies", () => {
   let services: Services;
   let github: FakeGitHub;
   let copies: ManagedWorkingCopies;
-  let head: string;
-  let base: string;
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), "biff-managed-"));
@@ -30,16 +28,6 @@ describe("managedWorkingCopies", () => {
     copies = new ManagedWorkingCopies(storage, join(directory, "pool"), () => directory);
     services = testServices(storage, github, github.login, copies);
     await git("init", "-b", "main");
-    await writeFile(join(directory, "example.ts"), "base\n");
-    await git("add", "example.ts");
-    await git("commit", "-m", "base");
-    base = await git("rev-parse", "HEAD");
-    // A fork's head is only reachable through GitHub's pull ref.
-    await writeFile(join(directory, "example.ts"), "fork\n");
-    await git("commit", "-am", "fork");
-    head = await git("rev-parse", "HEAD");
-    await git("update-ref", "refs/pull/12/head", head);
-    await git("reset", "--hard", base);
   });
   afterEach(async () => {
     jest.useRealTimers();
@@ -48,11 +36,11 @@ describe("managedWorkingCopies", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  test("two readers share the same checkout", async () => {
-    // Given two questions on the same PR revision
-    const requests = [read(), read()];
-    // When both obtain a checkout
-    const paths = await Promise.all(requests);
+  test("two readers share a checkout when they request the same PR revision", async () => {
+    // Given a single PR revision
+    const head = await commit("First revision");
+    // When two questions request that revision at the same time
+    const paths = await Promise.all([read(head), read(head)]);
     // Then the paths agree
     expect(new Set(paths).size).toEqual(1);
   });
@@ -60,7 +48,8 @@ describe("managedWorkingCopies", () => {
   test("stopping one checkout manager leaves another manager's checkouts alone", async () => {
     // Given two managers share a database but keep their checkouts in separate directories
     const other = new ManagedWorkingCopies(storage, join(directory, "other"), () => directory);
-    const cwd = await read();
+    // And the first manager has an idle checkout
+    const cwd = await read(await commit("First revision"));
     // When the other manager stops
     await other.stop();
     // Then the first manager still has its checkout
@@ -68,12 +57,14 @@ describe("managedWorkingCopies", () => {
   });
 
   test("startup cleanup removes an interrupted clone and unclaimed checkouts", async () => {
-    // Given a question has already claimed a checkout during startup
-    const cwd = await read();
+    // Given a question has claimed the latest checkout during startup
+    const previous = await commit("Previous revision");
+    const head = await commit("Current revision");
+    const cwd = await read(head);
     const folder = dirname(cwd);
     // And a previous daemon left an unfinished clone and an old checkout
     await mkdir(join(folder, "cloning"));
-    await mkdir(join(folder, `12-${base}`));
+    await mkdir(join(folder, `12-${previous}`));
     // And the folder contains an unrelated directory
     await mkdir(join(folder, "notes"));
     // When Biff cleans up after the previous daemon
@@ -84,14 +75,15 @@ describe("managedWorkingCopies", () => {
 
   test("a second question keeps the checkout past its original expiration", async () => {
     // Given a checkout from the first question
+    const head = await commit("First revision");
     jest.useFakeTimers();
-    const cwd = await read();
+    const cwd = await read(head);
     // And a marker so we can tell if Git recreates the checkout at the same path
     const marker = join(cwd, "marker");
     await writeFile(marker, "original");
     // When the reader asks again just before the checkout would expire
     jest.advanceTimersByTime(24 * 60 * 60_000 - 1);
-    await read();
+    await read(head);
     // Then the original checkout still exists 24 hours after the first question
     jest.advanceTimersByTime(1);
     await waitForCleanup(cwd);
@@ -100,8 +92,9 @@ describe("managedWorkingCopies", () => {
 
   test("Biff removes the current checkout after 24 idle hours", async () => {
     // Given the last reader has finished
+    const head = await commit("First revision");
     jest.useFakeTimers();
-    const cwd = await read();
+    const cwd = await read(head);
     // When a full day passes without a question
     jest.advanceTimersByTime(24 * 60 * 60_000);
     await waitForCleanup(cwd);
@@ -111,19 +104,20 @@ describe("managedWorkingCopies", () => {
 
   test("a question on a new head releases the previous idle checkout", async () => {
     // Given an idle checkout
-    const cwd = await read();
+    const cwd = await read(await commit("First revision"));
     // When a question uses a different head of the same PR
-    await copies.withWorktree(pr, base, base, async () => {});
+    await read(await commit("New revision"));
     // Then Biff has already removed the previous checkout
     expect(existsSync(cwd)).toBe(false);
   });
 
   test("Biff removes the old checkout after its last reader finishes", async () => {
     // Given two readers of the original head
-    const cwd = await copies.withWorktree(pr, head, base, async (path) => {
-      await copies.withWorktree(pr, head, base, async () => {
+    const head = await commit("First revision", { "example.ts": "original\n" });
+    const cwd = await copies.withWorktree(pr, head, head, async (path) => {
+      await copies.withWorktree(pr, head, head, async () => {
         // And a third reader starts on the new head
-        await copies.withWorktree(pr, base, base, async () => {});
+        await read(await commit("New revision"));
       });
       // When the last reader finishes reading the original files
       await readFile(join(path, "example.ts"));
@@ -134,13 +128,14 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
-  test("an answer returns while checkout removal waits for Git", async () => {
+  test("Biff returns the answer before Git finishes removing the old checkout", async () => {
     // Given an agent is reading the original head
+    const head = await commit("First revision");
     const busy = Promise.withResolvers<void>();
     const blocked = Promise.withResolvers<void>();
-    const answer = copies.withWorktree(pr, head, base, async (cwd) => {
-      // And a push supersedes its checkout
-      await copies.withWorktree(pr, base, base, async () => {});
+    const answer = copies.withWorktree(pr, head, head, async (cwd) => {
+      // And another question checks out the new head after a push
+      await read(await commit("New revision"));
       // And another Git operation blocks removal
       void storage.serialize(dirname(cwd), () => busy.promise);
       blocked.resolve();
@@ -162,13 +157,13 @@ describe("managedWorkingCopies", () => {
 
   test("a slow conversation refresh leaves a newer checkout in place", async () => {
     // Given GitHub returned the old head but the conversation is still loading
-    const remote = github.open("example/project/12", { head, base });
+    const remote = github.open("example/project/12", { head: await commit("First revision") });
     const held = github.hold("conversation");
     const refresh = services.prReads.refresh(pr.repo, pr.number);
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a question checks out the new head
-    remote.activity.head = base;
-    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    remote.activity.head = await commit("New revision");
+    const current = await read(remote.activity.head);
     // When GitHub finishes loading the conversation for the earlier refresh
     held.release();
     await refresh;
@@ -177,10 +172,10 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(current)).toBe(true);
   });
 
-  test("the PR status can release an old checkout when the overview fails", async () => {
+  test("Biff uses the PR status to remove an old checkout when the overview fails", async () => {
     // Given a push after the last question
-    const cwd = await read();
-    github.open("example/project/12", { head: base, base });
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision") });
     // And GitHub can only return the head through the status
     github.fail("pullRequest", "Overview unavailable");
     // When the reader refreshes the PR
@@ -192,14 +187,14 @@ describe("managedWorkingCopies", () => {
 
   test("an old status cannot remove a newer checkout when the overview fails late", async () => {
     // Given the status returns before GitHub reports an overview failure
-    const remote = github.open("example/project/12", { head, base });
+    const remote = github.open("example/project/12", { head: await commit("First revision") });
     const held = github.hold("pullRequest");
     github.fail("pullRequest", "Overview unavailable");
     const refresh = services.prReads.refresh(pr.repo, pr.number);
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a question checks out a new head
-    remote.activity.head = base;
-    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    remote.activity.head = await commit("New revision");
+    const current = await read(remote.activity.head);
     // When the refresh falls back to the earlier status
     held.release();
     await refresh;
@@ -210,8 +205,8 @@ describe("managedWorkingCopies", () => {
 
   test("tracking a PR after a push releases the old idle checkout", async () => {
     // Given a push after the last question
-    const cwd = await read();
-    github.open("example/project/12", { head: base, base });
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision") });
     // When the inbox learns about the new head
     await services.inbox.track(pr.repo, pr.number);
     await waitForCleanup(cwd);
@@ -221,9 +216,9 @@ describe("managedWorkingCopies", () => {
 
   test("inbox discovery releases the old checkout before other PRs finish loading", async () => {
     // Given an idle checkout and a push to a PR in the authored tab
-    const cwd = await read();
-    github.open("example/project/12", { head: base, base });
-    // And the inbox must also fetch another PR that search no longer returns
+    const cwd = await read(await commit("First revision"));
+    github.open("example/project/12", { head: await commit("New revision"), tab: "authored" });
+    // And the inbox must also fetch a second PR outside the search results
     github.open("example/project/13", { tab: "authored", discoverable: false });
     await services.inbox.track(pr.repo, 13);
     const held = github.hold("trackedPullRequests");
@@ -241,17 +236,16 @@ describe("managedWorkingCopies", () => {
   });
 
   test("inbox polling releases the old checkout for a PR outside search results", async () => {
-    // Given the inbox tracks a PR that search no longer returns
+    // Given the inbox tracks a PR outside the search results
     const remote = github.open("example/project/12", {
-      head,
-      base,
+      head: await commit("First revision"),
       tab: "authored",
       discoverable: false,
     });
     await services.inbox.track(pr.repo, pr.number);
     // And the author pushes after the last question
-    const cwd = await read();
-    remote.activity.head = base;
+    const cwd = await read(remote.activity.head);
+    remote.activity.head = await commit("New revision");
     // When the inbox refreshes tracked PRs
     await services.inbox.refresh("authored");
     await waitForCleanup(cwd);
@@ -261,18 +255,26 @@ describe("managedWorkingCopies", () => {
 
   test("opening the diff after a push releases the previous checkout", async () => {
     // Given a push after the last question
-    const cwd = await read();
-    github.open("example/project/12", { head: base, base });
+    const cwd = await read(await commit("First revision"));
+    const head = await commit("New revision");
+    github.open("example/project/12", { head });
     // When the reader opens the new commit
-    await createCaller(services).pr.openDiff({ pr, commit: base });
+    await createCaller(services).pr.openDiff({ pr, commit: head });
     await waitForCleanup(cwd);
     // Then the old checkout is gone
     expect(existsSync(cwd)).toBe(false);
   });
 
   test("refreshing thread attachments after a push releases the old checkout", async () => {
-    // Given a pending comment on the old head
-    const remote = github.open("example/project/12", { head, base, patch: await patch(head) });
+    // Given a PR adds a file
+    const base = await commit("Base");
+    const head = await commit("Add example", { "example.ts": "new\n" });
+    const remote = github.open("example/project/12", {
+      head,
+      base,
+      patch: await patch(base, head),
+    });
+    // And a pending comment refers to the added line
     await services.threadSync.savePendingReview(pr.repo, pr.number, {
       commitId: head,
       body: "",
@@ -287,8 +289,8 @@ describe("managedWorkingCopies", () => {
         },
       ],
     });
-    // And the author pushes after the last question
-    const cwd = await read();
+    // And the author resets the PR to its base after the last question
+    const cwd = await read(head, base);
     remote.activity.head = base;
     remote.patch = "";
     // When Biff refreshes the thread's location without another question
@@ -300,31 +302,30 @@ describe("managedWorkingCopies", () => {
 
   test("an older diff that finishes loading after a push leaves the new checkout in place", async () => {
     // Given GitHub is still preparing a diff for the old head
-    const remote = github.open("example/project/12", { head, base });
-    const oldDiff = await github.pullRequestDiff(pr.repo, pr.number, head);
-    const held = Promise.withResolvers<typeof oldDiff>();
-    github.pullRequestDiff = () => held.promise;
+    const head = await commit("First revision");
+    github.open("example/project/12", { head });
+    const held = github.hold("pullRequestDiff");
     const opening = createCaller(services).pr.openDiff({ pr, commit: head });
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a question starts after a push
-    remote.activity.head = base;
-    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    const current = await read(await commit("New revision"));
     // When the earlier diff arrives
-    held.resolve(oldDiff);
+    held.release();
     await opening;
     await waitForCleanup(current);
     // Then Biff still has the checkout for the new head
     expect(existsSync(current)).toBe(true);
   });
 
-  test("Biff removes the old checkout after a queued reader finishes", async () => {
+  test("Biff removes the old checkout after a push while its reader waits for Git", async () => {
     // Given the first question is waiting for another Git operation
+    const head = await commit("First revision");
     const busy = Promise.withResolvers<void>();
     const folder = join(directory, "pool", encodeURIComponent(pr.repo));
     const pending = storage.serialize(folder, () => busy.promise);
-    const checkout = read();
+    const checkout = read(head);
     // When the PR refresh sees a push before Git starts the checkout
-    github.open("example/project/12", { head: base, base });
+    github.open("example/project/12", { head: await commit("New revision") });
     try {
       await services.prReads.refresh(pr.repo, pr.number);
     } finally {
@@ -339,41 +340,46 @@ describe("managedWorkingCopies", () => {
 
   test("a PR refresh keeps other PRs' checkouts in the same repository", async () => {
     // Given two PRs share a commit
-    await read();
-    const other = await copies.withWorktree({ ...pr, number: 13 }, head, base, async (cwd) => cwd);
+    const head = await commit("Shared revision");
+    await read(head);
+    const other = await copies.withWorktree({ ...pr, number: 13 }, head, head, async (cwd) => cwd);
     // When the reader refreshes PR 12 after a push
-    github.open("example/project/12", { head: base, base });
+    github.open("example/project/12", { head: await commit("Update PR 12") });
     await services.prReads.refresh(pr.repo, pr.number);
     await waitForCleanup(other);
     // Then PR 13 still has its checkout
     expect(existsSync(other)).toBe(true);
   });
 
-  test("a slow question cannot evict a newer question's checkout", async () => {
+  test("Biff keeps the newer checkout when GitHub returns an older head late", async () => {
     // Given a question is waiting for GitHub to return the old PR head
-    const remote = github.open("example/project/12", { head, base });
-    const overview = await github.pullRequest(pr.repo, pr.number);
-    const held = Promise.withResolvers<typeof overview>();
-    github.pullRequest = () => held.promise;
-    const answer = answerQuestion(questionAt(1, "fork"), services, async () => ({ body: "Done" }));
+    const base = await commit("Base");
+    const head = await commit("Add example", { "example.ts": "first\n" });
+    github.open("example/project/12", { head, base });
+    const held = github.hold("pullRequest");
+    const answer = answerQuestion(questionAt(base, head, 1, "first"), services, async () => ({
+      body: "Done",
+    }));
     // And another question checks out the new head after a push
-    remote.activity.head = base;
-    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    // The fake reads the PR when we release the hold. Leave it at the old head for the first question.
+    const latest = await commit("New revision");
+    const current = await read(latest, base);
     // When GitHub returns the old head and the first question finishes
-    held.resolve(overview);
+    held.release();
     await answer;
     await waitForCleanup(current);
     // Then only the new checkout and the bare clone remain
-    expect((await readdir(dirname(current))).sort()).toEqual([`12-${base}`, "repo.git"]);
+    expect((await readdir(dirname(current))).sort()).toEqual([`12-${latest}`, "repo.git"]);
   });
 
   test("Biff keeps an active checkout when a force push restores its head", async () => {
     // Given an agent is reading the original head
-    const cwd = await copies.withWorktree(pr, head, base, async (path) => {
+    const head = await commit("First revision");
+    const cwd = await copies.withWorktree(pr, head, head, async (path) => {
       // And another question uses the new head
-      await copies.withWorktree(pr, base, base, async () => {});
+      await read(await commit("New revision"));
       // When the author restores the original head before the agent finishes
-      github.open("example/project/12", { head, base });
+      github.open("example/project/12", { head });
       await services.prReads.refresh(pr.repo, pr.number);
       return path;
     });
@@ -384,83 +390,97 @@ describe("managedWorkingCopies", () => {
 
   test("Biff rejects checkout when the remote lacks the requested commit", async () => {
     // Given a push moved the pull ref and the remote lacks the original commit
-    await git("update-ref", "refs/pull/12/head", base);
-    head = "1".repeat(40);
+    const base = await commit("Base");
+    await git("update-ref", "refs/pull/12/head", await commit("New revision"));
+    const missing = "1".repeat(40);
     // When the agent requests the old head
-    const result = read();
-    // Then the agent cannot read the new revision by mistake
+    const result = read(missing, base);
+    // Then Biff reports that it could not fetch the requested commit
     await expect(result).rejects.toThrow("Could not fetch PR commit 1111111");
   });
 
-  test("the same head can be reviewed after the base branch advances", async () => {
-    // Given a warm checkout and a base commit created after the first clone
-    await read();
-    await git("commit", "--allow-empty", "-m", "Advance main");
-    const updated = await git("rev-parse", "HEAD");
+  test("Biff can compare the same PR head with a newer base", async () => {
+    // Given a question checked out a PR that adds example.ts
+    const base = await commit("Base");
+    const head = await commit("Add example", { "example.ts": "new\n" });
+    await read(head, base);
+    // And main advances independently after the first clone
+    await git("reset", "--hard", base);
+    const updated = await commit("Advance main");
     // When a second conversation compares that base with the same PR head
     const diff = await copies.withWorktree(pr, head, updated, async (cwd) =>
       runCommand(["git", "diff", "--name-only", `${updated}...${head}`], { cwd }),
     );
-    // Then Git can compute that comparison in the existing checkout
+    // Then Git still lists example.ts as a change in the PR
     expect(diff.trim()).toEqual("example.ts");
   });
 
   test("a pinned commit remains available after a force push and restart", async () => {
-    // Given a released worktree and a PR that no longer references the reviewed commit
-    await read();
+    // Given only GitHub's pull ref points to the fork commit
+    const base = await commit("Base");
+    const head = await commit("Fork", { "example.ts": "fork\n" });
+    await publishFork(base, head);
+    // And the author force pushes after Biff releases the checkout
+    const previous = await read(head, base);
     await copies.stop();
     await git("update-ref", "refs/pull/12/head", base);
+    // And Git prunes unreachable objects on both sides so only Biff's pin can keep the commit
+    await git("reflog", "expire", "--expire=now", "--all");
+    await git("gc", "--prune=now");
+    await git("-C", join(dirname(previous), "repo.git"), "gc", "--prune=now");
     // When Biff recreates the worktree
     copies = new ManagedWorkingCopies(storage, join(directory, "pool"), () => directory);
-    const cwd = await read();
+    const cwd = await read(head, base);
     // Then it uses the pinned commit
     expect(await readFile(join(cwd, "example.ts"), "utf8")).toEqual("fork\n");
   });
 
-  test("rejects checkout preparation when the reader cancels the question", async () => {
-    // Given a turn that is cancelled as its remote is chosen
+  test("Biff stops preparing the checkout when the reader cancels the question", async () => {
+    // Given the reader cancels the question as Biff chooses the Git remote
+    const head = await commit("First revision");
     const controller = new AbortController();
-    copies = new ManagedWorkingCopies(storage, join(directory, "pool"), () => {
+    copies = new ManagedWorkingCopies(storage, join(directory, "cancelled"), () => {
       controller.abort(new Error("Question cancelled"));
       return directory;
     });
     // When the agent attempts to clone the repository
-    const result = copies.withWorktree(pr, head, base, async (cwd) => cwd, {
+    const result = copies.withWorktree(pr, head, head, async (cwd) => cwd, {
       signal: controller.signal,
     });
-    // Then checkout preparation fails with the reason for cancellation
+    // Then Biff reports why the reader cancelled the question
     await expect(result).rejects.toThrow("Question cancelled");
   });
 
-  test("Claude sees the change around a late selection in a large diff", async () => {
-    // Given a long addition followed by a change on the last line
-    await writeFile(join(directory, "example.ts"), "filler\n".repeat(10_000) + "after\n");
-    await git("commit", "-am", "Long addition");
-    base = await git("rev-parse", "HEAD");
-    await writeFile(join(directory, "example.ts"), "changed\n".repeat(10_000) + "replacement\n");
-    await git("commit", "-am", "Change the last line");
-    head = await git("rev-parse", "HEAD");
-    await git("update-ref", "refs/pull/12/head", head);
+  test("Claude sees the selected line near the end of a large diff", async () => {
+    // Given the author rewrites all 10,001 lines of example.ts
+    const base = await commit("Long file", { "example.ts": "filler\n".repeat(10_000) + "after\n" });
+    const head = await commit("Rewrite file", {
+      "example.ts": "changed\n".repeat(10_000) + "replacement\n",
+    });
     github.open("example/project/12", { head, base });
     // When the reader asks about the last line and the provider echoes the prompt
     const answer = await answerQuestion(
-      questionAt(10001, "replacement"),
+      questionAt(base, head, 10001, "replacement"),
       services,
       async (_cwd, prompt) => ({ body: prompt }),
     );
-    // Then the diff includes the selected addition even beyond the prompt's character budget
+    // Then the prompt includes the replacement on line 10,001
     expect(answer.body.includes("\n+replacement\n")).toBe(true);
   });
 
   test("managed clones and fetches ignore the user's URL rewrites", async () => {
-    // Given a global Git rule that redirects the test remote to a missing repository
+    // Given only GitHub's pull ref points to the fork commit
+    const base = await commit("Base");
+    const head = await commit("Fork", { "example.ts": "fork\n" });
+    await publishFork(base, head);
+    // And a global Git rule redirects the test remote to a missing repository
     const config = join(directory, "gitconfig");
     await writeFile(config, `[url "file://${directory}/missing"]\n\tinsteadOf = ${directory}\n`);
     const previous = process.env.GIT_CONFIG_GLOBAL;
     process.env.GIT_CONFIG_GLOBAL = config;
     try {
       // When Biff clones the repository and fetches the fork commit
-      const cwd = await read();
+      const cwd = await read(head, base);
       // Then the checkout contains the fork's change
       expect(await readFile(join(cwd, "example.ts"), "utf8")).toEqual("fork\n");
     } finally {
@@ -470,47 +490,69 @@ describe("managedWorkingCopies", () => {
   });
 
   test("Biff checks out the selected revision even if the PR changes before checkout", async () => {
-    // Given a push that moved the pull ref after the turn chose a comparison
+    // Given a question targets a fork commit
+    const base = await commit("Base");
+    const head = await commit("Fork", { "example.ts": "fork\n" });
+    await publishFork(base, head);
+    // And a push moves the pull ref before Biff fetches the commit
     await git("update-ref", "refs/pull/12/head", base);
     // When Biff prepares the checkout
-    const cwd = await read();
-    // Then Claude sees the revision that matches the diff
+    const cwd = await read(head, base);
+    // Then the checkout contains the fork's original change
     expect(await readFile(join(cwd, "example.ts"), "utf8")).toEqual("fork\n");
   });
 
   test("Retry follows a moved line even before the reader reloads the PR", async () => {
-    // Given a failed question on line 1 and a push moving that line to line 2
-    const retry = await failedQuestionAfterPush("intro\nfork\n");
+    // Given the PR replaces the first line
+    const base = await commit("Original", { "example.ts": "base\n" });
+    const head = await commit("Replace line", { "example.ts": "fork\n" });
+    const remote = await openPr(base, head);
+    // And a question about the replacement failed
+    const thread = await failQuestion(remote, "RIGHT");
+    // And the author moves the line down without the reader refreshing the PR
+    await push(remote, "intro\nfork\n");
     // When the reader retries and the provider echoes the prompt
-    const prompt = await retry();
-    // Then Claude gets the current coordinates
+    const prompt = await retry(thread, remote);
+    // Then the prompt identifies line 2 on the after side of the diff
     expect(prompt.includes("Selection: example.ts:2-2 (after)")).toBe(true);
   });
 
-  test("Retry uses the latest checkout when the selected text was rewritten", async () => {
-    // Given a failed question whose original line no longer matches
-    const retry = await failedQuestionAfterPush("rewritten\n");
-    // When Claude reads the checkout and the prompt
-    const prompt = await retry();
-    // Then the original selection is historical context for the new code
+  test("Retry keeps the original excerpt when the author rewrites the selected line", async () => {
+    // Given the PR replaces the first line
+    const base = await commit("Original", { "example.ts": "base\n" });
+    const head = await commit("Replace line", { "example.ts": "fork\n" });
+    const remote = await openPr(base, head);
+    // And a question about the replacement failed
+    const thread = await failQuestion(remote, "RIGHT");
+    // And the author rewrites that line
+    await push(remote, "rewritten\n");
+    // When the reader retries the question
+    const prompt = await retry(thread, remote);
+    // Then the prompt includes the original comparison and the old text from line 1
     expect(
       prompt.includes(`Original selection at ${base}...${head}: example.ts:1-1 (after)\nfork`),
     ).toBe(true);
   });
 
-  test("a question about a deletion identifies the original comparison after a push", async () => {
-    // Given a question on the deleted line and a push that changes its replacement
-    const retry = await failedQuestionAfterPush("rewritten\n", "LEFT");
+  test("Retry identifies the original comparison for a deleted line after a push", async () => {
+    // Given the PR replaces the first line
+    const base = await commit("Original", { "example.ts": "base\n" });
+    const head = await commit("Replace line", { "example.ts": "fork\n" });
+    const remote = await openPr(base, head);
+    // And a question about the deleted line failed
+    const thread = await failQuestion(remote, "LEFT");
+    // And the author changes its replacement
+    await push(remote, "rewritten\n");
     // When the reader retries the question
-    const prompt = await retry();
-    // Then the original excerpt names the before side of the original comparison
+    const prompt = await retry(thread, remote);
+    // Then the prompt identifies line 1 on the before side of the original comparison
     expect(
       prompt.includes(`Original selection at ${base}...${head}: example.ts:1-1 (before)\nbase`),
     ).toBe(true);
   });
 
-  /** Ask about one line in the current test comparison. */
-  function questionAt(line: number, excerpt: string): AgentTurn {
+  /** Build an AI turn for a question about one line in the PR comparison. */
+  function questionAt(base: string, head: string, line: number, excerpt: string): AgentTurn {
     return {
       pr,
       signal: new AbortController().signal,
@@ -543,19 +585,24 @@ describe("managedWorkingCopies", () => {
     };
   }
 
-  /**
-   * Leave a question awaiting Retry, then push new code without refreshing the discussion.
-   *
-   * The provider checks the actual checkout before echoing the prompt for the test.
-   */
-  async function failedQuestionAfterPush(contents: string, side: "LEFT" | "RIGHT" = "RIGHT") {
-    const remote = github.open("example/project/12", {
+  /** Give the fake GitHub client the same file and diff as the local repository. */
+  async function openPr(base: string, head: string) {
+    const files: FakePullRequest["files"] = {};
+    for (const sha of [base, head])
+      files[sha] = {
+        "example.ts": await runCommand(["git", "show", `${sha}:example.ts`], { cwd: directory }),
+      };
+    return github.open("example/project/12", {
       head,
       base,
       changedFiles: 1,
-      files: { [head]: { "example.ts": "fork\n" }, [base]: { "example.ts": "base\n" } },
-      patch: await patch(head),
+      files,
+      patch: await patch(base, head),
     });
+  }
+
+  /** Leave an AI question ready for Retry on the requested side of line one. */
+  async function failQuestion(remote: FakePullRequest, side: "LEFT" | "RIGHT") {
     const api = createCaller(services);
     await api.pr.openDiff({ pr });
     await api.review.discussion({ review: pr });
@@ -568,40 +615,46 @@ describe("managedWorkingCopies", () => {
         path: "example.ts",
         side,
         line: 1,
-        commitId: head,
-        baseCommitId: base,
+        commitId: remote.activity.head,
+        baseCommitId: remote.base,
         body: "Why?",
         submissionId: crypto.randomUUID(),
       })
     ).threads[0];
     await services.agentRuns.drain();
+    return thread;
+  }
 
-    await writeFile(join(directory, "example.ts"), contents);
-    await git("commit", "-am", "Update PR");
-    const latest = await git("rev-parse", "HEAD");
-    await git("update-ref", "refs/pull/12/head", latest);
+  /** Advance the test repository and the PR on GitHub without refreshing Biff. */
+  async function push(remote: FakePullRequest, contents: string) {
+    const latest = await commit("Update PR", { "example.ts": contents });
     remote.activity.head = latest;
     remote.commits.push(commitAt(latest));
-    remote.patch = await patch(latest);
+    remote.patch = await patch(remote.base, latest);
     remote.files[latest] = { "example.ts": contents };
+  }
+
+  /** Return the Retry prompt after checking that example.ts matches the latest PR head. */
+  async function retry(thread: AgentTurn["thread"], remote: FakePullRequest) {
+    const api = createCaller(services);
+    const expected = remote.files[remote.activity.head]["example.ts"];
     services.agentRuns.execute = (turn) =>
       answerQuestion(turn, services, async (cwd, prompt) => {
-        if ((await readFile(join(cwd, "example.ts"), "utf8")) !== contents)
+        if ((await readFile(join(cwd, "example.ts"), "utf8")) !== expected)
           throw new Error("Stale checkout");
         return { body: prompt };
       });
 
-    return async () => {
-      await api.insights.retry({ pr, threadId: thread.id, runId: thread.run!.id });
-      await services.agentRuns.drain();
-      const result = (await api.review.discussion({ review: pr })).threads[0];
-      if (result.run?.error) throw new Error(result.run.error);
-      return result.messages.at(-1)!.body;
-    };
+    await api.insights.retry({ pr, threadId: thread.id, runId: thread.run!.id });
+    await services.agentRuns.drain();
+    const result = (await api.review.discussion({ review: pr })).threads[0];
+    // AgentRuns saves provider errors on the thread. A failed retry leaves the question as the last message.
+    if (result.run?.error) throw new Error(result.run.error);
+    return result.messages.at(-1)!.body;
   }
 
   /** Make a GitHub-style patch regardless of the developer's external diff tool or path prefixes. */
-  async function patch(commit: string) {
+  async function patch(base: string, head: string) {
     return (
       (await git(
         "diff",
@@ -610,12 +663,30 @@ describe("managedWorkingCopies", () => {
         "--src-prefix=a/",
         "--dst-prefix=b/",
         base,
-        commit,
+        head,
       )) + "\n"
     );
   }
 
-  async function read() {
+  /** Create a commit and return its SHA. Omit the files to create an empty commit. */
+  async function commit(message: string, files: Record<string, string> = {}) {
+    for (const [path, contents] of Object.entries(files)) {
+      await writeFile(join(directory, path), contents);
+      await git("add", path);
+    }
+    await git("commit", "--allow-empty", "-m", message);
+    return git("rev-parse", "HEAD");
+  }
+
+  /** Model a fork so Git must fetch the PR head separately from the main branch. */
+  async function publishFork(base: string, head: string) {
+    await git("update-ref", `refs/pull/${pr.number}/head`, head);
+    // A bare clone copies branches. Keep the fork commit off main so Biff has to fetch it by SHA.
+    await git("reset", "--hard", base);
+  }
+
+  /** Return the path after the reader finishes. Tests can omit the base when only the head matters. */
+  async function read(head: string, base = head) {
     return copies.withWorktree(pr, head, base, async (cwd) => cwd);
   }
 
