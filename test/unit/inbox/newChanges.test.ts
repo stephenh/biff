@@ -21,6 +21,7 @@ import {
   FakeGitHub,
   type FakeActivity,
   type FakePullRequest,
+  idleCheckouts,
   idleThreadSync,
 } from "../../fakes/FakeGitHub";
 import { followUpHunk } from "../../../src/server/progress/followUps";
@@ -46,7 +47,7 @@ describe("newChanges", () => {
     reviewRequested = false;
     current = comparison(firstHead, "after");
     github = comparisonSource();
-    inbox = new Inbox(storage, "me", github, { refresh: reconcile });
+    inbox = new Inbox(storage, "me", github, { refresh: reconcile }, idleCheckouts);
     // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
     await inbox.track("example/repo", 1);
     await inbox.refresh("requested");
@@ -726,7 +727,7 @@ describe("newChanges", () => {
       discoverable: false,
       patch: current.patch,
     });
-    const refresher = new Inbox(storage, "me", source, idleThreadSync);
+    const refresher = new Inbox(storage, "me", source, idleThreadSync, idleCheckouts);
     await refresher.refresh("requested");
     await refresher.drain();
 

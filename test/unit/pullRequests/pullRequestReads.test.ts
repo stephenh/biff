@@ -14,6 +14,7 @@ import type { PullRequest, PullRequestStatus } from "../../../src/shared/pullReq
 import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
+import { idleCheckouts, idleThreadSync } from "../../fakes/FakeGitHub";
 import {
   readDiscussion,
   updateDiscussion,
@@ -28,11 +29,16 @@ describe("pullRequestReads", () => {
   let source: ReturnType<typeof fixture>;
   const scope = "example/repo/1";
 
+  /** Open the PR cache for this viewer using the test clock. */
+  function openReads(viewer = "me"): PullRequestReads {
+    return new PullRequestReads(storage, viewer, source, idleThreadSync, idleCheckouts, () => now);
+  }
+
   beforeEach(() => {
     storage = new Storage(":memory:");
     now = Date.now();
     source = fixture();
-    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+    reads = openReads();
   });
   afterEach(async () => {
     await reads.drain();
@@ -311,7 +317,7 @@ describe("pullRequestReads", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-pr-reads-");
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
-    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+    reads = openReads();
     try {
       await reads.refresh("example/repo", 1);
       source.conversation = async () => {
@@ -321,7 +327,7 @@ describe("pullRequestReads", () => {
       // When the server restarts
       await storage.close();
       storage = new Storage(`${directory}/state.sqlite`);
-      reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+      reads = openReads();
       const response = await reads.read("example/repo", 1, "conversation");
       // Then cached content and its failed-refresh status need no new remote request
       expect(response).toMatchObject({
@@ -341,7 +347,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", 1);
     // And the daemon restarts as another account
     await reads.drain();
-    reads = new PullRequestReads(storage, "other", source, source.threadSync, () => now);
+    reads = openReads("other");
     const held = Promise.withResolvers<Conversation>();
     source.conversation = () => held.promise;
     try {
@@ -539,8 +545,6 @@ function fixture() {
       reviewRequested: false,
     }),
     conversation: async (): Promise<Conversation> => conversation(),
-    // Attachments need diffs, which these tests don't cover.
-    threadSync: { refresh: async () => {} },
   };
 }
 

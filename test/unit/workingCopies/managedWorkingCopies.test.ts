@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runCommand } from "../../../src/server/daemon/commands";
+import type { AgentTurn } from "../../../src/server/agentSessions/agentRuns";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { answerQuestion } from "../../../src/server/insights/insights";
@@ -26,8 +27,8 @@ describe("managedWorkingCopies", () => {
     directory = await mkdtemp(join(tmpdir(), "biff-managed-"));
     storage = new Storage(":memory:");
     github = new FakeGitHub();
-    services = testServices(storage, github);
     copies = new ManagedWorkingCopies(storage, join(directory, "pool"), () => directory);
+    services = testServices(storage, github, github.login, copies);
     await git("init", "-b", "main");
     await writeFile(join(directory, "example.ts"), "base\n");
     await git("add", "example.ts");
@@ -42,7 +43,7 @@ describe("managedWorkingCopies", () => {
   });
   afterEach(async () => {
     jest.useRealTimers();
-    await copies.stop();
+    if (copies !== services.managedWorkingCopies) await copies.stop();
     await stopServices(services);
     await rm(directory, { recursive: true, force: true });
   });
@@ -54,6 +55,31 @@ describe("managedWorkingCopies", () => {
     const paths = await Promise.all(requests);
     // Then the paths agree
     expect(new Set(paths).size).toEqual(1);
+  });
+
+  test("stopping one checkout manager leaves another manager's checkouts alone", async () => {
+    // Given two managers share a database but keep their checkouts in separate directories
+    const other = new ManagedWorkingCopies(storage, join(directory, "other"), () => directory);
+    const cwd = await read();
+    // When the other manager stops
+    await other.stop();
+    // Then the first manager still has its checkout
+    expect(existsSync(cwd)).toBe(true);
+  });
+
+  test("startup cleanup removes an interrupted clone and unclaimed checkouts", async () => {
+    // Given a question has already claimed a checkout during startup
+    const cwd = await read();
+    const folder = dirname(cwd);
+    // And a previous daemon left an unfinished clone and an old checkout
+    await mkdir(join(folder, "cloning"));
+    await mkdir(join(folder, `12-${base}`));
+    // And the folder contains an unrelated directory
+    await mkdir(join(folder, "notes"));
+    // When Biff cleans up after the previous daemon
+    await copies.cleanOrphans();
+    // Then Biff keeps the current checkout, the bare clone and the unrelated directory
+    expect((await readdir(folder)).sort()).toEqual([`12-${head}`, "notes", "repo.git"]);
   });
 
   test("a second question keeps the checkout past its original expiration", async () => {
@@ -244,6 +270,34 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  test("refreshing thread attachments after a push releases the old checkout", async () => {
+    // Given a pending comment on the old head
+    const remote = github.open("example/project/12", { head, base, patch: await patch(head) });
+    await services.threadSync.savePendingReview(pr.repo, pr.number, {
+      commitId: head,
+      body: "",
+      comments: [
+        {
+          id: crypto.randomUUID(),
+          path: "example.ts",
+          line: 1,
+          side: "RIGHT",
+          body: "Why?",
+          baseCommitId: base,
+        },
+      ],
+    });
+    // And the author pushes after the last question
+    const cwd = await read();
+    remote.activity.head = base;
+    remote.patch = "";
+    // When Biff refreshes the thread's location without another question
+    await services.threadSync.refresh(pr.repo, pr.number);
+    await waitForCleanup(cwd);
+    // Then Biff removes the old checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
   test("an older diff that finishes loading after a push leaves the new checkout in place", async () => {
     // Given GitHub is still preparing a diff for the old head
     const remote = github.open("example/project/12", { head, base });
@@ -293,6 +347,24 @@ describe("managedWorkingCopies", () => {
     await waitForCleanup(other);
     // Then PR 13 still has its checkout
     expect(existsSync(other)).toBe(true);
+  });
+
+  test("a slow question cannot evict a newer question's checkout", async () => {
+    // Given a question is waiting for GitHub to return the old PR head
+    const remote = github.open("example/project/12", { head, base });
+    const overview = await github.pullRequest(pr.repo, pr.number);
+    const held = Promise.withResolvers<typeof overview>();
+    github.pullRequest = () => held.promise;
+    const answer = answerQuestion(questionAt(1, "fork"), services, async () => ({ body: "Done" }));
+    // And another question checks out the new head after a push
+    remote.activity.head = base;
+    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    // When GitHub returns the old head and the first question finishes
+    held.resolve(overview);
+    await answer;
+    await waitForCleanup(current);
+    // Then only the new checkout and the bare clone remain
+    expect((await readdir(dirname(current))).sort()).toEqual([`12-${base}`, "repo.git"]);
   });
 
   test("Biff keeps an active checkout when a force push restores its head", async () => {
@@ -353,7 +425,9 @@ describe("managedWorkingCopies", () => {
       return directory;
     });
     // When the agent attempts to clone the repository
-    const result = copies.withWorktree(pr, head, base, async (cwd) => cwd, controller.signal);
+    const result = copies.withWorktree(pr, head, base, async (cwd) => cwd, {
+      signal: controller.signal,
+    });
     // Then checkout preparation fails with the reason for cancellation
     await expect(result).rejects.toThrow("Question cancelled");
   });
@@ -370,37 +444,8 @@ describe("managedWorkingCopies", () => {
     github.open("example/project/12", { head, base });
     // When the reader asks about the last line and the provider echoes the prompt
     const answer = await answerQuestion(
-      {
-        pr,
-        signal: new AbortController().signal,
-        ready: async () => {},
-        thread: {
-          id: crypto.randomUUID(),
-          kind: "insight",
-          insightKind: "question",
-          resolved: false,
-          humanChangeVersion: 0,
-          anchor: {
-            path: "example.ts",
-            line: 10001,
-            endLine: 10001,
-            commitId: head,
-            baseCommitId: base,
-            side: "RIGHT",
-            excerpt: "replacement",
-          },
-          messages: [
-            {
-              id: crypto.randomUUID(),
-              author: "user",
-              body: "Why replace this?",
-              sequence: 1,
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      },
-      { ...services, managedWorkingCopies: copies },
+      questionAt(10001, "replacement"),
+      services,
       async (_cwd, prompt) => ({ body: prompt }),
     );
     // Then the diff includes the selected addition even beyond the prompt's character budget
@@ -464,6 +509,40 @@ describe("managedWorkingCopies", () => {
     ).toBe(true);
   });
 
+  /** Ask about one line in the current test comparison. */
+  function questionAt(line: number, excerpt: string): AgentTurn {
+    return {
+      pr,
+      signal: new AbortController().signal,
+      ready: async () => {},
+      thread: {
+        id: crypto.randomUUID(),
+        kind: "insight",
+        insightKind: "question",
+        resolved: false,
+        humanChangeVersion: 0,
+        anchor: {
+          path: "example.ts",
+          line,
+          endLine: line,
+          commitId: head,
+          baseCommitId: base,
+          side: "RIGHT",
+          excerpt,
+        },
+        messages: [
+          {
+            id: crypto.randomUUID(),
+            author: "user",
+            body: "Why replace this?",
+            sequence: 1,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+    };
+  }
+
   /**
    * Leave a question awaiting Retry, then push new code without refreshing the discussion.
    *
@@ -506,7 +585,7 @@ describe("managedWorkingCopies", () => {
     remote.patch = await patch(latest);
     remote.files[latest] = { "example.ts": contents };
     services.agentRuns.execute = (turn) =>
-      answerQuestion(turn, { ...services, managedWorkingCopies: copies }, async (cwd, prompt) => {
+      answerQuestion(turn, services, async (cwd, prompt) => {
         if ((await readFile(join(cwd, "example.ts"), "utf8")) !== contents)
           throw new Error("Stale checkout");
         return { body: prompt };

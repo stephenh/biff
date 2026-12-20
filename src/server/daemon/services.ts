@@ -46,18 +46,22 @@ const drainTimeoutMs = 10_000;
  * The daemon and the tests both build services here, so a test cannot leave one out and get
  * different behavior. Nothing starts polling yet: the daemon calls `startServices` for that.
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
- * `workingCopyProvider` replaces jj and Git for working copies; only the browser-test server passes one.
+ * Tests can replace local working copies, run AI turns offline or keep PR checkouts in a temporary directory.
  */
 export function createServices(
   storage: Storage,
   github: GitHubClient,
   viewer: string,
-  workingCopyProvider?: WorkingCopyProvider,
-  executeTurn?: ExecuteTurn,
+  options: {
+    workingCopyProvider?: WorkingCopyProvider;
+    executeTurn?: ExecuteTurn;
+    managedWorkingCopies?: ManagedWorkingCopies;
+  } = {},
 ): Services {
   const fileSources = new FileSources(github);
-  const threadSync = new ThreadSync(storage, viewer, github, fileSources);
-  const managedWorkingCopies = new ManagedWorkingCopies(storage);
+  // Each manager owns its leases. PR refreshes must notify the same manager that serves Ask AI.
+  const managedWorkingCopies = options.managedWorkingCopies ?? new ManagedWorkingCopies(storage);
+  const threadSync = new ThreadSync(storage, viewer, github, fileSources, managedWorkingCopies);
   const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
     ...questionServices,
@@ -65,15 +69,15 @@ export function createServices(
     fileSources,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
-    workingCopies: new WorkingCopies(storage, undefined, workingCopyProvider),
+    workingCopies: new WorkingCopies(storage, undefined, options.workingCopyProvider),
     agentSessions: new AgentSessions(storage),
     agentRuns: new AgentRuns(
       storage,
-      executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
+      options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
-    prReads: new PullRequestReads(storage, viewer, github, threadSync),
+    prReads: new PullRequestReads(storage, viewer, github, threadSync, managedWorkingCopies),
     symbols: new SymbolIndexes(storage),
-    inbox: new Inbox(storage, viewer, github, threadSync),
+    inbox: new Inbox(storage, viewer, github, threadSync, managedWorkingCopies),
     stopping: new AbortController(),
   };
 }

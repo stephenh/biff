@@ -74,12 +74,9 @@ function fresh(): Omit<TestServer, "reset"> {
       (read) => tab === "requested" || read.pr.author.login.toLowerCase() === github.login,
     );
   const workingCopies = new FakeWorkingCopyProvider();
-  const services = createServices(
-    new Storage(":memory:"),
-    github,
-    github.login,
-    workingCopies,
-    async () => ({ body: "Claude's answer" }),
-  );
+  const services = createServices(new Storage(":memory:"), github, github.login, {
+    workingCopyProvider: workingCopies,
+    executeTurn: async () => ({ body: "Claude's answer" }),
+  });
   return { services, github, workingCopies, faults: new Map() };
 }

@@ -10,7 +10,6 @@ import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { recordPrHunks } from "../progress/recordPrHunks";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
-import { releaseSupersededCheckouts } from "../workingCopies/managedWorkingCopies";
 import type { Services } from "../daemon/services";
 import { readSinceReview } from "../progress/sinceReview";
 import { prCommentRouter } from "../discussions/prCommentRouter";
@@ -65,7 +64,7 @@ export const prRouter = router({
         number,
         options.input.commit || "all",
       );
-      releaseSupersededCheckouts(services.storage, alias, diff.pr.head.sha, readStarted);
+      services.managedWorkingCopies.observeHead(alias, diff.pr.head.sha, readStarted);
       await recordPullRequest(
         services.storage,
         alias,

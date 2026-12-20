@@ -25,7 +25,7 @@ import { recordPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reconciliationJobs";
 import { prAlias } from "../../shared/reviewAlias";
 import { errorMessage } from "../../shared/errors";
-import { releaseSupersededCheckouts } from "../workingCopies/managedWorkingCopies";
+import type { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */
 export class ThreadSync {
@@ -37,6 +37,7 @@ export class ThreadSync {
     private viewer: string,
     private github: Pick<GitHubClient, "pullRequest" | "patch">,
     private sources: Pick<FileSources, "contents">,
+    private managedWorkingCopies: ManagedWorkingCopies,
   ) {}
 
   /**
@@ -257,8 +258,9 @@ export class ThreadSync {
       return;
     const readStarted = performance.now();
     const pr = supplied?.pr ?? (await this.github.pullRequest(repo, number));
-    // openDiff already reported a supplied head. Replaying it after a queue delay could undo a newer push.
-    if (!supplied) releaseSupersededCheckouts(this.storage, alias, pr.head.sha, readStarted);
+    // openDiff already reported the supplied diff's head. If sync waits in the queue,
+    // reporting that head with a fresh timestamp could remove a newer checkout.
+    if (!supplied) this.managedWorkingCopies.observeHead(alias, pr.head.sha, readStarted);
     if (
       review &&
       previous?.head === pr.head.sha &&

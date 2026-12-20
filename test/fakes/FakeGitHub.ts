@@ -34,8 +34,15 @@ import type {
 import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
 import type { ReviewSubmission } from "../../src/shared/discussions/pendingReview";
 
-/** A `ThreadSync` for inbox tests, whose refreshes do nothing. */
+/** Skip attachment updates in tests that don't need a diff. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
+
+/** Inbox and PR read tests that never check out a PR have nothing to release. */
+export const idleCheckouts = {
+  observeHead(_alias: string, head: string, readStarted: number) {
+    return { head, readStarted };
+  },
+};
 
 /**
  * A PR's status and discussion as tests describe them.

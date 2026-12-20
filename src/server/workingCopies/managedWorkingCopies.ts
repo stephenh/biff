@@ -1,50 +1,41 @@
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { perStorage, type Storage } from "../database/storage";
+import type { Storage } from "../database/storage";
 import type { PullRequestRef } from "../trpc/refs";
 import { runCommand } from "../daemon/commands";
 import { dataDirectory } from "../daemon/daemonConfig";
 import { errorMessage } from "../../shared/errors";
 import { prAlias } from "../../shared/reviewAlias";
 
+interface HeadObservation {
+  head: string;
+  readStarted: number;
+}
+
 interface Lease {
   alias: string;
   head: string;
   cwd: string;
-  observedAt: number;
+  latest: HeadObservation;
   ready: boolean;
-  superseded: boolean;
   readers: number;
   timer?: ReturnType<typeof setTimeout>;
 }
 
 /** Keep the current checkout for 24 idle hours. Keep the bare clone for reuse. */
 const idleMs = 24 * 60 * 60_000;
-const leasesFor = perStorage(() => new Map<string, Lease>());
+/** Biff names each checkout after the PR number and the full head SHA. */
+const checkoutName = /^\d+-[0-9a-f]{40}$/;
+const cloneStaging = "cloning";
 
 /**
- * When Biff sees a push, queue the old checkout for removal without waiting for another question.
- * If readers still need it, queue removal when the last reader finishes.
+ * Manage detached PR checkouts separately from the user's editable working copies.
+ * Use one manager per checkout root. A second manager could delete a live checkout
+ * at startup because each manager tracks its own readers.
  */
-export function releaseSupersededCheckouts(
-  storage: Storage,
-  alias: string,
-  head: string,
-  observedAt = performance.now(),
-): void {
-  for (const lease of leasesFor(storage).values()) {
-    // A slow refresh can return an older head after a question has already used the new one.
-    if (lease.alias !== alias || lease.observedAt > observedAt) continue;
-    lease.observedAt = observedAt;
-    // A force push can restore this head before the last reader finishes. Keep it for reuse then.
-    lease.superseded = lease.head !== head;
-    if (lease.superseded && !lease.readers) void release(storage, lease).catch(console.error);
-  }
-}
-
-/** Biff owns these directories. They never join the user's registry of editable working copies. */
 export class ManagedWorkingCopies {
+  private readonly leases = new Map<string, Lease>();
   private stopping = new AbortController();
 
   constructor(
@@ -54,20 +45,39 @@ export class ManagedWorkingCopies {
   ) {}
 
   /**
-   * Share a detached checkout across readers while serializing Git mutations per repository.
+   * Return the latest known PR head and release other checkouts once their readers finish.
+   * Pass the request's start time from `performance.now()` so a slow response
+   * can't mark a newer checkout for removal.
+   */
+  observeHead(alias: string, head: string, readStarted: number): HeadObservation {
+    const latest = { head, readStarted };
+    for (const lease of this.leases.values()) {
+      if (lease.alias !== alias) continue;
+      // Every lease for this PR shares the latest observation, so one match settles a late read.
+      // A later request can still restore an older head after a force push.
+      if (lease.latest.readStarted > readStarted) return lease.latest;
+      lease.latest = latest;
+      if (lease.head !== head && !lease.readers) void this.release(lease).catch(console.error);
+    }
+    return latest;
+  }
+
+  /**
+   * Run `work` in a detached checkout of `head`, shared with other readers of that PR revision.
+   * A push cannot change the files under a running agent.
    *
-   * The lease includes the head so a push can never change files under a running agent.
-   * Release the repository queue before Claude starts reading the checkout.
+   * When GitHub supplies the head, pass `readStarted` from the start of that request.
+   * Otherwise Biff treats the head as current at the time of this call.
    */
   async withWorktree<T>(
     pr: PullRequestRef,
     head: string,
     base: string,
     work: (cwd: string) => Promise<T>,
-    turnSignal?: AbortSignal,
+    options: { signal?: AbortSignal; readStarted?: number } = {},
   ): Promise<T> {
-    const signal = turnSignal
-      ? AbortSignal.any([this.stopping.signal, turnSignal])
+    const signal = options.signal
+      ? AbortSignal.any([this.stopping.signal, options.signal])
       : this.stopping.signal;
     const repo = pr.repo.toLowerCase();
     if (
@@ -81,57 +91,50 @@ export class ManagedWorkingCopies {
     const cwd = join(folder, `${pr.number}-${head}`);
     signal.throwIfAborted();
     const alias = prAlias(repo, pr.number);
-    releaseSupersededCheckouts(this.storage, alias, head);
+    // A delayed question reads `head` to match its diff. `latest.head` tells us
+    // whether to keep that checkout when its last reader finishes.
+    const latest = this.observeHead(alias, head, options.readStarted ?? performance.now());
 
     // A push can arrive while a reader waits for Git. Register the lease before queuing work
     // so Biff can mark the old checkout for removal even before Git creates the directory.
-    const leases = leasesFor(this.storage);
-    let lease = leases.get(cwd);
+    let lease = this.leases.get(cwd);
     if (!lease) {
-      lease = {
-        alias,
-        head,
-        cwd,
-        observedAt: performance.now(),
-        readers: 0,
-        ready: false,
-        superseded: false,
-      };
-      leases.set(cwd, lease);
+      lease = { alias, head, cwd, latest, readers: 0, ready: false };
+      this.leases.set(cwd, lease);
     }
     clearTimeout(lease.timer);
     lease.readers++;
     try {
       await this.storage.serialize(folder, () => this.prepare(repo, lease, base, signal));
       signal.throwIfAborted();
+      // Run the agent outside the queue so another question can prepare its checkout meanwhile.
       return await work(cwd);
     } finally {
       if (--lease.readers === 0) {
-        if (!lease.ready || lease.superseded || this.stopping.signal.aborted) {
+        if (!lease.ready || lease.head !== lease.latest.head || this.stopping.signal.aborted) {
           // Saving the answer must not wait behind unrelated Git operations in the repository queue.
-          void release(this.storage, lease).catch(console.error);
+          void this.release(lease).catch(console.error);
         } else {
-          lease.timer = setTimeout(
-            () => void release(this.storage, lease).catch(console.error),
-            idleMs,
-          );
+          lease.timer = setTimeout(() => void this.release(lease).catch(console.error), idleMs);
           lease.timer.unref();
         }
       }
     }
   }
 
-  /** Discard only generated checkouts left by a previous daemon. Git prunes their records on reuse. */
+  /** Remove interrupted clones and unclaimed checkouts after a restart. Keep each bare repository. */
   async cleanOrphans(): Promise<void> {
     if (!existsSync(this.root)) return;
-    const leases = leasesFor(this.storage);
     for (const entry of await readdir(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !entry.name.includes("%2F")) continue;
       const folder = join(this.root, entry.name);
       await this.storage.serialize(folder, async () => {
         for (const name of await readdir(folder)) {
           const path = join(folder, name);
-          if (name === "cloning" || (/^\d+-[0-9a-f]{40}$/.test(name) && !leases.has(path)))
+          // A question can claim a checkout before cleanup reaches this repository.
+          // Clones use the same queue, so Git can't still be writing to the staging directory.
+          const unclaimedCheckout = checkoutName.test(name) && !this.leases.has(path);
+          if (name === cloneStaging || unclaimedCheckout)
             await rm(path, { recursive: true, force: true });
         }
       });
@@ -141,8 +144,8 @@ export class ManagedWorkingCopies {
   /** Abort expensive fetches on shutdown and discard idle checkouts. */
   async stop(): Promise<void> {
     this.stopping.abort();
-    for (const lease of leasesFor(this.storage).values()) {
-      if (!lease.readers) await release(this.storage, lease);
+    for (const lease of this.leases.values()) {
+      if (!lease.readers) await this.release(lease);
     }
   }
 
@@ -177,7 +180,7 @@ export class ManagedWorkingCopies {
     };
     if (!existsSync(bare)) {
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      const staging = join(folder, "cloning");
+      const staging = join(folder, cloneStaging);
       await rm(staging, { recursive: true, force: true });
       await runCommand(
         [...git, "clone", "--bare", "--no-local", "--", this.remote(repo), staging],
@@ -216,22 +219,22 @@ export class ManagedWorkingCopies {
     await run("worktree", "add", "--detach", cwd, head);
     lease.ready = true;
   }
-}
 
-/** Release an idle checkout so the next reader can request a fresh one. */
-async function release(storage: Storage, lease: Lease): Promise<void> {
-  const { cwd } = lease;
-  clearTimeout(lease.timer);
-  // A new reader can claim the same path as soon as we delete the lease.
-  // Queue Git's removal before yielding so it runs before that reader recreates the checkout.
-  leasesFor(storage).delete(cwd);
-  // Git may have stopped before it registered the worktree. On the next attempt,
-  // prepare clears leftover files and prunes stale Git records.
-  if (!lease.ready) return;
-  const folder = dirname(cwd);
-  await storage.serialize(folder, async () => {
-    await runCommand(["git", "worktree", "remove", "--force", cwd], {
-      cwd: join(folder, "repo.git"),
+  /** Release an idle checkout so the next reader can request a fresh one. */
+  private async release(lease: Lease): Promise<void> {
+    const { cwd } = lease;
+    clearTimeout(lease.timer);
+    // A new reader can claim the same path as soon as we delete the lease.
+    // Queue Git's removal before yielding so it runs before that reader recreates the checkout.
+    this.leases.delete(cwd);
+    // Git may have stopped before it registered the worktree. On the next attempt,
+    // prepare clears leftover files and prunes stale Git records.
+    if (!lease.ready) return;
+    const folder = dirname(cwd);
+    await this.storage.serialize(folder, async () => {
+      await runCommand(["git", "worktree", "remove", "--force", cwd], {
+        cwd: join(folder, "repo.git"),
+      });
     });
-  });
+  }
 }

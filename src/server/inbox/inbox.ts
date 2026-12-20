@@ -1,5 +1,5 @@
 import { findOrCreateReview } from "../reviews/reviews";
-import { releaseSupersededCheckouts } from "../workingCopies/managedWorkingCopies";
+import type { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import { commentReadsByAlias } from "../discussions/commentReads";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
@@ -108,6 +108,7 @@ export class Inbox {
       | "removeReviewRequest"
     >,
     private threadSync: Pick<ThreadSync, "refresh">,
+    private managedWorkingCopies: Pick<ManagedWorkingCopies, "observeHead">,
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
@@ -402,7 +403,7 @@ export class Inbox {
     const readStarted = performance.now();
     const reads = await request;
     for (const read of reads)
-      releaseSupersededCheckouts(this.storage, prId(read.pr), read.status.head, readStarted);
+      this.managedWorkingCopies.observeHead(prId(read.pr), read.status.head, readStarted);
     return reads;
   }
 

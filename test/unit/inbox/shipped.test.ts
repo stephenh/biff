@@ -11,6 +11,7 @@ import {
   FakeGitHub,
   type FakeActivity,
   type FakePullRequest,
+  idleCheckouts,
   idleThreadSync,
 } from "../../fakes/FakeGitHub";
 import { reviewIdFor } from "../../support/reviewIds";
@@ -57,7 +58,7 @@ describe("shipped", () => {
     source = new FakeGitHub();
     source.now = () => now;
     onGitHub = source.add(structuredClone(row), activity);
-    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
+    inbox = new Inbox(storage, "me", source, idleThreadSync, idleCheckouts, () => now);
   });
   afterEach(async () => {
     await inbox.drain();
@@ -175,10 +176,14 @@ describe("shipped", () => {
     onGitHub.state = "MERGED";
     onGitHub.closedAt = new Date(now).toISOString();
     onGitHub.discoverable = false;
-    await new PullRequestReads(storage, "me", source, idleThreadSync, () => now).refresh(
-      "example/repo",
-      1,
-    );
+    await new PullRequestReads(
+      storage,
+      "me",
+      source,
+      idleThreadSync,
+      idleCheckouts,
+      () => now,
+    ).refresh("example/repo", 1);
     // When the inbox refreshes
     await inbox.refresh("requested");
     // Then it is Shipped
