@@ -729,8 +729,8 @@ test.describe("Historical diff", () => {
     page,
     biff,
   }) => {
-    // Given 114 characters fit on one line at the test's 1600px width until the gutter widens
-    const lines = `${"x".repeat(114)}\nnext();`;
+    // Given 112 characters fit on one line at 1600px until the comparison icon widens the gutter
+    const lines = `${"x".repeat(112)}\nnext();`;
     await createPullRequest(biff, { "example.ts": change(`timeout: 5,\n${lines}`) });
     await approveFirstHunk(biff);
     await push(biff, { "example.ts": change(`timeout: 50,\n${lines}`) });
@@ -744,10 +744,16 @@ test.describe("Historical diff", () => {
     const focus = page.locator("[data-line='3']");
     await focus.click();
     await expect(page.locator("[data-biff-focused]")).toHaveText("next();");
+    await page.evaluate(() => document.fonts.ready);
+    const longLine = page.locator('[data-content] > [data-line="2"]');
+    const height = await longLine.evaluate((node) => node.getBoundingClientRect().height);
     const top = await focus.evaluate((node) => node.getBoundingClientRect().top);
-    // When the comparison arrives
+    // When the comparison widens the gutter and wraps the long line
     await held.release();
     await page.getByRole("img", { name: "Previously approved · needs review" }).waitFor();
+    expect(await longLine.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(
+      height,
+    );
     // Then the extra wrap above the cursor doesn't move the focused line
     expect(await focus.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
   });
