@@ -1009,7 +1009,7 @@ test.describe("GitHub line comments", () => {
     ).toHaveCount(0);
   });
 
-  test("a correction from another tab retires the post before its late rejection", async ({
+  test("Activity omits Retry when a post fails after a correction from another tab", async ({
     page,
     biff,
   }) => {
@@ -1021,6 +1021,8 @@ test.describe("GitHub line comments", () => {
     const held = await holdRequests(page, "pr.postInlineComment");
     await page.getByRole("button", { name: "Post to GitHub" }).click();
     await held.waitForHeld(1);
+    const post = page.locator(".activity-entry").filter({ hasText: "Comment src/reviews.ts:3" });
+    await post.waitFor({ state: "attached" });
     // And the first tab has already loaded a correction from another tab
     const other = await page.context().newPage();
     await other.goto(page.url());
@@ -1030,15 +1032,16 @@ test.describe("GitHub line comments", () => {
     await (await saved).finished();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.getByRole("button", { name: /Open comments on line 3: .*Corrected/ }).waitFor();
+    // And Activity removes the original entry before the request fails
+    await post.waitFor({ state: "detached" });
     // When the first post fails
     const failed = page.waitForResponse(/\/pr\.postInlineComment$/);
     await held.fail("Rejected original");
     await (await failed).finished();
-    await commentBadge(page).click();
-    // Then Retry cannot publish the obsolete version
-    await expect(
-      page.locator(".activity-failure").filter({ hasText: "Rejected original" }),
-    ).toHaveCount(0);
+    await page.getByRole("button", { name: /^Activity:/ }).click();
+    await page.getByRole("dialog", { name: "Activity" }).waitFor();
+    // Then Activity still has no entry for the original post
+    await expect(post).toHaveCount(0);
   });
 
   test("a late success leaves Retry available for a failed correction", async ({ page, biff }) => {
