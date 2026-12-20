@@ -25,6 +25,7 @@ import { recordPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reconciliationJobs";
 import { prAlias } from "../../shared/reviewAlias";
 import { errorMessage } from "../../shared/errors";
+import { releaseSupersededCheckouts } from "../workingCopies/managedWorkingCopies";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */
 export class ThreadSync {
@@ -254,7 +255,10 @@ export class ThreadSync {
       !needsPrComparison(this.storage, review.id, known.head, known.base)
     )
       return;
+    const readStarted = performance.now();
     const pr = supplied?.pr ?? (await this.github.pullRequest(repo, number));
+    // openDiff already reported a supplied head. Replaying it after a queue delay could undo a newer push.
+    if (!supplied) releaseSupersededCheckouts(this.storage, alias, pr.head.sha, readStarted);
     if (
       review &&
       previous?.head === pr.head.sha &&

@@ -28,14 +28,15 @@ export async function answerQuestion(
   const commitId = overview.head.sha;
   const baseCommitId = overview.base.sha;
   signal.throwIfAborted();
-  const selection = await currentSelection(turn, services, commitId, baseCommitId);
-  const path = selection?.path ?? anchor.path;
-  const oldPath = anchor.oldPath ?? anchor.path;
+  // Register this reader first so a push during attachment sync can mark the checkout for removal.
   return services.managedWorkingCopies.withWorktree(
     pr,
     commitId,
     baseCommitId,
     async (cwd) => {
+      const selection = await currentSelection(turn, services, commitId, baseCommitId);
+      const path = selection?.path ?? anchor.path;
+      const oldPath = anchor.oldPath ?? anchor.path;
       signal.throwIfAborted();
       const diff = await runCommand(
         [

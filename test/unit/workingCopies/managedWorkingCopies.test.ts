@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runCommand } from "../../../src/server/daemon/commands";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
@@ -40,6 +41,7 @@ describe("managedWorkingCopies", () => {
     await git("reset", "--hard", base);
   });
   afterEach(async () => {
+    jest.useRealTimers();
     await copies.stop();
     await stopServices(services);
     await rm(directory, { recursive: true, force: true });
@@ -52,6 +54,260 @@ describe("managedWorkingCopies", () => {
     const paths = await Promise.all(requests);
     // Then the paths agree
     expect(new Set(paths).size).toEqual(1);
+  });
+
+  test("a second question keeps the checkout past its original expiration", async () => {
+    // Given a checkout from the first question
+    jest.useFakeTimers();
+    const cwd = await read();
+    // And a marker so we can tell if Git recreates the checkout at the same path
+    const marker = join(cwd, "marker");
+    await writeFile(marker, "original");
+    // When the reader asks again just before the checkout would expire
+    jest.advanceTimersByTime(24 * 60 * 60_000 - 1);
+    await read();
+    // Then the original checkout still exists 24 hours after the first question
+    jest.advanceTimersByTime(1);
+    await waitForCleanup(cwd);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  test("Biff removes the current checkout after 24 idle hours", async () => {
+    // Given the last reader has finished
+    jest.useFakeTimers();
+    const cwd = await read();
+    // When a full day passes without a question
+    jest.advanceTimersByTime(24 * 60 * 60_000);
+    await waitForCleanup(cwd);
+    // Then Biff has removed the checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("a question on a new head releases the previous idle checkout", async () => {
+    // Given an idle checkout
+    const cwd = await read();
+    // When a question uses a different head of the same PR
+    await copies.withWorktree(pr, base, base, async () => {});
+    // Then Biff has already removed the previous checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("Biff removes the old checkout after its last reader finishes", async () => {
+    // Given two readers of the original head
+    const cwd = await copies.withWorktree(pr, head, base, async (path) => {
+      await copies.withWorktree(pr, head, base, async () => {
+        // And a third reader starts on the new head
+        await copies.withWorktree(pr, base, base, async () => {});
+      });
+      // When the last reader finishes reading the original files
+      await readFile(join(path, "example.ts"));
+      return path;
+    });
+    // Then Biff removes the old checkout without waiting a day
+    await waitForCleanup(cwd);
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("an answer returns while checkout removal waits for Git", async () => {
+    // Given an agent is reading the original head
+    const busy = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<void>();
+    const answer = copies.withWorktree(pr, head, base, async (cwd) => {
+      // And a push supersedes its checkout
+      await copies.withWorktree(pr, base, base, async () => {});
+      // And another Git operation blocks removal
+      void storage.serialize(dirname(cwd), () => busy.promise);
+      blocked.resolve();
+      return "answer";
+    });
+    await blocked.promise;
+    try {
+      // When the agent finishes while another Git operation holds the queue
+      // Use the next event loop turn to detect a blocked answer without hanging the test.
+      const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve("blocked")));
+      const result = await Promise.race([answer, nextTurn]);
+      // Then the reader gets the answer before Git finishes
+      expect(result).toBe("answer");
+    } finally {
+      busy.resolve();
+      await answer;
+    }
+  });
+
+  test("a slow conversation refresh leaves a newer checkout in place", async () => {
+    // Given GitHub returned the old head but the conversation is still loading
+    const remote = github.open("example/project/12", { head, base });
+    const held = github.hold("conversation");
+    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // And a question checks out the new head
+    remote.activity.head = base;
+    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    // When GitHub finishes loading the conversation for the earlier refresh
+    held.release();
+    await refresh;
+    await waitForCleanup(current);
+    // Then Biff still has the checkout for the new head
+    expect(existsSync(current)).toBe(true);
+  });
+
+  test("the PR status can release an old checkout when the overview fails", async () => {
+    // Given a push after the last question
+    const cwd = await read();
+    github.open("example/project/12", { head: base, base });
+    // And GitHub can only return the head through the status
+    github.fail("pullRequest", "Overview unavailable");
+    // When the reader refreshes the PR
+    await services.prReads.refresh(pr.repo, pr.number);
+    await waitForCleanup(cwd);
+    // Then the old checkout is gone
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("an old status cannot remove a newer checkout when the overview fails late", async () => {
+    // Given the status returns before GitHub reports an overview failure
+    const remote = github.open("example/project/12", { head, base });
+    const held = github.hold("pullRequest");
+    github.fail("pullRequest", "Overview unavailable");
+    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // And a question checks out a new head
+    remote.activity.head = base;
+    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    // When the refresh falls back to the earlier status
+    held.release();
+    await refresh;
+    await waitForCleanup(current);
+    // Then the checkout for the new head remains
+    expect(existsSync(current)).toBe(true);
+  });
+
+  test("tracking a PR after a push releases the old idle checkout", async () => {
+    // Given a push after the last question
+    const cwd = await read();
+    github.open("example/project/12", { head: base, base });
+    // When the inbox learns about the new head
+    await services.inbox.track(pr.repo, pr.number);
+    await waitForCleanup(cwd);
+    // Then Biff removes the checkout for the old head
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("inbox discovery releases the old checkout before other PRs finish loading", async () => {
+    // Given an idle checkout and a push to a PR in the authored tab
+    const cwd = await read();
+    github.open("example/project/12", { head: base, base });
+    // And the inbox must also fetch another PR that search no longer returns
+    github.open("example/project/13", { tab: "authored", discoverable: false });
+    await services.inbox.track(pr.repo, 13);
+    const held = github.hold("trackedPullRequests");
+    // When discovery sees the push while the second request waits
+    const refresh = services.inbox.refresh("authored");
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await waitForCleanup(cwd);
+      // Then Biff has already removed the old checkout
+      expect(existsSync(cwd)).toBe(false);
+    } finally {
+      held.release();
+      await refresh;
+    }
+  });
+
+  test("inbox polling releases the old checkout for a PR outside search results", async () => {
+    // Given the inbox tracks a PR that search no longer returns
+    const remote = github.open("example/project/12", {
+      head,
+      base,
+      tab: "authored",
+      discoverable: false,
+    });
+    await services.inbox.track(pr.repo, pr.number);
+    // And the author pushes after the last question
+    const cwd = await read();
+    remote.activity.head = base;
+    // When the inbox refreshes tracked PRs
+    await services.inbox.refresh("authored");
+    await waitForCleanup(cwd);
+    // Then Biff removes the old checkout
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("opening the diff after a push releases the previous checkout", async () => {
+    // Given a push after the last question
+    const cwd = await read();
+    github.open("example/project/12", { head: base, base });
+    // When the reader opens the new commit
+    await createCaller(services).pr.openDiff({ pr, commit: base });
+    await waitForCleanup(cwd);
+    // Then the old checkout is gone
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("an older diff that finishes loading after a push leaves the new checkout in place", async () => {
+    // Given GitHub is still preparing a diff for the old head
+    const remote = github.open("example/project/12", { head, base });
+    const oldDiff = await github.pullRequestDiff(pr.repo, pr.number, head);
+    const held = Promise.withResolvers<typeof oldDiff>();
+    github.pullRequestDiff = () => held.promise;
+    const opening = createCaller(services).pr.openDiff({ pr, commit: head });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // And a question starts after a push
+    remote.activity.head = base;
+    const current = await copies.withWorktree(pr, base, base, async (cwd) => cwd);
+    // When the earlier diff arrives
+    held.resolve(oldDiff);
+    await opening;
+    await waitForCleanup(current);
+    // Then Biff still has the checkout for the new head
+    expect(existsSync(current)).toBe(true);
+  });
+
+  test("Biff removes the old checkout after a queued reader finishes", async () => {
+    // Given the first question is waiting for another Git operation
+    const busy = Promise.withResolvers<void>();
+    const folder = join(directory, "pool", encodeURIComponent(pr.repo));
+    const pending = storage.serialize(folder, () => busy.promise);
+    const checkout = read();
+    // When the PR refresh sees a push before Git starts the checkout
+    github.open("example/project/12", { head: base, base });
+    try {
+      await services.prReads.refresh(pr.repo, pr.number);
+    } finally {
+      busy.resolve();
+      await pending;
+    }
+    // Then Biff removes the original checkout without waiting for the idle timer
+    const cwd = await checkout;
+    await waitForCleanup(cwd);
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  test("a PR refresh keeps other PRs' checkouts in the same repository", async () => {
+    // Given two PRs share a commit
+    await read();
+    const other = await copies.withWorktree({ ...pr, number: 13 }, head, base, async (cwd) => cwd);
+    // When the reader refreshes PR 12 after a push
+    github.open("example/project/12", { head: base, base });
+    await services.prReads.refresh(pr.repo, pr.number);
+    await waitForCleanup(other);
+    // Then PR 13 still has its checkout
+    expect(existsSync(other)).toBe(true);
+  });
+
+  test("Biff keeps an active checkout when a force push restores its head", async () => {
+    // Given an agent is reading the original head
+    const cwd = await copies.withWorktree(pr, head, base, async (path) => {
+      // And another question uses the new head
+      await copies.withWorktree(pr, base, base, async () => {});
+      // When the author restores the original head before the agent finishes
+      github.open("example/project/12", { head, base });
+      await services.prReads.refresh(pr.repo, pr.number);
+      return path;
+    });
+    await waitForCleanup(cwd);
+    // Then the checkout is still available for the next question
+    expect(existsSync(cwd)).toBe(true);
   });
 
   test("Biff rejects checkout when the remote lacks the requested commit", async () => {
@@ -282,6 +538,11 @@ describe("managedWorkingCopies", () => {
 
   async function read() {
     return copies.withWorktree(pr, head, base, async (cwd) => cwd);
+  }
+
+  /** Wait for Git to finish earlier removals in this repository's queue. */
+  async function waitForCleanup(cwd: string) {
+    await storage.serialize(dirname(cwd), async () => {});
   }
 
   async function git(...args: string[]) {

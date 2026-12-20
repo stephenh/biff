@@ -1,23 +1,50 @@
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Storage } from "../database/storage";
+import { perStorage, type Storage } from "../database/storage";
 import type { PullRequestRef } from "../trpc/refs";
 import { runCommand } from "../daemon/commands";
 import { dataDirectory } from "../daemon/daemonConfig";
 import { errorMessage } from "../../shared/errors";
+import { prAlias } from "../../shared/reviewAlias";
 
 interface Lease {
+  alias: string;
+  head: string;
+  cwd: string;
+  observedAt: number;
+  ready: boolean;
+  superseded: boolean;
   readers: number;
   timer?: ReturnType<typeof setTimeout>;
 }
 
-/** Keep a checkout warm between questions on the same PR. The bare clone survives eviction. */
-const idleMs = 15 * 60_000;
+/** Keep the current checkout for 24 idle hours. Keep the bare clone for reuse. */
+const idleMs = 24 * 60 * 60_000;
+const leasesFor = perStorage(() => new Map<string, Lease>());
+
+/**
+ * When Biff sees a push, queue the old checkout for removal without waiting for another question.
+ * If readers still need it, queue removal when the last reader finishes.
+ */
+export function releaseSupersededCheckouts(
+  storage: Storage,
+  alias: string,
+  head: string,
+  observedAt = performance.now(),
+): void {
+  for (const lease of leasesFor(storage).values()) {
+    // A slow refresh can return an older head after a question has already used the new one.
+    if (lease.alias !== alias || lease.observedAt > observedAt) continue;
+    lease.observedAt = observedAt;
+    // A force push can restore this head before the last reader finishes. Keep it for reuse then.
+    lease.superseded = lease.head !== head;
+    if (lease.superseded && !lease.readers) void release(storage, lease).catch(console.error);
+  }
+}
 
 /** Biff owns these directories. They never join the user's registry of editable working copies. */
 export class ManagedWorkingCopies {
-  private leases = new Map<string, Lease>();
   private stopping = new AbortController();
 
   constructor(
@@ -52,28 +79,40 @@ export class ManagedWorkingCopies {
       throw new Error("Invalid PR comparison.");
     const folder = join(this.root, encodeURIComponent(repo));
     const cwd = join(folder, `${pr.number}-${head}`);
-    const lease = await this.storage.serialize(folder, async () => {
-      signal.throwIfAborted();
-      let current = this.leases.get(cwd);
-      // The base branch can advance while the same PR head is still checked out.
-      await this.prepare(repo, head, base, folder, cwd, signal);
-      if (!current) {
-        current = { readers: 0 };
-        this.leases.set(cwd, current);
-      }
-      clearTimeout(current.timer);
-      current.readers++;
-      return current;
-    });
+    signal.throwIfAborted();
+    const alias = prAlias(repo, pr.number);
+    releaseSupersededCheckouts(this.storage, alias, head);
+
+    // A push can arrive while a reader waits for Git. Register the lease before queuing work
+    // so Biff can mark the old checkout for removal even before Git creates the directory.
+    const leases = leasesFor(this.storage);
+    let lease = leases.get(cwd);
+    if (!lease) {
+      lease = {
+        alias,
+        head,
+        cwd,
+        observedAt: performance.now(),
+        readers: 0,
+        ready: false,
+        superseded: false,
+      };
+      leases.set(cwd, lease);
+    }
+    clearTimeout(lease.timer);
+    lease.readers++;
     try {
+      await this.storage.serialize(folder, () => this.prepare(repo, lease, base, signal));
       signal.throwIfAborted();
       return await work(cwd);
     } finally {
       if (--lease.readers === 0) {
-        if (this.stopping.signal.aborted) await this.release(folder, cwd);
-        else {
+        if (!lease.ready || lease.superseded || this.stopping.signal.aborted) {
+          // Saving the answer must not wait behind unrelated Git operations in the repository queue.
+          void release(this.storage, lease).catch(console.error);
+        } else {
           lease.timer = setTimeout(
-            () => void this.release(folder, cwd).catch(console.error),
+            () => void release(this.storage, lease).catch(console.error),
             idleMs,
           );
           lease.timer.unref();
@@ -85,13 +124,14 @@ export class ManagedWorkingCopies {
   /** Discard only generated checkouts left by a previous daemon. Git prunes their records on reuse. */
   async cleanOrphans(): Promise<void> {
     if (!existsSync(this.root)) return;
+    const leases = leasesFor(this.storage);
     for (const entry of await readdir(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !entry.name.includes("%2F")) continue;
       const folder = join(this.root, entry.name);
       await this.storage.serialize(folder, async () => {
         for (const name of await readdir(folder)) {
           const path = join(folder, name);
-          if (name === "cloning" || (/^\d+-[0-9a-f]{40}$/.test(name) && !this.leases.has(path)))
+          if (name === "cloning" || (/^\d+-[0-9a-f]{40}$/.test(name) && !leases.has(path)))
             await rm(path, { recursive: true, force: true });
         }
       });
@@ -101,22 +141,9 @@ export class ManagedWorkingCopies {
   /** Abort expensive fetches on shutdown and discard idle checkouts. */
   async stop(): Promise<void> {
     this.stopping.abort();
-    for (const [cwd, lease] of this.leases) {
-      clearTimeout(lease.timer);
-      await this.release(dirname(cwd), cwd);
+    for (const lease of leasesFor(this.storage).values()) {
+      if (!lease.readers) await release(this.storage, lease);
     }
-  }
-
-  private release(folder: string, cwd: string): Promise<void> {
-    return this.storage.serialize(folder, async () => {
-      const lease = this.leases.get(cwd);
-      // A question may have reclaimed this directory while the cleanup waited in the queue.
-      if (!lease || lease.readers) return;
-      this.leases.delete(cwd);
-      await runCommand(["git", "worktree", "remove", "--force", cwd], {
-        cwd: join(folder, "repo.git"),
-      });
-    });
   }
 
   /**
@@ -124,14 +151,10 @@ export class ManagedWorkingCopies {
    *
    * A partial clone after a crash must never appear ready to a later reader.
    */
-  private async prepare(
-    repo: string,
-    head: string,
-    base: string,
-    folder: string,
-    cwd: string,
-    signal: AbortSignal,
-  ) {
+  private async prepare(repo: string, lease: Lease, base: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const { cwd, head } = lease;
+    const folder = dirname(cwd);
     const bare = join(folder, "repo.git");
     const git = [
       "git",
@@ -182,12 +205,33 @@ export class ManagedWorkingCopies {
       await run("update-ref", `refs/biff/${kind}/${sha}`, sha);
     }
 
+    // The base branch can advance while the PR head stays the same.
+    // Pin both commits before reuse so Git can compare the head with the new base.
     await pin("heads", head);
     await pin("bases", base);
-    if (this.leases.has(cwd)) return;
+    if (lease.ready) return;
     // A crash or an interrupted checkout can leave files without a live lease.
     await rm(cwd, { recursive: true, force: true });
     await run("worktree", "prune", "--expire", "now");
     await run("worktree", "add", "--detach", cwd, head);
+    lease.ready = true;
   }
+}
+
+/** Release an idle checkout so the next reader can request a fresh one. */
+async function release(storage: Storage, lease: Lease): Promise<void> {
+  const { cwd } = lease;
+  clearTimeout(lease.timer);
+  // A new reader can claim the same path as soon as we delete the lease.
+  // Queue Git's removal before yielding so it runs before that reader recreates the checkout.
+  leasesFor(storage).delete(cwd);
+  // Git may have stopped before it registered the worktree. On the next attempt,
+  // prepare clears leftover files and prunes stale Git records.
+  if (!lease.ready) return;
+  const folder = dirname(cwd);
+  await storage.serialize(folder, async () => {
+    await runCommand(["git", "worktree", "remove", "--force", cwd], {
+      cwd: join(folder, "repo.git"),
+    });
+  });
 }
