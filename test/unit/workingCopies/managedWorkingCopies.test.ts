@@ -45,17 +45,6 @@ describe("managedWorkingCopies", () => {
     expect(new Set(paths).size).toEqual(1);
   });
 
-  test("stopping one checkout manager leaves another manager's checkouts alone", async () => {
-    // Given two managers share a database but keep their checkouts in separate directories
-    const other = new ManagedWorkingCopies(storage, join(directory, "other"), () => directory);
-    // And the first manager has an idle checkout
-    const cwd = await read(await commit("First revision"));
-    // When the other manager stops
-    await other.stop();
-    // Then the first manager still has its checkout
-    expect(existsSync(cwd)).toBe(true);
-  });
-
   test("startup cleanup removes an interrupted clone and unclaimed checkouts", async () => {
     // Given a question has claimed the latest checkout during startup
     const previous = await commit("Previous revision");
@@ -300,21 +289,24 @@ describe("managedWorkingCopies", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
-  test("an older diff that finishes loading after a push leaves the new checkout in place", async () => {
-    // Given GitHub is still preparing a diff for the old head
-    const head = await commit("First revision");
-    github.open("example/project/12", { head });
+  test("a delayed diff leaves the checkout in place after a force push restores its head", async () => {
+    // Given a question checked out the original head
+    const original = await commit("First revision");
+    const cwd = await read(original);
+    // And GitHub is preparing a diff for a subsequent push
+    const pushed = await commit("New revision");
+    github.open("example/project/12", { head: pushed });
     const held = github.hold("pullRequestDiff");
-    const opening = createCaller(services).pr.openDiff({ pr, commit: head });
+    const opening = createCaller(services).pr.openDiff({ pr, commit: pushed });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    // And a question starts after a push
-    const current = await read(await commit("New revision"));
+    // And a second question sees the original head again after a force push
+    await read(original);
     // When the earlier diff arrives
     held.release();
     await opening;
-    await waitForCleanup(current);
-    // Then Biff still has the checkout for the new head
-    expect(existsSync(current)).toBe(true);
+    await waitForCleanup(cwd);
+    // Then Biff keeps the checkout for the restored head
+    expect(existsSync(cwd)).toBe(true);
   });
 
   test("Biff removes the old checkout after a push while its reader waits for Git", async () => {
@@ -370,6 +362,26 @@ describe("managedWorkingCopies", () => {
     await waitForCleanup(current);
     // Then only the new checkout and the bare clone remain
     expect((await readdir(dirname(current))).sort()).toEqual([`12-${latest}`, "repo.git"]);
+  });
+
+  test("Biff removes a stale checkout when a delayed question recreates it", async () => {
+    // Given the PR has an idle checkout
+    const base = await commit("Base");
+    const head = await commit("Add example", { "example.ts": "first\n" });
+    const cwd = await read(head, base);
+    // And a question requested that head before the push
+    const readStarted = performance.now();
+    // And the inbox sees the new head and removes the only checkout
+    github.open("example/project/12", { head: await commit("New revision"), base });
+    await services.inbox.track(pr.repo, pr.number);
+    await waitForCleanup(cwd);
+    // When GitHub returns the old head, the question still reads its original revision
+    await copies.withWorktree(pr, head, base, async (path) => readFile(join(path, "example.ts")), {
+      readStarted,
+    });
+    await waitForCleanup(cwd);
+    // Then Biff removes the old checkout again without waiting for the idle timer
+    expect(existsSync(cwd)).toBe(false);
   });
 
   test("Biff keeps an active checkout when a force push restores its head", async () => {

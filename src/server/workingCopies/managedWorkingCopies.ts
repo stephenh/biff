@@ -8,16 +8,10 @@ import { dataDirectory } from "../daemon/daemonConfig";
 import { errorMessage } from "../../shared/errors";
 import { prAlias } from "../../shared/reviewAlias";
 
-interface HeadObservation {
-  head: string;
-  readStarted: number;
-}
-
 interface Lease {
   alias: string;
   head: string;
   cwd: string;
-  latest: HeadObservation;
   ready: boolean;
   readers: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -35,6 +29,9 @@ const cloneStaging = "cloning";
  * at startup because each manager tracks its own readers.
  */
 export class ManagedWorkingCopies {
+  // Keep the head after Biff removes the last checkout. Otherwise a late GitHub response
+  // could make Biff keep an older checkout for another 24 hours.
+  private readonly heads = new Map<string, { head: string; readStarted: number }>();
   private readonly leases = new Map<string, Lease>();
   private stopping = new AbortController();
 
@@ -45,21 +42,21 @@ export class ManagedWorkingCopies {
   ) {}
 
   /**
-   * Return the latest known PR head and release other checkouts once their readers finish.
-   * Pass the request's start time from `performance.now()` so a slow response
-   * can't mark a newer checkout for removal.
+   * Record the current PR head and release idle checkouts for older revisions.
+   * Pass the request's start time from `performance.now()` so a late response
+   * can't replace the current head with an older one.
    */
-  observeHead(alias: string, head: string, readStarted: number): HeadObservation {
-    const latest = { head, readStarted };
+  observeHead(alias: string, head: string, readStarted: number): void {
+    const previous = this.heads.get(alias);
+    if (previous && previous.readStarted > readStarted) return;
+    // Even if the SHA stayed the same, an earlier request may still return a different head.
+    this.heads.set(alias, { head, readStarted });
+
+    // Only the current head can have an idle checkout.
+    if (!previous || previous.head === head) return;
     for (const lease of this.leases.values()) {
-      if (lease.alias !== alias) continue;
-      // Every lease for this PR shares the latest observation, so one match settles a late read.
-      // A later request can still restore an older head after a force push.
-      if (lease.latest.readStarted > readStarted) return lease.latest;
-      lease.latest = latest;
-      if (lease.head !== head && !lease.readers) void this.release(lease).catch(console.error);
+      if (lease.alias === alias && !lease.readers) void this.release(lease).catch(console.error);
     }
-    return latest;
   }
 
   /**
@@ -91,15 +88,12 @@ export class ManagedWorkingCopies {
     const cwd = join(folder, `${pr.number}-${head}`);
     signal.throwIfAborted();
     const alias = prAlias(repo, pr.number);
-    // A delayed question reads `head` to match its diff. `latest.head` tells us
-    // whether to keep that checkout when its last reader finishes.
-    const latest = this.observeHead(alias, head, options.readStarted ?? performance.now());
+    this.observeHead(alias, head, options.readStarted ?? performance.now());
 
-    // A push can arrive while a reader waits for Git. Register the lease before queuing work
-    // so Biff can mark the old checkout for removal even before Git creates the directory.
+    // Count readers waiting for Git too. A push must not remove their checkout before they use it.
     let lease = this.leases.get(cwd);
     if (!lease) {
-      lease = { alias, head, cwd, latest, readers: 0, ready: false };
+      lease = { alias, head, cwd, readers: 0, ready: false };
       this.leases.set(cwd, lease);
     }
     clearTimeout(lease.timer);
@@ -111,7 +105,9 @@ export class ManagedWorkingCopies {
       return await work(cwd);
     } finally {
       if (--lease.readers === 0) {
-        if (!lease.ready || lease.head !== lease.latest.head || this.stopping.signal.aborted) {
+        // A push can supersede this checkout or restore it while the agent is reading.
+        const current = this.heads.get(alias)!.head === head;
+        if (!lease.ready || !current || this.stopping.signal.aborted) {
           // Saving the answer must not wait behind unrelated Git operations in the repository queue.
           void this.release(lease).catch(console.error);
         } else {

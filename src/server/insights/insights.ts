@@ -29,7 +29,7 @@ export async function answerQuestion(
   const commitId = overview.head.sha;
   const baseCommitId = overview.base.sha;
   signal.throwIfAborted();
-  // Register this reader first so a push during attachment sync can mark the checkout for removal.
+  // Claim the checkout before refreshing attachments so a push during the refresh can't remove it.
   return services.managedWorkingCopies.withWorktree(
     pr,
     commitId,

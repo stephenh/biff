@@ -2,7 +2,7 @@
 
 Ask AI reads a detached Git worktree at a specific PR head. Biff keeps the current checkout for **24 hours after its last reader finishes**. When Biff sees a different head, it queues the old checkout for removal as soon as its readers finish.
 
-[`createServices`](../daemon/services.ts) gives every caller the same [`ManagedWorkingCopies`](./managedWorkingCopies.ts) instance. Use **one manager per checkout root**. Each manager tracks its own leases in memory. A second manager using the same directory could delete a live checkout during startup.
+[`createServices`](../daemon/services.ts) creates one [`ManagedWorkingCopies`](./managedWorkingCopies.ts) instance for the daemon. The manager tracks one current head per PR and one lease per checkout.
 
 ## What Biff keeps on disk
 
@@ -47,9 +47,9 @@ Only an AI turn requests a checkout. These callers also tell `observeHead` which
 - **Opening a diff:** [`pr.openDiff`](../pullRequests/prRouter.ts) reports `diff.pr.head.sha`, even when the reader selects an individual commit.
 - **Moving thread attachments:** [`ThreadSync.sync`](../discussions/threadSync.ts) reports the head when it fetches the PR itself. When `openDiff` supplies a diff, sync uses it without reporting its head again.
 
-Callers record `performance.now()` when they start each GitHub request. While a PR has a lease, Biff uses request start times to decide which head is current. All leases for that PR share the latest observation.
+Callers record `performance.now()` when they request the PR head. If an earlier request finishes late, `observeHead` keeps the head from the later request. The manager keeps one SHA and request start time per PR until the daemon exits, even when the PR has no checkouts.
 
-For example, one question requests the PR at `10 ms`. A second question starts at `20 ms` and checks out B first. When GitHub finally returns A, the first question can still read A. Biff keeps B and removes A after its last reader finishes. Once the PR has no leases, Biff forgets the observation.
+For example, Biff has an idle checkout for head A. At `10 ms`, a question requests the PR. At `20 ms`, the inbox starts a refresh that reports head B. Biff removes the idle checkout for A. When GitHub finally returns A to the question, Biff recreates A to match the question's diff. When the last reader finishes, Biff still has B on record, so it releases A again.
 
 ## Shutdown and restart
 

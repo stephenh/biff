@@ -38,11 +38,7 @@ import type { ReviewSubmission } from "../../src/shared/discussions/pendingRevie
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
 
 /** Inbox and PR read tests that never check out a PR have nothing to release. */
-export const idleCheckouts = {
-  observeHead(_alias: string, head: string, readStarted: number) {
-    return { head, readStarted };
-  },
-};
+export const idleCheckouts = { observeHead() {} };
 
 /**
  * A PR's status and discussion as tests describe them.
