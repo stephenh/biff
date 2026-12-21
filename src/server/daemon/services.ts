@@ -1,8 +1,13 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
+import { AgentRuns, type ExecuteTurn } from "../agentSessions/agentRuns";
+import { updateInterruptedRuns } from "../agentSessions/agentRunStore";
 import { Publication } from "../discussions/publication";
 import { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient } from "../github/githubClient";
+import { withHeadObservations } from "../github/pullRequestHeads";
 import { Inbox } from "../inbox/inbox";
+import { answerQuestion } from "../insights/insights";
+import { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
 import { RepositoryUsers } from "../pullRequests/repositoryUsers";
@@ -24,6 +29,8 @@ export interface Services {
   repositoryUsers: RepositoryUsers;
   workingCopies: WorkingCopies;
   agentSessions: AgentSessions;
+  agentRuns: AgentRuns;
+  managedWorkingCopies: ManagedWorkingCopies;
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
@@ -40,26 +47,38 @@ const drainTimeoutMs = 10_000;
  * The daemon and the tests both build services here, so a test cannot leave one out and get
  * different behavior. Nothing starts polling yet: the daemon calls `startServices` for that.
  * `viewer` is the authenticated GitHub login, which the inbox needs to sort PRs into queues.
- * `workingCopyProvider` replaces jj and Git for working copies; only the browser-test server passes one.
+ * Tests can replace local working copies, run AI turns offline or keep PR checkouts in a temporary directory.
  */
 export function createServices(
   storage: Storage,
-  github: GitHubClient,
+  client: GitHubClient,
   viewer: string,
-  workingCopyProvider?: WorkingCopyProvider,
+  options: {
+    workingCopyProvider?: WorkingCopyProvider;
+    executeTurn?: ExecuteTurn;
+    managedWorkingCopies?: ManagedWorkingCopies;
+  } = {},
 ): Services {
+  const managedWorkingCopies = options.managedWorkingCopies ?? new ManagedWorkingCopies(storage);
+  const github = withHeadObservations(client, (alias, head, started) =>
+    managedWorkingCopies.observeHead(alias, head, started),
+  );
   const fileSources = new FileSources(github);
+  const workingCopies = new WorkingCopies(storage, undefined, options.workingCopyProvider);
   const threadSync = new ThreadSync(storage, viewer, github, fileSources);
+  const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
-    storage,
+    ...questionServices,
     viewer,
-    github,
     fileSources,
-    threadSync,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
-    workingCopies: new WorkingCopies(storage, undefined, workingCopyProvider),
+    workingCopies,
     agentSessions: new AgentSessions(storage),
+    agentRuns: new AgentRuns(
+      { storage, github, fileSources, workingCopies },
+      options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
+    ),
     prReads: new PullRequestReads(storage, viewer, github, threadSync),
     symbols: new SymbolIndexes(storage),
     inbox: new Inbox(storage, viewer, github, threadSync),
@@ -67,13 +86,15 @@ export function createServices(
   };
 }
 
-/** Start the daemon's background polling: inbox discovery. */
+/** Mark unfinished turns as interrupted and start inbox discovery once the daemon is listening. */
 export function startServices(services: Services): void {
+  updateInterruptedRuns(services.storage.db);
+  void services.managedWorkingCopies.cleanOrphans().catch(console.error);
   services.inbox.start();
 }
 
 /**
- * Close live streams, stop polling, let work already started finish, then close the database.
+ * Close streams, stop polling, cancel active AI turns and drain other work before closing the database.
  *
  * `responses` is the HTTP server's stop, which settles once its open responses finish. Closing
  * live streams and answering long polls first lets it settle. Background work can wait on GitHub
@@ -89,6 +110,8 @@ export async function stopServices(
   const drained = Promise.allSettled([
     responses,
     services.inbox.stop(),
+    services.agentRuns.stop(),
+    services.managedWorkingCopies.stop(),
     services.prReads.drain(),
     settleReviewReconciliations(services.storage),
   ]);

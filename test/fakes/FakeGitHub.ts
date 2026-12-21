@@ -1,7 +1,10 @@
 import {
+  editedBody,
   findByMarker,
+  findReviewByComments,
+  markedInlineBody,
+  overviewAndStatus,
   publicationMarker,
-  publicationMarkerIds,
   stripPublicationMarker,
   type CommentKind,
   type Comparison,
@@ -32,7 +35,7 @@ import type {
 import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
 import type { ReviewSubmission } from "../../src/shared/discussions/pendingReview";
 
-/** A `ThreadSync` for inbox tests, whose refreshes do nothing. */
+/** Skip attachment updates in tests that don't need a diff. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
 
 /**
@@ -298,6 +301,8 @@ export class FakeGitHub implements GitHubClient {
     return this.statusOf(this.find(prAlias(repo, number)));
   }
 
+  overviewAndStatus = overviewAndStatus;
+
   async failedChecks(repo: string, number: number): Promise<FailedCheck[]> {
     return structuredClone(this.find(prAlias(repo, number)).failedChecks);
   }
@@ -355,11 +360,12 @@ export class FakeGitHub implements GitHubClient {
 
   /** The PR, its commits, and the whole diff or one commit's diff. */
   async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
+    const overview = await this.pullRequest(repo, number);
     const pr = this.find(prAlias(repo, number));
     if (commit !== "all" && !pr.commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
     const patch = commit === "all" ? currentDiff(pr) : (pr.commitPatches[commit] ?? "");
-    return { pr: metadata(pr), commits: structuredClone(pr.commits), patch, commit };
+    return { pr: overview, commits: structuredClone(pr.commits), patch, commit };
   }
 
   /** The diff between two commits: one of a PR's `comparisons`, or its current diff. */
@@ -492,7 +498,7 @@ export class FakeGitHub implements GitHubClient {
       throw new Error(
         "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",
       );
-    const posted = this.lineComment(pr, comment, withMarker(comment.body, submissionId), commitId);
+    const posted = this.lineComment(pr, comment, markedInlineBody(comment, submissionId), commitId);
     return structuredClone(posted);
   }
 
@@ -501,10 +507,13 @@ export class FakeGitHub implements GitHubClient {
     number: number,
     kind: CommentKind,
     submissionId: string,
+    expectedBody?: string,
   ): Promise<GitHubComment | undefined> {
     const conversation = this.allComments(this.find(prAlias(repo, number)));
     const comments = kind === "inline" ? conversation.inline : conversation.comments;
-    return structuredClone(findByMarker(comments, publicationMarker(submissionId, submissionId)));
+    return structuredClone(
+      findByMarker(comments, publicationMarker(submissionId, submissionId), expectedBody),
+    );
   }
 
   /** Submit a review and its line comments, which must match the PR's current head and base. */
@@ -535,21 +544,26 @@ export class FakeGitHub implements GitHubClient {
     for (const comment of submission.comments) {
       // With a `submissionId`, each comment's marker holds the comment's own ID, so a retry can match
       // the comments one by one.
-      const body = submissionId && comment.id ? withMarker(comment.body, comment.id) : comment.body;
+      const body = submissionId ? markedInlineBody(comment, comment.id) : comment.body;
       const posted = this.lineComment(pr, comment, body, submission.commitId);
       posted.pull_request_review_id = id;
     }
     return structuredClone(review);
   }
 
-  /** The review GitHub accepted for `submissionId`, found by its exact marker. */
+  /** Match GitHub's receipts, including comments sent separately before this review. */
   async findSubmittedReview(
     repo: string,
     number: number,
     submissionId: string,
+    submission?: ReviewSubmission,
+    beforeWrite = false,
   ): Promise<GitHubComment | undefined> {
-    const reviews = this.allComments(this.find(prAlias(repo, number))).reviews;
-    return structuredClone(findByMarker(reviews, publicationMarker(submissionId, submissionId)));
+    const { reviews, inline } = this.allComments(this.find(prAlias(repo, number)));
+    const exact = findByMarker(reviews, publicationMarker(submissionId, submissionId));
+    return structuredClone(
+      exact ?? (submission && findReviewByComments(reviews, inline, submission, beforeWrite)),
+    );
   }
 
   /**
@@ -569,8 +583,7 @@ export class FakeGitHub implements GitHubClient {
     if (!found) return "missing";
     const comment = found.list[found.index];
     // Preserve the receipt marker, as the real client does.
-    const ids = publicationMarkerIds(comment.body);
-    comment.body = ids ? `${body}\n\n${publicationMarker(ids.threadId, ids.messageId)}` : body;
+    comment.body = editedBody(comment.body, body);
     return "edited";
   }
 
@@ -820,8 +833,8 @@ export class FakeGitHub implements GitHubClient {
   }
 }
 
-/** A `GitHubClient` method a test can hold or fail, such as `contents`. */
-export type GitHubMethod = keyof GitHubClient;
+/** Tests can hold or fail a request. For `overviewAndStatus`, target `pullRequest` or `status` individually. */
+export type GitHubMethod = Exclude<keyof GitHubClient, "overviewAndStatus">;
 
 /** A hold or failure on calls to `method`. With `argument` set, it applies only to calls that pass it. */
 interface Fault {

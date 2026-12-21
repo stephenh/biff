@@ -14,12 +14,19 @@ const previewComponents: Components = { ...components, a: PreviewLink };
  *
  * Raw HTML in it is sanitized.
  */
-export function Markdown(props: { body: string; preview?: boolean; className?: string }) {
+export function Markdown(props: {
+  body: string;
+  preview?: boolean;
+  className?: string;
+  /** Private conversations block images so opening a message never contacts another site. */
+  hideImages?: boolean;
+}) {
   return (
     <div className={`markdown-text markdown-body ${props.className ?? ""}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeRaw, rehypeSanitize]}
+        disallowedElements={props.hideImages ? ["img", "source"] : undefined}
         components={props.preview ? previewComponents : components}
       >
         {props.body}

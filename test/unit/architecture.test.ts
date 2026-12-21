@@ -40,6 +40,7 @@ const owners: Record<string, string> = {
   inbox_preferences: "src/server/inbox/inboxStore.ts",
   pr_user_state: "src/server/inbox/inboxStore.ts",
   agent_sessions: "src/server/agentSessions/agentSessionStore.ts",
+  agent_runs: "src/server/agentSessions/agentRunStore.ts",
   symbol_indexes: "src/server/symbols/symbolIndexStore.ts",
   schema_migrations: "src/server/database/migrations.ts",
 };

@@ -25,6 +25,11 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ## Done
 
+- [x] **Posting comments:** `usePendingReview` saves the comment, posts it to GitHub and retires Retry when the reader changes or removes it.
+- [x] **AI runs:** `AgentRuns` saves each attempt with its question and queues it after the transaction commits.
+- [x] **Private drafts:** `localDrafts.ts` keeps each question with its comparison and each reply with its thread. It also preserves submission IDs for retries.
+- [x] **Preparing comments:** `ThreadSync` follows unchanged hunks for standalone posts and checks the reviewed comparison for whole reviews.
+- [x] **PR heads:** `GitHubClient.overviewAndStatus` starts both reads together. Biff uses the overview's head unless that read fails.
 - **B1:** procedures call shared domain functions (`discussionActions.ts`, `discussionThreads.ts`); the old HTTP handlers are gone.
 - **B2:** no operation waits on GitHub while it holds the `"review"` queue. Changes to a Biff thread call GitHub first, then save GitHub's answer, and `updateDiscussion` only takes a synchronous change. The single queue stays, because everything else in it is a short SQLite write.
 - **C1/B3:** agent sessions read their review's discussion and change it through `discussionActions.ts`, like the browser. A session stores only its snapshot, review and acknowledgement; human changes save their discussion version as `reviews.human_change_version` in the same transaction.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
+import { overviewAndStatus } from "../../../src/server/github/githubClient";
 import {
   updateGitHubMessage,
   updateGitHubResolution,
@@ -14,6 +15,7 @@ import type { PullRequest, PullRequestStatus } from "../../../src/shared/pullReq
 import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
+import { idleThreadSync } from "../../fakes/FakeGitHub";
 import {
   readDiscussion,
   updateDiscussion,
@@ -28,11 +30,16 @@ describe("pullRequestReads", () => {
   let source: ReturnType<typeof fixture>;
   const scope = "example/repo/1";
 
+  /** Open the PR cache for this viewer using the test clock. */
+  function openReads(viewer = "me"): PullRequestReads {
+    return new PullRequestReads(storage, viewer, source, idleThreadSync, () => now);
+  }
+
   beforeEach(() => {
     storage = new Storage(":memory:");
     now = Date.now();
     source = fixture();
-    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+    reads = openReads();
   });
   afterEach(async () => {
     await reads.drain();
@@ -222,6 +229,24 @@ describe("pullRequestReads", () => {
     });
   });
 
+  it("saves a new status for a cached PR when the overview fails", async () => {
+    // Given the cache already holds a PR with passing checks
+    await reads.refresh("example/repo", 1);
+    // And GitHub now reports failing checks but cannot load the overview
+    const status = await source.status();
+    source.status = async () => ({ ...status, checks: "Failing" });
+    source.pullRequest = async () => {
+      throw new Error("Overview unavailable");
+    };
+    // When the reader refreshes the PR
+    await reads.refresh("example/repo", 1);
+    // Then the cache shows the new checks alongside the overview error
+    expect(await reads.read("example/repo", 1, "status")).toMatchObject({
+      data: { checks: "Failing" },
+      sync: { error: "Overview unavailable" },
+    });
+  });
+
   it("a held fetch cannot overwrite an acknowledged edit", async () => {
     // Given a saved comment and an older full fetch held in flight
     await reads.refresh("example/repo", 1);
@@ -311,7 +336,7 @@ describe("pullRequestReads", () => {
     const directory = await mkdtemp("/tmp/opencode/biff-pr-reads-");
     await storage.close();
     storage = new Storage(`${directory}/state.sqlite`);
-    reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+    reads = openReads();
     try {
       await reads.refresh("example/repo", 1);
       source.conversation = async () => {
@@ -321,7 +346,7 @@ describe("pullRequestReads", () => {
       // When the server restarts
       await storage.close();
       storage = new Storage(`${directory}/state.sqlite`);
-      reads = new PullRequestReads(storage, "me", source, source.threadSync, () => now);
+      reads = openReads();
       const response = await reads.read("example/repo", 1, "conversation");
       // Then cached content and its failed-refresh status need no new remote request
       expect(response).toMatchObject({
@@ -341,7 +366,7 @@ describe("pullRequestReads", () => {
     await reads.refresh("example/repo", 1);
     // And the daemon restarts as another account
     await reads.drain();
-    reads = new PullRequestReads(storage, "other", source, source.threadSync, () => now);
+    reads = openReads("other");
     const held = Promise.withResolvers<Conversation>();
     source.conversation = () => held.promise;
     try {
@@ -520,6 +545,7 @@ function published(body: string): Conversation {
 /** Keep the external boundary controllable while all persistence and API reads are real. */
 function fixture() {
   return {
+    overviewAndStatus,
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",
@@ -539,8 +565,6 @@ function fixture() {
       reviewRequested: false,
     }),
     conversation: async (): Promise<Conversation> => conversation(),
-    // Attachments need diffs, which these tests don't cover.
-    threadSync: { refresh: async () => {} },
   };
 }
 

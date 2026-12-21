@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Markdown } from "../ui/Markdown";
 import { backgroundWrite } from "../resources/backgroundWrite";
 
@@ -6,9 +6,9 @@ import { backgroundWrite } from "../resources/backgroundWrite";
 export function EditableComment(props: {
   /** The comment's `activityKeys.commentEdit` key, which its dialog claims. */
   activityKey: string;
-  header: ReactNode;
   body: string;
   own: boolean;
+  hideImages?: boolean;
   /** Another write to this comment is in flight, such as publishing its thread, so it can't change yet. */
   locked?: boolean;
   onEdit(body: string): Promise<void>;
@@ -41,9 +41,8 @@ export function EditableComment(props: {
 
   return (
     <>
-      <div className="comment-author">
-        <div className="comment-author-info">{props.header}</div>
-        <div className="card-actions comment-edit-actions">
+      {props.own && (
+        <div className="comment-edit-actions">
           {editing ? (
             <>
               <button disabled={busy || !body.trim()} onClick={() => save()}>
@@ -54,25 +53,23 @@ export function EditableComment(props: {
               </button>
             </>
           ) : (
-            props.own && (
-              <>
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setBody(props.body);
-                    setEditing(true);
-                  }}
-                >
-                  Edit
-                </button>
-                <button disabled={busy} onClick={() => save(true)}>
-                  Delete
-                </button>
-              </>
-            )
+            <>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setBody(props.body);
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </button>
+              <button disabled={busy} onClick={() => save(true)}>
+                Delete
+              </button>
+            </>
           )}
         </div>
-      </div>
+      )}
       {editing ? (
         <textarea
           autoFocus
@@ -82,7 +79,7 @@ export function EditableComment(props: {
           onChange={(event) => setBody(event.target.value)}
         />
       ) : (
-        <Markdown body={props.body} />
+        <Markdown body={props.body} hideImages={props.hideImages} />
       )}
     </>
   );

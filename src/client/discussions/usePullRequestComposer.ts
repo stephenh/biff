@@ -1,27 +1,17 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
-import { activityKeys } from "../resources/activityKeys";
-import { backgroundWrite } from "../resources/backgroundWrite";
-import { useActivityEntries } from "../resources/activity";
 import type { CommentSelection, LineThread } from "./lineComments";
+import { pendingThreadId } from "./githubCommentThreads";
 import type { LocalDiscussion } from "./LocalDiscussion";
 import type { PendingReviewState } from "./usePendingReview";
 import type { useConversation } from "./useConversation";
-import { trpc } from "../resources/trpc";
-
-interface ComposerBody {
-  body: string;
-}
-interface CommentSubmission {
-  entry?: ComposerBody;
-  body: string;
-  id: string;
-}
+import { useStableCallback } from "../ui/reactHooks";
+import { inReview, useDiscussionDrafts, type DiscussionDraftEntry } from "./useDiscussionDraft";
 
 /**
- * Compose a PR line comment: publish it now, save it as a review comment, or keep it local.
+ * Ask AI about a PR line, post a GitHub comment, or add a comment to the pending review.
  *
  * Each line and thread keeps its own unsent text, so closing a composer and opening another does
  * not lose either. A saved review comment opens with its saved text. While a saved review comment
@@ -32,8 +22,8 @@ export function usePullRequestComposer(options: {
   pr: PullRequestRef;
   pullRequest: PullRequest;
   pendingReview: PendingReviewState;
-  conversation: ReturnType<typeof useConversation>;
   threads: LineThread[];
+  conversation: ReturnType<typeof useConversation>;
   local: LocalDiscussion;
   /** The saved review comment the reader is moving to a new line. */
   reanchorPendingCommentId?: string;
@@ -42,202 +32,177 @@ export function usePullRequestComposer(options: {
 }) {
   const pr = options.pr;
   const pendingReview = options.pendingReview;
-  const alias = reviewAlias(pr);
   const head = options.pullRequest.head.sha;
   const base = options.pullRequest.base.sha;
   const reanchorId = options.reanchorPendingCommentId;
   const [active, setActive] = useState<CommentSelection>();
-  const [bodies, setBodies] = useState<Record<string, ComposerBody>>({});
-  const submissions = useRef(new Map<string, CommentSubmission>());
-  const stale = pendingReview.content.commitId !== head;
-  const unsent = Object.values(bodies).some((entry) => entry.body.trim());
-  const thread = options.threads.find((entry) => entry.id === active?.threadId);
-  const bodyKey = active
-    ? `${active.line.path}:${active.line.side}:${active.line.line}:${active.threadId ?? "new"}`
-    : "";
-  const bodyEntry = bodies[bodyKey];
-  const body =
-    bodyEntry?.body ?? (thread?.pendingCommentIndex !== undefined ? thread.comments[0].body : "");
-  // A comment waiting on GitHub shows as a saved review comment. Its write is named after the
-  // comment's ID, so reopening it while GitHub answers keeps Save as Comment disabled.
-  const pendingId =
-    thread?.pendingCommentIndex === undefined
-      ? undefined
-      : pendingReview.content.comments[thread.pendingCommentIndex]?.id;
-  const saving = useActivityEntries().some(
-    (entry) =>
-      pendingId !== undefined &&
-      entry.id === publishWriteId(pendingId) &&
-      entry.status === "saving",
+  const drafts = useDiscussionDrafts(pr, `${base}:${head}`);
+  const { unsent, detached } = unsentEdits(
+    drafts.bodies,
+    options.threads,
+    pendingReview.content.comments,
   );
-
-  /** Open a line's composer; at the new line of a re-anchored review comment, start from its text. */
-  function open(selection: CommentSelection) {
-    if (reanchorId && !selection.threadId) {
-      const comment = pendingReview.content.comments.find((entry) => entry.id === reanchorId);
-      if (comment)
-        setBodies((current) => ({
-          ...current,
-          [`${selection.line.path}:${selection.line.side}:${selection.line.line}:new`]: {
-            body: comment.body,
-          },
-        }));
-    }
-    setActive(selection);
-  }
-
-  /** Keep the open composer's text while the reader types. */
-  function setBody(value: string) {
-    setBodies((current) => ({ ...current, [bodyKey]: { body: value } }));
-  }
-
-  /** A review comment stays private in the pending review until submission. */
-  function saveReviewComment() {
-    if (!active || stale || !body.trim()) return;
-    const existing = reanchorId
+  const thread = options.threads.find((entry) => entry.id === active?.threadId);
+  const draft = thread?.pendingComment;
+  const moving =
+    reanchorId && !active?.threadId
       ? pendingReview.content.comments.find((entry) => entry.id === reanchorId)
-      : thread?.pendingCommentIndex === undefined
-        ? undefined
-        : pendingReview.content.comments[thread.pendingCommentIndex];
-    const comment = {
-      ...existing,
-      ...active.line,
+      : undefined;
+  // A comment follows its ID when the reader moves it onto a line with an unsent draft.
+  const bodyKey = moving?.id ? pendingThreadId(moving.id) : active ? draftKey(active) : "";
+  const bodyEntry = drafts.bodies[bodyKey];
+  // The original comment can disappear while the editor is open or between visits.
+  const recovered = !draft && !moving && active?.threadId ? bodyEntry?.line : undefined;
+  const needsReanchoring = Boolean(draft?.needsReanchoring || recovered?.needsReanchoring);
+  const body = bodyEntry?.body ?? moving?.body ?? draft?.body ?? "";
+  const saving = pendingReview.isPosting(moving?.id ?? draft?.id ?? recovered?.id);
+
+  // A reload or another tab can confirm a transfer without this tab receiving the save response.
+  useEffect(() => {
+    if (!pendingReview.confirmed) return;
+    for (const [key, entry] of Object.entries(drafts.bodies)) {
+      // Another tab saving the same draft must not clear this tab's open editor.
+      if (key === bodyKey) continue;
+      if (inReview(pendingReview.confirmed, key, entry)) drafts.acknowledge(key);
+    }
+  }, [pendingReview.confirmed, bodyKey]);
+
+  /** Preserve the source comparison when the overview removes an outdated comment mid-edit. */
+  function setBody(value: string) {
+    if (!active) return;
+    const source = moving ?? draft ?? recovered;
+    const { path, side, line } = source ?? active.line;
+    drafts.setComment(bodyKey, value, {
+      id: source?.id,
+      path,
+      side,
+      line,
+      commitId: source?.commitId ?? head,
+      baseCommitId: source?.baseCommitId ?? base,
+      needsReanchoring: source?.needsReanchoring,
+    });
+  }
+
+  /** Add the comment to the pending review or post it to GitHub immediately. */
+  function save(publish: boolean) {
+    if (!active || !body.trim() || (publish && needsReanchoring)) return;
+    // Ask before adding a separate copy of a comment GitHub may have accepted. An immediate
+    // retry reuses the original ID, and an outdated edit still needs a new line before publication.
+    if (
+      recovered?.id &&
+      !publish &&
+      !needsReanchoring &&
+      !window.confirm(
+        "The original draft is no longer pending. Check GitHub first to avoid posting twice. Add this as a separate review comment?",
+      )
+    )
+      return;
+
+    const edit = {
+      line: active.line,
       body,
-      commitId: head,
-      baseCommitId: base,
-      needsReanchoring: false,
-      ...(reanchorId ? { reanchor: true, anchor: undefined } : {}),
+      existing: moving ?? draft,
+      recovered,
+      reanchor: Boolean(moving),
+      draft: drafts.submission(bodyKey),
     };
-    pendingReview.setContent((current) => ({
-      ...current,
-      comments: existing
-        ? current.comments.map((entry) => (entry.id === existing.id ? comment : entry))
-        : [...current.comments, comment],
-    }));
+    const id = publish
+      ? pendingReview.postComment(edit, options.conversation)
+      : pendingReview.addComment(edit);
     options.onReviewCommentSaved();
-    clearComposer();
     setActive(undefined);
+    if (publish) active.onSubmitted?.();
+    return id;
   }
 
   /** Remove only this pending comment; publication and the other pending comments are unchanged. */
   function deleteReviewComment() {
-    if (thread?.pendingCommentIndex === undefined) return;
-    const comment = pendingReview.content.comments[thread.pendingCommentIndex];
-    if (!comment?.id) return;
-    pendingReview.setContent((current) => ({
-      ...current,
-      comments: current.comments.filter((entry) => entry.id !== comment.id),
-    }));
-    clearComposer();
+    if (!draft) return;
+    pendingReview.deleteComment(draft);
+    drafts.acknowledge(bodyKey);
     setActive(undefined);
   }
 
-  /**
-   * Close the composer at once and publish the comment in the background.
-   *
-   * The comment joins the pending review first, so a failed post or a closed tab cannot lose it,
-   * and the composer keeps its text until GitHub accepts it. Identity checks keep a finished
-   * submission from clearing text typed for it meanwhile.
-   */
-  function saveComment() {
-    if (!active || !body.trim()) return;
-    const key = bodyKey;
-    const entry = bodyEntry;
-    const text = body;
-    const line = { ...active.line };
-    const savedComment =
-      thread?.pendingCommentIndex === undefined
-        ? undefined
-        : pendingReview.content.comments[thread.pendingCommentIndex];
-    const submissionId = submissionFor(key, entry, text);
-    const reviewComment = {
-      ...savedComment,
-      ...line,
-      body: text,
-      id: savedComment?.id ?? submissionId,
-      commitId: head,
-      baseCommitId: base,
-    };
-    pendingReview.setContent((current) => ({
-      ...current,
-      comments: current.comments.some((entry) => entry.id === reviewComment.id)
-        ? current.comments.map((entry) => (entry.id === reviewComment.id ? reviewComment : entry))
-        : [...current.comments, reviewComment],
-    }));
-    const selection = active;
-    backgroundWrite({
-      id: publishWriteId(reviewComment.id),
-      activityKey: activityKeys.githubComments(alias),
-      label: `Comment ${line.path}:${line.line}`,
-      send: async () => {
-        await pendingReview.flush();
-        const result = await trpc.pr.postInlineComment.mutate({
-          pr,
-          commitId: head,
-          comment: reviewComment,
-          submissionId,
-        });
-        options.conversation.addComment("inline", result);
-        pendingReview.acknowledge({ body: "", comments: [reviewComment] });
-        setBodies((current) => {
-          if (current[key] !== entry) return current;
-          const next = { ...current };
-          delete next[key];
-          return next;
-        });
-        options.conversation.refresh();
-      },
-    });
-    setActive(undefined);
-    selection.onSubmitted?.();
-  }
-
-  /** Save a PR-side note to the same durable local discussion without a GitHub write. */
-  async function saveLocalComment() {
-    if (!active || !body.trim()) return;
-    await options.local.create(active, body, submissionFor(`local:${bodyKey}`, bodyEntry, body));
-    clearComposer();
+  /** Clearing an editor does not delete the saved review comment. Only Delete does that. */
+  function close() {
+    if (bodyEntry && !bodyEntry.body.trim()) drafts.acknowledge(bodyKey);
     setActive(undefined);
   }
 
-  /** The Activity entry of a comment's publication, named after its pending-review ID. */
-  function publishWriteId(commentId: string): string {
-    return `${activityKeys.githubComments(alias)}:${commentId}`;
-  }
+  // An Activity retry can finish after the reader reopened this line or started another draft.
+  const stillEditing = useStableCallback(
+    (selection: CommentSelection, entry: DiscussionDraftEntry | undefined) =>
+      active === selection && bodyEntry === entry,
+  );
 
-  /** Keep one submission ID per composed text, so Retry or a second click cannot post it twice. */
-  function submissionFor(key: string, entry: ComposerBody | undefined, text: string): string {
-    let submission = submissions.current.get(key);
-    if (!submission || submission.entry !== entry || submission.body !== text) {
-      submission = { entry, body: text, id: crypto.randomUUID() };
-      submissions.current.set(key, submission);
+  /** An empty composer switches to private drafting. A written question goes straight to Claude. */
+  async function ask() {
+    if (!active) return;
+    if (!bodyEntry?.body.trim()) options.local.startQuestion(active);
+    else {
+      await options.local.ask(active, bodyEntry.body, bodyEntry.id, () =>
+        stillEditing(active, bodyEntry),
+      );
+      drafts.acknowledge(bodyKey);
+      if (!stillEditing(active, bodyEntry)) return;
     }
-    return submission.id;
-  }
-
-  /** Remove saved text so reopening a pending review reads its latest saved body. */
-  function clearComposer() {
-    setBodies((current) => {
-      const next = { ...current };
-      delete next[bodyKey];
-      return next;
-    });
+    setActive(undefined);
   }
 
   return {
     active,
     setActive,
+    close,
     thread,
     body,
     bodyKey,
-    stale,
+    draftError: drafts.error(bodyKey),
+    detached,
     saving,
-    unsent,
-    open,
+    needsReanchoring,
+    unsent: unsent.size > 0 || options.local.hasUnsentQuestion,
+    hasLineDraft: (line: CommentSelection["line"]) =>
+      unsent.has(draftKey({ line })) || options.local.hasQuestion(line),
     setBody,
-    saveComment,
-    saveReviewComment,
+    saveComment: () => save(true),
+    saveReviewComment: () => save(false),
     deleteReviewComment,
-    saveLocalComment,
+    ask,
   };
+}
+
+/** A new comment and edits to existing drafts can share a line without sharing text. */
+function draftKey(selection: CommentSelection): string {
+  const { path, side, line } = selection.line;
+  return selection.threadId ?? `${path}:${side}:${line}`;
+}
+
+/**
+ * Protect unsent text during updates and recover edits after a pending comment disappears.
+ *
+ * The comment shortcut opens line drafts. Edits to a pending comment have their own key,
+ * so submitting or deleting that comment can remove the only way to reopen the edit.
+ */
+function unsentEdits(
+  bodies: Record<string, DiscussionDraftEntry>,
+  threads: LineThread[],
+  comments: PendingComment[],
+) {
+  const detached = new Map<string, CommentSelection>();
+  const unsent = new Set<string>();
+  for (const [key, entry] of Object.entries(bodies)) {
+    // An optimistic preview already represents the draft until the server accepts or drops it.
+    if (!entry.body.trim() || inReview(comments, key, entry)) continue;
+    // The first deployment stored line keys without a location. Paths can contain colons.
+    const lineDraft = entry.line
+      ? key === draftKey({ line: entry.line })
+      : /:(LEFT|RIGHT):\d+$/.test(key);
+    if (!lineDraft && !threads.some((item) => item.id === key)) {
+      // The first deployment saved no location. An unreachable edit must not block a PR update.
+      if (!entry.line) continue;
+      detached.set(key, { line: entry.line, threadId: key });
+    }
+    unsent.add(key);
+  }
+  return { unsent, detached };
 }

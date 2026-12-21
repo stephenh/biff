@@ -61,7 +61,30 @@ export const schemaMigrations: Migration[] = [
   { version: 62, apply: (db) => splitSavedHunks(db, "long paragraphs") },
   // The preview applied 62 with size limits, so split its remaining JSDoc paragraphs too.
   { version: 63, apply: (db) => splitSavedHunks(db, "jsdoc") },
+  { version: 64, apply: insights },
 ];
+
+/** Extend the thread kind constraint without replacing the table that owns all comment anchors. */
+function insights(db: Database): void {
+  db.exec(`ALTER TABLE review_threads RENAME COLUMN kind TO old_kind;
+    ALTER TABLE review_threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'biff'
+      CHECK(kind IN ('biff','pendingReview','github','insight'));
+    UPDATE review_threads SET kind=old_kind;
+    ALTER TABLE review_threads DROP COLUMN old_kind;
+    ALTER TABLE review_threads ADD COLUMN insight_kind TEXT
+      CHECK((kind='insight') = (insight_kind IS NOT NULL))
+      CHECK(insight_kind IN ('question','tldr','issue'));
+
+    CREATE TABLE agent_runs (
+      id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL REFERENCES review_threads(id) ON DELETE CASCADE,
+      question_id TEXT NOT NULL REFERENCES review_messages(id) ON DELETE CASCADE,
+      answer_id TEXT REFERENCES review_messages(id) ON DELETE SET NULL,
+      status TEXT NOT NULL CHECK(status IN ('queued','preparing','running','completed','failed','cancelled','interrupted')),
+      error TEXT, created_at_ms INTEGER NOT NULL, finished_at_ms INTEGER
+    );
+    CREATE INDEX agent_runs_thread ON agent_runs(thread_id);`);
+}
 
 /** Apply future upgrades after schema.ts creates the version-19 baseline on fresh databases. */
 export function migrate(db: Database, migrations: Migration[] = schemaMigrations): void {

@@ -14,15 +14,12 @@ describe("biffLineThread", () => {
     expect(line.readKeys).toEqual(["local:m2"]);
   });
 
-  it("labels each message with the caller's author name", () => {
+  it("labels messages from the reader and the local agent", () => {
     // Given a thread the reader started and the agent answered
     const thread = biffThread();
 
-    // When it is shown with names that mark the reader's own messages
-    const line = biffLineThread(thread, {
-      ...options(),
-      author: (message) => (message.author === "agent" ? "Agent" : "You"),
-    });
+    // When the reader opens the thread
+    const line = biffLineThread(thread, options());
 
     // Then each comment carries its author's label and ownership
     expect(line.comments).toMatchObject([
@@ -83,6 +80,28 @@ describe("biffLineThread", () => {
     // Then only the reader's own message says "You"
     expect(authors).toEqual(["You", "Agent", "alice"]);
   });
+
+  it("marks a private question as busy while Claude answers", () => {
+    // Given a private question that Claude is reviewing
+    const thread = biffThread();
+    thread.kind = "insight";
+    thread.run = { id: "run1", questionId: "m1", status: "running" };
+    // When Biff displays the thread in the diff
+    const line = biffLineThread(thread, options());
+    // Then the marker shows that work is in progress
+    expect(line.marker).toMatchObject({ type: "ai", label: "AI · Thinking", busy: true });
+  });
+
+  it("marks a private question as failed when Claude cannot answer", () => {
+    // Given a private question that Claude could not answer
+    const thread = biffThread();
+    thread.kind = "insight";
+    thread.run = { id: "run1", questionId: "m1", status: "failed" };
+    // When Biff displays the thread in the diff
+    const line = biffLineThread(thread, options());
+    // Then the marker distinguishes a failed attempt from an answer
+    expect(line.marker).toMatchObject({ type: "ai", label: "AI · Failed", busy: false });
+  });
 });
 
 function options(): Parameters<typeof biffLineThread>[1] {
@@ -90,7 +109,6 @@ function options(): Parameters<typeof biffLineThread>[1] {
     id: "local:t1",
     location: { path: "src/app.ts", line: 3, side: "RIGHT" },
     canResolve: true,
-    author: (message) => message.author,
   };
 }
 

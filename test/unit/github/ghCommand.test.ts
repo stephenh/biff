@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { GhCommand } from "../../../src/server/github/ghCommand";
+import { GhCommand, writeOutcomeUnknown } from "../../../src/server/github/ghCommand";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 
 describe("ghCommand", () => {
@@ -177,6 +177,17 @@ describe("ghCommand", () => {
     );
     // Then there is no answer to read
     expect(answer).toEqual(undefined);
+  });
+
+  test("a timeout reading the PR head leaves the comment safe to post", async () => {
+    // Given the PR metadata request times out before Biff can send the comment
+    const run = scripted([new Error("gh timed out after 60 seconds")]);
+    // When publication checks the failed request
+    const result = new GhCommand(run.command)
+      .get("repos/acme/app/pulls/12")
+      .catch(writeOutcomeUnknown);
+    // Then the reader can retry without a publication receipt
+    await expect(result).resolves.toEqual(false);
   });
 
   /**

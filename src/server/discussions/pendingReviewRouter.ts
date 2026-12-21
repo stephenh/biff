@@ -95,14 +95,13 @@ export const pendingReviewRouter = {
     .mutation(async (options): Promise<GitHubComment> => {
       const input = options.input;
       const services = options.ctx.services;
-      const github = services.github;
       const storage = services.storage;
       const repo = input.pr.repo;
       const number = input.pr.number;
       const alias = prAlias(repo, number);
       if (input.event !== "APPROVE" && !input.body.trim() && input.comments.length === 0)
         throw new Error("Write a review or add an inline comment first");
-      let submission: ReviewSubmission = {
+      const submission: ReviewSubmission = {
         event: input.event,
         body: input.body,
         commitId: input.commitId,
@@ -110,44 +109,41 @@ export const pendingReviewRouter = {
         comments: input.comments,
       };
 
-      // Capture the reviewed comparison before GitHub sees the review, unless a retry already succeeded.
       const seenChanges = services.inbox.newChangesVersion(alias, submission.commitId);
-      let sent: PendingReview = submission;
-      const receipt = input.submissionId
-        ? await services.publication.submittedReview(repo, number, input.submissionId, submission)
-        : undefined;
-      if (!receipt) await waitForReviewState(storage, alias);
-      const reviewed = await findReviewId(options.ctx, input.pr);
-      const captured =
-        submission.baseCommitId && reviewed
-          ? captureSinceReview(storage.db, reviewed, submission.commitId, submission.baseCommitId)
-          : undefined;
-      if (!receipt && submission.baseCommitId && !captured)
-        throw new Error(
-          "The reviewed comparison is no longer current. Refresh the PR before submitting.",
-        );
+      let comparison: ReturnType<typeof captureSinceReview>;
+      const review = await services.publication.submitReview(
+        repo,
+        number,
+        submission,
+        input.submissionId,
+        prepareReview,
+      );
+      // Recovered reviews skip preparation. Record their comparison only if it is still available.
+      const captured = comparison ?? (await captureComparison());
 
-      // Save the line comments in the pending review first, and move them to the current head, so
-      // GitHub rejecting the review can't lose them.
-      if (!receipt && submission.comments.length) {
-        await services.threadSync.savePendingReview(repo, number, submission, true);
-        const current = await github.pullRequestDiff(repo, number, "all");
-        if (
-          current.pr.head.sha !== submission.commitId ||
-          (submission.baseCommitId && current.pr.base.sha !== submission.baseCommitId)
-        )
-          throw new Error(
-            "The PR changed. Your comments are saved; review the latest changes before submitting.",
+      /** Capture the exact comparison the reader saw, even if the base changes during the write. */
+      async function captureComparison() {
+        if (!submission.baseCommitId) return;
+        const reviewed = await findReviewId(options.ctx, input.pr);
+        if (reviewed)
+          return captureSinceReview(
+            storage.db,
+            reviewed,
+            submission.commitId,
+            submission.baseCommitId,
           );
-        submission = {
-          ...submission,
-          comments: await services.threadSync.submission(repo, number, submission, current),
-        };
-        sent = submission;
       }
-      const review =
-        receipt ??
-        (await services.publication.submitReview(repo, number, submission, input.submissionId));
+
+      /** Keep the reviewed hunks for the next "since review" diff before a refresh can replace them. */
+      async function prepareReview(): Promise<ReviewSubmission> {
+        await waitForReviewState(storage, alias);
+        comparison = await captureComparison();
+        if (submission.baseCommitId && !comparison)
+          throw new Error(
+            "The reviewed comparison is no longer current. Refresh the PR before submitting.",
+          );
+        return services.threadSync.prepareReview(repo, number, submission);
+      }
 
       // Remove the sent text from the pending review, and record the review for the inbox and for
       // "since review" diffs.
@@ -155,7 +151,7 @@ export const pendingReviewRouter = {
       await clearPublishedPendingReview(
         storage,
         await findOrCreateReviewId(options.ctx, input.pr),
-        sent,
+        submission,
         review.id,
       );
       services.inbox.recordReview(alias, review, seenChanges);

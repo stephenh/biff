@@ -3,6 +3,7 @@ import type { LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { isTyping } from "../app/shortcuts";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
+import { CommentAuthor } from "./CommentAuthor";
 
 /**
  * A thread's messages, which the reader selects one at a time; opening the thread marks nothing
@@ -99,12 +100,12 @@ export function CommentMessages(props: {
           const unread = Boolean(thread?.unreadKeys?.includes(key));
           const id = messageId(message);
           return (
-            <div
+            <article
               key={id}
               data-comment-message
               data-selected={id === current ? "true" : undefined}
               tabIndex={id === current ? 0 : -1}
-              className={`comment-message${unread ? " comment-message-unread" : ""}`}
+              className={`discussion-comment comment-message${unread ? " comment-message-unread" : ""}`}
               onFocus={() => setSelected(id)}
               onClick={(event) => {
                 setSelected(id);
@@ -115,40 +116,43 @@ export function CommentMessages(props: {
                   event.currentTarget.focus({ preventScroll: true });
               }}
             >
-              <div className="comment-message-actions">
-                {!message.own && (
-                  <button
-                    className="message-read"
-                    aria-label={unread ? "Mark comment read" : "Comment read"}
-                    aria-disabled={!unread}
-                    title="Space: mark read and advance"
-                    onKeyDown={(event) => {
-                      if (event.key !== " " || event.ctrlKey || event.metaKey || event.altKey)
-                        return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (!event.repeat) select(index + 1, true);
-                    }}
-                    onClick={() => {
-                      if (unread && thread) props.reads.markRead(thread, [key]);
-                    }}
-                  >
-                    {unread ? "○ Unread" : "✓ Read"}
-                  </button>
-                )}
-                {message.html_url && (
-                  <a
-                    href={message.html_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`Open ${message.user.login}'s comment on GitHub`}
-                  >
-                    ↗
-                  </a>
-                )}
+              <CommentAuthor comment={message} />
+              <div>
+                <div className="comment-message-actions">
+                  {!message.own && (
+                    <button
+                      className="message-read"
+                      aria-label={unread ? "Mark comment read" : "Comment read"}
+                      aria-disabled={!unread}
+                      title="Space: mark read and advance"
+                      onKeyDown={(event) => {
+                        if (event.key !== " " || event.ctrlKey || event.metaKey || event.altKey)
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (!event.repeat) select(index + 1, true);
+                      }}
+                      onClick={() => {
+                        if (unread && thread) props.reads.markRead(thread, [key]);
+                      }}
+                    >
+                      {unread ? "○ Unread" : "✓ Read"}
+                    </button>
+                  )}
+                  {message.html_url && (
+                    <a
+                      href={message.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Open ${message.user.login}'s comment on GitHub`}
+                    >
+                      ↗
+                    </a>
+                  )}
+                </div>
+                {child}
               </div>
-              {child}
-            </div>
+            </article>
           );
         })}
       </div>

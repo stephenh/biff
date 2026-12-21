@@ -4,16 +4,21 @@ export interface CommandOptions {
   env?: Record<string, string>;
   allowedExitCodes?: number[];
   maxOutputBytes?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** CLI tools that choose a billing account from the environment must opt in to each variable. */
+  inheritEnv?: boolean;
 }
 export type RunCommand = (args: string[], options?: CommandOptions) => Promise<string>;
 
 /** Run argv directly, keeping shell interpretation and authentication out of the SPA. */
 export async function runCommand(args: string[], options: CommandOptions = {}): Promise<string> {
+  options.signal?.throwIfAborted();
   const child = Bun.spawn(args, {
     cwd: options.cwd,
     maxBuffer: options.maxOutputBytes,
     env: {
-      ...process.env,
+      ...(options.inheritEnv === false ? {} : process.env),
       GH_PROMPT_DISABLED: "1",
       GH_PAGER: "cat",
       NO_COLOR: "1",
@@ -24,17 +29,23 @@ export async function runCommand(args: string[], options: CommandOptions = {}): 
     stderr: "pipe",
   });
   let timedOut = false;
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  function abort() {
+    child.kill("SIGKILL");
+  }
+  options.signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => {
     timedOut = true;
-    child.kill();
-  }, 60000);
+    abort();
+  }, timeoutMs);
   try {
     const [output, error, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
       child.exited,
     ]);
-    if (timedOut) throw new Error(`${args[0]} timed out after 60 seconds`);
+    options.signal?.throwIfAborted();
+    if (timedOut) throw new Error(`${args[0]} timed out after ${timeoutMs / 1000} seconds`);
     if (options.maxOutputBytes && Buffer.byteLength(output) >= options.maxOutputBytes)
       throw new Error(`${args[0]} output exceeded ${options.maxOutputBytes} bytes`);
     if (code !== 0 && !options.allowedExitCodes?.includes(code))
@@ -42,6 +53,7 @@ export async function runCommand(args: string[], options: CommandOptions = {}): 
     return output;
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
   }
 }
 

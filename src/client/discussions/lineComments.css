@@ -1,0 +1,107 @@
+@import "./threadMarkers.css";
+
+[data-gutter] > [data-line-index] {
+  position: relative;
+}
+/* Reserve space for the badge and 3px on each side so the first comment doesn't rewrap code. */
+:host {
+  --biff-badge-width: 32px;
+  --biff-comment-space: calc(var(--biff-badge-width) + 6px);
+}
+[data-column-number] {
+  padding-right: 0.5ch;
+}
+:host(:not([data-comparisons])) [data-column-number] {
+  padding-left: var(--biff-comment-space);
+}
+[data-biff-comments],
+[data-biff-comment-preview] {
+  position: absolute;
+  margin: 0;
+  cursor: pointer;
+  font-family: "Geist Variable", system-ui, sans-serif;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  border: none;
+  background: color-mix(in srgb, var(--thread-color) 10%, #101014);
+}
+[data-biff-comments] {
+  top: calc(50% - var(--biff-comment-height, 0px) / 2);
+  transform: translateY(-50%);
+  left: 3px;
+  z-index: 3;
+  justify-content: center;
+  gap: 1px;
+  box-sizing: border-box;
+  width: var(--biff-badge-width);
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--thread-color) 20%, #101014);
+}
+[data-biff-comments]::before {
+  width: 12px;
+  height: 12px;
+}
+[data-biff-comments]:not([data-unresolved]) {
+  background: #121216;
+  color: color-mix(in srgb, var(--thread-color) 62%, #52525b);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thread-color) 35%, transparent);
+}
+[data-biff-comments][data-unread]::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid #101014;
+  border-radius: 50%;
+  background: #fff;
+}
+[data-biff-comment-row] {
+  --biff-preview-height: 22px;
+  --biff-comment-height: calc(var(--biff-preview-count) * var(--biff-preview-height));
+  padding-bottom: var(--biff-comment-height);
+}
+[data-biff-comment-preview] {
+  inset: auto 0 calc(var(--biff-preview-offset) * var(--biff-preview-height));
+  height: var(--biff-preview-height);
+  padding: 0 10px;
+  border-radius: 0;
+  border-inline-start: 1px solid var(--thread-color);
+  font-size: 12px;
+  overflow: hidden;
+  text-align: left;
+}
+[data-biff-comment-preview] > span {
+  max-width: 45%;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-biff-comment-preview] > span::before {
+  content: attr(data-label);
+}
+[data-biff-comment-preview]::after {
+  content: attr(data-biff-comment-preview);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-inline-start: 4px;
+  color: color-mix(in srgb, var(--thread-color) 28%, #dedee4);
+  font-weight: 400;
+}
+[data-biff-comment-preview][data-unread]::after {
+  font-weight: 550;
+  color: #fafafa;
+}
+[data-thread-type]:hover {
+  background: color-mix(in srgb, var(--thread-color) 26%, #101014);
+}
+[data-thread-type]:focus-visible {
+  outline: 2px solid var(--thread-color);
+  outline-offset: -2px;
+}

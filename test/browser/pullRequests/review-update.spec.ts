@@ -241,6 +241,46 @@ test.describe("Review update notice", () => {
     // Then the notice has one action rather than separate update text and a Reload link
     await expect(notice.getByRole("button")).toHaveText("Update available");
   });
+
+  test("a private question blocks switching comparisons until the reader finishes it", async ({
+    page,
+    biff,
+  }) => {
+    // Given an available update and an unsent private question on the old comparison
+    await createPullRequest(biff);
+    await openBehind(page, biff, () => push(biff));
+    await page.locator("[data-biff-focused]").waitFor();
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "Ask AI" }).click();
+    await page.getByLabel("AI question").fill("Why change this?");
+    // When the reader closes the private composer
+    await page.keyboard.press("Escape");
+    // Then the update cannot strand the question on the previous comparison
+    await expect(page.getByRole("button", { name: "Update available" })).toBeDisabled();
+  });
+
+  test("clearing the last private question in another tab enables the update", async ({
+    page,
+    biff,
+  }) => {
+    // Given two tabs show the same comparison before the push
+    await createPullRequest(biff);
+    const other = await page.context().newPage();
+    await openBehind(page, biff, async () => {
+      await other.goto("/pr/example/repo/1");
+      await other.locator("[data-biff-focused]").waitFor();
+      await other.keyboard.press("c");
+      await other.getByRole("button", { name: "Ask AI" }).click();
+      // And the reader leaves a question in the second tab
+      await other.getByLabel("AI question").fill("Why change this?");
+      await push(biff);
+    });
+    await page.getByText(/Save or clear your line-comment drafts/).waitFor();
+    // When the reader clears the question in that tab
+    await other.getByLabel("AI question").clear();
+    // Then the first tab can switch comparisons
+    await expect(page.getByRole("button", { name: "Update available" })).toBeEnabled();
+  });
 });
 
 const pr = { repo: "example/repo", number: 1 };

@@ -78,6 +78,7 @@
 .mobile-inbox .mobile-session,
 .mobile-threads > button {
   display: grid;
+  overflow-wrap: anywhere;
   width: 100%;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
@@ -303,20 +304,14 @@
 .mobile-reader .modal-header {
   padding: 0;
 }
-.mobile-reader .modal-close {
-  width: 44px;
-  height: 44px;
+.mobile-reader .comment-header .modal-header-actions > :is(.modal-close, .activity-slot),
+.mobile-reader .comment-header .activity-slot > .activity-toggle {
+  flex-basis: 36px;
+  width: 36px;
+  height: 36px;
 }
 .mobile-reader .comment-location {
-  margin: 0;
-  gap: 0;
-  font-size: 13px;
-  flex-wrap: nowrap;
-}
-.mobile-reader .comment-location > span:first-child {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
+  font-size: 12px;
 }
 .mobile-reader .comment-body {
   padding: 0 12px;
@@ -327,6 +322,15 @@
 }
 .mobile-reader .comment-actions {
   margin: 0;
+}
+.mobile-reader .comment-body > .comment-composer {
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 0;
+}
+.mobile-reader .comment-actions > button {
+  min-height: 44px;
+  padding-inline: 10px;
 }
 .mobile-reader .comment-dock {
   flex: none;

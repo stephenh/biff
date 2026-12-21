@@ -228,6 +228,279 @@ describe("publication", () => {
     );
   });
 
+  test("a review cannot send a pending comment while another tab posts it", async () => {
+    // Given one tab started posting a pending comment
+    const id = crypto.randomUUID();
+    const comment = {
+      id,
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Send once.",
+    };
+    const post = services.publication.inlineComment(
+      "example/project",
+      12,
+      head,
+      comment,
+      crypto.randomUUID(),
+    );
+    // When a second tab includes the same wording under GitHub's display casing
+    const submission = { ...review("Summary"), comments: [comment] };
+    await Promise.allSettled([
+      post,
+      services.publication.submitReview("Example/Project", 12, submission, crypto.randomUUID()),
+    ]);
+    // Then GitHub receives one comment
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("an immediate post cannot duplicate a comment in a concurrent review", async () => {
+    // Given one tab started submitting a review
+    const id = crypto.randomUUID();
+    const comment = {
+      id,
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Send once.",
+    };
+    const submission = { ...review("Summary"), comments: [comment] };
+    const sent = services.publication.submitReview(
+      "example/project",
+      12,
+      submission,
+      crypto.randomUUID(),
+    );
+    // When a second tab also tries to post the comment under GitHub's display casing
+    await Promise.allSettled([
+      sent,
+      services.publication.inlineComment("Example/Project", 12, head, comment, crypto.randomUUID()),
+    ]);
+    // Then GitHub receives one comment
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("a retry after restart finds the matching wording among posts from one pending thread", async () => {
+    // Given separate tabs published two versions of the same pending comment
+    const id = crypto.randomUUID();
+    const comment = { id, path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "First." };
+    await services.publication.inlineComment("example/project", 12, head, comment, id);
+    const edit = { ...comment, body: "Second." };
+    await services.publication.inlineComment("example/project", 12, head, edit, id);
+    // When the restarted server receives a retry of the edit
+    const receipt = await publicationFor(github).inlineComment(
+      "example/project",
+      12,
+      head,
+      edit,
+      id,
+    );
+    // Then the receipt identifies the second post
+    expect(receipt.id).toEqual(remote.published.inline[1].id);
+  });
+
+  test("a review cannot repeat an immediate post after a lost response and a restart", async () => {
+    // Given GitHub accepted a pending comment but the connection dropped
+    const id = crypto.randomUUID();
+    const comment = {
+      id,
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Post once.",
+    };
+    const post = github.postInlineComment.bind(github);
+    github.postInlineComment = async (...args) => {
+      await post(...args);
+      throw new Error(cancelled);
+    };
+    await services.publication
+      .inlineComment("example/project", 12, head, comment, id)
+      .catch(() => {});
+    // When the restarted server receives that comment in a review with a new summary
+    const submission = { ...review("Still unsent."), comments: [comment] };
+    const result = publicationFor(github).submitReview(
+      "example/project",
+      12,
+      submission,
+      crypto.randomUUID(),
+    );
+    // Then the reader must refresh before submitting the remaining review
+    await expect(result).rejects.toThrow("Refresh");
+  });
+
+  test("editing a published comment does not invalidate its receipt after restart", async () => {
+    // Given the reader edited a pending comment on GitHub after posting it
+    const id = crypto.randomUUID();
+    const comment = { id, path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Original." };
+    const published = await services.publication.inlineComment(
+      "example/project",
+      12,
+      head,
+      comment,
+      id,
+    );
+    await github.editOwnComment(
+      "example/project",
+      12,
+      published.id,
+      "inline",
+      "Updated on GitHub.",
+    );
+    // When the restarted server receives a retry of the original request
+    const receipt = await publicationFor(github).inlineComment(
+      "example/project",
+      12,
+      head,
+      comment,
+      id,
+    );
+    // Then the edit still carries the original receipt
+    expect(receipt.id).toEqual(published.id);
+  });
+
+  test("an inline retry can recover a review comment without blocking the review receipt", async () => {
+    // Given GitHub accepted a review before this server started
+    const id = crypto.randomUUID();
+    const comment = { id, path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Note." };
+    const submission = { ...review("Summary"), comments: [comment] };
+    const reviewId = crypto.randomUUID();
+    const sent = await github.submitReview("example/project", 12, submission, reviewId);
+    // And an inline retry recovered its comment
+    await services.publication.inlineComment("example/project", 12, head, comment, id);
+    // When the original review is retried
+    const receipt = await services.publication.submitReview(
+      "example/project",
+      12,
+      submission,
+      reviewId,
+    );
+    // Then the review receipt is still available
+    expect(receipt.id).toEqual(sent.id);
+  });
+
+  test("a stale comment list cannot repeat a review comment as an immediate post", async () => {
+    // Given GitHub accepted a review but its inline comments are not yet visible
+    const comment = await submitBeforeGitHubRefreshes();
+    github.findPublishedComment = async () => undefined;
+    // When another tab posts that comment immediately
+    await services.publication
+      .inlineComment("example/project", 12, head, comment, comment.id)
+      .catch(() => undefined);
+    // Then GitHub still holds one copy
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("a stale review list cannot repeat a comment in a second review", async () => {
+    // Given GitHub accepted a review but its receipt is not yet visible
+    const comment = await submitBeforeGitHubRefreshes();
+    github.findSubmittedReview = async () => undefined;
+    // When another tab submits the same comment in another review
+    const submission = { ...review("Second review."), comments: [comment] };
+    await services.publication
+      .submitReview("example/project", 12, submission, crypto.randomUUID())
+      .catch(() => undefined);
+    // Then GitHub still holds one copy
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("an unconfirmed immediate post cannot repeat in a review while GitHub reads are stale", async () => {
+    // Given GitHub accepted a comment before a gateway error
+    const comment = await loseInlineResponse();
+    // And the review lookup cannot yet see that comment
+    github.findSubmittedReview = async () => undefined;
+    // When another tab includes the same text in its review
+    const submission = { ...review("Summary"), comments: [comment] };
+    await services.publication
+      .submitReview("example/project", 12, submission, crypto.randomUUID())
+      .catch(() => undefined);
+    // Then GitHub holds only the original post
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("an immediate retry waits for the missing receipt when GitHub's list is stale", async () => {
+    // Given a gateway error hid an accepted post and its receipt is still missing
+    const comment = await loseInlineResponse();
+    github.findPublishedComment = async () => undefined;
+    // When the reader retries the same post
+    await services.publication
+      .inlineComment("example/project", 12, head, comment, comment.id)
+      .catch(() => undefined);
+    // Then GitHub still holds one comment
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("an immediate retry recovers the original comment once GitHub lists it", async () => {
+    // Given a gateway error hid an accepted post
+    const comment = await loseInlineResponse();
+    // When the reader retries after GitHub lists the comment
+    const receipt = await services.publication.inlineComment(
+      "example/project",
+      12,
+      head,
+      comment,
+      comment.id,
+    );
+    // Then Biff returns the original receipt
+    expect(receipt.id).toEqual(remote.published.inline[0].id);
+  });
+
+  test("an unconfirmed review cannot repeat as a standalone post while GitHub reads are stale", async () => {
+    // Given GitHub accepted a review but neither its response nor its receipt reached Biff
+    const comment = {
+      id: crypto.randomUUID(),
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Note.",
+    };
+    const submission = { ...review("Summary"), comments: [comment] };
+    loseNextReview();
+    github.findSubmittedReview = async () => undefined;
+    await services.publication
+      .submitReview("example/project", 12, submission, crypto.randomUUID())
+      .catch(() => undefined);
+    // And the inline comment is not yet visible
+    github.findPublishedComment = async () => undefined;
+    // When another tab posts the same wording
+    await services.publication
+      .inlineComment("example/project", 12, head, comment, comment.id)
+      .catch(() => undefined);
+    // Then GitHub still holds only the review comment
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  /** Let GitHub accept one pending comment before the gateway drops its response. */
+  async function loseInlineResponse() {
+    const id = crypto.randomUUID();
+    const comment = { id, path: "src/file.ts", line: 3, side: "RIGHT" as const, body: "Note." };
+    const post = github.postInlineComment.bind(github);
+    github.postInlineComment = async (...args) => {
+      github.postInlineComment = post;
+      await post(...args);
+      throw new Error("gh: HTTP 502");
+    };
+    await services.publication
+      .inlineComment("example/project", 12, head, comment, id)
+      .catch(() => undefined);
+    return comment;
+  }
+
+  /** Publish one pending comment before another tab attempts the same wording. */
+  async function submitBeforeGitHubRefreshes() {
+    const comment = {
+      id: crypto.randomUUID(),
+      path: "src/file.ts",
+      line: 3,
+      side: "RIGHT" as const,
+      body: "Note.",
+    };
+    const submission = { ...review("Summary"), comments: [comment] };
+    await services.publication.submitReview("example/project", 12, submission, crypto.randomUUID());
+    return comment;
+  }
+
   /** Let GitHub accept the next reply, then drop the connection before it answers. */
   function loseNextReply() {
     const post = github.postComment.bind(github);

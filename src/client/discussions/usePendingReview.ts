@@ -1,16 +1,40 @@
-import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from "react";
-import type { PendingReview } from "../../shared/discussions/pendingReview";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ReviewLine } from "../../shared/discussions/discussion";
+import type {
+  PendingComment,
+  PendingReview,
+  ReviewSubmission,
+} from "../../shared/discussions/pendingReview";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
+import { activities, useActivity, useActivityEntries } from "../resources/activity";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { onReviewEvent, subscribeDiscussion } from "../resources/resourceEvents";
 import { errorMessage } from "../../shared/errors";
 import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
+import { retireReviewDrafts, type DiscussionDraftEntry } from "./useDiscussionDraft";
+import type { useConversation } from "./useConversation";
 
-export type { PendingReview } from "../../shared/discussions/pendingReview";
 export type PendingReviewState = ReturnType<typeof usePendingReview>;
+
+/** A reader can edit a saved comment, move it, or recover text after the comment disappears. */
+interface CommentEdit {
+  line: ReviewLine;
+  body: string;
+  existing?: PendingComment;
+  recovered?: DiscussionDraftEntry["line"];
+  reanchor?: boolean;
+  draft?: { postId?: string; isCurrent(): boolean };
+}
+
+/** Keep the selected line in the open diff even if GitHub posts the comment on a newer head. */
+interface Submission {
+  location: ReviewLine & { commitId: string; baseCommitId?: string };
+  draft?: PendingComment;
+}
+
 interface Snapshot {
   content: PendingReview;
   loaded: boolean;
@@ -31,6 +55,23 @@ interface PendingReviewStore {
 }
 const stores = new Map<string, PendingReviewStore>();
 const saveDelayMs = 300;
+
+/** The diff and inbox overview own Activity. Nested AI draft editors show their own inline retry. */
+export function usePendingReviewWithActivity(
+  pr: PullRequestRef,
+  commitId: string,
+  baseCommitId: string,
+): PendingReviewState {
+  const pending = usePendingReview(pr, commitId, baseCommitId);
+  useActivity({
+    activityKey: activityKeys.pendingReviewLoad(reviewAlias(pr)),
+    label: "Load pending review",
+    loading: !pending.loaded,
+    error: pending.storageError,
+    retry: pending.retryLoad,
+  });
+  return pending;
+}
 
 /**
  * The PR's pending review, shared by the inbox, the diff viewer and the review dialog.
@@ -53,6 +94,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     () => store.snapshot,
   );
   const activityKey = activityKeys.pendingReview(alias);
+  const entries = useActivityEntries();
+  const [submissions, setSubmissions] = useState(() => new Map<string, Submission>());
   const content = useMemo(
     () => ({
       ...snapshot.content,
@@ -105,7 +148,11 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     if (store.snapshot.loaded && !force) return Promise.resolve();
     const task = trpc.pr.pendingReview.query({ pr }).then(
       (remote) => {
-        update({ ...(store.pending ? {} : { content: remote }), loaded: true, storageError: "" });
+        update({
+          ...(store.pending ? {} : { content: remote }),
+          loaded: true,
+          storageError: "",
+        });
       },
       (cause: unknown) => {
         update({
@@ -118,9 +165,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
   }
 
   /** Show the change now and save it shortly; a failed save keeps the text and offers Retry. */
-  function setContent(change: SetStateAction<PendingReview>) {
-    const current = { ...store.snapshot.content, commitId };
-    const next = typeof change === "function" ? change(current) : change;
+  function setContent(change: { body: string } | { comments: PendingComment[] }) {
+    const next = { ...store.snapshot.content, commitId, ...change };
     next.comments = next.comments.map((comment) => ({
       ...comment,
       id: comment.id ?? crypto.randomUUID(),
@@ -130,9 +176,115 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
         (comment.commitId && comment.commitId !== commitId ? undefined : baseCommitId),
     }));
     store.pending = nextVersion();
-    update({ content: next });
+    update({ content: next }, true);
     clearTimeout(store.timer);
     store.timer = setTimeout(save, saveDelayMs);
+  }
+
+  /** Keep a comment for the review, withdrawing Retry even when the wording hasn't changed. */
+  function addComment(edit: CommentEdit): string {
+    const comment = saveComment(edit, "review");
+    retireFailedPost(edit.recovered?.id ?? comment.id);
+    return comment.id;
+  }
+
+  /** Save the comment first so the reader keeps a draft if GitHub rejects the post. */
+  function postComment(
+    edit: CommentEdit,
+    conversation: ReturnType<typeof useConversation>,
+  ): string {
+    const comment = saveComment(edit, "github");
+    const { id, path, side, line } = comment;
+    const location = { path, side, line, commitId, baseCommitId };
+    const writeId = publishWriteId(id);
+    backgroundWrite({
+      id: writeId,
+      activityKey: activityKeys.githubComments(alias),
+      label: `Comment ${path}:${line}`,
+      send,
+      failed: () => {
+        // Another tab may remove the pending comment. Keep Retry while this tab still has its edit.
+        if (!edit.draft?.isCurrent() && commentIndex(comment) === -1) activities.remove(writeId);
+      },
+    });
+    return id;
+
+    /** Keep the preview on the selected line even if a refresh removes the pending comment. */
+    async function send() {
+      setSubmissions((current) => new Map(current).set(id, { location, draft: comment }));
+      let result;
+      try {
+        await flush();
+        result = await trpc.pr.postInlineComment.mutate({
+          pr,
+          commitId,
+          comment,
+          submissionId: id,
+        });
+      } finally {
+        // A late response must leave a newer preview alone, even after Activity replaced this post.
+        const posted = Boolean(result);
+        setSubmissions((current) => {
+          if (current.get(id)?.draft !== comment) return current;
+          const next = new Map(current);
+          if (posted) next.set(id, { location });
+          else next.delete(id);
+          return next;
+        });
+      }
+      // GitHub includes the hidden receipt marker in the body.
+      conversation.addComment("inline", { ...result, body: comment.body, biffThreadId: id });
+      acknowledge({ body: "", comments: [comment] });
+      conversation.refresh();
+    }
+  }
+
+  /** Save the edit in the pending review and return the comment to post or keep for later. */
+  function saveComment(edit: CommentEdit, destination: "review" | "github") {
+    // A correction needs its own thread while GitHub might still accept the original.
+    const existing = isPosting(edit.existing?.id) ? undefined : edit.existing;
+    const recovered = edit.recovered;
+    // GitHub may have accepted the post before Biff lost the response. Retry with the same ID.
+    // Adding recovered text to the review creates a separate comment.
+    const retryId = destination === "github" ? recovered?.id : undefined;
+    const id = existing?.id ?? retryId ?? edit.draft?.postId ?? crypto.randomUUID();
+
+    // A push can replace the code at the same line number. Keep an outdated location until the reader moves it.
+    const location = recovered?.needsReanchoring
+      ? recovered
+      : { ...edit.line, commitId, baseCommitId };
+    const comment = edit.reanchor
+      ? { ...location, body: edit.body, id, reanchor: true }
+      : { ...(existing ?? location), body: edit.body, id };
+    const comments = [...store.snapshot.content.comments];
+    const index = commentIndex(existing ?? comment);
+    if (index === -1) comments.push(comment);
+    else comments[index] = comment;
+    setContent({ comments });
+    return comment;
+  }
+
+  /** Only older comments without IDs still rely on their position in the displayed review. */
+  function commentIndex(comment: PendingComment) {
+    return comment.id
+      ? store.snapshot.content.comments.findIndex((entry) => entry.id === comment.id)
+      : content.comments.findIndex((entry) => entry === comment);
+  }
+
+  /** Editing a comment in the overview leaves its saved location intact. */
+  function editComment(comment: PendingComment, body: string) {
+    const comments = [...store.snapshot.content.comments];
+    const index = commentIndex(comment);
+    if (index === -1) return;
+    comments[index] = { ...comments[index], body };
+    setContent({ comments });
+  }
+
+  /** Remove only the selected comment, even if another comment has the same text. */
+  function deleteComment(comment: PendingComment) {
+    const index = commentIndex(comment);
+    if (index === -1) return;
+    setContent({ comments: store.snapshot.content.comments.filter((_, i) => i !== index) });
   }
 
   /** Save the newest edits in the background; Activity shows a failure with Retry. */
@@ -163,7 +315,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     });
     if (store.pending !== version) return;
     store.pending = 0;
-    update({ content: result });
+    retireReviewDrafts(alias, result.comments);
+    update({ content: result, storageError: "" });
   }
 
   /** Publication must wait until the server holds every edit on screen. */
@@ -183,15 +336,13 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     save();
   }
 
-  /**
-   * Publish with the pending review locked, so what was sent is exactly what is on screen.
-   *
-   * The lock lifts when the request ends; a failure keeps the text for Retry.
-   */
-  async function publish<T>(send: () => Promise<T>): Promise<T> {
+  /** Lock editing during review submission. A failure keeps the review for Retry. */
+  async function publish(sent: ReviewSubmission, submissionId: string): Promise<void> {
     update({ publishing: true });
     try {
-      return await send();
+      await flush();
+      await trpc.pr.submitReview.mutate({ pr, ...sent, submissionId });
+      acknowledge(sent);
     } finally {
       update({ publishing: false });
     }
@@ -200,6 +351,8 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
   /** Remove what GitHub published; text that changed since it was sent stays in the pending review. */
   function acknowledge(sent: Pick<PendingReview, "body" | "comments">) {
     const current = store.snapshot.content;
+    retireReviewDrafts(alias, sent.comments);
+    // update retires Retry only for removed comments. A newer version can have its own failure.
     update({
       content: {
         ...current,
@@ -212,8 +365,38 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     });
   }
 
-  /** Replace part of the shared snapshot, keep the browser copy current, and notify every view. */
-  function update(change: Partial<Snapshot>) {
+  /** Publishing or choosing Add to Review withdraws Retry for a failed immediate post. */
+  function retireFailedPost(commentId: string) {
+    const id = publishWriteId(commentId);
+    if (activities.getSnapshot().some((entry) => entry.id === id && entry.status === "error"))
+      activities.remove(id);
+  }
+
+  /** Both the overview and the inline composer must exclude a post still waiting on GitHub. */
+  function isPosting(commentId: string | undefined): boolean {
+    return Boolean(
+      commentId &&
+      entries.some((entry) => entry.id === publishWriteId(commentId) && entry.status === "saving"),
+    );
+  }
+
+  /** Update the pending review and remove Retry for comments the reader changed or deleted. */
+  function update(change: Partial<Snapshot>, localEdit = false) {
+    if (change.content) {
+      for (const previous of store.snapshot.content.comments) {
+        if (!previous.id) continue;
+        const replacement = change.content.comments.find((comment) => comment.id === previous.id);
+        if (replacement?.body === previous.body) continue;
+        if (localEdit) retireReviewDrafts(alias, [previous]);
+        // Local corrections need a new thread if GitHub accepts the original before we save.
+        if (localEdit && replacement && isPosting(previous.id))
+          replacement.id = crypto.randomUUID();
+        // A refresh can drop the draft before GitHub answers. In that case, keep the saving
+        // indicator so a correction to the preview gets a separate ID.
+        if (localEdit || replacement) activities.remove(publishWriteId(previous.id));
+        else retireFailedPost(previous.id);
+      }
+    }
     store.snapshot = { ...store.snapshot, ...change };
     persistBrowser(alias, store);
     store.listeners.forEach((listener) => listener());
@@ -225,17 +408,30 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     return store.sent;
   }
 
+  /** Identify the immediate post for this pending comment in Activity. */
+  function publishWriteId(commentId: string): string {
+    return `${activityKeys.githubComments(alias)}:${commentId}`;
+  }
+
   return {
     content,
-    setContent,
+    confirmed: snapshot.loaded && !store.pending ? snapshot.content.comments : undefined,
+    setSummary: (body: string) => setContent({ body }),
+    addComment,
+    postComment,
+    submissions,
+    editComment,
+    deleteComment,
+    included: content.comments.filter(
+      (comment) => !comment.needsReanchoring && !isPosting(comment.id),
+    ),
     storageError: snapshot.storageError,
     loaded: snapshot.loaded,
     publishing: snapshot.publishing,
     activityKey,
-    flush,
     retryLoad,
     publish,
-    acknowledge,
+    isPosting,
   };
 }
 

@@ -18,6 +18,10 @@ export function testServices(
   storage: Storage,
   github: GitHubClient = new FakeGitHub(),
   viewer = "reviewer",
+  managedWorkingCopies?: Services["managedWorkingCopies"],
 ): Services {
-  return createServices(storage, github, viewer);
+  return createServices(storage, github, viewer, {
+    managedWorkingCopies,
+    executeTurn: async () => ({ body: "Claude's answer" }),
+  });
 }

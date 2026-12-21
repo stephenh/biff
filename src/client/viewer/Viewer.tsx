@@ -154,6 +154,8 @@ export interface ViewerComments {
   /** A live review keeps this diff mounted while File comments owns the reader's focus. */
   onFileCommentsChange?(open: boolean): void;
   choosingLine?: boolean;
+  /** A new thread can appear on the row while the reader has an unsent line comment. */
+  hasLineDraft?(line: ReviewLine): boolean;
   /** Activity keys of the resources that own the threads, so their failures show in file comments. */
   activityKeys?: string[];
   onRead?: (thread: LineThread) => void;
@@ -372,15 +374,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     fileImportGroups,
     expanded,
   );
-  // Check the whole file so the gutter stays the same width when a line with both icons scrolls offscreen.
-  const sharedGutter = useMemo(
-    () =>
-      comments?.inlineThreads.some((thread) => {
-        const { path, side, line } = thread.location;
-        return path === file.name && side === "RIGHT" && approvalEdits?.icons.has(line);
-      }),
-    [comments?.inlineThreads, file.name, approvalEdits],
-  );
   const selectedLocation = nav.cursor;
   const deletions = useDeletionFolds(
     file,
@@ -543,7 +536,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
       syncReviewedStyle(node);
       highlightMovedLines(node, file);
-      syncApprovalEditsInDOM(node, approvalEdits, sharedGutter);
+      syncApprovalEditsInDOM(node, approvalEdits);
       syncLineComments(
         node,
         file,
@@ -593,11 +586,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
-    if (container) syncApprovalEditsInDOM(container, approvalEdits, sharedGutter);
+    if (container) syncApprovalEditsInDOM(container, approvalEdits);
     return () => {
       CSS.highlights.delete("biff-approval");
     };
-  }, [approvalEdits, file, sharedGutter]);
+  }, [approvalEdits, file]);
 
   /** Include layout-effect updates as well as the renderer's post-processing callback. */
   function syncReviewedStyle(container: HTMLElement) {
@@ -1330,8 +1323,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
     const button = gutter?.querySelector<HTMLButtonElement>("[data-biff-comments]");
-    // Moving a draft always selects the row, even if it already has a thread.
-    if (button && !comments?.choosingLine) button.click();
+    // Resume a draft or move a comment even when the gutter opens a thread on either side.
+    if (button && !comments?.choosingLine && !comments?.hasLineDraft?.(location)) button.click();
     else comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row) });
   }
 

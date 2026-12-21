@@ -17,7 +17,7 @@ test.describe("Review submission", () => {
     // When the reader adds an inline comment and submits a review
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Please explain this constant.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
     await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary").fill("One question.");
     await page.getByRole("button", { name: "Comment", exact: true }).click();
@@ -127,7 +127,7 @@ test.describe("Review submission", () => {
     // When saving and submitting a new review comment on the current head
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("Current line only.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.locator(".pr-title-button").click();
     await page
@@ -162,7 +162,7 @@ test.describe("Review submission", () => {
     await page
       .getByLabel("Inline comment", { exact: true })
       .fill("Recover this from Biff, not just my browser.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
     await page.locator(".pr-title-button").click();
 
     // When submission fails and the browser cache is subsequently lost
@@ -234,7 +234,7 @@ test.describe("Review submission", () => {
     await page.goto("/pr/example/project/12");
     await composeComment(page);
     await page.getByLabel("Inline comment", { exact: true }).fill("The same saved comment.");
-    await page.getByRole("button", { name: "Save as Review Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
     await page.locator(".pr-title-button").click();
     await page
       .getByRole("group", { name: "Submit review", exact: true })

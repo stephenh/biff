@@ -16,7 +16,7 @@ import { readSnapshot } from "../reviews/reviewSnapshots";
 import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";
 import { createHash } from "node:crypto";
 import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
-import { findByMarker, publicationMarker, withoutPublicationMarker } from "../github/githubClient";
+import { findByMarker, publicationMarker } from "../github/githubClient";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
 import { parsePrAlias } from "../../shared/reviewAlias";
@@ -25,6 +25,8 @@ import { parsePrAlias } from "../../shared/reviewAlias";
 export type DiscussionSource =
   | { alias: string; repo: string; number: number }
   | { alias: string; workingCopy: string };
+
+export type ThreadSources = Pick<Services, "storage" | "github" | "fileSources" | "workingCopies">;
 
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
@@ -41,22 +43,41 @@ export interface NewThread {
   submissionId?: string;
 }
 
-/**
- * Start a Biff thread. It stays in Biff until it is published.
- *
- * Anchors include both source versions, so a changed PR base cannot silently move a comment.
- */
+/** Start a local comment and wake attached agents only for a new submission. */
 export async function createThread(
-  services: Services,
+  services: ThreadSources,
   source: DiscussionSource,
   input: NewThread,
 ): Promise<Discussion> {
+  const prepared = await prepareThread(services, source, input, "biff");
+  if ("saved" in prepared) return prepared.saved;
+  return updateDiscussion(services.storage, source.alias, (discussion) => {
+    const thread = prepared.append(discussion);
+    if (thread) humanChange(discussion, thread);
+  });
+}
+
+/**
+ * Find a previous submission or anchor a new thread before entering the discussion's write queue.
+ *
+ * For a local comment, the caller records the reader's change so attached agents wake.
+ * For a private question, it saves the first AI run in the same write as the thread.
+ * Anchors include both source versions, so a changed PR base cannot silently move a comment.
+ */
+export async function prepareThread(
+  services: ThreadSources,
+  source: DiscussionSource,
+  input: NewThread,
+  kind: "biff" | "insight",
+): Promise<
+  { saved: Discussion } | { append(discussion: StoredDiscussion): ReviewThread | undefined }
+> {
   const storage = services.storage;
   const { path, side, line, commitId } = input;
   // Recognize a retry before checking the anchor: the PR may have moved on since the first attempt saved it.
   if (input.submissionId !== undefined) {
     const saved = await readDiscussion(storage, source.alias);
-    if (hasSubmittedMessage(saved.threads, input.submissionId)) return saved;
+    if (hasSubmittedMessage(saved.threads, input.submissionId, kind)) return { saved };
   }
   if ("repo" in source && input.baseCommitId === undefined)
     throw new Error("Invalid comment text or anchor");
@@ -127,21 +148,24 @@ export async function createThread(
         }
       : { excerpt: hunk!.text.replace(/\n$/, "") }),
   };
-  return updateDiscussion(storage, source.alias, (discussion) => {
+  return { append };
+
+  /** Append to the latest discussion to preserve edits made while Biff read the files. */
+  function append(discussion: StoredDiscussion): ReviewThread | undefined {
     // Two copies of one submission can both pass the check above; the second finds the first here.
-    if (hasSubmittedMessage(discussion.threads, input.submissionId)) return;
+    if (hasSubmittedMessage(discussion.threads, input.submissionId, kind)) return;
     const thread: ReviewThread = {
       id: crypto.randomUUID(),
-      kind: "biff",
+      kind,
       resolved: false,
       humanChangeVersion: 0,
       anchor,
       messages: [newMessage("user", input.body, editVersion(discussion), input.submissionId)],
       ...(hunk ? { hunk } : {}),
     };
-    humanChange(discussion, thread);
     discussion.threads.push(thread);
-  });
+    return thread;
+  }
 }
 
 /**
@@ -163,6 +187,7 @@ export async function publishBiffThread(
     await services.threadSync.refresh(repo, number);
   }
   return changeThreadOnGitHub(storage, alias, threadId, async (sent, discussion) => {
+    if (sent.kind !== "biff") throw new Error("Only Biff threads can be published.");
     if (!discussion.identity?.pr)
       throw new Error("Open the matching PR in Biff before publishing.");
     await publishThread(sent, discussion.identity.pr, services);
@@ -196,7 +221,8 @@ export function replyToThread(
   author: "user" | "agent" = "user",
 ): Promise<Discussion> {
   return updateThread(storage, alias, threadId, (thread, discussion) => {
-    if (hasSubmittedMessage(discussion.threads, submissionId, threadId)) return;
+    if (thread.kind !== "biff") throw new Error("Only Biff threads accept local replies.");
+    if (hasSubmittedMessage(discussion.threads, submissionId, thread)) return;
     thread.messages.push(newMessage(author, body, editVersion(discussion), submissionId));
     if (author === "user") humanChange(discussion, thread);
     thread.resolved = false;
@@ -217,6 +243,7 @@ export function editOrDeleteMessage(
   body: string | undefined,
 ): Promise<Discussion> {
   return changeThreadOnGitHub(services.storage, alias, threadId, async (saved) => {
+    if (saved.kind === "insight") throw new Error("AI conversations cannot be edited.");
     const message = saved.messages.find((entry) => entry.id === messageId);
     if (!message) throw new Error("Comment not found");
     if (message.author !== "user") throw new Error("You can only change your own comments.");
@@ -268,8 +295,8 @@ export function editOrDeleteInDiscussion(
 /**
  * Resolve or reopen a Biff thread, whichever view or agent asks; a published thread changes on GitHub first.
  *
- * When the reader resolves, `keys` are the messages they saw, which become read, and attached
- * agents wake. A reply that arrived after the reader loaded the thread isn't in `keys`, so it stays
+ * When the reader resolves, `keys` are the messages they saw, which become read. Dismissing an
+ * AI thread never wakes the author's coding agent. A reply that arrived later isn't in `keys`, so it stays
  * unread. An agent's resolution sends no keys, reads nothing and wakes nobody.
  */
 export function resolveBiffThread(
@@ -281,6 +308,8 @@ export function resolveBiffThread(
   author: "user" | "agent" = "user",
 ): Promise<Discussion> {
   return changeThreadOnGitHub(services.storage, alias, threadId, async (saved) => {
+    if (author === "agent" && saved.kind !== "biff")
+      throw new Error("Only Biff threads accept agent feedback.");
     const published = saved.messages.find((message) => message.published)?.published;
     if (published) {
       const { repo, number } = parsePrAlias(published.pr);
@@ -438,10 +467,7 @@ async function publishThread(thread: ReviewThread, pr: string, services: Service
     if (message.published) continue;
     const marker = publicationMarker(thread.id, message.id);
     const text = `${message.author === "agent" ? "**Agent:**\n\n" : ""}${message.body}`;
-    let posted = findByMarker(
-      existing.filter((comment) => withoutPublicationMarker(comment.body ?? "") === text),
-      marker,
-    );
+    let posted = findByMarker(existing, marker, text);
     if (!posted) {
       const body = `${text}\n\n${marker}`;
       if (root) posted = await services.publication.comment(repo, number, body, root);

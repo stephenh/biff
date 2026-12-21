@@ -139,6 +139,7 @@ function shortcutState(): Parameters<typeof fileCommentShortcuts>[0] {
 function makeThread(id: string, path: string, line = 1): LineThread {
   return {
     id,
+    marker: { type: "github", label: "@alice" },
     location: { path, line, side: "RIGHT" },
     comments: [{ id: 1, body: id, user: { login: "alice" }, html_url: "" }],
   };

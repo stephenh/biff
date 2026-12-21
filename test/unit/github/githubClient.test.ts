@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { GhClient } from "../../../src/server/github/githubClient";
+import { withHeadObservations } from "../../../src/server/github/pullRequestHeads";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
 import { conversationActivity } from "../../../src/shared/discussions/commentActivity";
 
@@ -140,6 +141,19 @@ describe("githubClient", () => {
     // Then the single-commit diff is returned with the complete commit list
     expect(review.patch).toBe("single commit diff");
     expect(review.commits.map((entry) => entry.sha)).toEqual([commit, head]);
+  });
+
+  test("Biff reports the new head when a force push removes the selected commit", async () => {
+    // Given the selected commit is no longer in the PR
+    const removed = "d".repeat(40);
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When the reader requests its diff
+    await client.pullRequestDiff("example/project", 12, removed).catch((error) => {
+      if (error.message !== "That commit is not in this PR. Refresh the commit list.") throw error;
+    });
+    // Then the client still reports the new head
+    expect(heads.get("example/project/12")).toEqual(head);
   });
 
   test("discussion includes comments beyond the first page", async () => {
@@ -642,6 +656,7 @@ describe("githubClient", () => {
       id: 42,
       body: "Still reading, comments so far...",
       state: "COMMENTED",
+      commit_id: head,
       user: { login: "me" },
       html_url: "https://github.com/review/42",
     };
@@ -836,6 +851,45 @@ describe("githubClient", () => {
       checks: "Failing",
       reviewRequested: false,
     });
+  });
+
+  test("a paired read returns the status while the overview is still loading", async () => {
+    // Given GitHub holds the overview but can answer the status request
+    const held = Promise.withResolvers<string>();
+    const { client } = pairedFixture(held.promise);
+    // When Biff requests both resources
+    const pair = client.overviewAndStatus("example/project", 12);
+    try {
+      // Then the caller can read the original status before the overview arrives
+      expect(await pair.status).toMatchObject({ head, checks: "Failing" });
+    } finally {
+      held.resolve(JSON.stringify({ head: { sha: commit } }));
+      await pair.overview;
+    }
+  });
+
+  test("a paired read reports only the overview head when a push separates the reads", async () => {
+    // Given GitHub shows an older head in the status
+    const overview = Promise.resolve(JSON.stringify({ head: { sha: commit } }));
+    const { client, heads } = pairedFixture(overview);
+    // When both requests finish
+    const pair = client.overviewAndStatus("example/project", 12);
+    await Promise.all([pair.overview, pair.status]);
+    // Then the client reports just the overview's head for Ask AI
+    expect(heads).toEqual([commit]);
+  });
+
+  test("a paired read reports the status head when the overview fails late", async () => {
+    // Given GitHub has returned only the status
+    const held = Promise.withResolvers<string>();
+    const { client, heads } = pairedFixture(held.promise);
+    const pair = client.overviewAndStatus("example/project", 12);
+    await pair.status;
+    // When the overview fails
+    held.reject(new Error("Overview unavailable"));
+    await Promise.allSettled([pair.overview, pair.status]);
+    // Then the client has reported the status head
+    expect(heads).toEqual([head]);
   });
 
   test("partial GraphQL errors do not masquerade as successful PR status", async () => {
@@ -1060,6 +1114,29 @@ describe("githubClient", () => {
     expect(written).toEqual([]);
   });
 
+  test("Biff reports the new head when it skips an outdated Viewed mark", async () => {
+    // Given the reader reviewed an older commit
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When Biff checks the head before marking the file
+    await client.setFileViewed("example/project", 12, "src/viewed.ts", true, commit);
+    // Then the client reports the current head
+    expect(heads.get("example/project/12")).toEqual(head);
+  });
+
+  test("Biff reports the new head when the inbox requests an outdated diff", async () => {
+    // Given a push changed the PR since the inbox loaded it
+    const heads = new Map<string, string>();
+    const client = withHeadObservations(github, (alias, sha) => heads.set(alias, sha));
+    // When Biff checks the old head before fetching the diff
+    await client.verifiedPrDiff("example/project", 12, commit).catch((error) => {
+      if (error.message !== "PR changed while refreshing follow-ups; retrying on the next refresh")
+        throw error;
+    });
+    // Then the client reports the new head
+    expect(heads.get("example/project/12")).toEqual(head);
+  });
+
   test("an outstanding review request is dated by GitHub's latest request for me", async () => {
     // Given a tracked PR that requests my review
     const service = new GhClient(async (args) => {
@@ -1173,7 +1250,102 @@ describe("githubClient", () => {
       blobs: { "file.ts": `modified:${"d".repeat(40)}` },
     });
   });
+
+  test("GitHub's implicit review for a standalone comment cannot acknowledge a review", async () => {
+    // Given GitHub grouped an immediate post under an empty COMMENTED review
+    const service = inlineReview("");
+    // When the reader tries to submit that comment in a review
+    const result = service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      inlineSubmission(),
+      true,
+    );
+    // Then the reader must refresh without recording a completed review
+    await expect(result).rejects.toThrow("Refresh");
+  });
+
+  test("a marked review with only inline comments can acknowledge an earlier attempt", async () => {
+    // Given Biff submitted the comment in a later review without a visible summary
+    const service = inlineReview("\n\n<!-- biff:abc:abc -->");
+    // When a retry checks for a matching submission
+    const result = await service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      inlineSubmission(),
+      true,
+    );
+    // Then GitHub's marked review confirms the submission
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a summary-free review retains its receipt if GitHub trims the leading newlines", async () => {
+    // Given GitHub returned only the hidden marker
+    const service = inlineReview("<!-- biff:abc:abc -->");
+    // When a retry looks for the review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then Biff recovers the original review
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a receipt survives CRLF paragraph breaks and trailing whitespace", async () => {
+    // Given GitHub returned the summary with Windows line endings
+    const service = inlineReview("Summary.\r\n\r\n<!-- biff:abc:abc --> \r\n");
+    // When a retry looks for the review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then Biff recovers the original review
+    expect(result?.id).toEqual(42);
+  });
+
+  test("a quoted marker does not count as the review receipt", async () => {
+    // Given the summary quotes another review's marker
+    const service = inlineReview("> <!-- biff:abc:abc -->");
+    // When a retry looks for the original review
+    const result = await service.findSubmittedReview("example/project", 12, "abc");
+    // Then the quoted text cannot acknowledge the submission
+    expect(result).toEqual(undefined);
+  });
+
+  test("an earlier approval cannot acknowledge a new head with the same comments", async () => {
+    // Given GitHub holds an approval of the previous head
+    const service = inlineReview("", "APPROVED");
+    // When Biff checks a fresh approval of a different commit
+    const result = service.findSubmittedReview(
+      "example/project",
+      12,
+      crypto.randomUUID(),
+      { ...inlineSubmission(), commitId: commit, event: "APPROVE" },
+      true,
+    );
+    // Then the reader must refresh before approving the new head
+    await expect(result).rejects.toThrow("Refresh");
+  });
 });
+
+/** GitHub returns the same review state for a standalone post and an explicit inline-only review. */
+function inlineReview(body: string, state = "COMMENTED"): GhClient {
+  return new GhClient(async (args) => {
+    if (args[2].endsWith("/reviews?per_page=100"))
+      return JSON.stringify([[{ id: 42, body, state, commit_id: head }]]);
+    if (args[2].endsWith("/comments?per_page=100"))
+      return JSON.stringify([
+        [{ id: 101, body: "Note.\n\n<!-- biff:def:def -->", pull_request_review_id: 42 }],
+      ]);
+    throw new Error(`Unexpected endpoint ${args[2]}`);
+  });
+}
+
+/** An explicit review with one comment and no summary. */
+function inlineSubmission() {
+  return {
+    commitId: head,
+    event: "COMMENT" as const,
+    body: "",
+    comments: [{ id: "def", path: "file.ts", line: 1, side: "RIGHT" as const, body: "Note." }],
+  };
+}
 
 /** Model gh's JSON boundary, including overlapping IDs in separate comment collections. */
 async function dashboardFixture(args: string[]): Promise<string> {
@@ -1229,6 +1401,17 @@ async function dashboardFixture(args: string[]): Promise<string> {
       ],
     ]);
   throw new Error(`Unexpected dashboard request: ${args.join(" ")}`);
+}
+
+/** Let the test control the overview while GitHub answers the status request immediately. */
+function pairedFixture(overview: Promise<string>) {
+  const status = statusFixture("ERROR");
+  const github = new GhClient((args) =>
+    args[2] === "repos/example/project/pulls/12" ? overview : status(args),
+  );
+  const heads: string[] = [];
+  const client = withHeadObservations(github, (_, sha) => heads.push(sha));
+  return { client, heads };
 }
 
 /** Model GitHub's review decision and head check rollup for a direct PR lookup. */

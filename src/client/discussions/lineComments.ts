@@ -1,22 +1,34 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
 import { lineLocation } from "../navigation/navigation";
 import { prepareCommentAnchor } from "./commentOverlayStyle";
 import { captureLineAnchor } from "../viewer/lineAnchor";
 import { rowLineIndex } from "../viewer/diffViewport";
+import markerStyles from "./lineComments.css?inline";
+
+export interface ThreadMarker {
+  type: "github" | "local" | "draft" | "ai";
+  label: string;
+  busy?: boolean;
+  flavor?: ReviewThread["insightKind"];
+}
 
 export interface LineThread {
   id: string;
+  marker: ThreadMarker;
   /** Non-inline conversations have no source coordinate or GitHub resolution control. */
   kind?: "general" | "review";
   location: ReviewLine;
-  comments: (GitHubComment & { readKey?: string; own?: boolean })[];
-  pendingCommentIndex?: number;
+  comments: (GitHubComment & { readKey?: string; own?: boolean; avatarLogin?: string })[];
+  pendingComment?: PendingComment;
   readKeys?: string[];
   unreadCount?: number;
   unreadKeys?: string[];
   outdated?: boolean;
+  /** A private AI conversation followed its code to a newer comparison. */
+  moved?: boolean;
   needsReanchoring?: boolean;
   resolved?: boolean;
   canResolve?: boolean;
@@ -44,7 +56,7 @@ export interface CommentSelection {
 }
 
 /**
- * Place comment counts beside line numbers and a short preview strip below their code.
+ * Place a count beside each commented line and a preview for every open thread below it.
  *
  * Pierre owns separate code and gutter subgrids. Shared row coordinates keep counts attached
  * to the same file line after context expansion and renderer updates.
@@ -61,35 +73,7 @@ export function syncLineComments(
   if (!root.querySelector("[data-biff-comment-style]")) {
     const style = document.createElement("style");
     style.dataset.biffCommentStyle = "";
-    style.textContent = `
-      [data-gutter] > [data-line-index] { position: relative; }
-      [data-biff-comments] {
-        --comment-fg: #a1a1aa; --comment-bg: #252528; --comment-hover-fg: #e4e4e7; --comment-hover-bg: #343438; --comment-ring: #a1a1aa;
-        position: absolute; left: 3px; top: 50%; transform: translateY(-50%); z-index: 3;
-        display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px;
-        border: 1px solid transparent; border-radius: 5px; color: var(--comment-fg); background: var(--comment-bg);
-        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%);
-        font: 500 11px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer;
-        transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
-      }
-      [data-biff-comments][data-unresolved] {
-        --comment-fg: #e4d9ff; --comment-bg: #493764; --comment-hover-fg: #f3ecff; --comment-hover-bg: #604985; --comment-ring: #c4a2f5;
-      }
-      [data-biff-comments][data-unread] {
-        --comment-fg: #f7d68a; --comment-bg: #49391f; --comment-hover-fg: #ffe9b3; --comment-hover-bg: #604b28; --comment-ring: #eac16a;
-      }
-      [data-biff-comments]:hover { color: var(--comment-hover-fg); background: var(--comment-hover-bg); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%); }
-      [data-biff-comments]:active { box-shadow: inset 0 1px 3px rgb(0 0 0 / 24%); }
-      [data-biff-comments]:focus-visible { outline: 2px solid var(--comment-ring); outline-offset: 2px; }
-      @media (prefers-reduced-motion: reduce) { [data-biff-comments] { transition: none; } }
-      [data-biff-comment-row] { --biff-comment-height: 12px; padding-bottom: var(--biff-comment-height); }
-      [data-biff-comment-row] > [data-biff-comments] { top: calc(50% - var(--biff-comment-height) / 2); }
-      [data-biff-comment-preview] { position: absolute; inset: auto 0 0; height: var(--biff-comment-height); margin: 0; padding: 0 1ch; border: 0; border-radius: 0; text-align: left; font: 9px/var(--biff-comment-height) system-ui, sans-serif; color: #d4d6dc; background: #3b3d43; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
-      [data-biff-comment-preview]::after { content: "↳ " attr(data-biff-comment-preview); }
-      [data-biff-comment-preview][data-unread] { color: #f0f1f4; }
-      [data-biff-comment-preview]:hover { color: #fff; background: #4b4e56; }
-      [data-biff-comment-preview]:focus-visible { outline: 1px solid #e8e9ed; outline-offset: -1px; }
-    `;
+    style.textContent = markerStyles;
     root.append(style);
   }
 
@@ -111,12 +95,11 @@ export function syncLineComments(
     );
     const unresolved = matches.filter((thread) => !thread.resolved);
     let button = gutter.querySelector<HTMLButtonElement>("[data-biff-comments]");
-    let preview = row.querySelector<HTMLButtonElement>("[data-biff-comment-preview]");
-    row.toggleAttribute("data-biff-comment-row", unresolved.length > 0);
-    gutter.toggleAttribute("data-biff-comment-row", unresolved.length > 0);
+    if (matches.length || row.hasAttribute("data-biff-comment-row")) {
+      syncPreviews(row, gutter, unresolved, open);
+    }
     if (!matches.length) {
       button?.remove();
-      preview?.remove();
       continue;
     }
 
@@ -127,20 +110,7 @@ export function syncLineComments(
       button.dataset.biffComments = "";
       gutter.append(button);
     }
-    const unread = matches.reduce((count, thread) => count + (thread.unreadCount ?? 0), 0);
-    const total = matches.reduce((count, thread) => count + thread.comments.length, 0);
-    const count = unread || total;
-    button.textContent =
-      matches.length > 1 ? `${matches.length}▾` : count > 99 ? "99+" : String(count);
-    button.toggleAttribute("data-unread", unread > 0);
-    button.toggleAttribute("data-unresolved", unresolved.length > 0);
-    button.title = `${matches.length > 1 ? `Choose from ${matches.length} threads · ` : ""}${unread ? `${unread} unread · ` : ""}${total} ${total === 1 ? "comment" : "comments"}`;
-    button.setAttribute(
-      "aria-label",
-      matches.length > 1
-        ? `${matches.length} threads on line ${location.line}`
-        : `${count} ${unread ? "unread " : ""}${count === 1 ? "comment" : "comments"} on line ${location.line}`,
-    );
+    syncBadge(button, matches, location.line);
     button.onclick = (event) => {
       event.stopPropagation();
       if (matches.length > 1) {
@@ -157,64 +127,112 @@ export function syncLineComments(
         });
         return;
       }
-      const thread = matches.find((entry) => (entry.unreadCount ?? 0) > 0) ?? matches[0];
+      const thread = matches[0];
       open({ line: thread.location, threadId: thread.id, anchor: prepareCommentAnchor(row) });
-    };
-    // Resolved discussions stay in the gutter, but no longer take space beneath code.
-    if (!unresolved.length) {
-      preview?.remove();
-      continue;
-    }
-    if (!preview) {
-      preview = document.createElement("button");
-      preview.type = "button";
-      row.append(preview);
-    }
-    // Generated text keeps the preview out of source copying and search highlights.
-    const excerpt = commentExcerpt(unresolved[0].comments[0]?.body ?? "");
-    preview.dataset.biffCommentPreview = excerpt;
-    preview.toggleAttribute(
-      "data-unread",
-      unresolved.some((thread) => (thread.unreadCount ?? 0) > 0),
-    );
-    preview.title = button.title;
-    preview.setAttribute("aria-label", `Open comments on line ${location.line}: ${excerpt}`);
-    preview.onclick = (event) => {
-      event.stopPropagation();
-      if (unresolved.length > 1) {
-        const bounds = row.getBoundingClientRect();
-        open({
-          line: unresolved[0].location,
-          threadIds: unresolved.map((thread) => thread.id),
-          anchor: {
-            top: bounds.top,
-            bottom: bounds.bottom,
-            row,
-            viewport: container.closest<HTMLElement>(".viewport") ?? undefined,
-          },
-        });
-      } else
-        open({
-          line: unresolved[0].location,
-          threadId: unresolved[0].id,
-          anchor: prepareCommentAnchor(row),
-        });
     };
   }
   restoreAnchor?.();
 }
 
+/**
+ * A single badge counts unread messages, or all messages once read. A shared badge counts threads.
+ *
+ * When several kinds share a line, the chooser and individual previews identify each one.
+ */
+function syncBadge(button: HTMLButtonElement, matches: LineThread[], line: number) {
+  const first = matches[0].marker;
+  const mixed = matches.some((thread) => thread.marker.type !== first.type);
+  const unread = matches.reduce((count, thread) => count + (thread.unreadCount ?? 0), 0);
+  const total = matches.reduce((count, thread) => count + thread.comments.length, 0);
+  const shared = matches.length > 1;
+  const count = shared ? matches.length : unread || total;
+  // A chevron distinguishes a thread chooser from a conversation with several messages.
+  button.textContent = count > 99 ? "99+" : shared ? `${count}▾` : String(count);
+  button.dataset.threadType = mixed ? "mixed" : first.type;
+  button.dataset.flavor = first.flavor ?? "";
+  button.toggleAttribute("data-busy", !mixed && matches.some((thread) => thread.marker.busy));
+  button.toggleAttribute("data-unread", unread > 0);
+  button.toggleAttribute(
+    "data-unresolved",
+    matches.some((thread) => !thread.resolved),
+  );
+  button.title = `${shared ? `Choose from ${matches.length} threads · ` : ""}${unread ? `${unread} unread · ` : ""}${total} ${total === 1 ? "comment" : "comments"}`;
+  button.setAttribute(
+    "aria-label",
+    shared
+      ? `${count} threads on line ${line}`
+      : `${count} ${unread ? "unread " : ""}${count === 1 ? "comment" : "comments"} on line ${line}`,
+  );
+  const descriptions = matches.map((thread) =>
+    thread.resolved ? `${thread.marker.label} · Resolved` : thread.marker.label,
+  );
+  button.setAttribute("aria-description", descriptions.join(", "));
+}
+
+/**
+ * Each preview opens one thread directly. Keep its button across refreshes to preserve focus.
+ *
+ * CSS draws the label and excerpt from attributes so neither enters copied code or search results.
+ * Both subgrids reserve the same number of rows, even when a thread is resolved mid-review.
+ */
+function syncPreviews(
+  row: HTMLElement,
+  gutter: HTMLElement,
+  threads: LineThread[],
+  open: (selection: CommentSelection) => void,
+) {
+  for (const cell of [row, gutter]) {
+    cell.toggleAttribute("data-biff-comment-row", threads.length > 0);
+    if (threads.length) cell.style.setProperty("--biff-preview-count", String(threads.length));
+    else cell.style.removeProperty("--biff-preview-count");
+  }
+  const previous = new Map(
+    Array.from(row.querySelectorAll<HTMLButtonElement>("[data-biff-comment-preview]")).map(
+      (button) => [button.dataset.threadId, button],
+    ),
+  );
+  // Remove closed threads first so the next button keeps focus as it moves up.
+  for (const [id, button] of previous) {
+    if (!threads.some((thread) => thread.id === id)) button.remove();
+  }
+  // Reopening a thread can put its preview before an existing button. Keep Tab in visual order.
+  let next = row.querySelector("[data-biff-comment-preview]");
+  for (const [index, thread] of threads.entries()) {
+    let preview = previous.get(thread.id);
+    if (!preview) {
+      preview = document.createElement("button");
+      preview.type = "button";
+      preview.dataset.threadId = thread.id;
+      preview.append(document.createElement("span"));
+    }
+    if (preview === next) next = preview.nextElementSibling;
+    else row.insertBefore(preview, next);
+    const marker = thread.marker;
+    // CSS truncates the visible text. Cap the excerpt at 320 characters so screen readers
+    // announce a preview even when the comment runs to several paragraphs.
+    const body = thread.comments[0]?.body.trim().replace(/\s+/g, " ") || "Comment";
+    const excerpt = body.length > 320 ? `${body.slice(0, 320)}…` : body;
+    // Count from the bottom: the last of three previews sits at 0, the first at 2.
+    preview.style.setProperty("--biff-preview-offset", String(threads.length - index - 1));
+    preview.dataset.threadType = marker.type;
+    preview.dataset.flavor = marker.flavor ?? "";
+    preview.firstElementChild!.setAttribute("data-label", marker.label);
+    preview.dataset.biffCommentPreview = excerpt;
+    preview.toggleAttribute("data-unread", Boolean(thread.unreadCount));
+    preview.toggleAttribute("data-busy", Boolean(marker.busy));
+    preview.title = `${marker.label}: ${excerpt}`;
+    preview.setAttribute(
+      "aria-label",
+      `Open comments on line ${thread.location.line}: ${preview.title}`,
+    );
+    preview.onclick = (event) => {
+      event.stopPropagation();
+      open({ line: thread.location, threadId: thread.id, anchor: prepareCommentAnchor(row) });
+    };
+  }
+}
+
 /** Compare GitHub file coordinates without confusing old and new sides. */
 function sameLine(left: ReviewLine, right: ReviewLine): boolean {
   return left.path === right.path && left.line === right.line && left.side === right.side;
-}
-
-/** A comment's first sentence, cut short, for the one-line preview strip below its code. */
-function commentExcerpt(body: string): string {
-  const text = body.trim().replace(/\s+/g, " ");
-  const sentence =
-    new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)[Symbol.iterator]().next()
-      .value?.segment ?? "";
-  const words = sentence.trim().split(/\s+/);
-  return words.slice(0, 4).join(" ") + (words.length > 4 ? "…" : "") || "Comment";
 }

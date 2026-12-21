@@ -53,7 +53,7 @@ export class PullRequestReads {
   constructor(
     private storage: Storage,
     private viewer: string,
-    private github: Pick<GitHubClient, "pullRequest" | "status" | "conversation">,
+    private github: Pick<GitHubClient, "overviewAndStatus" | "conversation">,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
@@ -153,9 +153,10 @@ export class PullRequestReads {
     const db = this.storage.db;
     const startedAt = Date.now();
     const viewer = this.viewer;
+    const pair = this.github.overviewAndStatus(repo, number);
     const [overview, status, discussion] = await Promise.allSettled([
-      this.github.pullRequest(repo, number),
-      this.github.status(repo, number),
+      pair.overview,
+      pair.status,
       this.github.conversation(repo, number),
     ]);
     const saved = await this.storage.serialize("review", async () => {

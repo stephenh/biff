@@ -51,6 +51,9 @@ export function readConversation(
       user: { ...context.user, login: row.login ?? "" },
       html_url: row.github_url ?? "",
       created_at: row.published_at ?? "",
+      ...(row.github_kind === "inline_comment" && !context.in_reply_to_id
+        ? { biffThreadId: row.thread_id }
+        : {}),
       ...(remoteThread
         ? { reviewThread: { ...remoteThread, resolved: Boolean(row.resolved) } }
         : {}),

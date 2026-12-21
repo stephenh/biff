@@ -19,6 +19,8 @@ export interface GitHubComment {
   original_commit_id?: string;
   pull_request_review_id?: number;
   diff_hunk?: string;
+  /** Biff's ID for the inline thread. Publishing a draft preserves its ID. */
+  biffThreadId?: string;
   biffAttachment?: CommentAttachment;
   /** Personal Biff state for top-level PR comments; never written to GitHub. */
   biffResolved?: boolean;

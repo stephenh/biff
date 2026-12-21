@@ -1,10 +1,12 @@
 import { useMemo } from "react";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import type { useConversation } from "./useConversation";
+import type { PendingReviewState } from "./usePendingReview";
 import { trpc } from "../resources/trpc";
 
 /**
@@ -18,10 +20,31 @@ export function usePullRequestThreads(
   pr: PullRequestRef,
   pullRequest: PullRequest,
   conversation: ReturnType<typeof useConversation>,
-  pendingComments: PendingComment[],
+  pendingReview: PendingReviewState,
 ) {
   const head = pullRequest.head.sha;
   const base = pullRequest.base.sha;
+  const submissions = pendingReview.submissions;
+
+  // The pending review can drop a draft before the post returns. Keep its preview at the
+  // selected line. For older drafts without IDs, use their current array index.
+  const pendingComments = useMemo(() => {
+    const comments = new Map<string | number, PendingComment>(
+      pendingReview.content.comments.map((draft, index) => [draft.id ?? index, draft]),
+    );
+    for (const [id, submission] of submissions) {
+      const current = comments.get(id);
+      if (submission.draft && (!current || current.body === submission.draft.body))
+        comments.set(id, submission.draft);
+    }
+    // A poll can show the published thread first. Hide only the draft with the same text,
+    // so an edit made during publication stays visible.
+    for (const comment of conversation.data?.inline ?? []) {
+      if (comment.biffThreadId && comments.get(comment.biffThreadId)?.body === comment.body)
+        comments.delete(comment.biffThreadId);
+    }
+    return [...comments.values()];
+  }, [pendingReview.content.comments, submissions, conversation.data]);
   const savedAttachments = useMemo(
     () =>
       new Map(
@@ -32,28 +55,11 @@ export function usePullRequestThreads(
     [conversation.data],
   );
   const threads = useMemo(() => {
-    const current = conversation.data
-      ? {
-          ...conversation.data,
-          inline: conversation.data.inline.map((comment) => {
-            const attachment = comment.biffAttachment;
-            return attachment
-              ? {
-                  ...comment,
-                  biffAttachment: {
-                    ...attachment,
-                    matched:
-                      attachment.matched &&
-                      attachment.commitId === head &&
-                      attachment.baseCommitId === base,
-                  },
-                }
-              : comment;
-          }),
-        }
-      : undefined;
-    return buildThreads(current, pendingComments);
-  }, [conversation.data, pendingComments, head, base]);
+    const data = conversation.data;
+    if (!data) return buildThreads(undefined, pendingComments);
+    const inline = data.inline.map((comment) => placeComment(comment, submissions, head, base));
+    return buildThreads({ ...data, inline }, pendingComments);
+  }, [conversation.data, pendingComments, head, base, submissions]);
   const discussionThreads = useMemo(
     () => buildDiscussionThreads(conversation.data, threads, pullRequest.user.login),
     [conversation.data, threads, pullRequest.user.login],
@@ -99,5 +105,28 @@ export function usePullRequestThreads(
     );
   }
 
-  return { threads, discussionThreads, canReanchor, reanchorThread };
+  return { threads, discussionThreads, pendingComments, canReanchor, reanchorThread };
+}
+
+/**
+ * Prefer Biff's saved placement when it belongs to the open comparison.
+ *
+ * A push can move line 3 to line 13 while GitHub accepts a comment. The reader still sees
+ * line 3, so use the selected line until they load the new diff. Without a selection, mark
+ * a different comparison's attachment outdated or keep GitHub's placement if Biff has none.
+ */
+function placeComment(
+  comment: GitHubComment,
+  submissions: PendingReviewState["submissions"],
+  head: string,
+  base: string,
+): GitHubComment {
+  const saved = comment.biffAttachment;
+  if (saved?.commitId === head && saved.baseCommitId === base) return comment;
+  const selected = comment.biffThreadId
+    ? submissions.get(comment.biffThreadId)?.location
+    : undefined;
+  if (selected?.commitId === head && selected.baseCommitId === base)
+    return { ...comment, biffAttachment: { ...selected, baseCommitId: base, matched: true } };
+  return saved ? { ...comment, biffAttachment: { ...saved, matched: false } } : comment;
 }

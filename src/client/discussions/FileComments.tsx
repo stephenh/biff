@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "../navigation/navigation";
 import { useActivity } from "../resources/activity";
 import { ModalActivityContext, ModalBusyContext, ModalHeader } from "../ui/ModalHeader";
 import { commentShortcuts, messageShortcuts } from "../app/shortcutDefinitions";
 import { EmbeddedThreadActions } from "./CommentFrame";
+import { CommentAuthor } from "./CommentAuthor";
+import { ThreadLabel } from "./ThreadLabel";
+import { MovedTag } from "./CommentHeader";
 import { isTyping } from "../app/shortcuts";
 import { Markdown } from "../ui/Markdown";
 import type { Shortcut } from "../app/shortcuts";
@@ -292,6 +294,7 @@ export function FileComments(props: {
         title={reviewWide ? "Review comments" : "File comments"}
         closeLabel={reviewWide ? "Close review comments" : "Close file comments"}
         closeDisabled={threadBusy}
+        actions={inThread && thread?.moved && <MovedTag />}
         activityKeys={[...(props.activityKeys ?? []), loadActivityKey, ...threadActivityKeys]}
         onClose={props.onClose}
         shortcuts={fileCommentShortcuts({
@@ -440,13 +443,15 @@ function FileCommentCard(props: {
                 </span>
               </>
             )}
+            {thread.marker.type !== "github" && <ThreadLabel marker={thread.marker} />}
+            {thread.marker.type === "ai" && <span>Biff only</span>}
             {Boolean(thread.unreadCount) && <span className="comment-outdated">Unread</span>}
             {thread.resolved && <span className="file-comment-resolved">✓ Resolved</span>}
           </span>
         )}
         {thread.resolved ? (
           <span className="file-comment-collapsed">
-            <strong>{thread.comments[0]?.user.login}</strong>
+            {thread.comments[0] && <CommentAuthor comment={thread.comments[0]} />}
             <span className="file-comment-collapsed-body">{thread.comments[0]?.body}</span>
             <span className="muted">
               {thread.comments.length} {thread.comments.length === 1 ? "comment" : "comments"}
@@ -454,11 +459,21 @@ function FileCommentCard(props: {
           </span>
         ) : (
           <>
-            {thread.comments[0] && <CommentPreview comment={thread.comments[0]} />}
+            {thread.comments[0] && (
+              <CommentPreview
+                comment={thread.comments[0]}
+                hideImages={thread.marker.type === "ai"}
+              />
+            )}
             {thread.comments.length > 1 && (
               <span className="file-comment-replies">
                 {thread.comments.slice(1).map((comment) => (
-                  <CommentPreview key={comment.id} comment={comment} reply />
+                  <CommentPreview
+                    key={comment.id}
+                    comment={comment}
+                    hideImages={thread.marker.type === "ai"}
+                    localReply={thread.marker.type === "github" && !comment.html_url}
+                  />
                 ))}
               </span>
             )}
@@ -486,17 +501,16 @@ function FileCommentCard(props: {
 }
 
 /** Give replies their own author marker while keeping them visibly attached to the root. */
-function CommentPreview(props: { comment: GitHubComment; reply?: boolean }) {
+function CommentPreview(props: {
+  comment: LineThread["comments"][number];
+  localReply?: boolean;
+  hideImages?: boolean;
+}) {
   return (
     <span className="file-comment-message">
-      <span className="file-comment-message-heading">
-        <span className="file-comment-avatar" aria-hidden="true">
-          {props.comment.user.login[0]?.toUpperCase()}
-        </span>
-        <strong>{props.comment.user.login}</strong>
-        {props.reply && <span className="muted">replied</span>}
-      </span>
-      <Markdown body={props.comment.body} preview />
+      <CommentAuthor comment={props.comment} />
+      <Markdown body={props.comment.body} hideImages={props.hideImages} preview />
+      {props.localReply && <span className="muted">Local</span>}
     </span>
   );
 }

@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
+import type { PendingComment } from "../../shared/discussions/pendingReview";
 import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
 import {
+  matchesSubmittedText,
   publicationMarkerIds,
   stripPublicationMarker,
   withoutPublicationMarker,
@@ -10,6 +12,7 @@ import {
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
 import { notifyDiscussion } from "../discussions/discussionThreads";
+import { clearPublishedComments } from "../discussions/pendingReviews";
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { findOrCreateReview, newReviewId } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
@@ -82,14 +85,14 @@ export function importConversation(
 /**
  * Save GitHub's receipt for a comment Biff just published, stamped so an older import keeps it.
  *
- * `publishedFrom` names the local message the comment was published from.
+ * `publishedFrom` records which pending message and wording the caller sent.
  */
 export function saveCommentReceipt(
   db: Database,
   pr: string,
   comment: GitHubComment,
   kind: "issue_comment" | "inline_comment",
-  publishedFrom?: string,
+  publishedFrom?: PendingComment,
 ): void {
   writeComment(db, pr, comment, kind, publishedFrom, Date.now());
 }
@@ -249,7 +252,7 @@ function writeComment(
   pr: string,
   comment: GitHubComment,
   kind: "issue_comment" | "inline_comment",
-  publishedFrom: string | undefined,
+  publishedFrom: PendingComment | undefined,
   stamp: number | null,
 ): void {
   if (kind === "inline_comment") claimPublication(db, pr, comment, publishedFrom);
@@ -303,32 +306,40 @@ function writeComment(
  * That happens when GitHub accepted a publish but its response was lost, or the daemon stopped
  * before saving it. The comment's hidden marker names the Biff thread and message. Its text must
  * also match: a message edited after an unconfirmed publish stays unsent, and the published
- * comment is imported on its own. `publishedFrom` is a message the caller just published under
- * another marker, so its text is not compared.
+ * comment is imported on its own. `publishedFrom` identifies a message the caller just published
+ * under another marker. Its text can still change in another tab before the receipt arrives.
  */
 function claimPublication(
   db: Database,
   pr: string,
   comment: GitHubComment,
-  publishedFrom?: string,
+  publishedFrom?: PendingComment,
 ): void {
   const review = queryReviewByAlias(db, pr);
   if (!review) return;
-  if (queryHasInlineMessage(db, pr, comment.id)) return;
   const marker = publicationMarkerIds(comment.body ?? "");
-  const id = publishedFrom ?? marker?.messageId;
+  const id = publishedFrom?.id ?? marker?.messageId;
   if (id === undefined) return;
   const local = queryUnpublishedMessage(db, id, review.id);
   if (!local) return;
-
-  // A marker match needs the marker's thread and the same text; `publishedFrom` needs neither.
-  // Biff publishes an agent's message with an "**Agent:**" heading; see `publishThread`.
-  const published = `${local.author === "agent" ? "**Agent:**\n\n" : ""}${local.body}`;
-  if (
-    publishedFrom === undefined &&
-    (local.thread_id !== marker!.threadId ||
-      published !== withoutPublicationMarker(comment.body ?? ""))
-  )
+  if (queryHasInlineMessage(db, pr, comment.id)) {
+    // A refresh can import a legacy post before Retry identifies its pending draft.
+    // Keep the existing GitHub thread and retire only the draft the reader actually posted.
+    if (publishedFrom?.id) clearPublishedComments(db, review.id, [publishedFrom]);
     return;
+  }
+
+  if (publishedFrom?.id) {
+    // A legacy receipt names the submission, and the reader may have edited its text on GitHub.
+    if (local.body !== publishedFrom.body) return;
+  } else {
+    // Imports have only the marker. Biff prefixes agent messages with a heading in publishThread.
+    const published = `${local.author === "agent" ? "**Agent:**\n\n" : ""}${local.body}`;
+    if (
+      local.thread_id !== marker?.threadId ||
+      !matchesSubmittedText(comment.body ?? "", published)
+    )
+      return;
+  }
   updateInlineMessageClaimed(db, id, pr, comment.id);
 }

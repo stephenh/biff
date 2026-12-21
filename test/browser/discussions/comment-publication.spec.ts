@@ -103,7 +103,7 @@ test.describe("GitHub comment publication", () => {
     await page
       .getByRole("combobox", { name: "Discussion comment", exact: true })
       .fill("Immediate PR comment");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 
     // When GitHub accepts it
     await biff.fakes.githubHolds.delete.mutate(hold);
@@ -163,8 +163,8 @@ test.describe("GitHub comment publication", () => {
     // When the reader reopens the thread
     await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
 
-    // Then Save as Comment is disabled
-    await expect(page.getByRole("button", { name: "Save as Comment", exact: true })).toBeDisabled();
+    // Then Post to GitHub is disabled
+    await expect(page.getByRole("button", { name: "Post to GitHub", exact: true })).toBeDisabled();
   });
 
   test("a reopened inline comment can't save again while GitHub holds it", async ({
@@ -179,8 +179,8 @@ test.describe("GitHub comment publication", () => {
     // When the reader reopens the line's comment
     await page.getByRole("button", { name: /comments? on line 1$/ }).click();
 
-    // Then Save as Comment is disabled
-    await expect(page.getByRole("button", { name: "Save as Comment", exact: true })).toBeDisabled();
+    // Then Post to GitHub is disabled
+    await expect(page.getByRole("button", { name: "Post to GitHub", exact: true })).toBeDisabled();
   });
 });
 
@@ -219,7 +219,7 @@ async function submitInline(page: Page) {
   await page
     .getByRole("combobox", { name: "Inline comment", exact: true })
     .fill("Immediate inline comment");
-  await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+  await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 }
 
 /** Submit an immutable reply from the shared review-wide browser. */
@@ -227,5 +227,5 @@ async function submitReply(page: Page) {
   await page.getByRole("button", { name: "Review comments", exact: true }).click();
   await page.locator(".file-comment-thread").filter({ hasText: "Existing thread" }).click();
   await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Immediate reply");
-  await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+  await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 }

@@ -79,6 +79,31 @@ describe("backgroundWrite", () => {
       { status: "saved" },
     ]);
   });
+
+  it("a late rejection cannot clear Retry for a newer post under the same ID", async () => {
+    // Given a post whose failure would remove its deleted draft from Activity
+    const held = Promise.withResolvers<void>();
+    const id = "recovered-edit";
+    backgroundWrite({
+      id,
+      activityKey: "test",
+      label: "Original",
+      send: () => held.promise,
+      failed: () => activities.remove(id),
+    });
+    // And a later edit already failed under the same ID
+    backgroundWrite({ id, activityKey: "test", label: "Edit", send: reject });
+    await Promise.resolve();
+    // When the original post fails
+    held.reject(new Error("Offline"));
+    await Promise.resolve();
+    // Then Activity still offers Retry for the edit
+    expect(entry(id)).toMatchObject({
+      label: "Edit",
+      status: "error",
+      retry: expect.any(Function),
+    });
+  });
 });
 
 /** The Activity entry with this ID. */

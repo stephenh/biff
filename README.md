@@ -83,11 +83,11 @@ There are also flags for unread comments/replies, so you can stop scanning the g
 
 ### 7. Local Reviews with Agents
 
-Besides GitHub PRs, Biff can show diffs of Jujutsu or Git working copies on your local machine, as a `jj diff` / `git diff` replacement.
+Besides GitHub PRs, Biff can show diffs of Jujutsu or Git working copies on your local machine, as a `jj diff` / `git diff` replacement, while iterating on pre-PR, WIP work with your agent harness.
 
-Biff's incremental progress tracking works especially well for "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
+Biff's incremental progress tracking works especially well here, for "I've reviewed 90% of the agent's output and asked for a small change ... now what do I _really_ need to re-review?"
 
-For quick fixes in a local review, press `e` in the desktop diff to edit inline, then `Ctrl/Cmd+S` to save or `Escape` to discard. The new side of the diff must match the file on disk, apart from CRLF vs. LF line endings. Edits go to the working copy (`@`), even when you're reviewing `@-`.
+For quick fixes in a local review, Biff also supports inline editing, directly in the diff view: press `e`, then `Ctrl/Cmd+S` to save or `Escape` to discard. Edits go to the working copy, i.e. in Jujutsu they'll written to `@` even when you're reviewing `@-`.
 
 In OpenCode, run `/biff` to review your agent’s local changes. The plugin links to the full desktop diff and forwards your review comments to the same OpenCode session. Other hosts can use the `/biff` skill to poll for comments.
 
@@ -110,6 +110,18 @@ You can keep typing while the agent edits. Open drafts and saved comments follow
 With Jujutsu, Biff carries your local approvals into the PR review when the bookmark you reviewed points to the PR head. You can also review before creating a bookmark. If `jj commit` left an empty `@` above your unbookmarked work, you can review `@` and then publish `@-`. If several local reviews match the same PR, Biff keeps them separate.
 
 [![An example inline conversation between a reviewer and a coding agent on Joist's TableOrderBy type](docs/screenshots/agent-feedback.png)](docs/screenshots/agent-feedback.png)
+
+#### Ask AI on a GitHub PR
+
+While reviewing other author's GitHub PRs, Biff can also give you your own, private-to-you AI conversations/comment threads to ask questions about the PR.
+
+You start these agent threads by selecting a line, hit `c` to comment as normal, and use the **Ask AI** button. This will have Biff clone down a copy of the PR's repository (or reuse one if already existing), and boot-up a headless Claude Code session with your question.
+
+When the agent replies, you'll see its response in the Biff comment thread, with all the unread/etc tracking as with other comment threads.
+
+These **Ask AI** threads never go through GitHub, and are only visible to you.
+
+This features requires the Biff host to have `gh` configured with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`).
 
 ### 8. Vim-Style Shortcuts Everywhere
 

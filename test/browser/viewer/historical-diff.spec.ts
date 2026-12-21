@@ -677,6 +677,33 @@ test.describe("Historical diff", () => {
     await held.release();
   });
 
+  test("the comparison icon stays in place when its line gets the first comment", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file with a comparison icon and no comments
+    await createPullRequest(biff, { "example.ts": change("timeout: 5,") });
+    await approveFirstHunk(biff);
+    await push(biff, { "example.ts": change("timeout: 50,") });
+    await page.goto("/pr/example/repo/1");
+    const icon = page.getByRole("img", { name: "Previously approved · needs review" });
+    await icon.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await icon.boundingBox();
+
+    // When the reader comments on the same line
+    await page
+      .locator('[data-content] > [data-line="1"][data-line-type="change-addition"]')
+      .click();
+    await page.keyboard.press("c");
+    await page.getByLabel("Inline comment").fill("Check the timeout.");
+    await page.getByRole("button", { name: "Add to Review" }).click();
+    await page.locator("[data-biff-comments]").waitFor();
+
+    // Then the icon keeps its original size and position
+    expect(await icon.boundingBox()).toEqual(before);
+  });
+
   test("a comment count leaves room for the comparison icon on the same line", async ({
     page,
     biff,
@@ -702,7 +729,7 @@ test.describe("Historical diff", () => {
     page,
     biff,
   }) => {
-    // Given 114 characters fit on one line at the test's 1600px width until the gutter widens
+    // Given 114 characters fit on one line at 1600px until the comparison icon widens the gutter
     const lines = `${"x".repeat(114)}\nnext();`;
     await createPullRequest(biff, { "example.ts": change(`timeout: 5,\n${lines}`) });
     await approveFirstHunk(biff);
@@ -717,10 +744,16 @@ test.describe("Historical diff", () => {
     const focus = page.locator("[data-line='3']");
     await focus.click();
     await expect(page.locator("[data-biff-focused]")).toHaveText("next();");
+    await page.evaluate(() => document.fonts.ready);
+    const longLine = page.locator('[data-content] > [data-line="2"]');
+    const height = await longLine.evaluate((node) => node.getBoundingClientRect().height);
     const top = await focus.evaluate((node) => node.getBoundingClientRect().top);
-    // When the comparison arrives
+    // When the comparison widens the gutter and wraps the long line
     await held.release();
     await page.getByRole("img", { name: "Previously approved · needs review" }).waitFor();
+    expect(await longLine.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(
+      height,
+    );
     // Then the extra wrap above the cursor doesn't move the focused line
     expect(await focus.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
   });

@@ -3,6 +3,7 @@ import type { Services } from "../daemon/services";
 import { agentSessionsRouter } from "../agentSessions/agentSessionsRouter";
 import { createCallerFactory, router } from "./init";
 import { inboxRouter } from "../inbox/inboxRouter";
+import { insightsRouter } from "../insights/insightsRouter";
 import { prRouter } from "../pullRequests/prRouter";
 import { reviewRouter } from "../reviews/reviewRouter";
 import { workingCopiesRouter } from "../workingCopies/workingCopiesRouter";
@@ -15,6 +16,7 @@ import { workingCopiesRouter } from "../workingCopies/workingCopiesRouter";
 const appRouter = router({
   agentSessions: agentSessionsRouter,
   inbox: inboxRouter,
+  insights: insightsRouter,
   pr: prRouter,
   review: reviewRouter,
   workingCopies: workingCopiesRouter,

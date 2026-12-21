@@ -6,6 +6,7 @@ import type { ReviewId } from "../../shared/reviews/reviews";
 export interface ThreadRow {
   id: string;
   kind: ReviewThread["kind"];
+  insight_kind: ReviewThread["insightKind"] | null;
   discarded: number;
   resolved: number;
   human_change_version: number;
@@ -93,12 +94,13 @@ export function upsertThreadRow(
   thread: ReviewThread,
   changedAtMs: number | null,
 ): void {
-  db.query(`INSERT INTO review_threads (id,review_id,kind,discarded,resolved,human_change_version,biff_changed_at_ms) VALUES (?,?,?,?,?,?,?)
+  db.query(`INSERT INTO review_threads (id,review_id,kind,insight_kind,discarded,resolved,human_change_version,biff_changed_at_ms) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET review_id=excluded.review_id,kind=excluded.kind,discarded=excluded.discarded,resolved=excluded.resolved,human_change_version=excluded.human_change_version,
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_threads.biff_changed_at_ms)`).run(
     thread.id,
     review,
     thread.kind,
+    thread.insightKind ?? null,
     Number(Boolean(thread.discarded)),
     Number(thread.resolved),
     thread.humanChangeVersion,
@@ -129,23 +131,28 @@ export function upsertMessage(
   message: ReviewMessage,
   changedAtMs: number | null,
 ): void {
-  db.query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_id,github_url,published_at,biff_changed_at_ms)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
+  // Client-supplied IDs are global. A pending comment must never take a private message's ID.
+  const result = db
+    .query(`INSERT INTO review_messages (id,thread_id,author,login,body,created_at,sequence,github_pr,github_id,github_url,published_at,biff_changed_at_ms)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET author=excluded.author,login=excluded.login,body=excluded.body,sequence=excluded.sequence,
       github_pr=excluded.github_pr,github_id=excluded.github_id,github_url=excluded.github_url,published_at=excluded.published_at,
-      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)`).run(
-    message.id,
-    threadId,
-    message.author,
-    message.login ?? null,
-    message.body,
-    message.createdAt,
-    message.sequence,
-    message.published?.pr ?? null,
-    message.published?.id ?? null,
-    message.published?.url ?? null,
-    message.published?.publishedAt ?? null,
-    changedAtMs,
-  );
+      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,review_messages.biff_changed_at_ms)
+      WHERE review_messages.thread_id=excluded.thread_id`)
+    .run(
+      message.id,
+      threadId,
+      message.author,
+      message.login ?? null,
+      message.body,
+      message.createdAt,
+      message.sequence,
+      message.published?.pr ?? null,
+      message.published?.id ?? null,
+      message.published?.url ?? null,
+      message.published?.publishedAt ?? null,
+      changedAtMs,
+    );
+  if (!result.changes) throw new Error("This message belongs to another thread.");
 }
 
 /** Delete one message that was never published. */
@@ -486,7 +493,7 @@ export function queryUnpublishedMessage(
         { thread_id: string; author: string; body: string },
         [string, string]
       >(`SELECT m.thread_id,m.author,m.body FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
-      WHERE m.id=? AND t.review_id=? AND m.github_id IS NULL`)
+      WHERE m.id=? AND t.review_id=? AND m.github_id IS NULL AND t.kind IN ('biff','pendingReview')`)
       .get(messageId, review) ?? undefined
   );
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   Commit,
   FailedCheck,
@@ -16,6 +17,12 @@ import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared
 import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviewAlias";
 import { GhCommand } from "./ghCommand";
+
+/** GitHub includes these fields on the PR itself. Only the client needs them for writes. */
+interface RestPullRequest extends PullRequest {
+  node_id: string;
+  requested_reviewers: { login: string }[];
+}
 
 interface StatusPR {
   headRefOid: string;
@@ -89,6 +96,8 @@ export interface GitHubClient {
   trackedPullRequests(aliases: string[]): Promise<TrackedPullRequest[]>;
   pullRequest(repo: string, number: number): Promise<PullRequest>;
   status(repo: string, number: number): Promise<PullRequestStatus>;
+  /** Start both requests together. Separate promises let callers use either result if the other fails. */
+  overviewAndStatus(repo: string, number: number): OverviewAndStatus;
   failedChecks(repo: string, number: number): Promise<FailedCheck[]>;
   openPullRequests(repo: string): Promise<StackPullRequest[]>;
   // Conversation
@@ -132,6 +141,7 @@ export interface GitHubClient {
     number: number,
     kind: CommentKind,
     submissionId: string,
+    expectedBody?: string,
   ): Promise<GitHubComment | undefined>;
   submitReview(
     repo: string,
@@ -144,6 +154,7 @@ export interface GitHubClient {
     number: number,
     submissionId: string,
     submission?: ReviewSubmission,
+    beforeWrite?: boolean,
   ): Promise<GitHubComment | undefined>;
   editOwnComment(
     repo: string,
@@ -172,6 +183,20 @@ export interface GitHubClient {
     head: string,
   ): Promise<void>;
   removeReviewRequest(repo: string, number: number): Promise<number | undefined>;
+}
+
+interface OverviewAndStatus {
+  overview: Promise<PullRequest>;
+  status: Promise<PullRequestStatus>;
+}
+
+/** Share the parallel reads between the real client and the fake, including any holds or failures. */
+export function overviewAndStatus(
+  this: Pick<GitHubClient, "pullRequest" | "status">,
+  repo: string,
+  number: number,
+): OverviewAndStatus {
+  return { overview: this.pullRequest(repo, number), status: this.status(repo, number) };
 }
 
 /** The GitHub client over `gh`, which uses gh's existing credentials, never browser tokens. */
@@ -275,9 +300,7 @@ export class GhClient implements GitHubClient {
   async removeReviewRequest(repo: string, number: number): Promise<number | undefined> {
     const endpoint = pullEndpoint(repo, number);
     const viewer = await this.viewer();
-    const pr = await this.gh.get<{ state: string; requested_reviewers: { login: string }[] }>(
-      endpoint,
-    );
+    const pr = await this.pullRequest(repo, number);
     if (
       pr.state !== "open" ||
       !pr.requested_reviewers.some(
@@ -396,10 +419,10 @@ export class GhClient implements GitHubClient {
   }
 
   /**
-   * Change GitHub's personal Viewed mark rather than publishing a review.
+   * Change the reader's personal Viewed mark on GitHub.
    *
-   * `head` is the commit the reader reviewed. After a newer push, GitHub's marks describe a diff the
-   * reader hasn't seen, so this changes nothing; the next save on the new head sets the mark.
+   * The reader reviewed `head`. If the author has pushed since then, the mark would apply
+   * to a different diff. Biff skips the write until the reader saves on the new head.
    */
   async setFileViewed(
     repo: string,
@@ -408,9 +431,7 @@ export class GhClient implements GitHubClient {
     viewed: boolean,
     head: string,
   ): Promise<void> {
-    const pr = await this.gh.get<{ node_id: string; head: { sha: string } }>(
-      pullEndpoint(repo, number),
-    );
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== head) return;
     const action = viewed ? "markFileAsViewed" : "unmarkFileAsViewed";
     const query = `mutation($pullRequestId: ID!, $path: String!) {
@@ -424,10 +445,12 @@ export class GhClient implements GitHubClient {
     return this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
   }
 
-  /** Read PR lifecycle state without downloading its diff. */
-  async pullRequest(repo: string, number: number): Promise<PullRequest> {
-    return this.gh.get<PullRequest>(pullEndpoint(repo, number));
+  /** Read the PR overview, including its current head, without downloading the diff. */
+  async pullRequest(repo: string, number: number): Promise<RestPullRequest> {
+    return this.gh.get<RestPullRequest>(pullEndpoint(repo, number));
   }
+
+  overviewAndStatus = overviewAndStatus;
 
   /**
    * The PR's diff, for every change (`"all"`) or one of its commits, with the PR and its commits.
@@ -438,7 +461,7 @@ export class GhClient implements GitHubClient {
   async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
     const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
-      this.gh.get<PullRequest>(endpoint),
+      this.pullRequest(repo, number),
       this.gh.pages<Commit>(`${endpoint}/commits`),
     ]);
     if (commit !== "all" && !commits.some((entry) => entry.sha === commit))
@@ -750,7 +773,7 @@ export class GhClient implements GitHubClient {
    * The review GitHub accepted for `submissionId`, found by its marker, or undefined.
    *
    * Without that marker, it also accepts a later review whose comments carry the same comment
-   * markers and text, with the same outcome and summary. I.e. the reader's first attempt failed,
+   * versions and include the requested outcome and summary. I.e. the reader's first attempt failed,
    * and they added a summary and submitted again. Retrying the first attempt then finds the second
    * review, and doesn't post the comments twice.
    */
@@ -759,32 +782,13 @@ export class GhClient implements GitHubClient {
     number: number,
     submissionId: string,
     submission?: ReviewSubmission,
+    beforeWrite = false,
   ): Promise<GitHubComment | undefined> {
     const reviews = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/reviews`);
     const exact = findByMarker(reviews, publicationMarker(submissionId, submissionId));
-    if (exact || !submission?.comments.length || submission.comments.some((comment) => !comment.id))
-      return exact;
+    if (exact || !submission?.comments.some((comment) => comment.id)) return exact;
     const comments = await this.gh.pages<GitHubComment>(`${pullEndpoint(repo, number)}/comments`);
-    const roots = submission.comments.map((comment) =>
-      comments.find(
-        (entry) =>
-          !entry.in_reply_to_id &&
-          hasMarker(entry, publicationMarker(comment.id!, comment.id!)) &&
-          stripPublicationMarker(entry).body === comment.body,
-      ),
-    );
-    const reviewId = roots[0]?.pull_request_review_id;
-    if (!reviewId || roots.some((root) => root?.pull_request_review_id !== reviewId)) return;
-    const receipt = reviews.find((review) => review.id === reviewId);
-    if (!receipt || receipt.state === "PENDING") return;
-    if (
-      (submission.event === "APPROVE" && receipt.state !== "APPROVED") ||
-      (submission.event === "REQUEST_CHANGES" && receipt.state !== "CHANGES_REQUESTED")
-    )
-      return;
-    return !submission.body.trim() || stripPublicationMarker(receipt).body === submission.body
-      ? receipt
-      : undefined;
+    return findReviewByComments(reviews, comments, submission, beforeWrite);
   }
 
   /** GitHub sees only its coordinate contract; Biff identities stay in hidden retry receipts. */
@@ -795,7 +799,7 @@ export class GhClient implements GitHubClient {
     marked = false,
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
-    const pr = await this.gh.get<PullRequest>(endpoint);
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== submission.commitId)
       throw new Error(
         "The PR has new commits. Your comments are still saved in Biff. Refresh to follow unchanged hunks before submitting.",
@@ -806,10 +810,7 @@ export class GhClient implements GitHubClient {
       path: comment.path,
       side: comment.side,
       line: comment.line,
-      body:
-        marked && comment.id
-          ? `${comment.body}\n\n${publicationMarker(comment.id, comment.id)}`
-          : comment.body,
+      body: marked ? markedInlineBody(comment, comment.id) : comment.body,
     }));
     return this.gh.write(`${endpoint}/reviews`, {
       event: submission.event,
@@ -855,7 +856,7 @@ export class GhClient implements GitHubClient {
     submissionId?: string,
   ): Promise<GitHubComment> {
     const endpoint = pullEndpoint(repo, number);
-    const pr = await this.gh.get<PullRequest>(endpoint);
+    const pr = await this.pullRequest(repo, number);
     if (pr.head.sha !== commitId)
       throw new Error(
         "The PR has new commits. Refresh and check your comment against the latest changes before submitting.",
@@ -868,7 +869,7 @@ export class GhClient implements GitHubClient {
       ...(comment.start_line
         ? { start_line: comment.start_line, start_side: comment.start_side }
         : {}),
-      body: withMarker(comment.body, submissionId),
+      body: markedInlineBody(comment, submissionId),
     });
   }
 
@@ -882,6 +883,7 @@ export class GhClient implements GitHubClient {
     number: number,
     kind: CommentKind,
     submissionId: string,
+    expectedBody?: string,
   ): Promise<GitHubComment | undefined> {
     const endpoint =
       kind === "inline"
@@ -890,6 +892,7 @@ export class GhClient implements GitHubClient {
     return findByMarker(
       await this.gh.pages<GitHubComment>(endpoint),
       publicationMarker(submissionId, submissionId),
+      expectedBody,
     );
   }
 
@@ -904,8 +907,7 @@ export class GhClient implements GitHubClient {
     const own = await this.ownComment(repo, number, id, kind);
     if (!own) return "missing";
     // Preserve the receipt marker so interrupted publication can still recover this message.
-    const marker = own.comment.body.match(publicationMarkerSuffix)?.[0] ?? "";
-    await this.gh.write(own.endpoint, { body: body + marker }, "PATCH");
+    await this.gh.write(own.endpoint, { body: editedBody(own.comment.body, body) }, "PATCH");
     return "edited";
   }
 
@@ -1066,17 +1068,56 @@ export interface GitHubThread {
 /**
  * The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt.
  *
- * The groups hold the marker's thread ID and message ID.
+ * The groups hold the thread ID, message ID and optional digest of the original pending text.
  */
-const publicationMarkerSuffix = /\n\n<!-- biff:([a-f0-9-]+):([a-f0-9-]+) -->\s*$/;
+const publicationMarkerSuffix =
+  /(?:^|\r?\n\r?\n)<!-- biff:([a-f0-9-]+):([a-f0-9-]+)(?::([a-f0-9]{64}))? -->\s*$/;
+
+/** GitHub edits change the visible text but keep the receipt for the original submission. */
+export function editedBody(original: string, body: string): string {
+  const marker = original.match(publicationMarkerSuffix)?.[0];
+  return marker ? `${body}\n\n${marker.trim()}` : body;
+}
+
+/**
+ * Give the same pending comment version the same receipt in a review and an immediate post.
+ *
+ * The two IDs still link the post to its Biff message. The digest distinguishes edits to that
+ * message even after someone changes the visible text on GitHub.
+ */
+export function markedInlineBody(
+  comment: Pick<PendingComment, "id" | "body">,
+  submissionId?: string,
+): string {
+  if (!comment.id || comment.id !== submissionId) return withMarker(comment.body, submissionId);
+  return `${comment.body}\n\n${publicationMarker(comment.id, comment.id, comment.body)}`;
+}
 
 /**
  * The hidden receipt Biff appends to a published body, so a retry can find what GitHub already accepted.
  *
  * I.e. a Biff thread's reply is `<!-- biff:<thread ID>:<message ID> -->`; a review or immediate comment repeats its submission ID.
  */
-export function publicationMarker(threadId: string, messageId: string): string {
-  return `<!-- biff:${threadId}:${messageId} -->`;
+export function publicationMarker(
+  threadId: string,
+  messageId: string,
+  pendingBody?: string,
+): string {
+  const version = pendingBody === undefined ? "" : `:${bodyDigest(pendingBody)}`;
+  return `<!-- biff:${threadId}:${messageId}${version} -->`;
+}
+
+/** Match older receipts by visible text because they did not record the submitted version. */
+export function matchesSubmittedText(published: string, expected: string): boolean {
+  const digest = published.match(publicationMarkerSuffix)?.[3];
+  return digest
+    ? digest === bodyDigest(expected)
+    : withoutPublicationMarker(published) === expected;
+}
+
+/** SHA-256 in hex gives the marker a fixed length regardless of the comment size. */
+export function bodyDigest(body: string): string {
+  return createHash("sha256").update(body).digest("hex");
 }
 
 /** The Biff thread and message named by a published body's marker, if it has one. */
@@ -1087,14 +1128,63 @@ export function publicationMarkerIds(
   return match ? { threadId: match[1], messageId: match[2] } : undefined;
 }
 
-/** The comment or review whose body ends with `marker`, if GitHub already accepted it. */
-export function findByMarker(comments: GitHubComment[], marker: string): GitHubComment | undefined {
-  return comments.find((comment) => hasMarker(comment, marker));
+/**
+ * Recover a later review that already included every comment and the requested summary and outcome.
+ *
+ * An immediate post can reach GitHub even when its response never reaches Biff. A partial match
+ * cannot acknowledge a review, but before a write it must also prevent sending those words twice.
+ */
+export function findReviewByComments(
+  reviews: GitHubComment[],
+  comments: GitHubComment[],
+  submission: ReviewSubmission,
+  beforeWrite: boolean,
+): GitHubComment | undefined {
+  const roots = comments.filter((entry) => !entry.in_reply_to_id);
+  const matches = submission.comments.map((comment) =>
+    comment.id
+      ? findByMarker(roots, publicationMarker(comment.id, comment.id), comment.body)
+      : undefined,
+  );
+  if (!matches.some(Boolean)) return;
+
+  // GitHub groups a standalone post under an empty COMMENTED review. An explicit Biff review
+  // with no visible summary still has a hidden submission marker in its raw body.
+  const reviewId = matches[0]?.pull_request_review_id;
+  const receipt = reviews.find((review) => review.id === reviewId);
+  if (
+    receipt &&
+    receipt.commit_id === submission.commitId &&
+    receipt.state !== "PENDING" &&
+    (receipt.state !== "COMMENTED" || receipt.body?.trim()) &&
+    matches.every((entry) => entry?.pull_request_review_id === receipt.id) &&
+    (submission.event !== "APPROVE" || receipt.state === "APPROVED") &&
+    (submission.event !== "REQUEST_CHANGES" || receipt.state === "CHANGES_REQUESTED") &&
+    (!submission.body.trim() || stripPublicationMarker(receipt).body === submission.body)
+  )
+    return receipt;
+
+  if (beforeWrite)
+    throw new Error(
+      "GitHub already has a comment in this review. Refresh before submitting the remaining review.",
+    );
 }
 
-/** Whether a published body ends with `marker`; GitHub may add trailing whitespace. */
-function hasMarker(comment: GitHubComment, marker: string): boolean {
-  return Boolean(comment.body?.trimEnd().endsWith(marker));
+/** Prefer the original submission version. Older markers require the visible text to match. */
+export function findByMarker(
+  comments: GitHubComment[],
+  marker: string,
+  expectedBody?: string,
+): GitHubComment | undefined {
+  return comments.find((comment) => {
+    const body = comment.body ?? "";
+    const ids = publicationMarkerIds(body);
+    return (
+      ids &&
+      publicationMarker(ids.threadId, ids.messageId) === marker &&
+      (expectedBody === undefined || matchesSubmittedText(body, expectedBody))
+    );
+  });
 }
 
 /** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */

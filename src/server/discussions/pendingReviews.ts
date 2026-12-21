@@ -1,7 +1,8 @@
+import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { PendingReview } from "../../shared/discussions/pendingReview";
+import type { PendingComment, PendingReview } from "../../shared/discussions/pendingReview";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import type { ReviewThread } from "../../shared/discussions/discussion";
+import { threadLocation, type ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../reviews/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
 import { queryThreadReviewId } from "./threadStore";
@@ -67,6 +68,8 @@ export async function savePendingReview(
         if (owner && owner !== reviewId) throw new Error("This comment belongs to another review.");
         const existing = threads.find((entry) => entry.id === thread.id);
         if (existing) {
+          if (existing.kind === "insight")
+            throw new Error("Copy the text into a new review comment.");
           if (addOnly || existing.discarded || existing.messages[0]?.published) continue;
           existing.messages[0].body = thread.messages[0].body;
           if (pendingReview.comments.find((comment) => comment.id === thread.id)?.reanchor) {
@@ -123,20 +126,29 @@ export async function clearPublishedPendingReview(
       if (publicationId !== undefined && !insertPublicationReceipt(db, reviewId, publicationId))
         return;
       updateSentSummaryCleared(db, reviewId, sent.body);
-      const before = new DiscussionThreads(db).get(reviewId);
-      const threads = structuredClone(before);
-      for (const comment of sent.comments) {
-        const thread = threads.find((entry) => entry.id === comment.id);
-        if (!thread || thread.discarded) continue;
-        if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
-        thread.discarded = true;
-      }
-      saveThreadChanges(db, reviewId, before, threads);
-      updateDiscussionVersion(db, reviewId);
+      clearPublishedComments(db, reviewId, sent.comments);
       changed = true;
     })(),
   );
   if (changed) notifyDiscussion(storage);
+}
+
+/** Retire published drafts in the receipt transaction, leaving newer unsent wording intact. */
+export function clearPublishedComments(
+  db: Database,
+  reviewId: ReviewId,
+  comments: PendingComment[],
+): void {
+  const before = new DiscussionThreads(db).get(reviewId);
+  const threads = structuredClone(before);
+  for (const comment of comments) {
+    const thread = threads.find((entry) => entry.id === comment.id);
+    if (thread?.kind !== "pendingReview" || thread.discarded) continue;
+    if (!thread.messages[0]?.published && thread.messages[0]?.body !== comment.body) continue;
+    thread.discarded = true;
+  }
+  saveThreadChanges(db, reviewId, before, threads);
+  updateDiscussionVersion(db, reviewId);
 }
 
 /** Comments whose attachment is missing stay in the pending review, so the reader can re-anchor them. */
@@ -151,7 +163,7 @@ function pendingReviewOf(threads: ReviewThread[], state?: PendingReviewRow): Pen
           thread.kind === "pendingReview" && !thread.discarded && !thread.messages[0]?.published,
       )
       .map((thread) => {
-        const location = thread.attachment?.matched ? thread.attachment : thread.anchor;
+        const location = threadLocation(thread);
         return {
           id: thread.id,
           path: location.path,

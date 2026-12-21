@@ -13,6 +13,7 @@ import { needsFollowUpDiff } from "../../../src/server/progress/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
+import { markedInlineBody } from "../../../src/server/github/githubClient";
 import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import type { PendingReview } from "../../../src/shared/discussions/pendingReview";
@@ -248,19 +249,57 @@ describe("reviewThreads", () => {
     });
   });
 
-  test("publication translates an old draft into current GitHub coordinates", async () => {
-    // Given a draft whose unchanged hunk has moved since composing
+  test("a standalone comment follows its unchanged hunk to the new head", async () => {
+    // Given a draft on line 11 of the first head
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    // And the author moved the hunk from line 10 to line 40
     remote.activity.head = second;
-    const current = await github.pullRequestDiff("example/project", 12, "all");
+    // When the reader posts the comment on its own
+    await apiClient(createApi(services)).pr.postInlineComment.mutate({
+      pr: { repo: "example/project", number: 12 },
+      commitId: first,
+      comment: sent.comments[0],
+    });
+    // Then GitHub puts the comment on the new line
+    expect(remote.published.inline).toMatchObject([
+      { line: 41, commit_id: second, body: markedInlineBody(sent.comments[0], id) },
+    ]);
+  });
 
-    // When translating its hunk-relative comments for publication
-    const translated = await threadSync.submission("example/project", 12, sent, current);
+  test("Biff rejects a changed head even when the review omits its base", async () => {
+    // Given the client supplied the review's head but omitted its base
+    const submission = { ...draft(), event: "COMMENT" as const };
+    // And the author moved the edit in a new commit
+    remote.activity.head = second;
+    // When Biff prepares the whole review for GitHub
+    const result = threadSync.prepareReview("example/project", 12, submission);
+    // Then the reader must check the new head before submitting
+    await expect(result).rejects.toThrow("review the latest changes before submitting");
+  });
 
-    // Then the publication uses the latest exact coordinate
-    expect(translated).toMatchObject([
+  test("a review keeps new comments as drafts when the head changes", async () => {
+    // Given the author moved the edit after the reader wrote a comment
+    remote.activity.head = second;
+    // When the reader submits the unsaved review against the original head
+    await submitReview(createApi(services), draft(), crypto.randomUUID()).catch((error) => {
+      if (!error.message.includes("review the latest changes before submitting")) throw error;
+    });
+    // Then the comment stays in the pending review at its new location
+    expect((await readPendingReview(storage, reviewIdFor(storage, scope))).comments).toMatchObject([
       { id, line: 41, commitId: second, body: "Keep this comment." },
     ]);
+  });
+
+  test("a review rejects a changed base even when the comment still matches", async () => {
+    // Given a review of the first head against the original base
+    const submission = { ...draft(), event: "COMMENT" as const, baseCommitId: base };
+    // And the base advances without changing the diff
+    remote.base = "d".repeat(40);
+    remote.comparisons[`${remote.base}...${first}`] = patch(10);
+    // When Biff prepares the review for GitHub
+    const result = threadSync.prepareReview("example/project", 12, submission);
+    // Then the reader must check the new comparison before submitting
+    await expect(result).rejects.toThrow("review the latest changes before submitting");
   });
 
   test("a changed head during synchronization cannot install an obsolete attachment", async () => {
@@ -658,6 +697,194 @@ describe("reviewThreads", () => {
     expect(
       storage.db.query("SELECT review_id,head,base FROM thread_attachment_heads").all(),
     ).toEqual([{ review_id: local.id, head: first, base }]);
+  });
+
+  test("a lost post from an older browser cannot repeat in the pending review", async () => {
+    // Given an older browser sends a separate submission ID for an existing pending comment
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const api = createApi(services);
+    // And GitHub accepts the post but loses its response
+    loseWriteResponse = true;
+    await apiClient(api)
+      .pr.postInlineComment.mutate({
+        pr: { repo: "example/project", number: 12 },
+        commitId: first,
+        comment: sent.comments[0],
+        submissionId: crypto.randomUUID(),
+      })
+      .catch(() => {});
+    // When the reader also submits the review
+    await submitReview(api, sent, crypto.randomUUID()).catch(() => {});
+    // Then GitHub has one copy of the inline comment
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("retrying a legacy submission finds the original receipt after a GitHub edit", async () => {
+    // Given an older server published a comment under a separate submission ID
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const submissionId = crypto.randomUUID();
+    const published = await github.postInlineComment(
+      "example/project",
+      12,
+      first,
+      sent.comments[0],
+      submissionId,
+    );
+    // And the reader edited the published text before retrying
+    await github.editOwnComment(
+      "example/project",
+      12,
+      published.id,
+      "inline",
+      "Revised on GitHub.",
+    );
+    // When the older browser retries the same post
+    const receipt = await apiClient(createApi(services)).pr.postInlineComment.mutate({
+      pr: { repo: "example/project", number: 12 },
+      commitId: first,
+      comment: sent.comments[0],
+      submissionId,
+    });
+    // Then the original GitHub receipt acknowledges the retry
+    expect(receipt.id).toEqual(published.id);
+  });
+
+  test("a fresh immediate post checks GitHub for its receipt once", async () => {
+    // Given a pending comment with no previous publication
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const lookup = github.findPublishedComment.bind(github);
+    let reads = 0;
+    github.findPublishedComment = async (...args) => {
+      reads++;
+      return lookup(...args);
+    };
+    // When the reader posts the comment from the diff
+    await apiClient(createApi(services)).pr.postInlineComment.mutate({
+      pr: { repo: "example/project", number: 12 },
+      commitId: first,
+      comment: sent.comments[0],
+      submissionId: sent.comments[0].id,
+    });
+    // Then preparing the current anchor does not require a second scan of the PR
+    expect(reads).toEqual(1);
+  });
+
+  test("a recovered legacy receipt clears the submitted draft after a GitHub edit", async () => {
+    // Given GitHub accepted an older browser's post with a separate submission ID
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const submissionId = crypto.randomUUID();
+    const published = await github.postInlineComment(
+      "example/project",
+      12,
+      first,
+      sent.comments[0],
+      submissionId,
+    );
+    // And the reader edited the published text
+    await github.editOwnComment(
+      "example/project",
+      12,
+      published.id,
+      "inline",
+      "Revised on GitHub.",
+    );
+    // And a refresh already imported the comment under the separate submission ID
+    await importInline(storage, threadSync, remote.published.inline);
+    // When the original post is retried
+    const api = apiClient(createApi(services));
+    const pr = { repo: "example/project", number: 12 };
+    await api.pr.postInlineComment.mutate({
+      pr,
+      commitId: first,
+      comment: sent.comments[0],
+      submissionId,
+    });
+    // Then the original draft is no longer waiting to be sent
+    expect((await api.pr.pendingReview.query({ pr })).comments).toEqual([]);
+  });
+
+  test("a review without a submission ID cannot repeat an immediate post after restart", async () => {
+    // Given GitHub already accepted this pending comment before the current server started
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    await github.postInlineComment("example/project", 12, first, sent.comments[0], id);
+    // When an older client submits the same comment without a review ID
+    await apiClient(createApi(services))
+      .pr.submitReview.mutate({
+        pr: { repo: "example/project", number: 12 },
+        ...sent,
+        event: "COMMENT",
+      })
+      .catch(() => undefined);
+    // Then GitHub still has only the original post
+    expect(remote.published.inline).toHaveLength(1);
+  });
+
+  test("a fresh review checks GitHub for its receipt once", async () => {
+    // Given a pending review with one inline comment
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const lookup = github.findSubmittedReview.bind(github);
+    let reads = 0;
+    github.findSubmittedReview = async (...args) => {
+      reads++;
+      return lookup(...args);
+    };
+    // When the reader submits the review
+    await submitReview(createApi(services), sent, crypto.randomUUID());
+    // Then preparing the anchors does not require a second scan
+    expect(reads).toEqual(1);
+  });
+
+  test("an imported legacy post leaves a later pending edit intact on retry", async () => {
+    // Given a refresh imported a post with an older browser's separate submission ID
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const submissionId = crypto.randomUUID();
+    await github.postInlineComment("example/project", 12, first, sent.comments[0], submissionId);
+    await importInline(storage, threadSync, remote.published.inline);
+    // And a second tab saved new wording
+    await threadSync.savePendingReview("example/project", 12, {
+      ...sent,
+      comments: [{ ...sent.comments[0], body: "New wording." }],
+    });
+    // When the first tab retries its post
+    const api = apiClient(createApi(services));
+    const pr = { repo: "example/project", number: 12 };
+    await api.pr.postInlineComment.mutate({
+      pr,
+      commitId: first,
+      comment: sent.comments[0],
+      submissionId,
+    });
+    // Then only the new wording remains pending
+    expect((await api.pr.pendingReview.query({ pr })).comments).toMatchObject([
+      { body: "New wording." },
+    ]);
+  });
+
+  test("Biff can prepare a review when its cached diff is still current", async () => {
+    // Given Biff already loaded the comparison to locate a saved comment
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    // And GitHub stops serving diffs
+    github.fail("patch", "Read diff: gh: HTTP 502");
+    github.fail("pullRequestDiff", "Read diff: gh: HTTP 502");
+    // When the reader submits the review on the same head and base
+    const review = await threadSync.prepareReview("example/project", 12, {
+      ...sent,
+      event: "COMMENT",
+    });
+    // Then Biff can still place the comment on the reviewed line
+    expect(review.comments).toMatchObject([{ id, line: 11, commitId: first }]);
+  });
+
+  test("a failed diff read reports why the review could not be prepared", async () => {
+    // Given Biff restarted with a saved comment and an empty comparison cache
+    const sent = await threadSync.savePendingReview("example/project", 12, draft());
+    const restarted = testServices(storage, github);
+    // And GitHub cannot supply the diff
+    github.fail("patch", "Read diff: gh: HTTP 502");
+    // When the reader tries to submit the review
+    const result = submitReview(createApi(restarted), sent, crypto.randomUUID());
+    // Then the error identifies the failed read before publication
+    await expect(result).rejects.toThrow("Read diff: gh: HTTP 502");
   });
 });
 

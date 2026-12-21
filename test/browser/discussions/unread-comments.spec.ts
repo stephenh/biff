@@ -171,7 +171,7 @@ test.describe("Unread comment inbox", () => {
 
     // When the reader publishes and dismisses the browser before the failed response arrives
     const sent = page.waitForRequest((request) => request.url().includes("/pr.postComment"));
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await sent;
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -576,9 +576,7 @@ test.describe("Unread comment inbox", () => {
 
     // When opening the rendered preview and editing my reply
     await expect(page.locator(".file-comment-thread strong")).toHaveText([
-      "alice",
       "this constant",
-      "reviewer",
       "formatted",
     ]);
     await expect(page.locator(".file-comment-thread a")).toHaveCount(0);
@@ -682,7 +680,7 @@ test.describe("Unread comment inbox", () => {
       .fill("Here is my answer");
 
     // When the reply is published
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 
     // Then only the earlier messages from other authors in this thread are acknowledged
     await expect
@@ -702,7 +700,7 @@ test.describe("Unread comment inbox", () => {
 
     // When another message arrives before publication finishes
     const sent = page.waitForRequest((request) => request.url().includes("/pr.postComment"));
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await sent;
     await comment(biff, { body: "A later question", inReplyTo: root.id });
     const receipt = page.waitForResponse((response) =>
@@ -737,7 +735,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Try to answer");
 
     // When publication fails after the composer closes
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await activity(page, /Activity: .*attention/).waitFor();
 
     // Then no read receipt was sent
@@ -756,7 +754,7 @@ test.describe("Unread comment inbox", () => {
     await openInboxComments(page);
     await openThread(page, "Check this constant");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
     await activity(page, /Activity: .*attention/).click();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
@@ -787,7 +785,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
 
     // When the reply is submitted and GitHub accepts it
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await biff.fakes.githubHolds.delete.mutate(hold);
 
     // Then the next thread is selected in the still-open browser
@@ -806,7 +804,7 @@ test.describe("Unread comment inbox", () => {
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("My answer");
 
     // When its reply is submitted
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
     await activity(page, "Activity: Saved").waitFor();
 
     // Then the final row stays selected instead of dismissing the browser
@@ -827,7 +825,7 @@ test.describe("Unread comment inbox", () => {
       .fill("One more thought");
 
     // When the comment is submitted
-    await page.getByRole("button", { name: "Save as Comment", exact: true }).click();
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
 
     // Then the comments list remains available with its original selection
     await expect(page.locator(".file-comment-thread").first()).toBeFocused();

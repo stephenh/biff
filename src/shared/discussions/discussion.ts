@@ -26,9 +26,25 @@ export interface ReviewMessage {
   login?: string;
 }
 
+/** The latest attempt to answer a question. Retrying keeps the question and starts a new run. */
+export interface AgentRun {
+  id: string;
+  questionId: string;
+  status: "queued" | "preparing" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  answerId?: string;
+  error?: string;
+}
+
+/** Only one turn can use a thread's conversation at a time. */
+export function runActive(run: AgentRun): boolean {
+  return run.status === "queued" || run.status === "preparing" || run.status === "running";
+}
+
 export interface ReviewThread {
   id: string;
-  kind: "biff" | "pendingReview" | "github";
+  kind: "biff" | "pendingReview" | "github" | "insight";
+  insightKind?: "question" | "tldr" | "issue";
+  run?: AgentRun;
   discarded?: boolean;
   anchor: ReviewLine & {
     endLine: number;
@@ -55,6 +71,14 @@ export interface ReviewLine {
   line: number;
   side: "LEFT" | "RIGHT";
 }
+
+/** An unmatched thread still shows where the reader first commented. */
+export function threadLocation(
+  thread: ReviewThread,
+): ReviewThread["anchor"] | NonNullable<ReviewThread["attachment"]> {
+  return thread.attachment?.matched ? thread.attachment : thread.anchor;
+}
+
 export interface CommentHunkAnchor {
   hunk: HunkIdentity;
   offset: number;
