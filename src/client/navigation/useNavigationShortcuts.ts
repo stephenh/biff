@@ -4,6 +4,8 @@ import { pullRequestRoute } from "./fileRoute";
 import { isTyping, matchesShortcut, registerShortcuts } from "../app/shortcuts";
 import { historyShortcuts } from "../app/shortcutDefinitions";
 
+export const openReviewSummaryEvent = "biff-open-review-summary";
+
 /**
  * The app-wide shortcuts, such as back, forward and the `g` sequences, on every page.
  *
@@ -13,6 +15,7 @@ export function useNavigationShortcuts() {
   const [location, navigate] = useLocation();
 
   useEffect(() => {
+    const pr = pullRequestRoute.exec(location)?.groups;
     let prefixAt: number | undefined;
 
     /** Cancel unfinished sequences when focus changes or the browser loses focus. */
@@ -67,8 +70,12 @@ export function useNavigationShortcuts() {
           );
           return;
         }
+        if (event.key === "a" && pr) {
+          event.preventDefault();
+          window.dispatchEvent(new Event(openReviewSummaryEvent));
+          return;
+        }
         if (event.key === "g") {
-          const pr = pullRequestRoute.exec(location)?.groups;
           if (pr) {
             event.preventDefault();
             window.open(
@@ -104,6 +111,9 @@ export function useNavigationShortcuts() {
         { keys: "g n", description: "Go to Needs Review" },
         ...(/^\/(?:pr\/|prs$|needs-review$)/.test(location)
           ? [{ keys: "g g", description: "Open current or focused PR on GitHub" }]
+          : []),
+        ...(pr
+          ? [{ keys: "g a", description: "Open the PR overview and focus the review summary" }]
           : []),
       ],
       onKeyDown,

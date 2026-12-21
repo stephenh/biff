@@ -27,6 +27,10 @@ import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
 import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
+import { openReviewSummaryEvent } from "../navigation/useNavigationShortcuts";
+
+/** Both "overview" and "summary" open the overview. Only "summary" focuses the review draft. */
+type PanelOpen = "overview" | "summary" | "comments";
 
 /** One PR view supports the diff, the PR overview, and the shared comment browser. */
 export function PullRequestReview(props: { owner: string; repo: string; number: string }) {
@@ -46,7 +50,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
-  const [panelOpen, setPanelOpen] = useState<"overview" | "comments" | undefined>(
+  const [panelOpen, setPanelOpen] = useState<PanelOpen | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
   );
   const [updateTarget, setUpdateTarget] = useState<HTMLSpanElement | null>(null);
@@ -68,6 +72,14 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
       window.removeEventListener("focus", refreshStatus);
     };
   }, [alias]);
+
+  useEffect(() => {
+    function openSummary() {
+      setPanelOpen("summary");
+    }
+    window.addEventListener(openReviewSummaryEvent, openSummary);
+    return () => window.removeEventListener(openReviewSummaryEvent, openSummary);
+  }, []);
 
   /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
   function markReviewed(head: string) {
@@ -184,7 +196,7 @@ function PullRequestContent(props: {
   review: PullRequestDiff;
   status?: PullRequestStatus;
   updateTarget: HTMLSpanElement | null;
-  panelOpen?: "overview" | "comments";
+  panelOpen?: PanelOpen;
   onClosePanel(): void;
   onReviewSubmitted(): void;
   onMarkReviewed(head: string): void;
@@ -325,8 +337,9 @@ function PullRequestContent(props: {
           <p>This revision has an empty diff.</p>
         </div>
       )}
-      {props.panelOpen === "overview" && (
+      {(props.panelOpen === "overview" || props.panelOpen === "summary") && (
         <PullRequestOverview
+          focusSummary={props.panelOpen === "summary"}
           pr={props.pr}
           pullRequest={pullRequest}
           status={props.status}
