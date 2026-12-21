@@ -95,6 +95,14 @@ Pierre clears those measurements for two reasons:
   to different lines, even though the file has the same number of lines.
   The first keystroke can trigger this reset, but it doesn't always do so.
 
+When the reader changes the folds, i.e. presses `d` to show deletions, the patch
+keeps the measurements. Folds hide rows without renumbering them, so each row index
+still names the same line. The patch forgets only the heights of rows inside a
+collapsed fold, because Pierre draws one strip in their place. Before the patch,
+Pierre cleared every measurement here. A wrapped Markdown file then shrank by
+thousands of pixels, and the browser clamped the scroll position. That moved the
+focused line out of view.
+
 Pierre's advanced virtualizer already saves a **scroll anchor** before a reset.
 The patch does the same for the simple virtualizer in `render`,
 `applyDocumentChange`, and `escalateEditSessionRender`. Biff's `getLayoutAnchor`

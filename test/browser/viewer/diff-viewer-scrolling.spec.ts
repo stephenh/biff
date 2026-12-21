@@ -1,4 +1,6 @@
-import { expect, test } from "../support/server";
+import type { Page } from "@playwright/test";
+import { createTwoFilesPatch } from "diff";
+import { expect, test, type Biff } from "../support/server";
 import { openScrollingReview, openDemoReview } from "../support/diffViewer";
 
 test.describe("viewer", () => {
@@ -127,6 +129,74 @@ test.describe("viewer", () => {
     ).toBeLessThan(12);
   });
 
+  test("showing deletions keeps the cursor in view when lines wrap", async ({ page, biff }) => {
+    // Given a file of long wrapped lines, whose real heights exceed Pierre's one-line estimates
+    // And the file's only change is near its end, where the cursor starts
+    const after = wrappedLines(144);
+    await openWrappedFile(
+      page,
+      biff,
+      after.replace(wrappedLine(138), `Old ${wrappedLine(138)}`),
+      after,
+    );
+    // And the reader shows the whole file, so Pierre renders and measures the wrapped rows near the cursor
+    await page.keyboard.press("u");
+    await settleScroll(page);
+
+    // When the reader shows deletions, which changes Pierre's folds
+    await page.keyboard.press("d");
+    await settleScroll(page);
+
+    // Then the cursor stays in view
+    await expect(page.locator("[data-biff-focused]")).toBeInViewport();
+  });
+
+  test("hiding wrapped deletions leaves no empty space below the file", async ({ page, biff }) => {
+    // Given a file whose middle replaces 30 long wrapped lines with one line
+    const after = wrappedLines(60);
+    const removed = Array.from({ length: 30 }, (_, index) => `Removed ${wrappedLine(index)}`).join(
+      "",
+    );
+    await openWrappedFile(page, biff, after.replace(wrappedLine(30), removed), after);
+    // And the reader shows the whole file, and notes the space below its last row
+    await page.keyboard.press("u");
+    await settleScroll(page);
+    const before = await spaceBelowLastRow(page);
+    // And the reader shows deletions, so Pierre measures the wrapped deleted rows
+    await page.keyboard.press("d");
+    await settleScroll(page);
+
+    // When the reader hides the deletions again
+    await page.keyboard.press("d");
+    await settleScroll(page);
+
+    // Then the file is no taller than its rows, as before the deletions showed
+    expect(Math.abs((await spaceBelowLastRow(page)) - before)).toBeLessThan(2);
+  });
+
+  test("a smooth jump past unmeasured wrapped lines ends with the cursor in view", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file of long wrapped lines with changes near its start and its end
+    const after = wrappedLines(300);
+    const before = after
+      .replace(wrappedLine(5), `Old ${wrappedLine(5)}`)
+      .replace(wrappedLine(290), `Old ${wrappedLine(290)}`);
+    await openWrappedFile(page, biff, before, after);
+    // And the whole file is shown, with motion enabled
+    await page.keyboard.press("u");
+    await settleScroll(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+
+    // When the reader jumps to the last change, and Pierre measures wrapped rows while the scroll animates past them
+    await page.keyboard.press("n");
+    await settleScroll(page);
+
+    // Then the cursor, on the last change, ends inside the viewport
+    await expect(page.locator("[data-biff-focused]")).toBeInViewport();
+  });
+
   test("holding j rebuilds code only at native window boundaries", async ({ page, biff }) => {
     // Given a highlighted file whose code content is being observed for replacement
     await page.clock.install();
@@ -206,3 +276,63 @@ test.describe("viewer", () => {
     await mutations.dispose();
   });
 });
+
+/** A line long enough to wrap in the reading pane, so its real height exceeds Pierre's estimate. */
+function wrappedLine(index: number): string {
+  return `Line ${index} ${"wraps across the reading pane ".repeat(6)}\n`;
+}
+
+/** The text of a file with `count` wrapped lines, numbered from 1. */
+function wrappedLines(count: number): string {
+  return Array.from({ length: count }, (_, index) => wrappedLine(index + 1)).join("");
+}
+
+/** Open a working-copy review of `notes.md`, changed from `before` to `after`. */
+async function openWrappedFile(page: Page, biff: Biff, before: string, after: string) {
+  await biff.fakes.workingCopies.create.mutate({
+    id: "wrapped",
+    description: "Wrapped lines",
+    files: { "notes.md": { before, after } },
+    patch: createTwoFilesPatch("notes.md", "notes.md", before, after, undefined, undefined, {
+      context: 3,
+    }),
+  });
+  await page.goto("/workspaces/wrapped");
+  await page.locator("[data-biff-focused]").waitFor();
+}
+
+/** The pixels between the bottom of the file's last row and the bottom of the scrollable content. */
+async function spaceBelowLastRow(page: Page): Promise<number> {
+  return page.locator("main").evaluate((element) => {
+    const rows = document
+      .querySelector("diffs-container")!
+      .shadowRoot!.querySelectorAll("[data-content] > [data-line]");
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const contentBottom =
+      element.getBoundingClientRect().top - element.scrollTop + element.scrollHeight;
+    return contentBottom - last.bottom;
+  });
+}
+
+/**
+ * Wait until the viewport's scroll position holds still for 20 frames.
+ *
+ * `toBeInViewport` retries, so on its own it could pass while an animation carries the
+ * target row through the viewport, even if the scroll then stops somewhere else.
+ */
+async function settleScroll(page: Page) {
+  await page.locator("main").evaluate(
+    (element) =>
+      new Promise<void>((resolve) => {
+        let last = element.scrollTop;
+        let still = 0;
+        function sample() {
+          still = element.scrollTop === last ? still + 1 : 0;
+          last = element.scrollTop;
+          if (still >= 20) resolve();
+          else requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      }),
+  );
+}

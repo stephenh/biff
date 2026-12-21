@@ -76,6 +76,8 @@ export function useCursorScroll(options: {
 
   /** Show a file whose cursor is hidden in a folded import group: no highlight, code at the top. */
   function showWithoutCursor(file: FileDiffMetadata) {
+    // An unfinished spring would treat this scroll as a layout correction and add it to its target.
+    cancel();
     const element = viewport.current;
     const container = diffContainer(element);
     if (!element || !container?.shadowRoot) return;
