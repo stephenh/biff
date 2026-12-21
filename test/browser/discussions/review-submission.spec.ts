@@ -8,6 +8,18 @@ import { expect, test, type Biff } from "../support/server";
 test.describe("Review submission", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
+  test("g a opens the PR overview and focuses the review summary", async ({ page, biff }) => {
+    // Given a reader viewing a PR diff
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When the reader presses g then a
+    await page.keyboard.press("g");
+    await page.keyboard.press("a");
+    // Then the review summary has keyboard focus
+    await expect(page.getByLabel("Review summary", { exact: true })).toBeFocused();
+  });
+
   test("a review submits the selected new-file line and summary", async ({ page, biff }) => {
     // Given the first added line in a PR's full diff
     await createPullRequest(biff);

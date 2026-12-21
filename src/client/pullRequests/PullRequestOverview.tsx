@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { PendingReviewState } from "../discussions/usePendingReview";
@@ -19,6 +19,7 @@ export function PullRequestOverview(props: {
   pullRequest: PullRequest;
   status?: PullRequestStatus;
   pendingReview: PendingReviewState;
+  focusSummary?: boolean;
   /** Acknowledge new changes in Biff only; whoever owns `status` hides the pill immediately. */
   onMarkReviewed(head: string): void;
   onClose(): void;
@@ -41,6 +42,16 @@ export function PullRequestOverview(props: {
     );
   const stale = !props.pendingReview.loaded;
   const included = props.pendingReview.included;
+
+  const summary = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    // OverviewDialog calls showModal() in its child effect, so the dialog has already taken focus.
+    // For g a, move the caret to the end of the draft so the reader can continue typing.
+    const field = summary.current;
+    if (!props.focusSummary || !field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [props.focusSummary]);
 
   /** Each review action submits the same pending review with its explicit GitHub outcome. */
   async function submitReview(event: ReviewSubmission["event"]) {
@@ -124,6 +135,7 @@ export function PullRequestOverview(props: {
           <MentionTextarea
             pr={props.pr}
             label="Review summary"
+            textareaRef={summary}
             value={content.body}
             disabled={locked}
             onValueChange={props.pendingReview.setSummary}
