@@ -62,6 +62,8 @@ export const schemaMigrations: Migration[] = [
   // The preview applied 62 with size limits, so split its remaining JSDoc paragraphs too.
   { version: 63, apply: (db) => splitSavedHunks(db, "jsdoc") },
   { version: 64, apply: insights },
+  // Older reviews can still group the last JSDoc paragraph with its declaration.
+  { version: 65, apply: (db) => splitSavedHunks(db, "jsdoc") },
 ];
 
 /** Extend the thread kind constraint without replacing the table that owns all comment anchors. */

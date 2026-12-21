@@ -81,6 +81,7 @@ describe("migrations", () => {
       { version: 62 },
       { version: 63 },
       { version: 64 },
+      { version: 65 },
     ]);
   });
 
@@ -185,6 +186,7 @@ describe("migrations", () => {
       { version: 62 },
       { version: 63 },
       { version: 64 },
+      { version: 65 },
       { version: 999 },
     ]);
   });
@@ -1214,6 +1216,28 @@ describe("migrations", () => {
     ).toEqual([
       { old_line: 24, new_line: 51, diff_text: intro },
       { old_line: 25, new_line: 63, diff_text: example },
+    ]);
+  });
+
+  test("a JSDoc and its declaration keep their shared approval after splitting", () => {
+    // Given a reviewer approved the comment and declaration together
+    const db = storage.db;
+    db.exec(`DELETE FROM schema_migrations WHERE version=65;
+      INSERT INTO reviews (id) VALUES ('review');
+      INSERT INTO logical_hunks (id,review_id,path,hash,old_line,new_line,duplicate,diff_text,reviewed_head,reviewed_at)
+        VALUES ('original','review','file.ts','old',0,1,0,'+/**\n+ * Run once.\n+ */\n+function run() {}\n','head','2026-12-18')`);
+    // When Biff upgrades the review
+    migrate(db);
+    // Then both hunks remain approved at their original positions
+    expect(
+      db
+        .query(
+          "SELECT new_line,diff_text FROM logical_hunks WHERE reviewed_head='head' ORDER BY new_line",
+        )
+        .all(),
+    ).toEqual([
+      { new_line: 1, diff_text: "+/**\n+ * Run once.\n+ */\n" },
+      { new_line: 4, diff_text: "+function run() {}\n" },
     ]);
   });
 

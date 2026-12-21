@@ -48,7 +48,9 @@ Biff splits additions and deletions at blank lines. When you replace text, Biff 
 
 In JavaScript and TypeScript (including JSX and TSX), Biff treats a line containing only `*` inside JSDoc just like a blank line. Each paragraph gets its own review stop, even if it's only one line.
 
-Within blocks of **25 or more nonblank lines**, Biff also looks for breaks around multiline JSDoc, before standalone `//` comments, and before multiline `return (` statements. Biff leaves at least five lines between these inferred breaks and at each end of the block. Paragraph breaks inside JSDoc don't count toward that limit.
+Biff starts a new review stop after a multiline JSDoc unless code follows `*/` on the same line. A one-line JSDoc stays with its declaration.
+
+Within blocks of **25 or more nonblank lines**, Biff also looks for breaks before multiline JSDoc, standalone `//` comments, and multiline `return (` statements. Biff leaves at least five lines between these inferred breaks and at each end of the block. Paragraph breaks inside JSDoc don't count toward that limit.
 
 Each split hunk then has its own progress:
 
