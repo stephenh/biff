@@ -20,6 +20,9 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
   let frame: number | undefined;
   let target = 0;
   let position = 0;
+  // The scrollTop after this spring's last write. The browser can round our writes to whole
+  // pixels, so `step` compares scrollTop to this value, not `position`, to detect other scrolls.
+  let written = 0;
   let velocity = 0;
   let previousTime = 0;
   let source: ScrollSource = "placement";
@@ -38,6 +41,7 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
       // A running animation picks up the new target on its next frame.
       if (frame !== undefined) return;
       position = element.scrollTop;
+      written = element.scrollTop;
       // Within half a pixel there is nothing visible to animate.
       if (Math.abs(target - position) < 0.5) return;
       velocity = 0;
@@ -69,6 +73,16 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
     // counts as at most 64ms, about four 60Hz frames, so the text never jumps.
     const elapsed = Math.min(64, time - previousTime) / 1000;
     previousTime = time;
+
+    // Pierre scrolls too, to keep the rows on screen still when it measures rows taller than it
+    // estimated. Wheel, pointer and key input cancel this spring. So when scrollTop has moved since
+    // our last write, treat the move as a layout correction, and shift the animation by it. I.e.
+    // when wrapped rows above add 800 px and Pierre scrolls from 6000 to 6800, the position and
+    // the target both move 800 px down, and the text keeps moving toward the same row.
+    const corrected = element.scrollTop - written;
+    position += corrected;
+    target += corrected;
+
     // Solve the spring analytically so 60Hz and 144Hz displays follow the same curve.
     // A 120ms time constant takes about 570ms to cover 95% of a stationary step.
     // With ω = 1 / 0.12s, x0 = displacement and v0 = velocity, a critically damped
@@ -85,6 +99,7 @@ export function createSmoothScroll(element: HTMLElement): SmoothScroll {
     // and slower than 2px/s, any further motion is invisible, so snap to the target.
     const settled = Math.abs(target - position) < 0.25 && Math.abs(velocity) < 2;
     element.scrollTo({ top: settled ? target : position, behavior: "instant" });
+    written = element.scrollTop;
     frame = settled ? undefined : requestAnimationFrame(step);
   }
 
