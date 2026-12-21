@@ -85,48 +85,54 @@ export function hunkBreaks(lines: string[], path: string): number[] {
 }
 
 /**
- * Honor JSDoc paragraph breaks in any JS or TS change, including partial comments.
- *
- * Measure inferred stops separately so a paragraph break inside a comment doesn't
- * move the boundary between that comment and its function.
+ * Separate JSDoc paragraphs and declarations, and infer extra review stops in long blocks.
  */
 function splitScriptParagraph(lines: string[], start: number, end: number, starts: number[]): void {
-  // The opening delimiter can be unchanged and outside the patch.
-  let fragmentEnd = start;
-  while (fragmentEnd < end && /^\s*\*(?:\s|$)/.test(lines[fragmentEnd])) fragmentEnd++;
-  if (fragmentEnd < end && lines[fragmentEnd].trim() === "*/") fragmentEnd++;
-  splitDocParagraphs(lines, start, fragmentEnd, starts);
+  // An unchanged opener can fall outside the changed lines. A generator like *items() also
+  // starts with a star, so only treat a leading run of comment markers as a fragment.
+  let line = start;
+  while (line < end && /^\s*\*(?:\s|\/|$)/.test(lines[line])) {
+    if (lines[line++].includes("*/")) break;
+  }
+  splitDocParagraphs(lines, start, line, end, starts);
 
   const inferStops = end - start >= longHunkLines;
   let lastInferred = start;
   let docStart = -1;
-  for (let line = fragmentEnd; line < end; line++) {
+  for (; line < end; line++) {
     const text = lines[line].trim();
     let cut = line;
     if (docStart >= 0) {
-      // For short JSDoc comments, keep the last paragraph with the declaration.
       if (!text.includes("*/")) continue;
       cut = line + 1;
-      splitDocParagraphs(lines, docStart, cut, starts);
+      splitDocParagraphs(lines, docStart, cut, end, starts);
       const length = cut - docStart;
       docStart = -1;
+      // Saved reviews can split hunks but can't merge them. Keep the old spacing for inferred
+      // stops so a new break after a short comment doesn't erase a nearby stop.
       if (length < minimumLines || !text.endsWith("*/")) continue;
     } else {
       if (text.startsWith("/**") && !text.includes("*/")) docStart = line;
       else if (!text.startsWith("//") && !/^return\s*\($/.test(text)) continue;
-      // Keep a run of // lines together with the code it introduces, even before a return.
+      // Keep consecutive // comments with the following code, even before a return.
       if (line > start && lines[line - 1].trimStart().startsWith("//")) continue;
     }
     if (!inferStops || cut - lastInferred < minimumLines || end - cut < minimumLines) continue;
-    starts.push(cut);
+    if (starts.at(-1) !== cut) starts.push(cut);
     lastInferred = cut;
   }
   // The closing delimiter can be unchanged and outside the patch.
-  if (docStart >= 0) splitDocParagraphs(lines, docStart, end, starts);
+  if (docStart >= 0) splitDocParagraphs(lines, docStart, end, end, starts);
 }
 
 /** Keep blank `*` lines with the preceding paragraph, just like ordinary blank lines. */
-function splitDocParagraphs(lines: string[], start: number, end: number, starts: number[]): void {
+function splitDocParagraphs(
+  lines: string[],
+  start: number,
+  end: number,
+  blockEnd: number,
+  starts: number[],
+): void {
   let hasText = false;
   for (let line = start; line < end; line++) {
     // A summary can start on the opening line. Bare delimiters and leading separators
@@ -136,4 +142,6 @@ function splitDocParagraphs(lines: string[], start: number, end: number, starts:
     if (hasText && lines[line - 1].trim() === "*") starts.push(line);
     hasText = true;
   }
+  // If code shares the closing line, keep it with the rest of the declaration.
+  if (end > start && end < blockEnd && lines[end - 1].trimEnd().endsWith("*/")) starts.push(end);
 }

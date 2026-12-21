@@ -840,14 +840,59 @@ describe("semanticChanges", () => {
     expect(hunks).toEqual([code]);
   });
 
-  test("a short declaration stays with the last JSDoc paragraph", () => {
+  test("a short JSDoc keeps its existing review stop in a long block", () => {
+    // Given enough code before the comment for Biff to split at its opening line
+    const setup = "setup();\n".repeat(10);
+    const doc = "/**\n * Run once.\n */\n";
+    const code = "function run() {\n" + "  step();\n".repeat(10) + "}\n";
+    // When Biff splits the addition
+    const hunks = changedText(parsePatch(addition(setup + doc + code))[0]);
+    // Then the comment starts and ends its own hunk
+    expect(hunks).toEqual([setup, doc, code]);
+  });
+
+  test("an inline comment on a generator method stays with the method body", () => {
+    // Given a method whose first line starts with a star and ends with a comment
+    const source = "*items() { /* generator */\n  yield 1;\n}\n";
+    // When Biff splits the addition
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then the method stays together
+    expect(hunks).toEqual([source]);
+  });
+
+  test("a short declaration starts a new hunk after a multiline JSDoc", () => {
     // Given two one-line paragraphs above a one-line function
     const summary = "/**\n * Summary.\n *\n";
-    const details = " * Details.\n */\nfunction run() {}\n";
+    const details = " * Details.\n */\n";
+    const code = "function run() {}\n";
     // When Biff reviews the addition
-    const hunks = changedText(parsePatch(addition(summary + details))[0]);
-    // Then only the author's paragraph break starts a hunk
-    expect(hunks).toEqual([summary, details]);
+    const hunks = changedText(parsePatch(addition(summary + details + code))[0]);
+    // Then the closing delimiter stays with the details
+    expect(hunks).toEqual([summary, details, code]);
+  });
+
+  test("a JSDoc ends its hunk even when the opening line is unchanged", () => {
+    // Given a change that starts on the closing line
+    const code = "function run() {}\n";
+    const patch = createTwoFilesPatch(
+      "file.ts",
+      "file.ts",
+      "/** Summary.\n",
+      "/** Summary.\n */\n" + code,
+    );
+    // When Biff splits the addition
+    const hunks = changedText(parsePatch(patch)[0]);
+    // Then the function starts its own hunk
+    expect(hunks).toEqual([" */\n", code]);
+  });
+
+  test("a one-line JSDoc stays with its declaration", () => {
+    // Given a one-line comment above a function
+    const source = "/** Run once. */\nfunction run() {}\n";
+    // When Biff splits the addition
+    const hunks = changedText(parsePatch(addition(source))[0]);
+    // Then both lines share a hunk
+    expect(hunks).toEqual([source]);
   });
 
   test("leading blank comment lines stay with the first paragraph", () => {
