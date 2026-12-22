@@ -39,6 +39,8 @@ export interface CommentSelection {
   threadId?: string;
   /** A gutter shared by several roots asks the viewer to choose before opening a thread. */
   threadIds?: string[];
+  /** Prefills a new comment unless the reader already has an unsent draft on the line. */
+  initialBody?: string;
   anchor?: {
     top: number;
     bottom: number;

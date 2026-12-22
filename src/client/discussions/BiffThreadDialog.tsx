@@ -58,7 +58,7 @@ export function BiffThreadDialog(props: {
   const aiAction = props.thread ? "Reply" : "Ask AI";
   const running = props.thread?.run && runActive(props.thread.run);
   const [busy, setBusy] = useState(false);
-  const draft = useLocalDraft(props, busy);
+  const draft = useLocalDraft({ ...props, initialBody: props.selection.initialBody }, busy);
   const { activityKey, body } = draft;
 
   const { firstPublished, pending } = publicationState(props.thread);

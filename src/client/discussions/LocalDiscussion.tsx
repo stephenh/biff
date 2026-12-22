@@ -203,7 +203,8 @@ export function useLocalDiscussion(
       const created = result.threads.find(
         (entry) => entry.kind === "insight" && entry.messages[0]?.id === submissionId,
       );
-      if (created) setActive({ ...selection, threadId: `local:${created.id}` });
+      if (created)
+        setActive({ ...selection, threadId: `local:${created.id}`, initialBody: undefined });
     }
   }
 
@@ -388,6 +389,7 @@ export function useLocalDiscussion(
       setActive({
         ...selection,
         threadId: undefined,
+        initialBody: undefined,
         questionKey: questions.key(selection.line),
       }),
     pr,

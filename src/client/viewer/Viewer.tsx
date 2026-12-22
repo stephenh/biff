@@ -26,6 +26,8 @@ import { useDeletionFolds } from "../folds/useDeletionFolds";
 import { useDiffSources } from "./useDiffSources";
 import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
+import { readDiffTextSelection } from "./diffTextSelection";
+import { rephraseFromLine, rephraseFromSelection, type RephraseScope } from "./rephraseComment";
 import { deletionFoldLine } from "../folds/deletionFolds";
 import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
@@ -221,6 +223,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const unmodifiedPress = useRef(false);
   const pendingLayoutRender = useRef(false);
   const deletionPress = useRef(false);
+  // After the reader presses `r` without selecting text, the viewer waits one second for
+  // `s`, `c`, or `l`.
+  const rephrasePendingAt = useRef<number | undefined>(undefined);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -889,10 +894,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
     viewport.current?.focus({ preventScroll: true });
   }
 
-  /** Forget held reveal keys and a pending context layout when the file changes. */
+  /**
+   * Forget held reveal keys, an unfinished `r` sequence, and a pending context layout when the
+   * file changes.
+   */
   function releaseRevealKeys() {
     deletionPress.current = false;
     unmodifiedPress.current = false;
+    rephrasePendingAt.current = undefined;
     pendingLayoutRender.current = false;
   }
 
@@ -1214,6 +1223,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
     completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
     openLineComments: commentOnFocusedLine,
+    rephrase: startRephrase,
+    rephraseLine: (event) => rephraseFocusedLine(event, "line"),
+    rephraseSentence: (event) => rephraseFocusedLine(event, "sentence"),
+    rephraseComment: (event) => rephraseFocusedLine(event, "comment"),
     toggleDeletions: once(() =>
       update((current) => updateReveal(current, { deletions: !current.reveal.deletions })),
     ),
@@ -1252,6 +1265,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
     /** Leave native controls and text selection shortcuts alone. */
     function onKeyDown(event: KeyboardEvent) {
       const origin = event.composedPath()[0];
+      const rephrasePending =
+        rephrasePendingAt.current !== undefined &&
+        performance.now() - rephrasePendingAt.current < 1000;
+      if (!event.repeat) rephrasePendingAt.current = undefined;
       const command = viewerKeyCommand(event, {
         ...features,
         pickerOpen: Boolean(
@@ -1269,9 +1286,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
           ariaDialog: Boolean(document.querySelector('[role="dialog"]:not([popover])')),
         },
         filePrepared: preparedFile.current === file,
-        matched: matchesShortcut(event, shortcuts),
+        matched: matchesShortcut(event, shortcuts, rephrasePending ? "r" : undefined),
         fromButton: origin instanceof Element && Boolean(origin.closest("button")),
         canExpandUnmodified: !file.isPartial || Boolean(props.loadDiffFiles),
+        rephrasePending,
       });
       if (command) keyCommands[command](event);
     }
@@ -1288,8 +1306,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
       update((current) => updateReveal(current, { deletionPeek: false }));
     }
 
+    /** Cancel a pending `r` sequence when the reader clicks or moves focus away. */
+    function clearRephraseSequence() {
+      rephrasePendingAt.current = undefined;
+    }
+
     /** A lost keyup must not leave temporary deletions stuck open. */
     function endDeletionPeek() {
+      clearRephraseSequence();
       cursorScroll.cancel();
       if (unmodifiedPress.current) {
         unmodifiedPress.current = false;
@@ -1304,10 +1328,14 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const unregister = registerShortcuts(shortcuts, onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", endDeletionPeek);
+    window.addEventListener("focusin", clearRephraseSequence);
+    window.addEventListener("pointerdown", clearRephraseSequence);
     return () => {
       unregister();
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", endDeletionPeek);
+      window.removeEventListener("focusin", clearRephraseSequence);
+      window.removeEventListener("pointerdown", clearRephraseSequence);
     };
   });
 
@@ -1326,6 +1354,62 @@ export function Viewer(props: ViewerProps): JSX.Element {
     // Resume a draft or move a comment even when the gutter opens a thread on either side.
     if (button && !comments?.choosingLine && !comments?.hasLineDraft?.(location)) button.click();
     else comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row) });
+  }
+
+  /**
+   * Rephrase the active text selection immediately, or start the `r` sequence for `s`, `c`, or `l`.
+   *
+   * Unlike `c`, rephrasing always opens a new thread instead of an existing thread on that line.
+   */
+  function startRephrase(event: KeyboardEvent) {
+    if (comments?.choosingLine) return;
+    const root = diffRoot();
+    if (!root) return;
+    // Use the rendered diff when available so row indices and expanded lines match the DOM selection.
+    const diff = activeDiff.current.name === file.name ? activeDiff.current : file;
+
+    let selected;
+    try {
+      selected = readDiffTextSelection(root, diff);
+    } catch (cause) {
+      event.preventDefault();
+      if (!event.repeat) setError(errorMessage(cause));
+      return;
+    }
+
+    if (selected) {
+      const initialBody = rephraseFromSelection(selected.text, diff.name);
+      if (!initialBody) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      // Clear the selection so the reader's next `r` starts a sequence instead of reusing this text.
+      document.getSelection()?.removeAllRanges();
+      comments?.onOpen?.({
+        line: selected.location,
+        anchor: prepareCommentAnchor(selected.row),
+        initialBody,
+      });
+      return;
+    }
+
+    event.preventDefault();
+    if (!event.repeat) rephrasePendingAt.current = performance.now();
+  }
+
+  /** Start a new rephrase comment from the focused line at the chosen scope. */
+  function rephraseFocusedLine(event: KeyboardEvent, scope: RephraseScope) {
+    if (comments?.choosingLine) return;
+    const root = diffRoot();
+    if (!root) return;
+    // Use the hydrated diff when available so comments that extend past the hunk stay whole.
+    const diff = activeDiff.current.name === file.name ? activeDiff.current : file;
+    const row = root.querySelector<HTMLElement>("[data-biff-focused]");
+    const location = row && lineLocation(diff, rowLineIndex(row));
+    const initialBody = location && rephraseFromLine(diff, location, scope);
+    if (!row || !location || !initialBody) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row), initialBody });
   }
 
   /** Jump to the previous or next file, staying put at either end. */
