@@ -93,7 +93,14 @@ export function CommentFrame(props: {
     const reader = props.composer.current
       ?.closest("[data-comment-overlay], .comment-detail")
       ?.querySelector<HTMLElement>('[data-comment-message][data-selected="true"]');
-    (reader ?? props.composer.current)?.focus({ preventScroll: true });
+    const target = reader ?? props.composer.current;
+    target?.focus({ preventScroll: true });
+    // `.focus()` puts the caret at offset 0. Move it to the end so the reader types after
+    // the prefilled text.
+    if (!reader && props.selection.initialBody && props.composer.current) {
+      const end = props.composer.current.value.length;
+      props.composer.current.setSelectionRange(end, end);
+    }
     return () => {
       element?.close();
       if (element && previous instanceof HTMLElement && previous.isConnected) previous.focus();

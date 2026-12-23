@@ -157,8 +157,63 @@ describe("viewerKeyCommand", () => {
     // When its shortcuts are listed
     const keys = viewerShortcutList(features).map((shortcut) => shortcut.keys);
 
-    // Then c and C are not offered
-    expect(keys.filter((key) => key === "c" || key === "C")).toEqual([]);
+    // Then the shortcut list omits c, C, and the r rephrase shortcuts
+    expect(keys.filter((key) => ["c", "C", "r", "r s", "r c", "r l"].includes(key))).toEqual([]);
+  });
+
+  it("starts rephrasing with r when comments are available", () => {
+    // Given a reader in a review with comments enabled
+    const context = reading();
+
+    // When they press r
+    const command = viewerKeyCommand(press("r"), context);
+
+    // Then the viewer runs the rephrase command
+    expect(command).toEqual("rephrase");
+  });
+
+  it("rephrases the sentence with s while the r sequence is pending", () => {
+    // Given the reader just pressed r without a selection
+    const context = { ...reading(), rephrasePending: true };
+
+    // When they press s
+    const command = viewerKeyCommand(press("s"), context);
+
+    // Then the viewer rephrases the sentence on the focused line
+    expect(command).toEqual("rephraseSentence");
+  });
+
+  it("rephrases the comment with c while the r sequence is pending", () => {
+    // Given the reader just pressed r without a selection
+    const context = { ...reading(), rephrasePending: true };
+
+    // When they press c
+    const command = viewerKeyCommand(press("c"), context);
+
+    // Then the viewer rephrases the comment instead of opening line comments
+    expect(command).toEqual("rephraseComment");
+  });
+
+  it("rephrases the line with l while the r sequence is pending", () => {
+    // Given the reader just pressed r without a selection
+    const context = { ...reading(), rephrasePending: true };
+
+    // When they press l
+    const command = viewerKeyCommand(press("l"), context);
+
+    // Then the viewer rephrases the line instead of opening the next file
+    expect(command).toEqual("rephraseLine");
+  });
+
+  it("ignores r when comments are unavailable", () => {
+    // Given a diff without comments
+    const context = { ...reading(), comments: false };
+
+    // When the reader presses r
+    const command = viewerKeyCommand(press("r"), context);
+
+    // Then the viewer does nothing
+    expect(command).toEqual(undefined);
   });
 
   it("starts editing the file with e in a live working copy", () => {

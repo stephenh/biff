@@ -26,8 +26,17 @@ export function registerShortcuts(
   };
 }
 
-/** Match keys and aliases only where their focus policy leaves native editing intact. */
-export function matchesShortcut(event: KeyboardEvent, shortcuts: Shortcut[]): boolean {
+/**
+ * Match keys and aliases only where their focus policy leaves native editing intact.
+ *
+ * When a sequence prefix such as `"r"` is pending, the next key also matches any
+ * registered two-key sequence starting with that prefix.
+ */
+export function matchesShortcut(
+  event: KeyboardEvent,
+  shortcuts: Shortcut[],
+  prefix?: string,
+): boolean {
   const key = `${event.ctrlKey || event.metaKey ? "Mod+" : ""}${event.altKey ? "Alt+" : ""}${event.shiftKey && event.key === " " ? "Shift+Space" : event.key}`;
   if (isTyping(event)) return false;
   // Checkbox activation and native range/radio navigation must not become review actions.
@@ -42,7 +51,10 @@ export function matchesShortcut(event: KeyboardEvent, shortcuts: Shortcut[]): bo
       )
   )
     return false;
-  return shortcuts.some((shortcut) => [shortcut.keys, ...(shortcut.aliases ?? [])].includes(key));
+  const candidates = prefix ? [`${prefix} ${key}`, key] : [key];
+  return shortcuts.some((shortcut) =>
+    [shortcut.keys, ...(shortcut.aliases ?? [])].some((listed) => candidates.includes(listed)),
+  );
 }
 
 /**
@@ -193,7 +205,8 @@ export function ShortcutStrip(props: { shortcuts: Shortcut[] }) {
   }
   const groups = new Map<string, Shortcut[]>();
   for (const shortcut of props.shortcuts) {
-    const key = shortcut.keys.startsWith("g ") ? "g" : shortcut.keys;
+    // Group key sequences such as `g w` and `r s` under their single-letter prefix.
+    const key = /^[a-z] /.test(shortcut.keys) ? shortcut.keys[0] : shortcut.keys;
     groups.set(key, [...(groups.get(key) ?? []), shortcut]);
   }
   return (

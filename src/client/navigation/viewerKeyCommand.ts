@@ -21,6 +21,10 @@ export type ViewerKeyCommand =
   | "completeMatching"
   | "openFileComments"
   | "openLineComments"
+  | "rephrase"
+  | "rephraseLine"
+  | "rephraseSentence"
+  | "rephraseComment"
   | "toggleDeletions"
   | "peekDeletions"
   | "unmodifiedUnavailable"
@@ -80,6 +84,8 @@ export interface ViewerKeyContext extends ViewerFeatures {
   fromButton: boolean;
   /** Omitted context can be loaded; a partial imported patch cannot show unmodified lines. */
   canExpandUnmodified: boolean;
+  /** The reader pressed `r` without a text selection and may follow it with `s`, `c`, or `l`. */
+  rephrasePending?: boolean;
 }
 
 /**
@@ -115,6 +121,11 @@ export function viewerKeyCommand(
   if (!context.matched) return undefined;
 
   const key = press.key;
+  if (context.rephrasePending && context.comments) {
+    if (key === "s") return "rephraseSentence";
+    if (key === "c") return "rephraseComment";
+    if (key === "l") return "rephraseLine";
+  }
   if (key === "/") return "searchFile";
   if (key === "t" && context.tests) return "findTest";
   if (key === "Escape" && context.fileSearchOpen) return "closeFileSearch";
@@ -131,6 +142,7 @@ export function viewerKeyCommand(
   }
   if (key === "C" && context.comments) return "openFileComments";
   if (key === "c" && context.comments) return "openLineComments";
+  if (key === "r" && context.comments) return "rephrase";
   if (key === "d" || key === "D") return press.shiftKey ? "peekDeletions" : "toggleDeletions";
   if (key === "u" || key === "U") {
     if (!context.canExpandUnmodified) return "unmodifiedUnavailable";
@@ -166,6 +178,10 @@ export function viewerShortcutList(features: ViewerFeatures): Shortcut[] {
       ? [
           { keys: "c", description: "Open comments on focused line" },
           { keys: "C", description: "Open file comments" },
+          { keys: "r", description: "Rephrase selected text" },
+          { keys: "r s", description: "Rephrase sentence on focused line" },
+          { keys: "r c", description: "Rephrase comment on focused line" },
+          { keys: "r l", description: "Rephrase focused line" },
         ]
       : []),
     ...(features.edit

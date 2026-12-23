@@ -1,7 +1,15 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+import type { ReviewLine } from "../../shared/discussions/discussion";
 import { selectedSourceText, textPointIndex, type TextPoint } from "./selectedSourceText";
 import { lineLocation } from "../navigation/navigation";
 import { rowLineIndex } from "./diffViewport";
+
+export interface DiffSelection {
+  text: string;
+  /** The last row with selected characters, where a comment about the selection anchors. */
+  row: HTMLElement;
+  location: ReviewLine;
+}
 
 interface Word {
   start: TextPoint;
@@ -30,6 +38,57 @@ export function hasDiffTextSelection(root: ShadowRoot): boolean {
     !range.collapsed &&
     (root.contains(range.startContainer) || root.contains(range.endContainer)),
   );
+}
+
+/**
+ * Read the selected source text in this diff pane, excluding comment previews and folds.
+ *
+ * Returns undefined when the reader has not selected text here or either endpoint lies outside
+ * source rows. Throws if the selection crosses omitted lines in a partial patch.
+ */
+export function readDiffTextSelection(
+  root: ShadowRoot,
+  file: FileDiffMetadata,
+): DiffSelection | undefined {
+  const range = diffSelectionRange(root);
+  if (!range || range.collapsed) return undefined;
+  const start = rowPoint(range.startContainer, range.startOffset, root);
+  const end = rowPoint(range.endContainer, range.endOffset, root);
+  if (!start || !end) return undefined;
+
+  // Triple-clicking a line puts the selection end at column 0 of the next row. Step back
+  // before aligning sides so the text, side, and comment anchor stay on the clicked line.
+  // I.e. a triple-clicked context line above a deletion stays on RIGHT instead of LEFT.
+  let endRow = end.row;
+  let toLineEnd = false;
+  if (end.column === 0 && end.row !== start.row) {
+    const previous = previousSourceRow(root, end.row);
+    if (previous) {
+      endRow = previous;
+      toLineEnd = true;
+    }
+  }
+
+  let startLocation = lineLocation(file, rowLineIndex(start.row));
+  let endLocation = lineLocation(file, rowLineIndex(endRow));
+  if (!startLocation || !endLocation) return undefined;
+
+  // Context rows default to RIGHT. When the other endpoint is LEFT, try reading the RIGHT
+  // endpoint on LEFT so a deletion-to-context selection stays on the old side.
+  // Added lines have no LEFT line number, so they keep RIGHT.
+  if (startLocation.side === "LEFT" && endLocation.side === "RIGHT") {
+    endLocation = lineLocation(file, rowLineIndex(endRow), "LEFT") ?? endLocation;
+  } else if (startLocation.side === "RIGHT" && endLocation.side === "LEFT") {
+    startLocation = lineLocation(file, rowLineIndex(start.row), "LEFT") ?? startLocation;
+  }
+
+  const endColumn = toLineEnd ? Infinity : end.column;
+  const text = selectedSourceText(
+    file,
+    { line: startLocation.line, side: startLocation.side, column: start.column },
+    { line: endLocation.line, side: endLocation.side, column: endColumn },
+  );
+  return { text, row: endRow, location: endLocation };
 }
 
 /**
@@ -244,11 +303,7 @@ export function wordAtPoint(
   });
   if (!caret || !row.contains(caret.offsetNode)) return;
   const nodes = textNodes(row);
-  let column = caret.offset;
-  for (const node of nodes) {
-    if (node === caret.offsetNode) break;
-    column += node.length;
-  }
+  const column = rowColumn(nodes, caret.offsetNode, caret.offset);
   const text = nodes.map((node) => node.data).join("");
   const words = tokenize(text);
   const word =
@@ -299,6 +354,54 @@ function textNodes(row: HTMLElement): Text[] {
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   return nodes;
+}
+
+/** Map a DOM range boundary inside a source row to its row element and UTF-16 column. */
+function rowPoint(
+  container: Node,
+  offset: number,
+  root: ShadowRoot,
+): { row: HTMLElement; column: number } | undefined {
+  const row = sourceRow(container, root);
+  if (!row) return undefined;
+  return { row, column: rowColumn(textNodes(row), container, offset) };
+}
+
+/** Count source characters in `nodes` before `(container, offset)`. */
+function rowColumn(nodes: Text[], container: Node, offset: number): number {
+  if (container instanceof Text) {
+    let column = 0;
+    for (const node of nodes) {
+      if (node === container) return column + offset;
+      column += node.length;
+    }
+    return column;
+  }
+  // For an Element boundary, `offset` is a child index, not a character offset.
+  // When `boundary` exists, stop before `boundary` and everything after it.
+  // When `offset` points past the last child, include `container`'s text and stop after `container`.
+  const boundary = container.childNodes[offset] ?? null;
+  let column = 0;
+  for (const node of nodes) {
+    if (boundary) {
+      if (node === boundary || boundary.contains(node)) break;
+      if (boundary.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) break;
+    } else if (
+      !container.contains(node) &&
+      container.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+    ) {
+      break;
+    }
+    column += node.length;
+  }
+  return column;
+}
+
+/** Find the rendered source row immediately before `row`, if one is mounted. */
+function previousSourceRow(root: ShadowRoot, row: HTMLElement): HTMLElement | undefined {
+  const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-content] > [data-line]"));
+  const index = rows.indexOf(row);
+  return index > 0 ? rows[index - 1] : undefined;
 }
 
 /**

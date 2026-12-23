@@ -116,6 +116,7 @@ export function useLocalDraft(
   target: {
     draftKey: string;
     thread?: ReviewThread;
+    initialBody?: string;
     locating?: boolean;
     choosing?: boolean;
     outdated: boolean;
@@ -125,10 +126,14 @@ export function useLocalDraft(
   // Retry belongs to the same Activity entry even when the draft moves to another storage key.
   const [activityKey] = useState(target.draftKey);
   const [key, setKey] = useState(target.draftKey);
-  const [body, setBody] = useState(() => readBody(key));
+  const [initialStored] = useState(() => readBody(key));
+  const [body, setBody] = useState(
+    () => initialStored || (!target.thread ? target.initialBody : "") || "",
+  );
   const [error, setError] = useState("");
-  // If an edit fails to save, cleanup must compare against the last text this tab saved.
-  const storedBody = useRef(body);
+  // Start from `initialStored` because `initialBody` is not in localStorage yet. If an edit
+  // fails to save, this ref keeps the last saved text so `clearDraft` compares against storage.
+  const storedBody = useRef(initialStored);
   const submission = useRef<Submission | undefined>(undefined);
 
   // Reopening the same line number must not silently accept replacement code.
@@ -136,8 +141,15 @@ export function useLocalDraft(
     if (target.thread || target.locating || target.choosing) return;
     // Another tab may have replaced the draft while Biff was locating it.
     if (readBody(key) === storedBody.current)
-      writeJson(`${key}:needsLine`, target.outdated && body ? true : undefined);
-  }, [key, target.thread, target.locating, target.choosing, target.outdated, Boolean(body)]);
+      writeJson(`${key}:needsLine`, target.outdated && storedBody.current ? true : undefined);
+  }, [
+    key,
+    target.thread,
+    target.locating,
+    target.choosing,
+    target.outdated,
+    Boolean(storedBody.current),
+  ]);
 
   // Keep the old key during a save so its response clears the right draft. Leave any
   // draft at the destination intact, even when the reader explicitly chose that line.

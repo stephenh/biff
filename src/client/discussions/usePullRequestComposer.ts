@@ -54,7 +54,7 @@ export function usePullRequestComposer(options: {
   // The original comment can disappear while the editor is open or between visits.
   const recovered = !draft && !moving && active?.threadId ? bodyEntry?.line : undefined;
   const needsReanchoring = Boolean(draft?.needsReanchoring || recovered?.needsReanchoring);
-  const body = bodyEntry?.body ?? moving?.body ?? draft?.body ?? "";
+  const body = bodyEntry?.body ?? moving?.body ?? draft?.body ?? active?.initialBody ?? "";
   const saving = pendingReview.isPosting(moving?.id ?? draft?.id ?? recovered?.id);
 
   // A reload or another tab can confirm a transfer without this tab receiving the save response.
@@ -138,12 +138,11 @@ export function usePullRequestComposer(options: {
   /** An empty composer switches to private drafting. A written question goes straight to Claude. */
   async function ask() {
     if (!active) return;
-    if (!bodyEntry?.body.trim()) options.local.startQuestion(active);
+    if (!body.trim()) options.local.startQuestion(active);
     else {
-      await options.local.ask(active, bodyEntry.body, bodyEntry.id, () =>
-        stillEditing(active, bodyEntry),
-      );
-      drafts.acknowledge(bodyKey);
+      const submissionId = bodyEntry?.id ?? fallbackAskId(active);
+      await options.local.ask(active, body, submissionId, () => stillEditing(active, bodyEntry));
+      if (bodyEntry) drafts.acknowledge(bodyKey);
       if (!stillEditing(active, bodyEntry)) return;
     }
     setActive(undefined);
@@ -169,6 +168,20 @@ export function usePullRequestComposer(options: {
     deleteReviewComment,
     ask,
   };
+}
+
+// An unedited `initialBody` has no draft entry. Keep one submission ID per selection so
+// retrying Ask AI cannot post the question twice, even after starting another AI question.
+const fallbackAskIds = new WeakMap<CommentSelection, string>();
+
+/** Return a stable submission ID for an unedited composer selection. */
+function fallbackAskId(selection: CommentSelection): string {
+  let id = fallbackAskIds.get(selection);
+  if (!id) {
+    id = crypto.randomUUID();
+    fallbackAskIds.set(selection, id);
+  }
+  return id;
 }
 
 /** A new comment and edits to existing drafts can share a line without sharing text. */
