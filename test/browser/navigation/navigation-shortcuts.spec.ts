@@ -176,35 +176,39 @@ test.describe("Navigation shortcuts", () => {
     // Then only the bot review is listed
     await expect(page.locator(".pr-list .card-title")).toHaveText(["Bot PR"]);
   });
-  test("go-to hints group destinations under one letter", async ({ page }) => {
+  test("help lists each go-to sequence with its destination and aliases", async ({ page }) => {
     // Given the working copies dashboard
     await page.goto("/workspaces");
 
-    // When the reader hovers over g
+    // When the reader opens help
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
-    await page.getByRole("button", { name: "g shortcut", exact: true }).hover();
 
-    // Then the grouped hint lists the available destinations
-    await expect(page.getByRole("tooltip")).toHaveText(
-      "g wGo to Working Copiesg mGo to My PRs (also g r)g nGo to Needs Review",
-    );
+    // Then each destination has its own row
+    await expect(page.locator(".shortcut-list li").filter({ hasText: "Go to" })).toHaveText([
+      "g wGo to Working Copies",
+      "g mGo to My PRs (also g r)",
+      "g nGo to Needs Review",
+    ]);
   });
 
-  test("page shortcut registrations are removed after navigation", async ({ page, biff }) => {
+  test("help stops listing the previous page’s shortcuts after navigation", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR inbox with row shortcuts
     await createMyPullRequests(biff);
     await page.goto("/prs");
     // The rows register their shortcuts once the queue renders; help lists only what is registered.
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     await page.keyboard.press("?");
-    await page.getByRole("button", { name: "j shortcut", exact: true }).waitFor();
+    await page.locator(".shortcut-list").getByText("j", { exact: true }).waitFor();
 
     // When the reader leaves the inbox
     await page.keyboard.press("g");
     await page.keyboard.press("w");
 
     // Then only the global history and go-to keys remain
-    await expect(page.locator(".page-shortcuts .shortcut-key")).toHaveText(["←", "→", "g"]);
+    await expect(page.locator(".page-shortcuts kbd")).toHaveText(["←", "→", "g w", "g m", "g n"]);
   });
 
   test("j advances the selected PR after clicking shortcut help", async ({ page, biff }) => {
@@ -221,16 +225,16 @@ test.describe("Navigation shortcuts", () => {
     await expect(page.getByRole("link", { name: "Second PR", exact: true })).toBeFocused();
   });
 
-  test("shortcut hint buttons do not reset the selected PR", async ({ page, biff }) => {
-    // Given the last PR is selected before a shortcut hint receives focus
+  test("clicking a shortcut in help preserves the selected PR", async ({ page, biff }) => {
+    // Given the reader selects the last PR and clicks a key in help
     await createMyPullRequests(biff);
     await page.goto("/prs");
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     await page.keyboard.press("j");
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
-    await page.getByRole("button", { name: "j shortcut", exact: true }).click();
+    await page.locator(".shortcut-list").getByText("j", { exact: true }).click();
 
-    // When moving forward at the list boundary
+    // When the reader presses j on the last PR
     await page.keyboard.press("j");
 
     // Then the last PR remains selected instead of jumping back to the first

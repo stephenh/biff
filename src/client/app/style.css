@@ -52,36 +52,70 @@ body {
 .page-shortcuts {
   min-width: 0;
 }
-.shell-header .page-shortcuts,
-.review-navigation .page-shortcuts {
-  position: relative;
+.shortcut-help {
+  /* Each page and dialog uses the same anchor name for its own toggle. */
+  anchor-scope: --shortcut-toggle;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
-/* Expanded hints float below the header so the cloud never shifts when help opens. */
-.page-shortcuts .shortcut-help > div:not([hidden]) {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 12px);
-  z-index: 8;
+/* Size the list to the space below its own toggle, even inside a scrolling dialog. */
+.shortcut-list {
+  position: fixed;
+  position-anchor: --shortcut-toggle;
+  position-area: bottom span-left;
+  justify-self: end;
+  align-self: start;
+  z-index: 1000;
   width: max-content;
-  max-width: min(600px, calc(100vw - 28px));
-  padding: 8px;
+  max-width: min(420px, calc(100% - 12px));
+  /* Leave room for both margins within the space below the toggle. */
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
   box-shadow: var(--popover-shadow);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
 }
-.shortcut-help {
-  display: flex;
+.shortcut-list:not([hidden]) {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+}
+.shortcut-list li {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
 }
-.shortcut-help .shortcut-strip {
-  justify-content: flex-end;
-  padding: 0;
+/* Reduce scrolling on long pages of shortcuts while preserving top-to-bottom reading order.
+   ShortcutHelp rounds up so the first column gets any extra shortcut. */
+@media (min-width: 900px) {
+  .page-shortcuts .shortcut-list:has(> li:nth-child(20)) {
+    max-width: min(840px, calc(100% - 12px));
+    grid-template-columns: repeat(2, max-content 1fr);
+    grid-template-rows: repeat(var(--rows-per-column), auto);
+    grid-auto-flow: column;
+  }
+}
+.shortcut-list kbd {
+  justify-self: end;
+  min-width: 22px;
+  max-width: 15ch;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .shortcuts-toggle {
+  anchor-name: --shortcut-toggle;
   flex-shrink: 0;
   width: 24px;
   height: 24px;
@@ -295,10 +329,6 @@ body {
 }
 .shortcut-hint:hover > .shortcut-tooltip,
 .shortcut-hint:focus-within > .shortcut-tooltip {
-  display: grid;
-  gap: 6px;
-}
-.shortcut-tooltip > span {
   display: flex;
   align-items: baseline;
   gap: 12px;

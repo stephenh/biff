@@ -245,7 +245,7 @@ test.describe("Line comments", () => {
     await expect(page.getByRole("button", { name: "Resolve thread", exact: true })).toBeVisible();
   });
 
-  test("comment dialogs expose their own collapsed keyboard help", async ({ page, biff }) => {
+  test("pressing ? shows the close shortcut in a comment dialog", async ({ page, biff }) => {
     // Given a standalone comment dialog
     const review = await createWorkingCopy(biff);
     await agentReplies(biff, await startThread(biff, review, question), [answer]);
@@ -258,7 +258,11 @@ test.describe("Line comments", () => {
     await page.keyboard.press("?");
 
     // Then its close shortcut is shown
-    await expect(dialog.getByRole("button", { name: "Esc shortcut", exact: true })).toBeVisible();
+    await expect(
+      dialog
+        .getByRole("list", { name: "Available keyboard shortcuts" })
+        .getByText("Esc", { exact: true }),
+    ).toBeVisible();
   });
 
   test("closing file comments with X retains the embedded reply draft", async ({ page, biff }) => {

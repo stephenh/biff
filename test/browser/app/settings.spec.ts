@@ -66,56 +66,87 @@ test.describe("Settings", () => {
     await expect(page.getByLabel("Collapse deleted lines", { exact: true })).not.toBeChecked();
   });
 
-  test("review hints explain case-sensitive shortcuts on hover", async ({ page, biff }) => {
+  test("review help preserves the case of shortcut keys", async ({ page, biff }) => {
     // Given the first file of a review
     await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the reader hovers over the uppercase deletion shortcut
+    // When the reader opens help
     await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
-    await page.getByRole("button", { name: "D shortcut", exact: true }).hover();
 
-    // Then the hint explains the hold behavior
-    await expect(page.getByRole("tooltip")).toHaveText("DHold to peek at deleted lines");
+    // Then the reader can see what holding D does without hovering
+    const row = page.getByRole("listitem").filter({ hasText: "Hold to peek at deleted lines" });
+    await expect(row.locator("kbd")).toHaveText("D");
   });
 
-  test("file picker shows its own shortcuts while page hints are suspended", async ({
-    page,
-    biff,
-  }) => {
+  test("the file picker lists its navigation shortcuts", async ({ page, biff }) => {
     // Given an open review
     await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the file picker opens
+    // When the reader opens the file picker and clicks its help button
     await page.keyboard.press("Control+p");
     await page
       .getByRole("dialog", { name: "Go to file" })
       .getByRole("button", { name: "Keyboard shortcuts", exact: true })
       .click();
 
-    // Then its compact strip describes result navigation
+    // Then the picker lists its own navigation keys
     await expect(
       page
         .getByRole("dialog", { name: "Go to file" })
-        .getByRole("button", { name: "↓ shortcut", exact: true }),
+        .locator(".shortcut-list")
+        .getByText("↓", { exact: true }),
     ).toBeVisible();
   });
 
-  test("shortcut hints are available to keyboard focus", async ({ page, biff }) => {
-    // Given an open review
+  test("review help fills two columns on wide screens", async ({ page, biff }) => {
+    // Given a review with at least 20 shortcuts on a wide screen
     await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
 
-    // When the reader focuses a shortcut hint
+    // When the reader opens help
     await page.keyboard.press("?");
-    await page.getByRole("button", { name: "j shortcut", exact: true }).focus();
 
-    // Then its description is visible without a pointer
-    await expect(page.getByRole("tooltip")).toHaveText("jNext line");
+    // Then the reader can follow the shortcut order down one column and then the other
+    expect(await shortcutColumnCount(page)).toEqual(2);
+  });
+
+  test("review help stays in one column on narrow screens", async ({ page, biff }) => {
+    // Given a review on a narrow screen
+    await page.setViewportSize({ width: 768, height: 900 });
+    await createWorkingCopy(biff);
+    await page.goto("/workspaces/fixture");
+    await page.locator("[data-biff-focused]").waitFor();
+
+    // When the reader opens help
+    await page.keyboard.press("?");
+
+    // Then the list stays in one column
+    expect(await shortcutColumnCount(page)).toEqual(1);
+  });
+
+  test("readers can scroll to the last shortcut on a short screen", async ({ page, biff }) => {
+    // Given a review with more shortcuts than fit on screen
+    await page.setViewportSize({ width: 1024, height: 400 });
+    await createWorkingCopy(biff);
+    await page.goto("/workspaces/fixture");
+    await page.locator("[data-biff-focused]").waitFor();
+
+    // When the reader opens help and scrolls to the end
+    await page.keyboard.press("?");
+    const last = page
+      .getByRole("list", { name: "Available keyboard shortcuts" })
+      .getByRole("listitem")
+      .last();
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+
+    // Then the entire last row is visible
+    await expect(last).toBeInViewport({ ratio: 1 });
   });
 
   test("modal shortcuts start collapsed", async ({ page, biff }) => {
@@ -135,7 +166,7 @@ test.describe("Settings", () => {
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("question mark toggles only the active modal's help", async ({ page, biff }) => {
+  test("pressing ? opens help only in the active modal", async ({ page, biff }) => {
     // Given a picker with focus outside its search input
     await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
@@ -149,7 +180,7 @@ test.describe("Settings", () => {
 
     // Then only modal help is expanded
     await expect(page.locator('.shortcuts-toggle[aria-expanded="true"]')).toHaveCount(1);
-    await expect(dialog.getByRole("button", { name: "↓ shortcut", exact: true })).toBeVisible();
+    await expect(dialog.locator(".shortcut-list").getByText("↓", { exact: true })).toBeVisible();
   });
 
   test("question marks in modal inputs remain text", async ({ page, biff }) => {
@@ -290,19 +321,18 @@ test.describe("Settings", () => {
     await expect(help).not.toBeFocused();
   });
 
-  test("Escape removes focus from a shortcut hint when dismissing help", async ({ page, biff }) => {
-    // Given keyboard-opened help with a focused shortcut hint
+  test("Escape removes focus from the shortcut list", async ({ page, biff }) => {
+    // Given a reader focused on the list to scroll through help
     await createWorkingCopy(biff);
     await page.goto("/workspaces/fixture");
     await page.locator("[data-biff-focused]").waitFor();
     await page.keyboard.press("?");
-    const hint = page.getByRole("button", { name: "j shortcut", exact: true, includeHidden: true });
-    await hint.focus();
+    const list = page.locator(".page-shortcuts .shortcut-list");
+    await list.focus();
     // When the reader dismisses help
     await page.keyboard.press("Escape");
-    // Then the hidden hint no longer holds focus or keeps its tooltip visible
-    await expect(hint).not.toBeFocused();
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    // Then the hidden list no longer holds focus
+    await expect(list).not.toBeFocused();
   });
 
   test("Escape dismisses shortcut help without closing its native dialog", async ({
@@ -401,6 +431,15 @@ test.describe("Settings", () => {
     await expect(page.getByLabel("Code font", { exact: true })).toHaveValue(readingDefaults.font);
   });
 });
+
+/** Count each column change in reading order so alternating left and right fails the test. */
+async function shortcutColumnCount(page: Page): Promise<number> {
+  const list = page.getByRole("list", { name: "Available keyboard shortcuts" });
+  return list.evaluate((element) => {
+    const positions = Array.from(element.children, (row) => row.getBoundingClientRect().left);
+    return positions.filter((left, index) => left !== positions[index - 1]).length;
+  });
+}
 
 /** Reading settings live in the compact Biff menu during a review. */
 async function openSettings(page: Page) {
