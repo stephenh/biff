@@ -15,6 +15,21 @@ test.use({
 });
 
 test.describe("Diff text selection", () => {
+  test("a triple-clicked line stays selected when the diff redraws", async ({ page, biff }) => {
+    // Given a reader triple-clicks a line in the middle of a diff
+    const lines = sourceLines(10);
+    await openReview(page, biff, "const removed = 1;\n", lines.join("\n") + "\n");
+    const start = await wordPoint(sourceRow(page, lines[2]), "word2");
+    await page.mouse.click(start.x, start.y, { clickCount: 3 });
+    // When the reader moves the pointer and reveals deletions to force a redraw
+    const end = await wordPoint(sourceRow(page, lines[8]), "word8");
+    await page.mouse.move(end.x, end.y, { steps: 5 });
+    await page.keyboard.press("d");
+    await sourceRow(page, "const removed = 1;").waitFor();
+    // Then the browser still selects the entire line
+    expect(await selectedText(page)).toEqual(lines[2] + "\n");
+  });
+
   test("ordinary partial-row dragging still selects exact text", async ({ page, biff }) => {
     // Given a stable code row
     await openReview(page, biff, "", "const alpha = omega;\n");
