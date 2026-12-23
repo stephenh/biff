@@ -131,7 +131,7 @@ Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Line
 
 `j/k` for up/down in tables, `h/l` for left/right across files in the PR or tabs in a table, `space` to mark hunks as review or comments as read, `n/p` for next/preview unreviewed hunk, `r` to resolve comments, and many more.
 
-[![Keyboard shortcut help expanded in the review, with the Ctrl+P Go to file tooltip](docs/screenshots/keyboard-navigation.png)](docs/screenshots/keyboard-navigation.png)
+[![Review shortcuts with each key beside its description](docs/screenshots/keyboard-navigation.png)](docs/screenshots/keyboard-navigation.png)
 
 ### 9. Historical Hunks
 

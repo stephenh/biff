@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
 
 export interface Shortcut {
   keys: string;
@@ -173,9 +180,6 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
 
   return (
     <div className="shortcut-help" ref={container}>
-      <div id={id} hidden={!open}>
-        <ShortcutStrip shortcuts={props.shortcuts} />
-      </div>
       <button
         type="button"
         className="shortcuts-toggle"
@@ -187,57 +191,63 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
       >
         ?
       </button>
+      <ul
+        id={id}
+        hidden={!open}
+        className="shortcut-list"
+        style={{ "--rows-per-column": Math.ceil(props.shortcuts.length / 2) } as CSSProperties}
+        aria-label="Available keyboard shortcuts"
+        tabIndex={0}
+      >
+        {props.shortcuts.map((shortcut) => (
+          <li key={shortcut.keys}>
+            <kbd>{displayKey(shortcut.keys)}</kbd>
+            <span>
+              {shortcut.description}
+              {shortcut.aliases?.length
+                ? ` (also ${shortcut.aliases.map(displayKey).join(", ")})`
+                : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-/** Focusable key labels reveal descriptions on hover, focus, or touch. */
+/** Keep file search compact by showing descriptions on hover, focus, or touch. */
 export function ShortcutStrip(props: { shortcuts: Shortcut[] }) {
   const id = useId();
   const [position, setPosition] = useState({ left: 12, top: 0 });
-  /** Fixed positioning keeps hints out of scroll clipping inside dialogs. */
+  /** Position the hint below its key with room on both sides of the viewport. */
   function positionHint(element: HTMLElement) {
     const bounds = element.getBoundingClientRect();
     setPosition({
-      left: Math.max(12, Math.min(bounds.left, window.innerWidth - 352)),
+      // Reserve the tooltip's maximum width and a 12px margin.
+      left: Math.max(12, Math.min(bounds.left, window.innerWidth - 340 - 12)),
       top: bounds.bottom,
     });
   }
-  const groups = new Map<string, Shortcut[]>();
-  for (const shortcut of props.shortcuts) {
-    // Group key sequences such as `g w` and `r s` under their single-letter prefix.
-    const key = /^[a-z] /.test(shortcut.keys) ? shortcut.keys[0] : shortcut.keys;
-    groups.set(key, [...(groups.get(key) ?? []), shortcut]);
-  }
   return (
     <div className="shortcut-strip" aria-label="Available keyboard shortcuts">
-      {[...groups].map(([key, shortcuts], index) => (
+      {props.shortcuts.map((shortcut, index) => (
         <span
           className="shortcut-hint"
-          key={key}
+          key={shortcut.keys}
           onMouseEnter={(event) => positionHint(event.currentTarget)}
           onFocus={(event) => positionHint(event.currentTarget)}
         >
           <button
             type="button"
             className="shortcut-key"
-            aria-label={`${displayKey(key)} shortcut`}
+            aria-label={`${displayKey(shortcut.keys)} shortcut`}
             aria-describedby={`${id}-${index}`}
           >
-            <kbd>{displayKey(key)}</kbd>
+            <kbd>{displayKey(shortcut.keys)}</kbd>
           </button>
           <span className="shortcut-tooltip" style={position} role="tooltip" id={`${id}-${index}`}>
-            {shortcuts.map((shortcut) => (
-              <span key={shortcut.keys}>
-                <kbd>{displayKey(shortcut.keys)}</kbd>
-                <span>
-                  {shortcut.description}
-                  {shortcut.aliases?.length
-                    ? ` (also ${shortcut.aliases.map(displayKey).join(", ")})`
-                    : ""}
-                </span>
-              </span>
-            ))}
+            <kbd>{displayKey(shortcut.keys)}</kbd>
+            <span>{shortcut.description}</span>
           </span>
         </span>
       ))}
