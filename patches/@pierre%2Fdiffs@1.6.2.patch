@@ -1050,14 +1050,21 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..673bfc509e36c2db53eb608bb320b40dd47d4359
 --- /dev/null
 +++ b/dist/utils/preserveTextSelection.js
-@@ -0,0 +1,55 @@
-+/** Find selected source rows without the shadow-host retargeting of getRangeAt(). */
+@@ -0,0 +1,62 @@
++/** Return the rows at the selection's endpoints so the renderer can keep them in place. */
 +export function selectedTextRows(container) {
 +	const root = container?.shadowRoot;
 +	const selection = container?.ownerDocument.getSelection();
-+	if (!root || !selection?.rangeCount || selection.isCollapsed && !container.hasAttribute("data-biff-selecting")) return [];
-+	const range = selection.getComposedRanges?.({ shadowRoots: [root] })[0] ?? root.getSelection?.()?.getRangeAt(0);
-+	if (!range) return [];
++	if (!root || !selection?.rangeCount) return [];
++	let range = selection.getComposedRanges?.({ shadowRoots: [root] })[0];
++	if (!range) {
++		const local = root.getSelection?.();
++		if (local?.rangeCount) range = local.getRangeAt(0);
++	}
++	// Chromium can report a collapsed document selection even when the shadow root contains
++	// selected text. Check the range inside the root so a redraw preserves that text.
++	// While the pointer is down, keep even a caret because it can anchor a drag.
++	if (!range || (range.collapsed && !container.hasAttribute("data-biff-selecting"))) return [];
 +	return [range.startContainer, range.endContainer].flatMap((node) => {
 +		const row = (node instanceof Element ? node : node.parentElement)?.closest("[data-content] > [data-line]");
 +		return row && root.contains(row) ? [row] : [];
