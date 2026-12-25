@@ -107,6 +107,8 @@ The mobile reader stacks the current file’s hunks vertically. Tap a hunk headi
 - **« / »** jump to the previous or next unreviewed hunk, wrapping across files without approving anything.
 - **Approve** marks the selected hunk reviewed and advances to the next unreviewed hunk. On a reviewed hunk, **Undo** removes its approval.
 
+On a touch screen, the desktop view has its own bottom bar. **« / »**, **Approve** and **Undo** work as above, and **Comment** opens a comment on the selected line. Tapping a line only selects it.
+
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 
 With Jujutsu, Biff carries your local approvals into the PR review when the bookmark you reviewed points to the PR head. You can also review before creating a bookmark. If `jj commit` left an empty `@` above your unbookmarked work, you can review `@` and then publish `@-`. If several local reviews match the same PR, Biff keeps them separate.

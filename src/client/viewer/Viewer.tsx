@@ -46,6 +46,7 @@ import {
   cursorRow,
   focusedHunk,
   followUpStep,
+  goToHunk,
   initialNavigation,
   initialReviewStop,
   fileTarget,
@@ -109,8 +110,10 @@ import { canEditDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
-import { diffContainer } from "./diffViewport";
+import { diffContainer, diffRowsOnScreen } from "./diffViewport";
 import { useCursorScroll } from "./useCursorScroll";
+import { useTouchCursor } from "./useTouchCursor";
+import { TouchControls } from "./TouchControls";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
 import { useSinceReview } from "../pullRequests/useSinceReview";
@@ -307,6 +310,12 @@ export function Viewer(props: ViewerProps): JSX.Element {
     diffInstance,
     activeDiff,
     navigation: latestNav,
+  });
+  const touchCursor = useTouchCursor({
+    viewport,
+    navigation: latestNav,
+    pending: cursorScroll.pending,
+    select: (row) => selectLine(row, "none"),
   });
   const renderedFile = useRef<FileDiffMetadata | null>(null);
   const preparedFile = useRef<FileDiffMetadata | null>(null);
@@ -688,7 +697,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     navigateTo(moveHunk(latestNav.current, structure, direction));
   }
 
-  /** Space previews completion and advances without waiting for persistence. */
+  /** Space and Approve show the completion and advance without waiting for the save. */
   function completeHunk(matching = false) {
     if (!currentHunk || !progress.ready || !sourceReady) return;
     if (isImportOnly(currentHunk, fileImportGroups)) {
@@ -700,6 +709,35 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (completed.length) navigateTo(nextUnreviewed(latestNav.current, structure, 1, completed));
     } else if (progress.save(currentHunk, true))
       navigateTo(nextUnreviewed(latestNav.current, structure, 1, [currentHunk]));
+  }
+
+  /**
+   * Approve the current hunk and advance, or take back its approval, from the touch controls.
+   *
+   * When the hunk is off screen, this only scrolls to it.
+   */
+  function toggleHunkApproval() {
+    if (!currentHunk || !viewport.current) return;
+    // `data-biff-hunk-focus` marks the current hunk's changed lines. They can all be off screen when
+    // the reader scrolled past them, or tapped Approve twice before the next hunk scrolled into view.
+    // This tap then only shows the hunk, so the reader sees it before they approve it.
+    if (!diffRowsOnScreen(viewport.current, "[data-biff-hunk-focus]").length)
+      navigateTo(goToHunk(latestNav.current, structure, currentHunk));
+    else if (hunkReviewed) progress.save(currentHunk, false);
+    else completeHunk();
+  }
+
+  /**
+   * Make a touch control wait for the file, as `viewerKeyCommand` does for the keys.
+   *
+   * After a file switch, the viewport shows the previous file's rows until the open file renders. A
+   * tap would then approve or comment on the wrong code. While the editor loads, the rows are about
+   * to become editable.
+   */
+  function whenFileReady<Args extends unknown[]>(run: (...args: Args) => void) {
+    return (...args: Args) => {
+      if (preparedFile.current === file && !editing.loading) run(...args);
+    };
   }
 
   /** Flagging also completes the hunk on the server, so advance past it now; clearing a flag leaves completion alone. */
@@ -1004,7 +1042,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     selectLine(rowLineIndex(target), "follow");
   }
 
-  /** Move the cursor to a clicked row; the same cursor that keyboard movement uses. */
+  /** Move the cursor to a row, for clicks, line navigation and touch scrolling. */
   function selectLine(row: number, mode: ScrollMode) {
     if (mode === "none") cursorScroll.cancel();
     update((current) => selectRow(current, structure, row, mode));
@@ -1222,7 +1260,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     completeHunk: once(() => completeHunk(false)),
     completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
-    openLineComments: commentOnFocusedLine,
+    openLineComments: once(commentOnFocusedLine),
     rephrase: startRephrase,
     rephraseLine: (event) => rephraseFocusedLine(event, "line"),
     rephraseSentence: (event) => rephraseFocusedLine(event, "sentence"),
@@ -1339,14 +1377,16 @@ export function Viewer(props: ViewerProps): JSX.Element {
     };
   });
 
-  /** Open the focused line's threads, or start a comment there; without a focused line, c does nothing. */
-  function commentOnFocusedLine(event: KeyboardEvent) {
+  /**
+   * Open the focused line's threads, or start a comment there.
+   *
+   * Without a focused line, this does nothing.
+   */
+  function commentOnFocusedLine() {
     const root = diffRoot();
     const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
     const location = row && lineLocation(file, rowLineIndex(row));
     if (!row || !location) return;
-    event.preventDefault();
-    if (event.repeat) return;
     const gutter = Array.from(
       root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
@@ -1679,6 +1719,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 className="viewport"
                 data-editor-loading={editing.loading ? "" : undefined}
                 onKeyDownCapture={editing.onKeyDown}
+                onTouchMove={touchCursor.start}
+                onWheel={touchCursor.stop}
+                // While the reader edits, the caret marks their place, so leave the cursor alone.
+                onScroll={fileEdit ? undefined : touchCursor.follow}
                 aria-label="Diff reading surface"
                 aria-hidden={preparedFile.current !== file ? true : undefined}
                 inert={preparedFile.current !== file}
@@ -1744,6 +1788,25 @@ export function Viewer(props: ViewerProps): JSX.Element {
               </main>
             </div>
           </DiffPanes>
+          {!fileEdit && (
+            <TouchControls
+              approval={
+                props.review && {
+                  approved: Boolean(hunkReviewed),
+                  // Some hunks don't need review, such as import changes and lockfiles.
+                  disabled:
+                    !currentHunk ||
+                    !progress.ready ||
+                    !sourceReady ||
+                    !reviewableHunks.includes(currentHunk),
+                  onToggle: whenFileReady(toggleHunkApproval),
+                }
+              }
+              skipsReviewed={structure.progressReady}
+              onComment={comments?.onOpen && whenFileReady(commentOnFocusedLine)}
+              onMoveHunk={whenFileReady(moveToHunk)}
+            />
+          )}
         </div>
 
         {filePickerOpen && (

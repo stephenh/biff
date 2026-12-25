@@ -1057,6 +1057,38 @@ input[type="range"] {
   overscroll-behavior-x: contain;
   scrollbar-color: var(--border-strong) var(--code-surface);
 }
+/* Readers whose main input is a mouse or trackpad usually have a keyboard, so they can press the
+   shortcuts instead. */
+.touch-controls {
+  display: none;
+}
+@media (pointer: coarse) {
+  .touch-controls {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: center;
+    gap: 10px;
+    /* On the home screen app, the iPad draws its home indicator over the page's bottom edge. Keep
+       the buttons above it. */
+    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--border);
+  }
+  .touch-controls button {
+    width: 64px;
+    height: 48px;
+    padding: 0;
+    font-size: 28px;
+    line-height: 1;
+    /* The browser zooms when a reader double-taps. Turn that off, because readers tap an arrow
+       several times in a row to skip hunks. */
+    touch-action: manipulation;
+  }
+  .touch-controls .touch-action {
+    width: 132px;
+    font-size: 16px;
+  }
+}
 .diff-panes {
   display: flex;
   flex: 1;

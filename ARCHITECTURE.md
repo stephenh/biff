@@ -117,10 +117,11 @@ Domain code rejects a request by throwing a plain `Error`. The `domainErrors` mi
 
 **Pending reviews.** `usePendingReview` (`discussions/pendingReview.ts`) saves the whole pending review 300 ms after the reader stops typing. Each save carries the browser's edit time as its version, and the server ignores a save older than the one it holds, so the last save wins, even across tabs. Until the server confirms the newest edit, the browser keeps a copy in `localStorage`. Publishing locks the pending review until the request ends: success clears what was sent, and failure unlocks it with Retry.
 
-**The viewer and navigation.** Navigation has three parts:
+**The viewer and navigation.** Navigation has four parts:
 
 - `navigation/viewerNavigation.ts` is a pure model, `ViewerNavigation`. It holds the open file, the cursor as a source line (`ReviewLine`), a requested line it hasn't placed yet, a pending scroll for the viewport, and which hidden lines are shown. Every transition is a function of the model and the review's structure.
 - `viewer/useCursorScroll.ts` marks the cursor's row and scrolls when the model asks. It never moves the cursor.
+- `viewer/useTouchCursor.ts` moves the cursor to a visible line when a touch scroll takes it off screen. The bottom bar (`viewer/TouchControls.tsx`) acts on the cursor, so the cursor must stay in view.
 - `navigation/useReviewNavigation.ts` reads where a review opens, records jumps in browser history, and keeps the file in the URL.
 
 `Viewer.tsx` still coordinates progress, comments, source loading, search and rendering (TODO F5).
