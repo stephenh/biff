@@ -25,6 +25,14 @@ test.describe("pr-title", () => {
     await expect(commitPicker(page)).toHaveCount(0);
   });
 
+  test("the title gets more than half of a narrow window", async ({ page, biff }) => {
+    // Given a window as narrow as an iPad mini in portrait, at 744px
+    // When a PR opens with a title that fills its space
+    await openPullRequest(page, biff, { title: twoLines });
+    // Then the title is wider than half the window
+    expect((await title(page).boundingBox())!.width).toBeGreaterThan(372);
+  });
+
   test("widening the window shows the repository and the commit picker", async ({ page, biff }) => {
     // Given a PR in a narrow window
     await openPullRequest(page, biff, { title: "Short title" });

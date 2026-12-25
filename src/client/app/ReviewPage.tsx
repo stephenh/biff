@@ -11,8 +11,8 @@ import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
 export function ReviewPage(props: {
   title: ReactNode;
   /**
-   * Shown left of the progress bar. The time's width grows as it ticks, so placing it on the far
-   * side keeps the bar from shifting.
+   * Shown left of the progress ring. The time's width grows as it ticks, so placing it on the far
+   * side keeps the ring from shifting.
    */
   activeTime?: ReactNode;
   /** Shown before the actions, such as the linked local review. */

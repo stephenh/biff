@@ -1,9 +1,14 @@
 import { createContext } from "react";
+import { ProgressRing } from "../ui/ProgressRing";
 
 /** Both review headers host the viewer's progress without duplicating its saved state. */
 export const ReviewProgressTarget = createContext<HTMLElement | null>(null);
 
-/** Show completion across all reviewable hunks in the displayed diff. */
+/**
+ * Show completion across all reviewable hunks in the displayed diff, as the ring from the PR lists.
+ *
+ * The tooltip has the exact count.
+ */
 export function ReviewProgress(props: { reviewed: number; total: number; ready: boolean }) {
   const label = props.ready
     ? `${props.reviewed} of ${props.total} hunks reviewed`
@@ -20,13 +25,7 @@ export function ReviewProgress(props: { reviewed: number; total: number; ready: 
       aria-valuetext={label}
       title={label}
     >
-      <div className="review-progress-label" aria-hidden="true">
-        <span>Hunks reviewed</span>
-        <span>{props.ready ? `${props.reviewed} / ${props.total}` : "…"}</span>
-      </div>
-      <div className="review-progress-track" aria-hidden="true">
-        <div className="review-progress-fill" style={{ transform: `scaleX(${fraction})` }} />
-      </div>
+      <ProgressRing fraction={fraction} />
     </div>
   );
 }
