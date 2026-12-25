@@ -666,7 +666,8 @@ function isContents(url: string): boolean {
  */
 async function openSymbols(page: Page, query?: string): Promise<void> {
   await page.goto("/workspaces/fixture");
-  await page.getByRole("button", { name: "Symbols", exact: true }).waitFor();
+  // On a narrow screen, the button exists but sits in a closed menu.
+  await page.getByLabel("Symbols", { exact: true }).waitFor({ state: "attached" });
   await page.keyboard.press("Control+o");
   const options = page.getByRole("listbox", { name: "Symbols in this review" }).getByRole("option");
   await options.first().waitFor();

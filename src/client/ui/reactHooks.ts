@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useInsertionEffect, useRef } from "react";
+import { useCallback, useEffect, useInsertionEffect, useRef, useSyncExternalStore } from "react";
 
 // Small React hooks that are not tied to one feature.
 
@@ -26,4 +26,22 @@ export function useDocumentTitle(title: string) {
       document.title = previous;
     };
   }, [title]);
+}
+
+const touchInput = "(pointer: coarse)";
+
+/**
+ * Whether touch is the main input, rather than a mouse or trackpad.
+ *
+ * Safari on an iPad always reports touch, even while a trackpad is attached.
+ */
+export function useTouchInput(): boolean {
+  return useSyncExternalStore(subscribeToTouchInput, () => matchMedia(touchInput).matches);
+}
+
+/** Call `listener` when the main input changes, such as when a laptop switches to tablet mode. */
+function subscribeToTouchInput(listener: () => void) {
+  const query = matchMedia(touchInput);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
 }

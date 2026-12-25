@@ -444,8 +444,10 @@ input[type="range"] {
 }
 .filebar {
   display: grid;
-  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%. */
-  grid-template-columns: minmax(0, 7.75fr) minmax(0, 2.25fr);
+  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%.
+     When the controls need more than that, they take it from the files instead of wrapping to a
+     second row. */
+  grid-template-columns: minmax(0, 1fr) minmax(22.5%, max-content);
   flex-shrink: 0;
   padding: 8px 0;
   background: var(--canvas);
@@ -592,17 +594,24 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   min-width: 0;
   padding: 0 12px;
+  white-space: nowrap;
 }
-.file-status {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 12px;
+/* On touch screens, the file controls sit in the bottom bar, so this toolbar is often empty. Hide
+   it then, because its padding would still take width from the file names. */
+.file-toolbar:empty {
+  display: none;
 }
-.file-status > button {
+/* A long error wraps instead of taking the file names' space. */
+.file-toolbar > .error {
+  max-width: 320px;
+  white-space: normal;
+}
+.file-toolbar > button,
+.file-tools > button,
+.file-tools-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -613,6 +622,81 @@ input[type="range"] {
   /* A label or count is as tall as the 15px icons, so the toolbar keeps its height, and the diff
      below keeps its place, when a button gains a count or the reader starts editing. */
   line-height: 15px;
+}
+/* The browser hides a closed popover and styles it as a floating box. Undo both, so that the
+   controls show as a row of icons. On narrow screens, the media queries below hide the row. */
+.file-tools:not(:popover-open) {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: inherit;
+  background: transparent;
+}
+.file-tools:popover-open {
+  position: fixed;
+  position-anchor: --file-tools;
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  /* In the top bar, the menu opens below its button and extends to the left. From the bottom bar,
+     that would run off the screen, so let the browser flip it upward and to the right. */
+  position-try-fallbacks: flip-block flip-inline;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  /* The page header and the file bar take about 130px above the menu. */
+  max-height: calc(100dvh - 140px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.file-tools:popover-open > button {
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.file-tools:popover-open > button::after {
+  content: attr(aria-label);
+}
+/* The aria-label already includes the count, such as "Comments (2/5)", so hide the second one. */
+.file-tools:popover-open .file-tool-count {
+  display: none;
+}
+.file-tools-toggle {
+  anchor-name: --file-tools;
+}
+/* The media queries show the … button where they hide the row of icons. */
+:is(.file-toolbar, .touch-controls) > .file-tools-toggle {
+  display: none;
+}
+/* At 1000px and below, a row of icons leaves too little room for the file names, so the top bar
+   shows the … button instead. */
+@media (max-width: 1000px) {
+  .filebar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .file-toolbar > .file-tools-toggle {
+    display: inline-flex;
+  }
+  .file-toolbar > .file-tools:not(:popover-open) {
+    display: none;
+  }
+}
+/* While the bottom bar has the file controls, don't reserve 22.5% of the width for them here. */
+.filebar:not(:has(.file-tools)) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .file-toolbar-icon {
   flex-shrink: 0;
@@ -1057,36 +1141,59 @@ input[type="range"] {
   overscroll-behavior-x: contain;
   scrollbar-color: var(--border-strong) var(--code-surface);
 }
-/* Readers whose main input is a mouse or trackpad usually have a keyboard, so they can press the
-   shortcuts instead. */
 .touch-controls {
-  display: none;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  /* On the home screen app, the iPad draws its home indicator over the page's bottom edge. Keep
+     the buttons above it. */
+  padding: 6px 12px max(6px, env(safe-area-inset-bottom));
+  background: var(--canvas);
+  border-top: 1px solid var(--border);
 }
-@media (pointer: coarse) {
-  .touch-controls {
-    display: flex;
-    flex-shrink: 0;
-    justify-content: center;
-    gap: 10px;
-    /* On the home screen app, the iPad draws its home indicator over the page's bottom edge. Keep
-       the buttons above it. */
-    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
-    background: var(--canvas);
-    border-top: 1px solid var(--border);
+.touch-controls button {
+  height: 44px;
+  /* The browser zooms when a reader double-taps. Turn that off, because readers tap an arrow
+     several times in a row to skip hunks. */
+  touch-action: manipulation;
+}
+/* Push the arrows, Approve and Comment to the right edge, near a right-handed reader's thumb. This
+   also keeps them away from the smaller icons. */
+.touch-controls > .file-tools + .touch-arrow {
+  margin-left: auto;
+}
+.touch-controls > .touch-arrow {
+  width: 52px;
+  padding: 0;
+  font-size: 26px;
+  line-height: 1;
+}
+.touch-controls > .touch-action {
+  width: 96px;
+  padding: 0;
+  font-size: 15px;
+}
+.touch-controls > .file-tools:not(:popover-open) {
+  gap: 0;
+}
+.touch-controls > .file-tools:not(:popover-open) > button,
+.touch-controls > .file-tools-toggle {
+  justify-content: center;
+  min-width: 40px;
+}
+.touch-controls .file-toolbar-icon {
+  width: 20px;
+  height: 20px;
+}
+/* An iPad mini in portrait is 744px wide, which fits all eight icons with their counts. Narrower
+   screens, such as in Split View, show the menu. */
+@media (max-width: 739px) {
+  .touch-controls > .file-tools-toggle {
+    display: inline-flex;
   }
-  .touch-controls button {
-    width: 64px;
-    height: 48px;
-    padding: 0;
-    font-size: 28px;
-    line-height: 1;
-    /* The browser zooms when a reader double-taps. Turn that off, because readers tap an arrow
-       several times in a row to skip hunks. */
-    touch-action: manipulation;
-  }
-  .touch-controls .touch-action {
-    width: 132px;
-    font-size: 16px;
+  .touch-controls > .file-tools:not(:popover-open) {
+    display: none;
   }
 }
 .diff-panes {

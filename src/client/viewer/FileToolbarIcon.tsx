@@ -1,8 +1,8 @@
 /**
  * Stroke paths for the file toolbar's icons, drawn on a 24×24 grid.
  *
- * The shapes follow Lucide's search, braces, flask, history, pencil, check, x, pin, flag and
- * message-square icons.
+ * The shapes follow Lucide's search, braces, flask, history, pencil, check, x, pin, flag,
+ * message-square and ellipsis icons.
  */
 const paths = {
   find: ["M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "m21 21-4.3-4.3"],
@@ -24,6 +24,7 @@ const paths = {
   ],
   followUps: ["M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z", "M4 22v-7"],
   comments: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
 };
 
 /** An icon for a file toolbar button; the button's aria-label carries its name. */

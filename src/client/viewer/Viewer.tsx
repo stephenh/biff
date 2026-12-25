@@ -79,7 +79,7 @@ import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
 import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
-import { useStableCallback } from "../ui/reactHooks";
+import { useStableCallback, useTouchInput } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useApprovalEdits } from "../progress/useApprovalEdits";
@@ -129,6 +129,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 import { FileToolbarIcon } from "./FileToolbarIcon";
+import { FileTools } from "./FileTools";
 
 export interface ViewerProps extends DiffEditingProps {
   symbolSource?: ReviewSymbolSource;
@@ -233,6 +234,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [copied, setCopied] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const touch = useTouchInput();
   const [testPickerOpen, setTestPickerOpen] = useState(false);
   const [symbolsPainted, setSymbolsPainted] = useState(false);
   const symbols = useReviewSymbols(props.symbolSource, files, symbolsPainted);
@@ -1458,6 +1460,94 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (fileIndex >= 0 && fileIndex < files.length) jumpToFile(fileIndex);
   }
 
+  // On a touch screen, these controls go in the bottom bar. Fingers reach them more easily there,
+  // and the file names get the full width of the top bar. With a mouse, or while the reader edits,
+  // there is no bottom bar (see `TouchControls` below), so the controls sit beside the file names.
+  const showTouchControls = touch && !fileEdit;
+  const fileTools = (
+    <FileTools>
+      <button
+        onClick={openReviewSearch}
+        title="Find: files and symbols (Ctrl/Cmd+F)"
+        aria-label="Find in review"
+      >
+        <FileToolbarIcon icon="find" />
+      </button>
+      {features.symbols && (
+        <button
+          onClick={() => setSymbolPicker({})}
+          title="Symbols: find declarations in this review (Ctrl/Cmd+O)"
+          aria-label="Symbols"
+        >
+          <FileToolbarIcon icon="symbols" />
+        </button>
+      )}
+      {features.tests && (
+        <button
+          onClick={() => setTestPickerOpen(true)}
+          title="Find test in this file (t)"
+          aria-label="Find test"
+        >
+          <FileToolbarIcon icon="tests" />
+        </button>
+      )}
+      {features.historicalHunks && (
+        <button
+          onClick={() => openHistorical()}
+          title="Historical: previously seen hunks that are no longer current in this file (H)"
+          aria-label={`Historical (${historicalHunkCount})`}
+          aria-pressed={Boolean(historical)}
+        >
+          <FileToolbarIcon icon="historical" />
+          <span className="file-tool-count">{historicalHunkCount}</span>
+        </button>
+      )}
+      {features.edit && !fileEdit && (
+        <button
+          onClick={() => void editing.start()}
+          disabled={editing.loading || !canEditDiff(file)}
+          title="Edit the working copy at the focused line (e)"
+          aria-label="Edit file"
+        >
+          <FileToolbarIcon icon="edit" />
+        </button>
+      )}
+      <button
+        onClick={freezeLine}
+        title="Freeze: pin the current line in a reference pane (f)"
+        aria-label="Freeze"
+      >
+        <FileToolbarIcon icon="freeze" />
+      </button>
+      {features.review && (
+        <button
+          className={followUpTargets.length ? "follow-up-active" : ""}
+          onClick={() => setFollowUpsOpen((open) => !open)}
+          title="Follow-ups: open the list (N / P step through them)"
+          aria-label={`Follow-ups (${followUpTargets.length})`}
+        >
+          <FileToolbarIcon icon="followUps" />
+          {/* Hide a zero count. The flag turns amber when the review has follow-ups. */}
+          {followUpTargets.length > 0 && (
+            <span className="file-tool-count">{followUpTargets.length}</span>
+          )}
+        </button>
+      )}
+      {features.comments && (
+        <button
+          onClick={() => setFileCommentsOpen(true)}
+          title="Comments: unresolved threads in this file / the entire review (C)"
+          aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
+        >
+          <FileToolbarIcon icon="comments" />
+          <span className="file-tool-count">
+            {fileThreadCount}/{reviewThreadCount}
+          </span>
+        </button>
+      )}
+    </FileTools>
+  );
+
   return (
     <SymbolNavigationContext.Provider value={symbolNavigation}>
       <div
@@ -1523,117 +1613,40 @@ export function Viewer(props: ViewerProps): JSX.Element {
               />
             </div>
             <nav className="file-toolbar" aria-label="File review controls">
-              <div className="file-status">
-                {/* Icons keep the bar compact; each aria-label keeps the button's full name. */}
-                <button
-                  onClick={openReviewSearch}
-                  title="Find: files and symbols (Ctrl/Cmd+F)"
-                  aria-label="Find in review"
-                >
-                  <FileToolbarIcon icon="find" />
-                </button>
-                {props.symbolSource && (
-                  <button
-                    onClick={() => setSymbolPicker({})}
-                    title="Symbols: find declarations in this review (Ctrl/Cmd+O)"
-                    aria-label="Symbols"
-                  >
-                    <FileToolbarIcon icon="symbols" />
-                  </button>
-                )}
-                {features.tests && (
-                  <button
-                    onClick={() => setTestPickerOpen(true)}
-                    title="Find test in this file (t)"
-                    aria-label="Find test"
-                  >
-                    <FileToolbarIcon icon="tests" />
-                  </button>
-                )}
-                {props.historical && historicalHunkCount > 0 && (
-                  <button
-                    onClick={() => openHistorical()}
-                    title="Historical: previously seen hunks that are no longer current in this file (H)"
-                    aria-label={`Historical (${historicalHunkCount})`}
-                    aria-pressed={Boolean(historical)}
-                  >
-                    <FileToolbarIcon icon="historical" />
-                    {historicalHunkCount}
-                  </button>
-                )}
-                {props.beginFileEdit && !fileEdit && (
-                  <button
-                    onClick={() => void editing.start()}
-                    disabled={editing.loading || !canEditDiff(file)}
-                    title="Edit the working copy at the focused line (e)"
-                    aria-label="Edit file"
-                  >
-                    <FileToolbarIcon icon="edit" />
-                  </button>
-                )}
-                {editing.loading && <span role="status">Opening editor…</span>}
-                {editing.error && (
-                  <span className="error" role="alert">
-                    {editing.error}
+              {editing.loading && <span role="status">Opening editor…</span>}
+              {editing.error && (
+                <span className="error" role="alert">
+                  {editing.error}
+                </span>
+              )}
+              {fileEdit && (
+                <>
+                  <span className="file-editing" role="status">
+                    {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
                   </span>
-                )}
-                {fileEdit && (
-                  <>
-                    <span className="file-editing" role="status">
-                      {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
-                    </span>
-                    <button
-                      onClick={() => editing.finish()}
-                      title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
-                      aria-label="Save"
-                    >
-                      <FileToolbarIcon icon="save" />
-                      Save
-                    </button>
-                    <button
-                      onClick={() => editing.finish(true)}
-                      title="Discard: leave the file as it is on disk (Escape)"
-                      aria-label="Discard"
-                    >
-                      <FileToolbarIcon icon="discard" />
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={freezeLine}
-                  title="Freeze: pin the current line in a reference pane (f)"
-                  aria-label="Freeze"
-                >
-                  <FileToolbarIcon icon="freeze" />
-                </button>
-                {props.review && (
                   <button
-                    className={followUpTargets.length ? "follow-up-active" : ""}
-                    onClick={() => setFollowUpsOpen((open) => !open)}
-                    title="Follow-ups: open the list (N / P step through them)"
-                    aria-label={`Follow-ups (${followUpTargets.length})`}
+                    onClick={() => editing.finish()}
+                    title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
+                    aria-label="Save"
                   >
-                    <FileToolbarIcon icon="followUps" />
-                    {/* Zero is noise beside the flag; the amber color already marks when there are some. */}
-                    {followUpTargets.length > 0 && followUpTargets.length}
+                    <FileToolbarIcon icon="save" />
+                    Save
                   </button>
-                )}
-                {followUpIndex >= 0 && (
-                  <span className="follow-up-active" role="status">
-                    Follow-up {followUpIndex + 1} of {followUpTargets.length}
-                  </span>
-                )}
-                {comments?.onOpen && (
                   <button
-                    onClick={() => setFileCommentsOpen(true)}
-                    title="Comments: unresolved threads in this file / the entire review (C)"
-                    aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
+                    onClick={() => editing.finish(true)}
+                    title="Discard: leave the file as it is on disk (Escape)"
+                    aria-label="Discard"
                   >
-                    <FileToolbarIcon icon="comments" />
-                    {fileThreadCount}/{reviewThreadCount}
+                    <FileToolbarIcon icon="discard" />
                   </button>
-                )}
-              </div>
+                </>
+              )}
+              {followUpIndex >= 0 && (
+                <span className="follow-up-active" role="status">
+                  Follow-up {followUpIndex + 1} of {followUpTargets.length}
+                </span>
+              )}
+              {!showTouchControls && fileTools}
             </nav>
           </section>
 
@@ -1788,8 +1801,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
               </main>
             </div>
           </DiffPanes>
-          {!fileEdit && (
+          {/* Readers with a mouse usually have a keyboard, so they can press the shortcuts instead.
+              While the reader edits, the caret replaces the cursor that these buttons act on. */}
+          {showTouchControls && (
             <TouchControls
+              fileTools={fileTools}
               approval={
                 props.review && {
                   approved: Boolean(hunkReviewed),

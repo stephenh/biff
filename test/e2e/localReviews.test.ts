@@ -1084,6 +1084,28 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("editing a file on a touch screen keeps the file controls available", async () => {
+    // Given a reader on an iPad mini in portrait
+    await writeFile(join(repo, "example.ts"), "export const value = 4;\n");
+    const page = await browser.newPage({
+      viewport: { width: 744, height: 1133 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?rev=@`);
+      // When they tap Edit file
+      await page.getByRole("button", { name: "Edit file" }).tap();
+      await page.locator('[data-content][contenteditable="true"]').waitFor();
+      await page.getByRole("button", { name: "More file controls" }).tap();
+      // Then the top bar's menu offers the file controls
+      await browserExpect(page.getByRole("button", { name: "Find in review" })).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
   test("Escape cancels a file edit while the file editor is loading", async () => {
     // Given the reader pressed e and the working copy has not answered yet
     const page = await browser.newPage();

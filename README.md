@@ -107,7 +107,7 @@ The mobile reader stacks the current file’s hunks vertically. Tap a hunk headi
 - **« / »** jump to the previous or next unreviewed hunk, wrapping across files without approving anything.
 - **Approve** marks the selected hunk reviewed and advances to the next unreviewed hunk. On a reviewed hunk, **Undo** removes its approval.
 
-On a touch screen, the desktop view has its own bottom bar. **« / »**, **Approve** and **Undo** work as above, and **Comment** opens a comment on the selected line. Tapping a line only selects it.
+On a touch screen, the desktop view has its own bottom bar. **« / »**, **Approve** and **Undo** work as above, and **Comment** opens a comment on the selected line. Tapping a line only selects it. The bar also holds the file controls, such as **Find** and **Comments**, which move into a **…** menu when the bar is too narrow.
 
 You can keep typing while the agent edits. Open drafts and saved comments follow their code when the diff refreshes. If Biff can't find a unique match for your draft, click **Choose new line**, select a line, and press `c` to continue.
 

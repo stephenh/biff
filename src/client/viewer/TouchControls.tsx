@@ -1,11 +1,15 @@
+import type { ReactNode } from "react";
+
 /**
- * The bottom bar with a review's most frequent actions, for readers without a keyboard.
+ * The bottom bar with a review's actions, for readers without a keyboard.
  *
- * The buttons match the `p`, `Space`, `n` and `c` keys, except that Undo has no key. Approve also
- * checks that the hunk is on screen (see `toggleHunkApproval`). CSS shows the bar only when touch
- * is the main input. The keys keep working if the reader attaches a keyboard.
+ * The large buttons match the `p`, `Space`, `n` and `c` keys, except that Undo has no key. Approve
+ * also checks that the hunk is on screen (see `toggleHunkApproval`). The keys keep working if the
+ * reader attaches a keyboard.
  */
 export function TouchControls(props: {
+  /** The file controls, such as Find. With a mouse, they sit in the top bar instead. */
+  fileTools: ReactNode;
   /** Absent when the diff doesn't save progress, such as one commit of a PR. */
   approval?: {
     /** The current hunk is already reviewed, so the button takes the approval back. */
@@ -24,7 +28,13 @@ export function TouchControls(props: {
   const [previous, next] = props.skipsReviewed ? ["«", "»"] : ["‹", "›"];
   return (
     <nav className="touch-controls" aria-label="Touch controls">
-      <button type="button" aria-label={`Previous ${hunk}`} onClick={() => props.onMoveHunk(-1)}>
+      {props.fileTools}
+      <button
+        type="button"
+        className="touch-arrow"
+        aria-label={`Previous ${hunk}`}
+        onClick={() => props.onMoveHunk(-1)}
+      >
         {previous}
       </button>
       {props.approval && (
@@ -38,7 +48,12 @@ export function TouchControls(props: {
           {props.approval.approved ? "Undo" : "Approve"}
         </button>
       )}
-      <button type="button" aria-label={`Next ${hunk}`} onClick={() => props.onMoveHunk(1)}>
+      <button
+        type="button"
+        className="touch-arrow"
+        aria-label={`Next ${hunk}`}
+        onClick={() => props.onMoveHunk(1)}
+      >
         {next}
       </button>
       {props.onComment && (
