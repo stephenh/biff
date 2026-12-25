@@ -88,11 +88,12 @@ test.describe("Review range selector", () => {
     await expect(picker).toHaveCSS("appearance", "none");
   });
 
-  test("the compact range still fits on a narrow screen", async ({ page, biff }) => {
+  test("the range of a single commit still fits on a narrow screen", async ({ page, biff }) => {
     // Given a narrow viewport
     await page.setViewportSize({ width: 540, height: 900 });
-    // When the PR toolbar loads
     await openPullRequest(page, biff);
+    // When the reader opens one commit
+    await page.goto(`/pr/example/repo/1?commit=${head}`);
     const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
     // Then its text control remains reachable without opening another menu
     await expect(picker).toBeInViewport();

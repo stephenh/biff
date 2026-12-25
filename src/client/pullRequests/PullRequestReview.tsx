@@ -16,7 +16,7 @@ import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
 import type { CommentSelection } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
-import { useDocumentTitle } from "../ui/reactHooks";
+import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
 import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -50,6 +50,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
+  // The top bar's file controls move into their … menu at this width too (see `.file-tools-toggle`).
+  const narrow = useMediaQuery("(max-width: 1000px)");
   const [panelOpen, setPanelOpen] = useState<PanelOpen | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
   );
@@ -97,6 +99,11 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     });
   }
 
+  // A narrow window, such as an iPad in portrait, has little room for the title. So leave out the
+  // repository and the commit picker, which gives most titles a second line. The picker stays while
+  // the reader views one commit, because they need it to go back to All changes.
+  const showRepository = !narrow;
+  const showCommits = !narrow || commit !== "all";
   return (
     <ReviewPage
       title={
@@ -118,46 +125,52 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             />
             <span className="pr-update-slot" ref={setUpdateTarget} />
           </div>
-          <div className="review-metadata">
-            <a
-              className="pr-github-link"
-              href={`https://github.com/${repository}/pull/${props.number}`}
-              target="_blank"
-              rel="noreferrer"
-              title="Open PR on GitHub in a new tab"
-            >
-              {repository} #{props.number}
-            </a>
-            <select
-              className="review-range-select"
-              aria-label="PR commit"
-              title="Choose all changes or an individual commit"
-              value={commit}
-              onChange={(event) => {
-                // Return to the compact label and release keyboard focus back to the review.
-                event.currentTarget.blur();
-                navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
-              }}
-            >
-              <option value="all">All changes</option>
-              {data?.commits.map((entry) => (
-                <option key={entry.sha} value={entry.sha}>
-                  {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
-                </option>
-              ))}
-              {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
-                <option value={commit}>{commit.slice(0, 8)}</option>
+          {(showRepository || showCommits || stack.data) && (
+            <div className="review-metadata">
+              {showRepository && (
+                <a
+                  className="pr-github-link"
+                  href={`https://github.com/${repository}/pull/${props.number}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open PR on GitHub in a new tab"
+                >
+                  {repository} #{props.number}
+                </a>
               )}
-            </select>
-            {stack.data && (
-              <PullRequestStack
-                repository={repository}
-                number={props.number}
-                stack={stack.data}
-                status={status.data}
-              />
-            )}
-          </div>
+              {showCommits && (
+                <select
+                  className="review-range-select"
+                  aria-label="PR commit"
+                  title="Choose all changes or an individual commit"
+                  value={commit}
+                  onChange={(event) => {
+                    // Return to the compact label and release keyboard focus back to the review.
+                    event.currentTarget.blur();
+                    navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
+                  }}
+                >
+                  <option value="all">All changes</option>
+                  {data?.commits.map((entry) => (
+                    <option key={entry.sha} value={entry.sha}>
+                      {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
+                    </option>
+                  ))}
+                  {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
+                    <option value={commit}>{commit.slice(0, 8)}</option>
+                  )}
+                </select>
+              )}
+              {stack.data && (
+                <PullRequestStack
+                  repository={repository}
+                  number={props.number}
+                  stack={stack.data}
+                  status={status.data}
+                />
+              )}
+            </div>
+          )}
         </>
       }
       activeTime={data && <ActiveTime review={pr} head={data.pr.head.sha} />}

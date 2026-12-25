@@ -28,20 +28,28 @@ export function useDocumentTitle(title: string) {
   }, [title]);
 }
 
-const touchInput = "(pointer: coarse)";
-
 /**
  * Whether touch is the main input, rather than a mouse or trackpad.
  *
  * Safari on an iPad always reports touch, even while a trackpad is attached.
  */
 export function useTouchInput(): boolean {
-  return useSyncExternalStore(subscribeToTouchInput, () => matchMedia(touchInput).matches);
+  return useMediaQuery("(pointer: coarse)");
 }
 
-/** Call `listener` when the main input changes, such as when a laptop switches to tablet mode. */
-function subscribeToTouchInput(listener: () => void) {
-  const query = matchMedia(touchInput);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
+/**
+ * Whether a CSS media query matches, for markup that depends on it.
+ *
+ * The component renders again when the answer changes, such as when the reader rotates an iPad.
+ */
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const media = matchMedia(query);
+      media.addEventListener("change", listener);
+      return () => media.removeEventListener("change", listener);
+    },
+    [query],
+  );
+  return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
 }

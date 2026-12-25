@@ -1864,31 +1864,13 @@ textarea::placeholder {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* An iPad has little room for a PR's title. When the title needs a second line, it takes the place of
-   the repository, PR number and commit picker. The row stays when the reader needs it: to show which
-   commit they picked, or to move through a stack. */
-@media (pointer: coarse) and (min-width: 701px) {
-  .review-title:has(.pr-review-heading):not(
-      :has(.pr-stack, .review-range-select option:checked:not([value="all"]))
-    ) {
-    /* A one-line title and the row need about 51px, so both fit. A two-line title needs 48px, so the
-       row wraps into a second column, which `overflow` hides. */
-    height: 64px;
-    flex-flow: column wrap;
-    justify-content: center;
-    overflow: hidden;
-
-    > * {
-      width: 100%;
-    }
-    .pr-title-button {
-      display: -webkit-box;
-      max-height: 2lh;
-      white-space: normal;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-    }
-  }
+/* In a narrow window, the row below the title is often absent. The title then has room for two
+   lines. */
+.pr-review-heading:last-child .pr-title-button {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .pr-update-slot {
   display: inline-flex;
@@ -1945,7 +1927,18 @@ textarea::placeholder {
   color: var(--text);
   background: var(--canvas);
 }
+/* The header fits only one row below the title. A second row would push the title off the top, so
+   shorten a long repository name instead of wrapping the row. */
+.pr-review-heading + .review-metadata {
+  flex-wrap: nowrap;
+}
+.pr-review-heading + .review-metadata > :not(.pr-github-link) {
+  flex-shrink: 0;
+}
 .pr-github-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
   text-decoration: none;

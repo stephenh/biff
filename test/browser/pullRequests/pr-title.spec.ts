@@ -1,59 +1,99 @@
 import type { Page } from "@playwright/test";
+import type { PullRequestInput } from "../../support/testRouter";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("pr-title", () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 744, height: 1133 } });
+  // An iPad mini in portrait. The header depends only on the width, so touch makes no difference.
+  test.use({ viewport: { width: 744, height: 1133 } });
 
-  test("a long title takes the place of the row below it", async ({ page, biff }) => {
-    // Given an iPad mini in portrait
+  test("a long title uses two lines in a narrow window", async ({ page, biff }) => {
+    // Given a narrow window
     // When a PR opens whose title needs two lines
-    await openPullRequest(page, biff, longTitle);
+    await openPullRequest(page, biff, { title: twoLines });
     // Then the whole title is on screen
     await expect(title(page)).toBeInViewport({ ratio: 1 });
     expect(await title(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
-    // And the repository, PR number and commit picker are hidden
-    await expect(details(page)).not.toBeInViewport();
   });
 
-  test("a short title keeps the row below it", async ({ page, biff }) => {
-    // Given an iPad mini in portrait
-    // When a PR opens whose title fits on one line
-    await openPullRequest(page, biff, "Short title");
-    // Then the repository, PR number and commit picker are on screen
-    await expect(details(page)).toBeInViewport({ ratio: 1 });
+  test("a narrow window hides the repository and the commit picker", async ({ page, biff }) => {
+    // Given a narrow window
+    // When a PR opens
+    await openPullRequest(page, biff, { title: "Short title" });
+    // Then the header has no link to the repository
+    await expect(page.locator(".pr-github-link")).toHaveCount(0);
+    // And it has no commit picker
+    await expect(commitPicker(page)).toHaveCount(0);
   });
 
-  test("choosing one commit keeps the row below a long title", async ({ page, biff }) => {
-    // Given a PR whose title needs two lines
-    await openPullRequest(page, biff, longTitle);
+  test("widening the window shows the repository and the commit picker", async ({ page, biff }) => {
+    // Given a PR in a narrow window
+    await openPullRequest(page, biff, { title: "Short title" });
+    // When the window becomes wide, as when the reader rotates an iPad mini to landscape
+    await page.setViewportSize({ width: 1133, height: 744 });
+    // Then the link to the repository is on screen
+    await expect(page.locator(".pr-github-link")).toBeInViewport({ ratio: 1 });
+    // And so is the commit picker
+    await expect(commitPicker(page)).toBeInViewport({ ratio: 1 });
+  });
+
+  test("viewing one commit keeps the commit picker", async ({ page, biff }) => {
+    // Given a PR
+    await openPullRequest(page, biff, { title: twoLines });
     // When the reader opens one of its commits
     await page.goto(`/pr/example/repo/1?commit=${head}`);
     // Then the commit picker is on screen, so they can go back to All changes
-    await expect(details(page)).toBeInViewport({ ratio: 1 });
+    await expect(commitPicker(page)).toBeInViewport({ ratio: 1 });
+  });
+
+  test("the title of a stacked PR stays on screen above a long repository name", async ({
+    page,
+    biff,
+  }) => {
+    // Given a window just wide enough to show the repository
+    await page.setViewportSize({ width: 1001, height: 744 });
+    // And two PRs in a stack, in a repository with a long name
+    await biff.fakes.pullRequests.create.mutate({
+      alias: `${longRepository}/2`,
+      title: "The next PR in the stack",
+      baseRef: "first",
+      headRef: "second",
+      files: {},
+    });
+    // When the reader opens the first one, whose title is too long for one line
+    await openPullRequest(page, biff, { title: twoLines, headRef: "first" }, longRepository);
+    // Then the stack buttons are on screen
+    await expect(page.locator(".pr-stack")).toBeInViewport({ ratio: 1 });
+    // And so is the title
+    await expect(title(page)).toBeInViewport({ ratio: 1 });
   });
 });
 
 const head = "a".repeat(40);
-const longTitle = "Show descriptions beside shortcut keys and split lists";
+const longRepository = "an-organization-with-a-long-name/a-repository-with-a-long-name";
+const twoLines = "Show descriptions beside shortcut keys and split lists";
 
 /** The button that shows the PR's title. */
 function title(page: Page) {
   return page.locator(".pr-title-button");
 }
 
-/** The row with the repository, PR number and commit picker. */
-function details(page: Page) {
-  return page.locator(".review-metadata");
+function commitPicker(page: Page) {
+  return page.getByRole("combobox", { name: "PR commit", exact: true });
 }
 
 /** Open a PR with one commit. */
-async function openPullRequest(page: Page, biff: Biff, title: string): Promise<void> {
+async function openPullRequest(
+  page: Page,
+  biff: Biff,
+  pull: Omit<PullRequestInput, "alias" | "head" | "files">,
+  repository = "example/repo",
+): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
-    alias: "example/repo/1",
-    title,
+    ...pull,
+    alias: `${repository}/1`,
     head,
     files: { "a.ts": { after: "y;\n" } },
   });
-  await page.goto("/pr/example/repo/1");
+  await page.goto(`/pr/${repository}/1`);
   await page.locator("[data-biff-focused]").waitFor();
 }
