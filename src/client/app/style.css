@@ -1158,21 +1158,29 @@ input[type="range"] {
      several times in a row to skip hunks. */
   touch-action: manipulation;
 }
-/* Push the arrows, Approve and Comment to the right edge, near a right-handed reader's thumb. This
-   also keeps them away from the smaller icons. */
-.touch-controls > .file-tools + .touch-arrow {
+/* Push the large buttons to the right edge, near a right-handed reader's thumb. This also keeps
+   them away from the smaller icons. The first large button takes the margin. That is `d`, or the
+   left arrow when the reader turned off "Collapse deleted lines". */
+.touch-controls > .file-tools + button {
   margin-left: auto;
 }
-.touch-controls > .touch-arrow {
+.touch-controls > :is(.touch-arrow, .touch-key) {
   width: 52px;
   padding: 0;
   font-size: 26px;
   line-height: 1;
 }
+.touch-controls > .touch-key {
+  font-size: 18px;
+}
 .touch-controls > .touch-action {
   width: 96px;
   padding: 0;
   font-size: 15px;
+}
+.touch-controls > .touch-key[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .touch-controls > .file-tools:not(:popover-open) {
   gap: 0;
@@ -1516,6 +1524,20 @@ textarea::placeholder {
 }
 .shell-nav a[aria-current] {
   background: var(--raised);
+}
+/* The button is 44px wide for fingers. The negative margin takes back the part of the gap around it
+   that this extra width already provides. */
+:is(.shell-nav, .review-navigation) > .reload-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline: -14px;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
 }
 .review-navigation {
   display: flex;
@@ -3257,6 +3279,12 @@ html:has(.review-dialog[open], .file-comments[open]) {
     position: absolute;
     right: 60px;
     top: 17.25px;
+  }
+  :is(.shell-nav, .review-navigation) > .reload-button {
+    position: absolute;
+    right: 84px;
+    top: 7.25px;
+    margin: 0;
   }
   .shell-header {
     align-items: center;

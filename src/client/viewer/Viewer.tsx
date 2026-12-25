@@ -28,7 +28,7 @@ import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readDiffTextSelection } from "./diffTextSelection";
 import { rephraseFromLine, rephraseFromSelection, type RephraseScope } from "./rephraseComment";
-import { deletionFoldLine } from "../folds/deletionFolds";
+import { deletionFoldLine, foldContains, type FoldedRange } from "../folds/deletionFolds";
 import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
@@ -339,7 +339,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
   });
   const fileEdit = editing.session;
-  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
+  // Deleted lines stay collapsed while editing, unless the reader had opened them with `d`, Shift+D
+  // or the `d` touch control.
   const editDeletionCSS =
     fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
       ? collapsedDeletionCSS
@@ -730,6 +731,28 @@ export function Viewer(props: ViewerProps): JSX.Element {
   }
 
   /**
+   * Open or close the folds of deleted lines near the cursor, from the touch controls.
+   *
+   * Unlike the `d` key, this also closes the fold that contains the cursor. A keyboard reader moved
+   * the cursor there on purpose, but touch scrolling moves it for the reader.
+   */
+  function tapDeletions() {
+    const cursor = latestNav.current.cursor;
+    if (deletions.shown && cursor && deletions.folds.some((fold) => foldContains(fold, cursor))) {
+      // `revealedDeletions` always opens the fold that contains the cursor, so that fold would stay
+      // open after the tap. First move the cursor to the nearest line that stays visible once every
+      // fold closes. Prefer a line below, because the replacement comes after the deleted lines.
+      const closed = resolveFoldedRanges(activeDiff.current).map((range) => ({
+        ...range,
+        expanded: false,
+      }));
+      const row = readableRowBeside(1, closed) ?? readableRowBeside(-1, closed);
+      if (row !== undefined) selectLine(row, "follow");
+    }
+    update((current) => updateReveal(current, { deletions: !deletions.shown }));
+  }
+
+  /**
    * Make a touch control wait for the file, as `viewerKeyCommand` does for the keys.
    *
    * After a file switch, the viewport shows the previous file's rows until the open file renders. A
@@ -1028,20 +1051,27 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (!target) {
       // A viewport edge is not a file edge. Locate the next source row before
       // asking Pierre to mount it and measure its actual bounds.
-      const from = cursorRow(nav, structure);
-      if (from === undefined) return;
-      const diff = activeDiff.current;
-      const row = nextReadableRow(diff, from, direction, {
-        foldedRanges: resolveFoldedRanges(diff),
-        importGroups: folds.currentImportGroups(),
-        expanded,
-        renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
-      });
+      const row = readableRowBeside(direction, resolveFoldedRanges(activeDiff.current));
       if (row !== undefined) selectLine(row, "follow");
       return;
     }
 
     selectLine(rowLineIndex(target), "follow");
+  }
+
+  /** Find the next readable row above or below the cursor, given which folds are open. */
+  function readableRowBeside(
+    direction: 1 | -1,
+    foldedRanges: readonly FoldedRange[],
+  ): number | undefined {
+    const from = cursorRow(nav, structure);
+    if (from === undefined) return;
+    return nextReadableRow(activeDiff.current, from, direction, {
+      foldedRanges,
+      importGroups: folds.currentImportGroups(),
+      expanded,
+      renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
+    });
   }
 
   /** Move the cursor to a row, for clicks, line navigation and touch scrolling. */
@@ -1806,6 +1836,17 @@ export function Viewer(props: ViewerProps): JSX.Element {
           {showTouchControls && (
             <TouchControls
               fileTools={fileTools}
+              deletedLines={
+                collapseOld
+                  ? {
+                      shown: deletions.shown,
+                      // Biff folds deleted lines only when added lines replace them. A file that
+                      // only adds lines, or only deletes them, has no folds to open.
+                      disabled: !deletions.folds.length,
+                      onToggle: whenFileReady(tapDeletions),
+                    }
+                  : undefined
+              }
               approval={
                 props.review && {
                   approved: Boolean(hunkReviewed),

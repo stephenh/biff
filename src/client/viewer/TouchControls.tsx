@@ -3,13 +3,25 @@ import type { ReactNode } from "react";
 /**
  * The bottom bar with a review's actions, for readers without a keyboard.
  *
- * The large buttons match the `p`, `Space`, `n` and `c` keys, except that Undo has no key. Approve
- * also checks that the hunk is on screen (see `toggleHunkApproval`). The keys keep working if the
- * reader attaches a keyboard.
+ * The large buttons match the `d`, `p`, `Space`, `n` and `c` keys, except that Undo has no key.
+ * To save space, the buttons for deleted lines and comments show only their key. Approve also checks
+ * that the hunk is on screen (see `toggleHunkApproval`). The `d` button also closes the fold that
+ * contains the cursor, but the key leaves that fold open (see `tapDeletions`). The keys keep working
+ * if the reader attaches a keyboard.
  */
 export function TouchControls(props: {
   /** The file controls, such as Find. With a mouse, they sit in the top bar instead. */
   fileTools: ReactNode;
+  /**
+   * Absent when the reader turned off "Collapse deleted lines", because Biff then doesn't fold
+   * replaced lines.
+   */
+  deletedLines?: {
+    /** At least one fold is open, so the button closes the open ones. */
+    shown: boolean;
+    disabled: boolean;
+    onToggle(): void;
+  };
   /** Absent when the diff doesn't save progress, such as one commit of a PR. */
   approval?: {
     /** The current hunk is already reviewed, so the button takes the approval back. */
@@ -29,6 +41,18 @@ export function TouchControls(props: {
   return (
     <nav className="touch-controls" aria-label="Touch controls">
       {props.fileTools}
+      {props.deletedLines && (
+        <button
+          type="button"
+          className="touch-key"
+          aria-label="Deleted lines"
+          aria-pressed={props.deletedLines.shown}
+          disabled={props.deletedLines.disabled}
+          onClick={props.deletedLines.onToggle}
+        >
+          d
+        </button>
+      )}
       <button
         type="button"
         className="touch-arrow"
@@ -59,11 +83,11 @@ export function TouchControls(props: {
       {props.onComment && (
         <button
           type="button"
-          className="touch-action"
+          className="touch-key"
           aria-label="Comment on selected line"
           onClick={props.onComment}
         >
-          Comment
+          c
         </button>
       )}
     </nav>

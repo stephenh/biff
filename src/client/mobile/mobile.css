@@ -45,7 +45,7 @@
   border: 0;
   font-size: 15px;
 }
-.mobile-bar .mobile-reload {
+.mobile-bar .reload-button {
   flex: 0 0 44px;
   justify-content: center;
 }

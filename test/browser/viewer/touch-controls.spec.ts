@@ -49,11 +49,11 @@ test.describe("touch-controls", () => {
     await expect(page.getByLabel("Inline comment")).toHaveCount(0);
   });
 
-  test("Comment opens a composer on the selected line", async ({ page, biff }) => {
+  test("c opens a composer on the selected line", async ({ page, biff }) => {
     // Given a selected line
     await openTwoHunks(page, biff);
     await line(page, "const first3 = 3;").tap();
-    // When the reader taps Comment
+    // When the reader taps c
     await page.getByRole("button", { name: "Comment on selected line" }).tap();
     // Then the composer belongs to that line
     await expect(page.locator("[data-comment-overlay]")).toHaveAccessibleDescription(
@@ -114,6 +114,83 @@ test.describe("touch-controls", () => {
     await expect(line(page, "const first34 = 34;")).toBeInViewport();
     // Then the same line is selected
     await expect(focusedLine(page)).toHaveText("const first8 = 8;");
+  });
+
+  test("d shows the deleted lines near the cursor", async ({ page, biff }) => {
+    // Given a replaced line, whose old text is folded
+    await openFile(page, biff, { before: "const old = 0;\n", after: lines("first", 1) });
+    await expect(line(page, "const old = 0;")).toHaveCount(0);
+    // When the reader taps d
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // Then the old text is on screen
+    await expect(line(page, "const old = 0;")).toBeInViewport();
+  });
+
+  test("d hides the deleted lines near the cursor when they are open", async ({ page, biff }) => {
+    // Given a reader who opened the old text of a replaced line
+    await openFile(page, biff, { before: "const old = 0;\n", after: lines("first", 1) });
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    await expect(line(page, "const old = 0;")).toBeInViewport();
+    // When they tap d again
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // Then the old text is folded
+    await expect(line(page, "const old = 0;")).toHaveCount(0);
+  });
+
+  test("d moves the cursor to the replacement when it hides the cursor's line", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader who opened the old text of a replaced line
+    await openFile(page, biff, { before: "const old = 0;\n", after: lines("first", 1) });
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // And the reader tapped the old text
+    await line(page, "const old = 0;").tap();
+    await expect(focusedLine(page)).toHaveText("const old = 0;");
+    // When they tap d again
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // Then the cursor is on the replacement
+    await expect(focusedLine(page)).toHaveText("const first0 = 0;");
+    // And the old text is folded
+    await expect(line(page, "const old = 0;")).toHaveCount(0);
+  });
+
+  test("d closes a fold that the reader opened by tapping it", async ({ page, biff }) => {
+    // Given a reader who tapped the strip of a folded line, which opens it
+    await openFile(page, biff, { before: "const old = 0;\n", after: lines("first", 1) });
+    await page.getByRole("button", { name: "1 deleted line", exact: true }).tap();
+    await expect(line(page, "const old = 0;")).toBeInViewport();
+    // When they tap d once
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // Then the old text is folded
+    await expect(line(page, "const old = 0;")).toHaveCount(0);
+  });
+
+  test("d closes the cursor's fold when the replacement starts with a folded import", async ({
+    page,
+    biff,
+  }) => {
+    // Given a change that replaces an import and the line below it
+    await openFile(page, biff, {
+      before: 'import Old from "old";\nconst old = 1;\n',
+      after: 'import New from "new";\n\nconst first0 = 0;\n',
+    });
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // And the cursor on the deleted line
+    await line(page, "const old = 1;").tap();
+    await expect(focusedLine(page)).toHaveText("const old = 1;");
+    // When the reader taps d
+    await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
+    // Then the deleted line is folded
+    await expect(line(page, "const old = 1;")).toHaveCount(0);
+  });
+
+  test("d is disabled when a file has no replaced lines", async ({ page, biff }) => {
+    // Given a review that only adds lines
+    // When it opens
+    await openTwoHunks(page, biff);
+    // Then the button is disabled, because the file has no deleted lines to show
+    await expect(page.getByRole("button", { name: "Deleted lines", exact: true })).toBeDisabled();
   });
 
   test("Approve and Undo are disabled when a file needs no review", async ({ page, biff }) => {

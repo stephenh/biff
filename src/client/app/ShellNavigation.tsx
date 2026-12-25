@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { ModalHeader } from "../ui/ModalHeader";
+import { useTouchInput } from "../ui/reactHooks";
+import { ReloadButton } from "../ui/ReloadButton";
 import { Settings, type useReadingSettings } from "./Settings";
 import { PageShortcuts } from "./shortcuts";
 
@@ -39,10 +41,13 @@ export function ShellNavigation(props: {
   target: HTMLDivElement | null;
   reading: ReturnType<typeof useReadingSettings>;
 }) {
+  // The home screen app on an iPad needs this button. With a mouse, the browser has its own.
+  const touch = useTouchInput();
   if (props.target)
     return createPortal(
       <>
         <Settings {...props.reading} trigger={false} />
+        {touch && <ReloadButton />}
         <PageShortcuts />
         <ActivityIndicator global />
       </>,
@@ -55,6 +60,7 @@ export function ShellNavigation(props: {
       <nav className="shell-nav" aria-label="Main navigation">
         <NavigationLinks />
         <Settings {...props.reading} />
+        {touch && <ReloadButton />}
         <PageShortcuts />
         <ActivityIndicator global />
       </nav>

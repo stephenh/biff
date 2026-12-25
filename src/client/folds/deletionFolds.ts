@@ -101,20 +101,22 @@ export function revealedDeletions(
     // nearest are the last 3 above and the first 3 below.
     for (const fold of [...before.slice(-3), ...after.slice(0, 3)]) result.add(fold.id);
     // A LEFT cursor inside a fold is in neither list above, so reveal that fold too.
-    if (near.side === "LEFT")
-      for (const fold of folds) {
-        if (fold.oldLine <= near.line && fold.oldLine + fold.end - fold.start >= near.line)
-          result.add(fold.id);
-      }
+    for (const fold of folds) if (foldContains(fold, near)) result.add(fold.id);
   }
 
   // An old-side `reveal` line opens only the fold that contains it.
-  if (reveal?.side === "LEFT")
-    for (const fold of folds) {
-      if (fold.oldLine <= reveal.line && fold.oldLine + fold.end - fold.start >= reveal.line)
-        result.add(fold.id);
-    }
+  if (reveal) for (const fold of folds) if (foldContains(fold, reveal)) result.add(fold.id);
   return result;
+}
+
+/** Whether a source line is one of the fold's deleted lines. */
+export function foldContains(fold: DeletionFold, line: ReviewLine): boolean {
+  // A fold holds old lines `oldLine` through `oldLine + end - start` (see `revealedDeletions`).
+  return (
+    line.side === "LEFT" &&
+    fold.oldLine <= line.line &&
+    fold.oldLine + fold.end - fold.start >= line.line
+  );
 }
 
 /** The first old line of a deletion fold, read back from its ID; see `createFold`. */

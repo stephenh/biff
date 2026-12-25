@@ -6,9 +6,12 @@ import { deletionFolds, revealedDeletions, type FoldedRange } from "./deletionFo
 /**
  * Which deletion folds are open, shared by the main reading pane and the frozen reference pane.
  *
- * Only the keyboard opens them, through `near` and `reveal`; the pointer never does. Moving the
- * cursor within one fold keeps the resolver function the same, because a new one would make
- * Pierre rebuild the rendered rows.
+ * `near` opens the folds around the cursor. The caller passes it while the `d` key, Shift+D or the
+ * `d` touch control shows those folds. `reveal` opens only the fold that contains the cursor. I.e. a
+ * click on a fold moves the cursor to its first deleted line, so that fold opens.
+ *
+ * The returned `folds` are all of the file's deletion folds, open or closed. `shown` is whether any
+ * of them is open. Ignore both when `enabled` is false, because Biff then folds no deleted lines.
  */
 export function useDeletionFolds(
   file: FileDiffMetadata,
@@ -20,7 +23,8 @@ export function useDeletionFolds(
   const folds = useMemo(() => deletionFolds(file, imports), [file, file.hunks, imports]);
   const expanded = revealedDeletions(folds, near, reveal);
 
-  // Moving inside the same block must not change Pierre's option identity and rebuild its rows.
+  // While the cursor moves within one fold, `resolve` must stay the same function. A new function
+  // would make Pierre rebuild the rendered rows.
   const expansionKey = JSON.stringify([...expanded].sort());
   const resolve = useMemo(() => {
     const open = new Set<string>(JSON.parse(expansionKey));
@@ -37,5 +41,5 @@ export function useDeletionFolds(
       return [...importRanges, ...deletions].sort((a, b) => a.start - b.start);
     };
   }, [enabled, expansionKey]);
-  return { resolve };
+  return { resolve, folds, shown: expanded.size > 0 };
 }
