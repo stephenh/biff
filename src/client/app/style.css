@@ -1842,6 +1842,32 @@ textarea::placeholder {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* An iPad has little room for a PR's title. When the title needs a second line, it takes the place of
+   the repository, PR number and commit picker. The row stays when the reader needs it: to show which
+   commit they picked, or to move through a stack. */
+@media (pointer: coarse) and (min-width: 701px) {
+  .review-title:has(.pr-review-heading):not(
+      :has(.pr-stack, .review-range-select option:checked:not([value="all"]))
+    ) {
+    /* A one-line title and the row need about 51px, so both fit. A two-line title needs 48px, so the
+       row wraps into a second column, which `overflow` hides. */
+    height: 64px;
+    flex-flow: column wrap;
+    justify-content: center;
+    overflow: hidden;
+
+    > * {
+      width: 100%;
+    }
+    .pr-title-button {
+      display: -webkit-box;
+      max-height: 2lh;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+  }
+}
 .pr-update-slot {
   display: inline-flex;
   flex-shrink: 0;
