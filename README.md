@@ -97,7 +97,7 @@ In OpenCode, run `/biff` to review your agent’s local changes. The plugin link
 
 `/biff` also gives you a mobile link to the same review. Both links use your [private Biff deployment's public origin](deploy/README.md#cli-and-browser-urls) when configured, or localhost otherwise. Set `BIFF_BROWSER_ORIGIN` in the OpenCode service's environment to override the destination. Open `/mobile` to resume recent agent reviews and see unread replies.
 
-To hide the browser controls, open `/mobile` and choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. Launch Biff from its icon to open the inbox. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
+To hide the browser controls, choose **Add to Home Screen**. In Chrome on Android, choose **Install**. In Safari on iPad, enable **Open as Web App** if prompted. The page you add decides what the icon opens. From `/mobile`, it opens your agent reviews. From any other page, such as `/prs`, it opens My PRs in the desktop view. Android may also open mobile review links in Biff. This depends on your link settings and where you tap the link. On iPad, links from other apps generally open in the browser.
 
 For a GitHub PR, ask your agent to run `biff --mobile-pr https://github.com/OWNER/REPO/pull/NUMBER` and send you the link. On a host without a Biff daemon, set `BIFF_BROWSER_ORIGIN` so the link works on your phone. It opens `/mobile/pr/OWNER/REPO/NUMBER` directly, without a checkout or agent session. Approvals track progress in Biff. **Save locally** adds a Biff comment; it does not post to GitHub.
 

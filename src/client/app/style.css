@@ -1470,6 +1470,8 @@ textarea::placeholder {
 }
 .shell {
   height: 100dvh;
+  /* In the home screen app, the device can draw its status bar over the page. */
+  padding-top: env(safe-area-inset-top);
   display: flex;
   flex-direction: column;
 }
