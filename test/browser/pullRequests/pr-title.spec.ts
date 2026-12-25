@@ -33,6 +33,27 @@ test.describe("pr-title", () => {
     expect((await title(page).boundingBox())!.width).toBeGreaterThan(372);
   });
 
+  test("a narrow window shows the count of reviewed hunks below the ring", async ({
+    page,
+    biff,
+  }) => {
+    // Given a narrow window
+    // When a PR with one hunk opens
+    await openPullRequest(page, biff, { title: "Short title" });
+    // Then the header counts the reviewed hunks
+    const count = page.locator(".review-progress-ring").getByText("0/1", { exact: true });
+    await expect(count).toBeInViewport({ ratio: 1 });
+  });
+
+  test("a desktop window shows the count of reviewed hunks", async ({ page, biff }) => {
+    // Given a desktop window
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // When a PR with one hunk opens
+    await openPullRequest(page, biff, { title: "Short title" });
+    // Then the header counts the reviewed hunks beside the bar
+    await expect(page.locator(".review-progress-label")).toHaveText("Hunks reviewed0 / 1");
+  });
+
   test("widening the window shows the repository and the commit picker", async ({ page, biff }) => {
     // Given a PR in a narrow window
     await openPullRequest(page, biff, { title: "Short title" });
