@@ -15,7 +15,7 @@ test.describe("Personal PR inbox", () => {
     // When the reader archives it and selects Archived
     await page.getByRole("button", { name: "Archive", exact: true }).click();
     await page.getByRole("link", { name: "First PR", exact: true }).waitFor({ state: "hidden" });
-    await page.getByRole("link", { name: "Archived 1", exact: true }).click();
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
 
     // Then only the archived PR is listed
     await expect(page.locator(".pr-list .card-title")).toHaveText(["First PR"]);
@@ -35,6 +35,32 @@ test.describe("Personal PR inbox", () => {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
 
     // Then the PR is visible again
+    await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeVisible();
+  });
+
+  test("undo shows an archived PR at once, even after the inbox reloads without it", async ({
+    page,
+    biff,
+  }) => {
+    // Given an archived PR
+    await openMyPullRequest(biff, 1, "First PR");
+    await openMyPullRequest(biff, 2, "Second PR");
+    await syncInbox(biff);
+    await page.goto("/prs");
+    await page.getByLabel("Actions for PR 1", { exact: true }).click();
+    const reloaded = page.waitForResponse(
+      async (response) =>
+        response.url().includes("/inbox.list") &&
+        (await response.json()).result.data.prs?.every((pr: { number: number }) => pr.number !== 1),
+    );
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    // And the browser's list no longer has the PR
+    await reloaded;
+    // And the test holds the undo's save, so a reload can't bring the PR back
+    await holdRequests(page, "inbox.triage");
+    // When the reader undoes the archive
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    // Then the PR is visible again before the undo saves
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeVisible();
   });
 
@@ -91,8 +117,9 @@ test.describe("Personal PR inbox", () => {
     await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeFocused();
     // When the reader archives it
     await page.keyboard.press("Shift+a");
-    // Then it joins the archived queue
-    await expect(page.getByRole("link", { name: "Archived 1", exact: true })).toBeVisible();
+    // Then Archived lists the PR
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
+    await expect(page.locator(".pr-list .card-title")).toHaveText(["First PR"]);
   });
 
   test("a restores the focused archived PR", async ({ page, biff }) => {
@@ -137,7 +164,7 @@ test.describe("Personal PR inbox", () => {
     await page.goto("/prs");
 
     // When the reader opens Archived and searches by title
-    await page.getByRole("link", { name: "Archived 2", exact: true }).click();
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
     await page.getByLabel("Filter PRs").fill("Second");
 
     // Then the matching historical review remains available
@@ -194,7 +221,7 @@ test.describe("Personal PR inbox", () => {
 
     // When archive fails while viewing All, then Retry succeeds
     await page.keyboard.press("a");
-    await page.getByRole("link", { name: "All 2", exact: true }).click();
+    await page.getByRole("link", { name: "All", exact: true }).click();
     await held.waitForHeld(1);
     await held.fail("Archive unavailable");
     await activity(page, /Activity: .*attention/).click();
@@ -227,7 +254,12 @@ test.describe("Personal PR inbox", () => {
 
     // Then the server receives the archive followed by the latest restore, and keeps the restore
     const list = await biff.api.inbox.list.query({ tab: "authored" });
-    expect(list.prs.find((pr) => pr.number === 1)?.personal.archived).toEqual(false);
+    expect(list).toMatchObject({
+      prs: [
+        { number: 1, personal: { archived: false } },
+        { number: 2, personal: { archived: false } },
+      ],
+    });
   });
 
   test("the archive toast disappears after five seconds", async ({ page, biff }) => {

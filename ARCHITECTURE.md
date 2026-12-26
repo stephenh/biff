@@ -126,7 +126,7 @@ Domain code rejects a request by throwing a plain `Error`. The `domainErrors` mi
 
 `Viewer.tsx` still coordinates progress, comments, source loading, search and rendering (TODO F5).
 
-**Live updates.** The local discussion and agent sessions stream over SSE as tRPC subscriptions (`review.discussionUpdates`, `agentSessions.updates`). A hidden tab closes its streams, and the server sends the current state when the tab reconnects. Agents long-poll `agentSessions.wait`, which answers within about 25 seconds. The inbox polls its list every 3 seconds. Progress and follow-ups reload on focus, and when a tab saves them it tells the other tabs through a `BroadcastChannel`. Saving comment reads tells the inbox the same way.
+**Live updates.** The local discussion and agent sessions stream over SSE as tRPC subscriptions (`review.discussionUpdates`, `agentSessions.updates`). A hidden tab closes its streams, and the server sends the current state when the tab reconnects. Agents long-poll `agentSessions.wait`, which answers within about 25 seconds. The inbox polls `inbox.list` every 3 seconds, but waits for a slow answer before it polls again. Each poll sends the version of the browser's list, and the server leaves the PRs out of its answer when that version is current. The list has archived PRs only while the reader views Archived or All. Progress and follow-ups reload on focus, and when a tab saves them it tells the other tabs through a `BroadcastChannel`. Saving comment reads tells the inbox the same way.
 
 ## 7. Testing
 

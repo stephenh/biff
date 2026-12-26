@@ -5,7 +5,7 @@ import { useInbox } from "./useInbox";
 import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
 import { activityKeys } from "../resources/activityKeys";
-import { inboxFilters, visibleInboxRows } from "./visibleInboxRows";
+import { inboxFilters, showsArchived, visibleInboxRows } from "./visibleInboxRows";
 import { age, InboxRow } from "./InboxRow";
 import { OpenPullRequestForm } from "./OpenPullRequestForm";
 import { useDocumentTitle } from "../ui/reactHooks";
@@ -36,7 +36,7 @@ function InboxView() {
   const title = tab === "authored" ? "My PRs" : "Needs Review";
   const selection = useInboxSelection(tab);
   const mode = selection.mode;
-  const resource = useInbox(tab, mode === "archived");
+  const resource = useInbox(tab, mode);
   const { repository, saveRepository } = useInboxRepository(tab, resource.data);
   const triage = useInboxTriage(resource);
   const [discussion, setDiscussion] = useState<{
@@ -142,8 +142,13 @@ function InboxView() {
               className={mode === entry ? "active" : ""}
               href={inboxLink(location, entry, author)}
             >
-              {entry[0].toUpperCase() + entry.slice(1)}{" "}
-              <span className="inbox-count">{shown.counts[entry]}</span>
+              {entry[0].toUpperCase() + entry.slice(1)}
+              {shown.counts[entry] !== undefined && (
+                <>
+                  {" "}
+                  <span className="inbox-count">{shown.counts[entry]}</span>
+                </>
+              )}
             </Link>
           ))}
         </nav>
@@ -237,6 +242,12 @@ function InboxView() {
           {resource.data.refreshing && !resource.data.updatedAt
             ? "Loading your PRs…"
             : "No PRs in this view."}
+        </p>
+      )}
+      {/* The other filters don't load archived PRs, so a search there can't find or count them. */}
+      {selection.search.trim() && !showsArchived(mode) && (
+        <p>
+          <Link href={inboxLink(location, "all", author)}>Search all PRs, including archived</Link>
         </p>
       )}
       {resource.data?.truncated && (

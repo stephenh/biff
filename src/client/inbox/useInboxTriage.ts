@@ -15,7 +15,7 @@ import { trpc } from "../resources/trpc";
  */
 export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   const [undo, setUndo] = useState<{
-    id: string;
+    pr: InboxPR;
     shownAt: number;
     label: string;
     previous: PersonalState;
@@ -47,7 +47,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
           change: { action: "set", personal },
         });
         setUndo({
-          id: pr.id,
+          pr,
           shownAt: Date.now(),
           label: actionLabel(action),
           previous: result.previous,
@@ -61,16 +61,23 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   /** Restore the personal state from before this notification's action, whatever happened since. */
   function undoAction() {
     if (!undo) return;
-    const current = resource.data?.prs.find((pr) => pr.id === undo.id);
-    if (!current) return;
-    const previous = undo.previous;
-    updateItem(undo.id, (item) => ({ ...item, personal: previous }));
+    const { pr, previous } = undo;
+    // After an archive, the list keeps the PR only while the reader views Archived or All. If the
+    // list no longer has the PR, add back the copy from when the reader archived it.
+    // `visibleInboxRows` sorts the rows, so the PR returns to its old place.
+    resource.update((list) => {
+      const current = list.prs.find((item) => item.id === pr.id) ?? pr;
+      return {
+        ...list,
+        prs: [...list.prs.filter((item) => item.id !== pr.id), { ...current, personal: previous }],
+      };
+    });
     backgroundWrite({
       activityKey: activityKeys.inboxTriage(),
       label: `Undo ${undo.label}`,
       send: async () => {
         await trpc.inbox.triage.mutate({
-          pr: pullRequestRef(current),
+          pr: pullRequestRef(pr),
           change: { action: "set", personal: previous },
         });
         void resource.reload();

@@ -19,11 +19,11 @@ test.describe("Personal PR inbox", () => {
     await requestMyReview(biff, 2, "Second PR");
     await syncInbox(biff);
     await page.goto("/needs-review?filter=todo");
+    await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
     const saved = page.waitForResponse(
       async (response) =>
         response.url().includes("/api/trpc/inbox.list") &&
-        (await response.json()).result.data.prs.find((pr: { number: number }) => pr.number === 1)
-          ?.personal.archived,
+        (await response.json()).result.data.prs?.every((pr: { number: number }) => pr.number !== 1),
     );
     await page.getByRole("link", { name: "First PR", exact: true }).focus();
     await page.keyboard.press("a");

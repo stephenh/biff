@@ -14,6 +14,16 @@ export const inboxFilters: InboxFilter[] = [
   "all",
 ];
 
+/**
+ * Whether a status filter shows archived PRs.
+ *
+ * The browser downloads archived PRs only for these filters. The archive keeps growing, so
+ * including it in every download would make the inbox slower over time.
+ */
+export function showsArchived(mode: InboxFilter): boolean {
+  return mode === "archived" || mode === "all";
+}
+
 /** What the reader chose to see in one inbox list. */
 export interface InboxSelection {
   tab: InboxTab;
@@ -108,12 +118,13 @@ export function visibleInboxRows(listed: InboxPR[], selection: InboxSelection, n
     tab === "requested"
       ? matching.filter((pr) => isDependabot(pr.author.login) === isDependabot(author))
       : matching;
+  // While the selected filter hides archived PRs, the server leaves them out of `listed`. Archived
+  // and All would then count too few PRs, so give them no count.
   const counts = Object.fromEntries(
-    inboxFilters.map((filter) => [
-      filter,
-      counted.filter((pr) => inboxMatches(pr, filter, now)).length,
-    ]),
-  ) as Record<InboxFilter, number>;
+    inboxFilters
+      .filter((filter) => showsArchived(mode) || !showsArchived(filter))
+      .map((filter) => [filter, counted.filter((pr) => inboxMatches(pr, filter, now)).length]),
+  ) as Partial<Record<InboxFilter, number>>;
 
   return { prs, repositories, authors, author, rows, counts };
 }

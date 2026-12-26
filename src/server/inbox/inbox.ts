@@ -22,6 +22,7 @@ import type {
   PullRequestRead,
   TrackedPullRequest,
 } from "../../shared/inbox/inbox";
+import { isArchived } from "../../shared/inbox/inbox";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import {
@@ -158,9 +159,10 @@ export class Inbox {
    *
    * The list holds the PRs the last discovery returned, plus every PR the tab tracks. I.e. a PR
    * whose review request was withdrawn still lists, so it stays searchable. `truncated` says that
-   * discovery hit its limit of 100 PRs.
+   * discovery hit its limit of 100 PRs. When `includeArchived` is false, the list leaves out
+   * archived PRs, whether the reader or Biff archived them.
    */
-  list(tab: InboxTab): InboxList {
+  list(tab: InboxTab, includeArchived = true): InboxList {
     const saved = queryInboxQueue(this.db, tab);
     const remembered = queryTrackedPrs(this.db, tab);
     // Reading a reply or clearing a follow-up can make a PR eligible between GitHub refreshes.
@@ -174,15 +176,23 @@ export class Inbox {
       if (this.isStale(other)) void this.refresh(other, false, false);
     const ids = saved ? queryQueuedPrIds(this.db, saved.id) : [];
     // List every PR the tab tracks, not only the last discovery's, so older PRs stay searchable.
-    return {
+    const contents = {
       prs: [...new Set([...ids, ...remembered.map((row) => row.id)])]
+        // Building a PR takes several queries, so leave out the archived ones first.
+        .filter((id) => includeArchived || !isArchived(this.archiveState(id)))
         .map((id) => this.item(id))
         .filter((pr): pr is InboxPR => Boolean(pr)),
+      truncated: ids.length >= 100,
+      preferences: this.preferences(tab),
+    };
+    return {
+      ...contents,
+      // Hash only the contents. The refresh state below changes with every sync. Hashing it too
+      // would make the browser download an unchanged list after every sync.
+      version: Bun.hash(JSON.stringify(contents)).toString(36),
       updatedAt: saved?.updated_at_ms || null,
       refreshing: this.pending.has(tab),
       error: saved?.error ?? undefined,
-      truncated: ids.length >= 100,
-      preferences: this.preferences(tab),
     };
   }
 
@@ -504,7 +514,7 @@ export class Inbox {
    *   review handed it back to the author.
    * - `shipped` holds for a merged Needs Review PR that merged before the reader reviewed it or
    *   cleared their follow-ups, until they review it; see `saveMissedReview`.
-   * - `autoArchivedAt` is hidden while a manual restore lasts.
+   * - `autoArchivedAt` is hidden while a manual restore lasts; see `archiveState`.
    *
    * I.e. take an open PR that requests the reader's review and has unread replies in two threads.
    * It lists with `needsReview: true` and `unreadThreads: 2`, and isn't waiting on its author.
@@ -512,7 +522,6 @@ export class Inbox {
   private item(id: string): InboxPR | undefined {
     const row = queryPullRequestRow(this.db, id);
     if (!row) return;
-    const personal = this.personal(id);
     const status = queryPullRequestStatus(this.db, id, this.viewer);
     // Derive personal approval and re-review from saved facts, not cached account-specific flags.
     if (status)
@@ -543,8 +552,6 @@ export class Inbox {
         ? reviewWaitingStatus(this.db, id)
         : {};
     const shipped = tracked?.view === "requested" ? queryMissedReview(this.db, id) : undefined;
-    const autoArchivedAt =
-      personal.restoredUntil > this.now() ? undefined : (tracked?.auto_archived_at_ms ?? undefined);
     return {
       ...summary,
       ...waiting,
@@ -553,9 +560,8 @@ export class Inbox {
       closedAt: row.closed_at_ms ?? undefined,
       mergedAt: row.merged_at_ms ?? undefined,
       ...(shipped ? { shipped } : {}),
-      autoArchivedAt,
       ...(status ? { status } : {}),
-      personal,
+      ...this.archiveState(id),
       needsReview,
       unreadThreads,
       followUpCount: prFollowUpCount(this.storage, id),
@@ -633,6 +639,22 @@ export class Inbox {
       updateUnarchived(this.db, id);
     insertUserStateIfMissing(this.db, id);
     followLatestReview(this.db, id, this.viewer);
+  }
+
+  /**
+   * The parts of an inbox PR that decide whether it is archived.
+   *
+   * `autoArchivedAt` is undefined when Biff hasn't archived the PR, and while a manual restore lasts.
+   */
+  private archiveState(id: string): Pick<InboxPR, "personal" | "autoArchivedAt"> {
+    const personal = this.personal(id);
+    const restored = personal.restoredUntil > this.now();
+    return {
+      personal,
+      autoArchivedAt: restored
+        ? undefined
+        : (queryTrackedPr(this.db, id)?.auto_archived_at_ms ?? undefined),
+    };
   }
 
   /** The personal choices the browser sees. */
