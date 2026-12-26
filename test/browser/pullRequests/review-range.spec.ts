@@ -104,16 +104,30 @@ test.describe("Review range selector", () => {
     await page.screenshot({ path: "/tmp/opencode/biff-compact-review-range-narrow.png" });
   });
 
-  test("the PR range appears immediately after the repository and PR link", async ({
-    page,
-    biff,
-  }) => {
-    // Given a PR review
+  test("a PR with one commit has no commit picker", async ({ page, biff }) => {
+    // Given a PR with one commit
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/2",
+      title: "Change one line",
+      files: { "a.ts": { after: "y;\n" } },
+    });
+    // When its review opens
+    await page.goto("/pr/example/repo/2");
+    await page.locator("[data-biff-focused]").waitFor();
+    // Then the header has no commit picker
+    await expect(page.getByRole("combobox", { name: "PR commit", exact: true })).toHaveCount(0);
+  });
+
+  test("the commit picker sits beside the review's progress", async ({ page, biff }) => {
+    // Given a PR with two commits
+    // When its review opens
     await openPullRequest(page, biff);
-    // When its metadata row is displayed
-    const picker = page.locator(".review-metadata > .pr-github-link + .review-range-select");
-    // Then All changes follows the PR link rather than occupying the action toolbar
-    await expect(picker).toHaveAccessibleName("PR commit");
+    // Then the picker is in the header's progress group, which also holds the review time
+    await expect(
+      page
+        .locator(".review-progress-group")
+        .getByRole("combobox", { name: "PR commit", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
   });
 
   test("the local range appears immediately after the working-copy name", async ({
@@ -206,12 +220,12 @@ test.describe("Review range selector", () => {
   });
 });
 
-/** The PR's head; its one commit is the only individual commit the picker offers. */
+/** The PR's first commit. */
 const head = "a".repeat(40);
 /** The working copy's change ID, which `FakeWorkingCopyProvider` gives every working copy. */
 const change = "k".repeat(32);
 
-/** Open a PR whose one commit has a long message, which the range picker lists. */
+/** Open a PR with two commits. The first has a long message, which the commit picker lists. */
 async function openPullRequest(page: Page, biff: Biff): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: "example/repo/1",
@@ -221,6 +235,7 @@ async function openPullRequest(page: Page, biff: Biff): Promise<void> {
       "A deliberately long commit description that should not widen the inactive All changes control",
     files: {},
   });
+  await biff.fakes.pushes.create.mutate({ alias: "example/repo/1", files: {} });
   await page.goto("/pr/example/repo/1");
 }
 

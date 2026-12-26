@@ -25,7 +25,8 @@
   --prose-leading: 1.7;
   --prose-measure: 72ch;
   --code-surface: #0a0a0a;
-  --shell-header-height: 72px;
+  /* A two-line PR title takes 48px. A working copy's title and the row below it take 50.5px. */
+  --shell-header-height: 52px;
   --popover-shadow: 0 0 0 1px #0008, 0 16px 48px #0008, 0 2px 8px #0006;
   font-family: "Geist Variable", system-ui, sans-serif;
   font-size: 13px;
@@ -1776,6 +1777,8 @@ textarea::placeholder {
 }
 .source-toolbar .review-range-select {
   field-sizing: content;
+  min-width: 0;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 .source-toolbar .review-range-select:not(:focus) {
@@ -1845,7 +1848,6 @@ textarea::placeholder {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
 }
 .review-progress-group {
   display: flex;
@@ -1933,21 +1935,17 @@ textarea::placeholder {
   font: inherit;
   letter-spacing: inherit;
   text-align: left;
-  text-overflow: ellipsis;
+  /* The header fits two lines. */
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .pr-title-button:hover:not(:disabled) {
   border: 0;
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-/* On touch screens and in narrow windows, the row below the title shows only while the reader views
-   one commit. Without that row, the title has room for two lines. */
-.pr-review-heading:last-child .pr-title-button {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 .pr-update-slot {
   display: inline-flex;
@@ -2004,16 +2002,8 @@ textarea::placeholder {
   color: var(--text);
   background: var(--canvas);
 }
-/* In a PR, shorten only the repository link, so the commit picker and the stack control stay whole. */
-.pr-review-heading + .review-metadata > :not(.pr-github-link) {
-  flex-shrink: 0;
-}
 .pr-github-link {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted);
-  font-size: 12px;
   text-decoration: none;
 }
 .pr-github-link:hover {
@@ -2036,52 +2026,19 @@ textarea::placeholder {
 .review-metadata > :where(.muted:not(:first-child)) {
   flex-shrink: 100;
 }
-.pr-stack {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-.pr-stack-trigger {
-  display: inline-flex;
-  align-items: center;
-  border: 0;
-  color: var(--muted);
-  background: transparent;
-  font-variant-numeric: tabular-nums;
-}
-/* The full control has a trigger between two arrows. Frame them, so they read as one control. */
-.pr-stack:not(.compact) {
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.pr-stack:not(.compact) > .pr-stack-trigger {
-  gap: 7px;
-  border-inline: 1px solid var(--border);
-  border-radius: 0;
-  padding: 3px 9px;
-  font-size: 12px;
-}
-.pr-stack-trigger:hover,
-.pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
-  color: var(--text);
-}
-/* Put the compact control left of both the title and the row below it, so it adds no height. */
-.review-title:has(> .pr-stack.compact) {
+/* Put the stack button left of the title, so it adds no height. */
+.review-title:has(> .pr-stack) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 12px;
   align-items: center;
 }
-/* Span both rows when there is a row below the title. Without that row, a span of two would add an
-   empty second row, and the title would sit too high. */
-.pr-stack.compact:has(~ .review-metadata) {
-  grid-row: span 2;
-}
 /* Put the position, such as 1/4, below the icon. Its text is the same size as the progress ring's
-   count, so the control and the ring match (see `.review-progress-ring`). */
-.pr-stack.compact > .pr-stack-trigger {
+   count, so the button and the ring match (see `.review-progress-ring`). */
+.pr-stack-trigger {
+  display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   gap: 3px;
   min-width: 44px;
@@ -2090,30 +2047,17 @@ textarea::placeholder {
      blank space beside the icon, so the icon isn't too far from the logo and the title. */
   margin-inline: -8px;
   padding: 0;
+  border: 0;
   border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
   font-size: 10px;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
-.pr-stack.compact > .pr-stack-trigger > svg {
-  width: 18px;
-  height: 18px;
-}
-.pr-stack-arrow {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  align-self: stretch;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 15px;
-}
-.pr-stack-arrow:hover {
+.pr-stack-trigger:hover,
+.pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
   color: var(--text);
-  background: var(--hover);
 }
 .pr-stack-popover {
   position: fixed;
@@ -3369,19 +3313,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
     max-width: 100%;
   }
 }
-/* An iPad in landscape is short, so shorten the page header to leave more room for the code. The
-   header still fits a two-line title, which takes 48px. */
-@media (pointer: coarse) and (orientation: landscape) {
-  :root {
-    --shell-header-height: 52px;
-  }
-  /* A title with a commit picker below it takes 53.5px, but the header is only 52px tall. Remove the
-     usual 3px gap, so that they fit. The picker shows for one commit of a PR, and in a working copy's
-     bookmark review. */
-  .review-title {
-    row-gap: 0;
-  }
-}
 @media (max-width: 700px) {
   :root {
     --shell-header-height: 136px;
@@ -3390,8 +3321,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
      rather than the toolbar's height, because `.shortcut-menu` also uses it to stay below the header.
 
      The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px
-     for the title. A two-line title takes 48px. A title with the commit picker below it takes
-     53.5px, so it extends less than 1px into the padding on each side. */
+     for the title, as in a wide window. */
   .review-page {
     --shell-header-height: 120px;
   }
@@ -3461,6 +3391,8 @@ html:has(.review-dialog[open], .file-comments[open]) {
     right: 104px;
     top: 7.25px;
     height: 44px;
+    /* Leave 63px for the logo. A long commit name in the picker shortens to fit. */
+    max-width: calc(100% - 167px);
   }
   .review-metadata {
     overflow: auto;

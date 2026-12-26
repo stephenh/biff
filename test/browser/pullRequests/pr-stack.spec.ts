@@ -58,58 +58,6 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/11");
   });
 
-  test("next navigates without opening the list", async ({ page, biff }) => {
-    // Given the middle PR
-    await createPullRequests(biff, linear);
-    await page.goto("/pr/example/repo/22");
-
-    // When the next arrow is clicked
-    await page.getByRole("link", { name: "Next PR in stack", exact: true }).click();
-
-    // Then the next PR is opened
-    await expect(page).toHaveURL("/pr/example/repo/33");
-  });
-
-  test("previous navigates without opening the list", async ({ page, biff }) => {
-    // Given the middle PR
-    await createPullRequests(biff, linear);
-    await page.goto("/pr/example/repo/22");
-
-    // When the previous arrow is clicked
-    await page.getByRole("link", { name: "Previous PR in stack", exact: true }).click();
-
-    // Then the preceding PR is opened
-    await expect(page).toHaveURL("/pr/example/repo/11");
-  });
-
-  test("the base PR has no previous action", async ({ page, biff }) => {
-    // Given the base of the stack
-    await createPullRequests(biff, linear);
-    await page.goto("/pr/example/repo/11");
-
-    // When its stack navigation loads
-    await page.getByRole("navigation", { name: "PR stack", exact: true }).waitFor();
-
-    // Then the previous arrow is disabled
-    await expect(
-      page.getByRole("button", { name: "Previous PR in stack", exact: true }),
-    ).toBeDisabled();
-  });
-
-  test("the top PR has no next action", async ({ page, biff }) => {
-    // Given the top of the stack
-    await createPullRequests(biff, linear);
-    await page.goto("/pr/example/repo/33");
-
-    // When its stack navigation loads
-    await page.getByRole("navigation", { name: "PR stack", exact: true }).waitFor();
-
-    // Then the next arrow is disabled
-    await expect(
-      page.getByRole("button", { name: "Next PR in stack", exact: true }),
-    ).toBeDisabled();
-  });
-
   test("Escape returns focus to the stack control", async ({ page, biff }) => {
     // Given the open stack list
     await createPullRequests(biff, linear);
@@ -188,54 +136,14 @@ test.describe("PR stack navigation", () => {
     await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/22");
 
-    // When its stack navigation loads
-    await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).waitFor();
+    // When its stack is opened
+    await page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true }).click();
 
-    // Then neither child stack is offered as the next PR
-    await expect(
-      page.getByRole("button", { name: "Next PR in stack", exact: true }),
-    ).toBeDisabled();
-  });
-
-  test("previous from a branch tip opens its parent, not a sibling", async ({ page, biff }) => {
-    // Given the second tip of a branching stack
-    await createPullRequests(biff, forked);
-    await page.goto("/pr/example/repo/44");
-
-    // When the previous arrow is clicked
-    await page.getByRole("link", { name: "Previous PR in stack", exact: true }).click();
-
-    // Then navigation follows the dependency instead of a sibling stack
-    await expect(page).toHaveURL("/pr/example/repo/22");
-  });
-
-  test("a branch tip does not offer its sibling as the next PR", async ({ page, biff }) => {
-    // Given the first tip of a branching stack
-    await createPullRequests(biff, forked);
-    await page.goto("/pr/example/repo/33");
-
-    // When its stack navigation loads
-    await page.getByRole("navigation", { name: "PR stack", exact: true }).waitFor();
-
-    // Then a sibling is not presented as a descendant
-    await expect(
-      page.getByRole("button", { name: "Next PR in stack", exact: true }),
-    ).toBeDisabled();
-  });
-
-  test("an unambiguous next PR remains one click away in a branching stack", async ({
-    page,
-    biff,
-  }) => {
-    // Given a PR below the fork
-    await createPullRequests(biff, forked);
-    await page.goto("/pr/example/repo/11");
-
-    // When its next arrow is clicked
-    await page.getByRole("link", { name: "Next PR in stack", exact: true }).click();
-
-    // Then the unique child opens directly
-    await expect(page).toHaveURL("/pr/example/repo/22");
+    // Then the list has neither child stack
+    await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
+      "Add the storage layer",
+      "Expose the review API",
+    ]);
   });
 
   test("a child stack includes shared ancestors but not its sibling", async ({ page, biff }) => {
@@ -695,22 +603,6 @@ test.describe("PR stack navigation", () => {
       "outline-style",
       "solid",
     );
-  });
-
-  test("PR metadata shows its stack position next to the repository and number", async ({
-    page,
-    biff,
-  }) => {
-    // Given a PR in the middle of a stack
-    await createPullRequests(biff, linear);
-    // When its review opens
-    await page.goto("/pr/example/repo/22");
-    // Then the metadata beside the repository and number includes the stack counter
-    await expect(
-      page
-        .locator(".review-metadata")
-        .getByRole("button", { name: "Stack: PR 2 of 3", exact: true }),
-    ).toBeVisible();
   });
 
   test("switching stacked PRs opens the selected PR's complete diff", async ({ page, biff }) => {

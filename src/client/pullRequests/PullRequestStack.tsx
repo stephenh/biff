@@ -17,13 +17,11 @@ const stackNavigationShortcuts: Shortcut[] = [
 ];
 
 /**
- * Keep adjacent PRs one click away and show the whole stack without a nested select.
+ * The button beside a PR's title that shows its position in the stack, such as 1/4.
  *
- * The compact control fits beside the title. It shows only an icon and the position, such as 1/4, so
- * the reader opens the list to reach the adjacent PRs.
+ * It opens a list of the whole stack, where the reader can switch to another PR.
  */
 export function PullRequestStack(props: {
-  compact: boolean;
   repository: string;
   number: string;
   stack: StackPosition;
@@ -34,22 +32,15 @@ export function PullRequestStack(props: {
   const selected = useRef(props.stack.position - 1);
   const [open, setOpen] = useState(false);
   const stack = props.stack;
-  const previous = stack.pulls[stack.position - 2];
-  const next = stack.pulls[stack.position];
 
   return (
-    <nav className={props.compact ? "pr-stack compact" : "pr-stack"} aria-label="PR stack">
-      {!props.compact && (
-        <StackArrow repository={props.repository} pull={previous} label="Previous PR in stack">
-          ←
-        </StackArrow>
-      )}
+    <nav className="pr-stack" aria-label="PR stack">
       <button
         className="pr-stack-trigger"
         popoverTarget={id}
         aria-label={`Stack: PR ${stack.position} of ${stack.total}`}
       >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path
             d="m2 5 6-3 6 3-6 3-6-3Zm0 3 6 3 6-3M2 11l6 3 6-3"
             stroke="currentColor"
@@ -57,20 +48,8 @@ export function PullRequestStack(props: {
             strokeLinejoin="round"
           />
         </svg>
-        {props.compact ? (
-          `${stack.position}/${stack.total}`
-        ) : (
-          <>
-            Stack {stack.position} of {stack.total}
-            <span aria-hidden="true">▾</span>
-          </>
-        )}
+        {stack.position}/{stack.total}
       </button>
-      {!props.compact && (
-        <StackArrow repository={props.repository} pull={next} label="Next PR in stack">
-          →
-        </StackArrow>
-      )}
       <section
         id={id}
         ref={popup}
@@ -134,35 +113,6 @@ export function PullRequestStack(props: {
         <p className="pr-stack-order">Base → top of stack</p>
       </section>
     </nav>
-  );
-}
-
-/**
- * An arrow that opens an adjacent PR.
- *
- * `pull` is undefined when the stack has no PR in the arrow's direction. The arrow is then disabled.
- */
-function StackArrow(props: {
-  repository: string;
-  pull?: StackPosition["pulls"][number];
-  label: string;
-  children: string;
-}) {
-  if (!props.pull)
-    return (
-      <button className="pr-stack-arrow" aria-label={props.label} disabled>
-        {props.children}
-      </button>
-    );
-  return (
-    <Link
-      className="pr-stack-arrow"
-      href={`/pr/${props.repository}/${props.pull.number}`}
-      aria-label={props.label}
-      title={`#${props.pull.number} · ${props.pull.title}`}
-    >
-      {props.children}
-    </Link>
   );
 }
 

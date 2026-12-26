@@ -10,6 +10,8 @@ import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
  */
 export function ReviewPage(props: {
   title: ReactNode;
+  /** The picker for all of a PR's changes or one commit, shown left of the active time. */
+  range?: ReactNode;
   /**
    * Shown left of the review's progress. The time's width grows as it ticks, so placing it on the
    * far side keeps the progress from shifting.
@@ -32,6 +34,7 @@ export function ReviewPage(props: {
           <BiffMenu />
           <div className="review-title">{props.title}</div>
           <div className="review-progress-group">
+            {props.range}
             {props.activeTime}
             <div className="review-progress-slot" ref={setReviewProgressTarget} />
           </div>
