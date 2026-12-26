@@ -110,14 +110,6 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     <ReviewPage
       title={
         <>
-          {stack.data && (
-            <PullRequestStack
-              repository={repository}
-              number={props.number}
-              stack={stack.data}
-              status={status.data}
-            />
-          )}
           <div className="pr-review-heading">
             <strong>
               <button
@@ -125,7 +117,9 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
                 onClick={() => setPanelOpen("overview")}
                 title={`${data?.pr.title ? `${data.pr.title}\n\n` : ""}Open PR overview`}
               >
-                {data?.pr.title || `PR #${props.number}`}
+                {/* Until the PR loads, show only its number. The title then appears after the number, so
+                    the number doesn't move. */}
+                #{props.number} {data?.pr.title}
               </button>
             </strong>
             <PullRequestStatusIndicators
@@ -135,6 +129,14 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             />
             <span className="pr-update-slot" ref={setUpdateTarget} />
           </div>
+          {stack.data && (
+            <PullRequestStack
+              repository={repository}
+              number={props.number}
+              stack={stack.data}
+              status={status.data}
+            />
+          )}
         </>
       }
       range={
