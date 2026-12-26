@@ -16,8 +16,14 @@ const stackNavigationShortcuts: Shortcut[] = [
   { keys: "End", description: "Last PR" },
 ];
 
-/** Keep adjacent PRs one click away and show the whole stack without a nested select. */
+/**
+ * Keep adjacent PRs one click away and show the whole stack without a nested select.
+ *
+ * The compact control fits beside the title. It shows only an icon and the position, such as 1/4, so
+ * the reader opens the list to reach the adjacent PRs.
+ */
 export function PullRequestStack(props: {
+  compact: boolean;
   repository: string;
   number: string;
   stack: StackPosition;
@@ -32,8 +38,8 @@ export function PullRequestStack(props: {
   const next = stack.pulls[stack.position];
 
   return (
-    <nav className="pr-stack" aria-label="PR stack">
-      {previous ? (
+    <nav className={props.compact ? "pr-stack compact" : "pr-stack"} aria-label="PR stack">
+      {props.compact ? null : previous ? (
         <Link
           className="pr-stack-arrow"
           href={`/pr/${props.repository}/${previous.number}`}
@@ -60,10 +66,16 @@ export function PullRequestStack(props: {
             strokeLinejoin="round"
           />
         </svg>
-        Stack {stack.position} of {stack.total}
-        <span aria-hidden="true">▾</span>
+        {props.compact ? (
+          `${stack.position}/${stack.total}`
+        ) : (
+          <>
+            Stack {stack.position} of {stack.total}
+            <span aria-hidden="true">▾</span>
+          </>
+        )}
       </button>
-      {next ? (
+      {props.compact ? null : next ? (
         <Link
           className="pr-stack-arrow"
           href={`/pr/${props.repository}/${next.number}`}

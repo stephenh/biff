@@ -58,7 +58,7 @@ test.describe("pr-title", () => {
   test("widening the window shows the repository and the commit picker", async ({ page, biff }) => {
     // Given a PR in a narrow window
     await openPullRequest(page, biff, { title: "Short title" });
-    // When the window becomes wide, as when the reader rotates an iPad mini to landscape
+    // When the window becomes wide
     await page.setViewportSize({ width: 1133, height: 744 });
     // Then the link to the repository is on screen
     await expect(page.locator(".pr-github-link")).toBeInViewport({ ratio: 1 });
@@ -75,26 +75,69 @@ test.describe("pr-title", () => {
     await expect(commitPicker(page)).toBeInViewport({ ratio: 1 });
   });
 
+  test("a stacked PR keeps a two-line title in a narrow window", async ({ page, biff }) => {
+    // Given a narrow window
+    // And a PR with another PR stacked on it
+    await createNextInStack(biff);
+    // When the first PR, which has a two-line title, opens
+    await openPullRequest(page, biff, { title: twoLines, headRef: "first" });
+    await expect(stackButton(page)).toBeInViewport({ ratio: 1 });
+    // Then the whole title is on screen
+    await expect(title(page)).toBeInViewport({ ratio: 1 });
+    expect(await title(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  });
+
+  test("the stack position is left of the title in a narrow window", async ({ page, biff }) => {
+    // Given a narrow window
+    // And a PR with another PR stacked on it
+    await createNextInStack(biff);
+    // When the first PR opens
+    await openPullRequest(page, biff, { title: "Short title", headRef: "first" });
+    // Then the button shows its position
+    await expect(stackButton(page)).toHaveText("1/2");
+    // And the button ends before the title starts
+    const stack = (await stackButton(page).boundingBox())!;
+    expect(stack.x + stack.width).toBeLessThanOrEqual((await title(page).boundingBox())!.x);
+  });
+
   test("the title of a stacked PR stays on screen above a long repository name", async ({
     page,
     biff,
   }) => {
-    // Given a window just wide enough to show the repository
+    // Given a window just wide enough to show the repository and the stack buttons
     await page.setViewportSize({ width: 1001, height: 744 });
     // And two PRs in a stack, in a repository with a long name
-    await biff.fakes.pullRequests.create.mutate({
-      alias: `${longRepository}/2`,
-      title: "The next PR in the stack",
-      baseRef: "first",
-      headRef: "second",
-      files: {},
-    });
+    await createNextInStack(biff, longRepository);
     // When the reader opens the first one, whose title is too long for one line
     await openPullRequest(page, biff, { title: twoLines, headRef: "first" }, longRepository);
     // Then the stack buttons are on screen
     await expect(page.locator(".pr-stack")).toBeInViewport({ ratio: 1 });
     // And so is the title
     await expect(title(page)).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe("pr-title on an iPad mini in landscape", () => {
+  test.use({ viewport: { width: 1133, height: 744 }, hasTouch: true, isMobile: true });
+
+  test("the header hides the repository and the commit picker", async ({ page, biff }) => {
+    // Given an iPad mini in landscape
+    // When a PR opens
+    await openPullRequest(page, biff, { title: "Short title" });
+    // Then the header has no link to the repository
+    await expect(page.locator(".pr-github-link")).toHaveCount(0);
+    // And it has no commit picker
+    await expect(commitPicker(page)).toHaveCount(0);
+  });
+
+  test("the header of a stacked PR is shorter than on a desktop", async ({ page, biff }) => {
+    // Given a PR with another PR stacked on it
+    await createNextInStack(biff);
+    // When the first PR opens
+    await openPullRequest(page, biff, { title: twoLines, headRef: "first" });
+    await expect(stackButton(page)).toBeInViewport({ ratio: 1 });
+    // Then the header is shorter than the desktop's 72px
+    expect((await page.locator(".source-toolbar").boundingBox())!.height).toBe(52);
   });
 });
 
@@ -109,6 +152,22 @@ function title(page: Page) {
 
 function commitPicker(page: Page) {
   return page.getByRole("combobox", { name: "PR commit", exact: true });
+}
+
+/** The button that shows the PR's position in its stack. */
+function stackButton(page: Page) {
+  return page.getByRole("button", { name: "Stack: PR 1 of 2", exact: true });
+}
+
+/** Create PR 2, which is based on the `first` branch. */
+async function createNextInStack(biff: Biff, repository = "example/repo"): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: `${repository}/2`,
+    title: "The next PR in the stack",
+    baseRef: "first",
+    headRef: "second",
+    files: {},
+  });
 }
 
 /** Open a PR with one commit. */

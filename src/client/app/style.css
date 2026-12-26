@@ -1213,8 +1213,8 @@ input[type="range"] {
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 2px 8px;
   width: min(720px, calc(100vw - 24px));
-  /* Stay below the 72px page header. The bottom bar takes about 60px. */
-  max-height: calc(100dvh - 140px);
+  /* Stay below the page header. The bottom bar takes about 60px. */
+  max-height: calc(100dvh - var(--shell-header-height) - 68px);
   margin: 0;
   padding: 6px;
   overflow: auto;
@@ -1924,8 +1924,8 @@ textarea::placeholder {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* In a narrow window, the row below the title shows only for a stack or a single commit. Without
-   that row, the title has room for two lines. */
+/* On touch screens and in narrow windows, the row below the title shows only for a single commit.
+   Without that row, the title has room for two lines. */
 .pr-review-heading:last-child .pr-title-button {
   display: -webkit-box;
   white-space: normal;
@@ -2034,6 +2034,40 @@ textarea::placeholder {
 .pr-stack-trigger:hover,
 .pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
   color: var(--text);
+}
+/* Put the compact control left of both the title and the row below it, so it adds no height. */
+.review-title:has(> .pr-stack.compact) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+.pr-stack.compact {
+  border: 0;
+  background: transparent;
+}
+.pr-stack.compact:has(~ .review-metadata) {
+  grid-row: span 2;
+}
+/* Match the progress ring, which also has a small count below it. */
+.pr-stack.compact > .pr-stack-trigger {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  height: 44px;
+  /* The button is 44px wide for fingers. The negative margin offsets the blank space beside its
+     icon. */
+  margin-inline: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1;
+}
+.pr-stack.compact > .pr-stack-trigger > svg {
+  width: 18px;
+  height: 18px;
 }
 .pr-stack-arrow {
   display: grid;
@@ -3305,6 +3339,17 @@ html:has(.review-dialog[open], .file-comments[open]) {
     max-width: 100%;
   }
 }
+/* An iPad in landscape is short, so leave more room for the code. A two-line title takes 48px. */
+@media (pointer: coarse) and (orientation: landscape) {
+  :root {
+    --shell-header-height: 52px;
+  }
+  /* A title with a row below it takes 50.5px without a gap. I.e. one commit of a PR, or a working
+     copy. */
+  .review-title {
+    row-gap: 0;
+  }
+}
 @media (max-width: 700px) {
   :root {
     --shell-header-height: 136px;
@@ -3357,10 +3402,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 12px;
     align-content: center;
-  }
-  /* The page header is 120px tall at this width, so leave the shortcut menu less height. */
-  .shortcut-menu:popover-open {
-    max-height: calc(100dvh - 188px);
   }
   .review-navigation {
     display: contents;
