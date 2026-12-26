@@ -16,7 +16,7 @@ import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
 import type { CommentSelection } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
-import { useDocumentTitle, useMediaQuery, useTouchInput } from "../ui/reactHooks";
+import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
 import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -27,7 +27,7 @@ import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
 import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
-import { openReviewSummaryEvent } from "../navigation/useNavigationShortcuts";
+import { openOverviewEvent } from "../navigation/useNavigationShortcuts";
 
 /** Both "overview" and "summary" open the overview. Only "summary" focuses the review draft. */
 type PanelOpen = "overview" | "summary" | "comments";
@@ -50,14 +50,10 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
-  // Show only the title and a compact stack control when the header is short of space. In a narrow
-  // window, most titles need two lines, so the title takes the place of the row below it.
-  // An iPad in landscape is wide but short, so the CSS makes the header shorter there. That header
-  // has no room for both a two-line title and the row.
-  // The top bar's file controls move into their … menu at 1000px too (see `.file-tools-toggle`).
+  // In a narrow window, hide the commit picker to leave more room for the title. `showCommits` below
+  // makes an exception. The top bar's file controls also move into their … menu at 1000px (see
+  // `.file-tools-toggle`).
   const narrow = useMediaQuery("(max-width: 1000px)");
-  const touch = useTouchInput();
-  const compact = narrow || touch;
   const [panelOpen, setPanelOpen] = useState<PanelOpen | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
   );
@@ -82,11 +78,11 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   }, [alias]);
 
   useEffect(() => {
-    function openSummary() {
-      setPanelOpen("summary");
+    function openOverview(event: Event) {
+      setPanelOpen((event as CustomEvent<"overview" | "summary">).detail);
     }
-    window.addEventListener(openReviewSummaryEvent, openSummary);
-    return () => window.removeEventListener(openReviewSummaryEvent, openSummary);
+    window.addEventListener(openOverviewEvent, openOverview);
+    return () => window.removeEventListener(openOverviewEvent, openOverview);
   }, []);
 
   /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
@@ -105,24 +101,23 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     });
   }
 
-  // The row below the title holds the repository link, the commit picker and the full stack control.
-  // The compact header keeps this row, with only the picker, while the reader views one commit. They
-  // need the picker to go back to All changes.
-  const showMetadata = !compact || commit !== "all";
-  const stackControl = stack.data && (
-    <PullRequestStack
-      compact={compact}
-      repository={repository}
-      number={props.number}
-      stack={stack.data}
-      status={status.data}
-    />
-  );
+  // When a PR has only one commit, hide the picker, because All changes and that commit show the
+  // same diff. `data` is undefined until the diff loads, so the picker stays hidden until then.
+  // While the reader views a single commit, always show the picker, even in a narrow window. They
+  // need it to go back to All changes.
+  const showCommits = commit !== "all" || (!narrow && (data?.commits.length ?? 0) > 1);
   return (
     <ReviewPage
       title={
         <>
-          {compact && stackControl}
+          {stack.data && (
+            <PullRequestStack
+              repository={repository}
+              number={props.number}
+              stack={stack.data}
+              status={status.data}
+            />
+          )}
           <div className="pr-review-heading">
             <strong>
               <button
@@ -140,44 +135,35 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             />
             <span className="pr-update-slot" ref={setUpdateTarget} />
           </div>
-          {showMetadata && (
-            <div className="review-metadata">
-              {!compact && (
-                <a
-                  className="pr-github-link"
-                  href={`https://github.com/${repository}/pull/${props.number}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Open PR on GitHub in a new tab"
-                >
-                  {repository} #{props.number}
-                </a>
-              )}
-              <select
-                className="review-range-select"
-                aria-label="PR commit"
-                title="Choose all changes or an individual commit"
-                value={commit}
-                onChange={(event) => {
-                  // Return to the compact label and release keyboard focus back to the review.
-                  event.currentTarget.blur();
-                  navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
-                }}
-              >
-                <option value="all">All changes</option>
-                {data?.commits.map((entry) => (
-                  <option key={entry.sha} value={entry.sha}>
-                    {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
-                  </option>
-                ))}
-                {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
-                  <option value={commit}>{commit.slice(0, 8)}</option>
-                )}
-              </select>
-              {!compact && stackControl}
-            </div>
-          )}
         </>
+      }
+      range={
+        showCommits && (
+          <select
+            className="review-range-select"
+            aria-label="PR commit"
+            title="Choose all changes or an individual commit"
+            value={commit}
+            onChange={(event) => {
+              // Blur the picker, so it changes back to a label. Review shortcuts don't work while a
+              // select has focus.
+              event.currentTarget.blur();
+              navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
+            }}
+          >
+            <option value="all">All changes</option>
+            {data?.commits.map((entry) => (
+              <option key={entry.sha} value={entry.sha}>
+                {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
+              </option>
+            ))}
+            {/* Until the diff loads, the list has no commits. Add the URL's commit, so the picker can
+                show it. */}
+            {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
+              <option value={commit}>{commit.slice(0, 8)}</option>
+            )}
+          </select>
+        )
       }
       activeTime={data && <ActiveTime review={pr} head={data.pr.head.sha} />}
       status={data && !resource.loading && <LinkedLocalReview key={resource.version} pr={pr} />}

@@ -118,8 +118,17 @@ export function PullRequestOverview(props: {
     >
       <ReReviewNotice status={props.status} />
       <p className="muted">
-        {props.pullRequest.user.login} · {props.pullRequest.state} · {props.pullRequest.head.ref} →{" "}
-        {props.pullRequest.base.ref}
+        <a
+          className="pr-github-link"
+          href={props.pullRequest.html_url}
+          target="_blank"
+          rel="noreferrer"
+          title="Open PR on GitHub in a new tab"
+        >
+          {props.pr.repo} #{props.pr.number}
+        </a>{" "}
+        · {props.pullRequest.user.login} · {props.pullRequest.state} · {props.pullRequest.head.ref}{" "}
+        → {props.pullRequest.base.ref}
       </p>
       <Markdown className="pr-description" body={props.pullRequest.body || "No description."} />
       <section className="review-compose">

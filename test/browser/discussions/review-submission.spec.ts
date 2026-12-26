@@ -8,6 +8,21 @@ import { expect, test, type Biff } from "../support/server";
 test.describe("Review submission", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
+  test("g o opens the PR overview without focusing the review summary", async ({ page, biff }) => {
+    // Given an open PR review
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When the reader presses g o
+    await page.keyboard.press("g");
+    await page.keyboard.press("o");
+    // Then the overview is open
+    const summary = page.getByRole("dialog").getByLabel("Review summary");
+    await expect(summary).toBeVisible();
+    // And the summary isn't focused, so typing can't change the draft
+    await expect(summary).not.toBeFocused();
+  });
+
   test("g a opens the PR overview and focuses the review summary", async ({ page, biff }) => {
     // Given a reader viewing a PR diff
     await createPullRequest(biff);

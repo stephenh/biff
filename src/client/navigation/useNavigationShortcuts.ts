@@ -4,7 +4,13 @@ import { pullRequestRoute } from "./fileRoute";
 import { isTyping, matchesShortcut, registerShortcuts } from "../app/shortcuts";
 import { historyShortcuts } from "../app/shortcutDefinitions";
 
-export const openReviewSummaryEvent = "biff-open-review-summary";
+/**
+ * Asks the PR page to open the PR overview.
+ *
+ * The event's `detail` is "overview" for `g o`, or "summary" for `g a`, which also focuses the review
+ * summary.
+ */
+export const openOverviewEvent = "biff-open-overview";
 
 /**
  * The app-wide shortcuts, such as back, forward and the `g` sequences, on every page.
@@ -70,9 +76,10 @@ export function useNavigationShortcuts() {
           );
           return;
         }
-        if (event.key === "a" && pr) {
+        if ((event.key === "o" || event.key === "a") && pr) {
           event.preventDefault();
-          window.dispatchEvent(new Event(openReviewSummaryEvent));
+          const detail = event.key === "o" ? "overview" : "summary";
+          window.dispatchEvent(new CustomEvent(openOverviewEvent, { detail }));
           return;
         }
         if (event.key === "g") {
@@ -113,7 +120,10 @@ export function useNavigationShortcuts() {
           ? [{ keys: "g g", description: "Open current or focused PR on GitHub" }]
           : []),
         ...(pr
-          ? [{ keys: "g a", description: "Open the PR overview and focus the review summary" }]
+          ? [
+              { keys: "g o", description: "Open the PR overview" },
+              { keys: "g a", description: "Open the PR overview and focus the review summary" },
+            ]
           : []),
       ],
       onKeyDown,

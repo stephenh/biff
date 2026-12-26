@@ -100,20 +100,52 @@ test.describe("Review range selector", () => {
     await page.goto(`/pr/example/repo/1?commit=${head}`);
     const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
     // Then the commit picker is on screen
-    await expect(picker).toBeInViewport();
-    await page.screenshot({ path: "/tmp/opencode/biff-compact-review-range-narrow.png" });
+    await expect(picker).toBeInViewport({ ratio: 1 });
   });
 
-  test("the PR range appears immediately after the repository and PR link", async ({
+  test("focusing the commit picker leaves the title its width", async ({ page, biff }) => {
+    // Given an iPad mini in portrait
+    await page.setViewportSize({ width: 744, height: 1133 });
+    // And a reader viewing one commit, which has a long message
+    await openPullRequest(page, biff);
+    await page.goto(`/pr/example/repo/1?commit=${head}`);
+    const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
+    await expect(picker.locator("option")).toHaveCount(3);
+    const title = page.locator(".review-title");
+    const width = (await title.boundingBox())!.width;
+    // When the picker gets focus
+    await picker.focus();
+    // Then the title loses at most a few pixels, to the picker's border and padding
+    expect((await title.boundingBox())!.width).toBeGreaterThan(width - 10);
+  });
+
+  test("a PR with one commit has no commit picker while the reader views all changes", async ({
     page,
     biff,
   }) => {
-    // Given a PR review
+    // Given a PR with one commit
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/2",
+      title: "Change one line",
+      files: { "a.ts": { after: "y;\n" } },
+    });
+    // When its review opens
+    await page.goto("/pr/example/repo/2");
+    await page.locator("[data-biff-focused]").waitFor();
+    // Then the header has no commit picker
+    await expect(page.getByRole("combobox", { name: "PR commit", exact: true })).toHaveCount(0);
+  });
+
+  test("the commit picker sits beside the review's progress", async ({ page, biff }) => {
+    // Given a PR with two commits
+    // When its review opens
     await openPullRequest(page, biff);
-    // When its metadata row is displayed
-    const picker = page.locator(".review-metadata > .pr-github-link + .review-range-select");
-    // Then All changes follows the PR link rather than occupying the action toolbar
-    await expect(picker).toHaveAccessibleName("PR commit");
+    // Then the picker is on screen, in the same group as the active time and the progress
+    await expect(
+      page
+        .locator(".review-progress-group")
+        .getByRole("combobox", { name: "PR commit", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
   });
 
   test("the local range appears immediately after the working-copy name", async ({
@@ -206,12 +238,16 @@ test.describe("Review range selector", () => {
   });
 });
 
-/** The PR's head; its one commit is the only individual commit the picker offers. */
+/** The PR's first commit, which is its head until `openPullRequest` pushes a second one. */
 const head = "a".repeat(40);
 /** The working copy's change ID, which `FakeWorkingCopyProvider` gives every working copy. */
 const change = "k".repeat(32);
 
-/** Open a PR whose one commit has a long message, which the range picker lists. */
+/**
+ * Open a PR with two commits, because a PR with one has no commit picker.
+ *
+ * The first commit has a long message, which the picker lists.
+ */
 async function openPullRequest(page: Page, biff: Biff): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: "example/repo/1",
@@ -221,6 +257,7 @@ async function openPullRequest(page: Page, biff: Biff): Promise<void> {
       "A deliberately long commit description that should not widen the inactive All changes control",
     files: {},
   });
+  await biff.fakes.pushes.create.mutate({ alias: "example/repo/1", files: {} });
   await page.goto("/pr/example/repo/1");
 }
 

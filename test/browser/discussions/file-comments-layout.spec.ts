@@ -65,18 +65,6 @@ test.describe("File comments", () => {
     expect(stats!.y).toEqual(files!.y);
   });
 
-  test("the repo and PR number beneath the title link to GitHub", async ({ page, biff }) => {
-    // Given a loaded PR
-    await openReview(page, biff);
-    // When the metadata beneath its title is shown
-    const link = page
-      .locator(".review-metadata")
-      .getByRole("link", { name: "example/repo #1", exact: true });
-
-    // Then the metadata opens the same PR on GitHub
-    await expect(link).toHaveAttribute("href", "https://github.com/example/repo/pull/1");
-  });
-
   test("the comments list omits file-path headings and the current-file label", async ({
     page,
     biff,
