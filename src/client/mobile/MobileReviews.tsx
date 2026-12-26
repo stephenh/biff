@@ -8,6 +8,7 @@ import {
   type LocalDiscussion,
   useLocalDiscussion,
 } from "../discussions/LocalDiscussion";
+import { ReloadButton } from "../ui/ReloadButton";
 import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
 import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
@@ -235,29 +236,11 @@ function MobileReader(props: {
   );
 }
 
-/** Standalone windows lack a browser reload button for picking up new releases. */
+/** The buttons at the right end of the mobile header. */
 function MobileActions() {
   return (
     <>
-      <button
-        className="mobile-reload"
-        aria-label="Reload Biff"
-        onClick={() => window.location.reload()}
-      >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 11a8 8 0 1 0-.7 4.4M20 5v6h-6" />
-        </svg>
-      </button>
+      <ReloadButton />
       <ActivityIndicator global />
     </>
   );

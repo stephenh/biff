@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { ModalHeader } from "../ui/ModalHeader";
+import { useTouchInput } from "../ui/reactHooks";
+import { ReloadButton } from "../ui/ReloadButton";
 import { Settings, type useReadingSettings } from "./Settings";
 import { PageShortcuts } from "./shortcuts";
 
@@ -39,11 +41,15 @@ export function ShellNavigation(props: {
   target: HTMLDivElement | null;
   reading: ReturnType<typeof useReadingSettings>;
 }) {
+  // On a touch screen, the reader may have opened Biff from the home screen, where only this button
+  // reloads it (see `ReloadButton`). With a mouse, they normally have the browser's own button, and a
+  // keyboard for the shortcuts that `?` lists. On touch, a review lists them in `ShortcutMenu`.
+  const touch = useTouchInput();
   if (props.target)
     return createPortal(
       <>
         <Settings {...props.reading} trigger={false} />
-        <PageShortcuts />
+        {touch ? <ReloadButton /> : <PageShortcuts />}
         <ActivityIndicator global />
       </>,
       props.target,
@@ -55,7 +61,7 @@ export function ShellNavigation(props: {
       <nav className="shell-nav" aria-label="Main navigation">
         <NavigationLinks />
         <Settings {...props.reading} />
-        <PageShortcuts />
+        {touch ? <ReloadButton /> : <PageShortcuts />}
         <ActivityIndicator global />
       </nav>
     </header>

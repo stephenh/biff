@@ -5,14 +5,14 @@ import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
 /**
  * Lay out a review page: the toolbar with its title, progress, and actions, then the review itself.
  *
- * The viewer renders its progress ring into a toolbar slot that this page owns.
+ * The viewer renders the review's progress into a toolbar slot that belongs to this page.
  * Until the review loads, the page shows that it is loading or that loading failed.
  */
 export function ReviewPage(props: {
   title: ReactNode;
   /**
-   * Shown left of the progress bar. The time's width grows as it ticks, so placing it on the far
-   * side keeps the bar from shifting.
+   * Shown left of the review's progress. The time's width grows as it ticks, so placing it on the
+   * far side keeps the progress from shifting.
    */
   activeTime?: ReactNode;
   /** Shown before the actions, such as the linked local review. */

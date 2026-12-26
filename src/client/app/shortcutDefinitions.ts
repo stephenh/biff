@@ -11,7 +11,11 @@ export const authorShortcuts: Shortcut[] = [
   { keys: "l", description: "Next author" },
 ];
 export const textSelectionShortcuts: Shortcut[] = [
-  { keys: "Double-click → Shift-click", description: "Select word to word and copy source text" },
+  {
+    keys: "Double-click → Shift-click",
+    description: "Select word to word and copy source text",
+    omitFromMenu: true,
+  },
 ];
 export const historyShortcuts: Shortcut[] = [
   { keys: "ArrowLeft", aliases: ["Alt+ArrowLeft"], description: "Back in history" },
@@ -26,17 +30,17 @@ export const viewerShortcuts: Shortcut[] = [
   { keys: "p", description: "Previous unreviewed hunk" },
   { keys: "h", description: "Previous file" },
   { keys: "l", description: "Next file" },
-  { keys: "d", description: "Toggle nearby deleted lines" },
-  { keys: "D", description: "Hold to peek at deleted lines" },
+  { keys: "d", description: "Toggle nearby deleted lines", omitFromMenu: true },
+  { keys: "D", description: "Hold to peek at deleted lines", omitFromMenu: true },
   { keys: "u", description: "Toggle unmodified lines" },
-  { keys: "U", description: "Hold to peek at unmodified lines" },
+  { keys: "U", description: "Hold to peek at unmodified lines", omitFromMenu: true },
   { keys: "f", description: "Freeze current line in a reference pane" },
   { keys: "/", description: "Find in current file" },
   { keys: "Mod+p", description: "Go to file" },
   { keys: "Mod+f", description: "Find files and symbols" },
 ];
 export const progressShortcuts: Shortcut[] = [
-  { keys: " ", description: "Mark hunk reviewed and advance" },
+  { keys: " ", description: "Mark hunk reviewed and advance", omitFromMenu: true },
   { keys: "Shift+Space", description: "Mark identical hunks in this file reviewed and advance" },
   { keys: "!", description: "Toggle follow-up; mark reviewed and advance" },
   { keys: "N", description: "Next follow-up" },

@@ -28,7 +28,12 @@ import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readDiffTextSelection } from "./diffTextSelection";
 import { rephraseFromLine, rephraseFromSelection, type RephraseScope } from "./rephraseComment";
-import { deletionFoldLine } from "../folds/deletionFolds";
+import {
+  deletionFoldLine,
+  deletionFolds,
+  foldContains,
+  type FoldedRange,
+} from "../folds/deletionFolds";
 import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
@@ -46,6 +51,7 @@ import {
   cursorRow,
   focusedHunk,
   followUpStep,
+  goToHunk,
   initialNavigation,
   initialReviewStop,
   fileTarget,
@@ -78,7 +84,7 @@ import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
 import { highlightMovedLines } from "./movedLines";
 import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
-import { useStableCallback } from "../ui/reactHooks";
+import { useStableCallback, useTouchInput } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
 import { useHunkProgress } from "../progress/useHunkProgress";
 import { useApprovalEdits } from "../progress/useApprovalEdits";
@@ -109,8 +115,10 @@ import { canEditDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
-import { diffContainer } from "./diffViewport";
+import { diffContainer, diffRowsOnScreen } from "./diffViewport";
 import { useCursorScroll } from "./useCursorScroll";
+import { useTouchCursor } from "./useTouchCursor";
+import { TouchControls } from "./TouchControls";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useHunkHistory } from "../progress/useHunkHistory";
 import { useSinceReview } from "../pullRequests/useSinceReview";
@@ -126,6 +134,7 @@ import { reviewAlias } from "../../shared/reviewAlias";
 import { rowLineIndex } from "./diffViewport";
 import { errorMessage } from "../../shared/errors";
 import { FileToolbarIcon } from "./FileToolbarIcon";
+import { FileTools } from "./FileTools";
 
 export interface ViewerProps extends DiffEditingProps {
   symbolSource?: ReviewSymbolSource;
@@ -229,7 +238,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  // Undefined while the picker is closed. `search` focuses the search field, which opens the keyboard
+  // on a touch screen. `browse` leaves out the field, so a tap on the filename shows only the files.
+  const [filePicker, setFilePicker] = useState<"search" | "browse">();
+  const touch = useTouchInput();
   const [testPickerOpen, setTestPickerOpen] = useState(false);
   const [symbolsPainted, setSymbolsPainted] = useState(false);
   const symbols = useReviewSymbols(props.symbolSource, files, symbolsPainted);
@@ -308,6 +320,12 @@ export function Viewer(props: ViewerProps): JSX.Element {
     activeDiff,
     navigation: latestNav,
   });
+  const touchCursor = useTouchCursor({
+    viewport,
+    navigation: latestNav,
+    pending: cursorScroll.pending,
+    select: (row) => selectLine(row, "none"),
+  });
   const renderedFile = useRef<FileDiffMetadata | null>(null);
   const preparedFile = useRef<FileDiffMetadata | null>(null);
   const sources = useDiffSources({
@@ -328,7 +346,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
   });
   const fileEdit = editing.session;
-  // Deleted lines stay collapsed while editing unless the reader had opened them with d.
+  // Deleted lines stay collapsed while editing, unless the reader had opened them (see
+  // `RevealState`).
   const editDeletionCSS =
     fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
       ? collapsedDeletionCSS
@@ -688,7 +707,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     navigateTo(moveHunk(latestNav.current, structure, direction));
   }
 
-  /** Space previews completion and advances without waiting for persistence. */
+  /** Space and Approve show the completion and advance without waiting for the save. */
   function completeHunk(matching = false) {
     if (!currentHunk || !progress.ready || !sourceReady) return;
     if (isImportOnly(currentHunk, fileImportGroups)) {
@@ -700,6 +719,56 @@ export function Viewer(props: ViewerProps): JSX.Element {
       if (completed.length) navigateTo(nextUnreviewed(latestNav.current, structure, 1, completed));
     } else if (progress.save(currentHunk, true))
       navigateTo(nextUnreviewed(latestNav.current, structure, 1, [currentHunk]));
+  }
+
+  /**
+   * Approve the current hunk and advance, or take back its approval, from the touch controls.
+   *
+   * When the hunk is off screen, this only scrolls to it.
+   */
+  function toggleHunkApproval() {
+    if (!currentHunk || !viewport.current) return;
+    // `data-biff-hunk-focus` marks the current hunk's changed lines. They can all be off screen when
+    // the reader scrolled past them, or tapped Approve twice before the next hunk scrolled into view.
+    // This tap then only shows the hunk, so the reader sees it before they approve it.
+    if (!diffRowsOnScreen(viewport.current, "[data-biff-hunk-focus]").length)
+      navigateTo(goToHunk(latestNav.current, structure, currentHunk));
+    else if (hunkReviewed) progress.save(currentHunk, false);
+    else completeHunk();
+  }
+
+  /**
+   * Open or close the folds of deleted lines near the cursor, from the touch controls.
+   *
+   * Unlike the `d` key, this also closes the fold that contains the cursor. The key leaves that
+   * fold open, so the cursor's line stays readable. On a touch screen, scrolling or a tap on the fold
+   * can put the cursor there. The reader then expects `d` to close the fold.
+   */
+  function tapDeletions() {
+    const cursor = nav.cursor;
+    if (cursor && deletions.folds.some((fold) => foldContains(fold, cursor))) {
+      // `revealedDeletions` always opens the fold that contains the cursor, so that fold would stay
+      // open after the tap. First move the cursor to the nearest line that stays visible once every
+      // deletion fold closes. Prefer a line below, because the replacement comes after the deleted
+      // lines. Look above only when the file has no readable line below.
+      const closed = deletionFolds(activeDiff.current, folds.currentImportGroups());
+      const row = readableRowBeside(1, closed) ?? readableRowBeside(-1, closed);
+      if (row !== undefined) selectLine(row, "follow");
+    }
+    update((current) => updateReveal(current, { deletions: !deletions.shown }));
+  }
+
+  /**
+   * Make a touch control wait for the file, as `viewerKeyCommand` does for the keys.
+   *
+   * After a file switch, the viewport shows the previous file's rows until the open file renders. A
+   * tap would then approve or comment on the wrong code. While the editor loads, the rows are about
+   * to become editable.
+   */
+  function whenFileReady<Args extends unknown[]>(run: (...args: Args) => void) {
+    return (...args: Args) => {
+      if (preparedFile.current === file && !editing.loading) run(...args);
+    };
   }
 
   /** Flagging also completes the hunk on the server, so advance past it now; clearing a flag leaves completion alone. */
@@ -988,15 +1057,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (!target) {
       // A viewport edge is not a file edge. Locate the next source row before
       // asking Pierre to mount it and measure its actual bounds.
-      const from = cursorRow(nav, structure);
-      if (from === undefined) return;
-      const diff = activeDiff.current;
-      const row = nextReadableRow(diff, from, direction, {
-        foldedRanges: resolveFoldedRanges(diff),
-        importGroups: folds.currentImportGroups(),
-        expanded,
-        renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
-      });
+      const row = readableRowBeside(direction, resolveFoldedRanges(activeDiff.current));
       if (row !== undefined) selectLine(row, "follow");
       return;
     }
@@ -1004,7 +1065,26 @@ export function Viewer(props: ViewerProps): JSX.Element {
     selectLine(rowLineIndex(target), "follow");
   }
 
-  /** Move the cursor to a clicked row; the same cursor that keyboard movement uses. */
+  /**
+   * Find the next readable row above or below the cursor, given which folds are open.
+   *
+   * Returns undefined when the cursor has no row, or at the file's edge.
+   */
+  function readableRowBeside(
+    direction: 1 | -1,
+    foldedRanges: readonly FoldedRange[],
+  ): number | undefined {
+    const from = cursorRow(nav, structure);
+    if (from === undefined) return;
+    return nextReadableRow(activeDiff.current, from, direction, {
+      foldedRanges,
+      importGroups: folds.currentImportGroups(),
+      expanded,
+      renderable: (line) => Boolean(diffInstance.current?.isLineRenderable(line)),
+    });
+  }
+
+  /** Move the cursor to a row, for clicks, line navigation and touch scrolling. */
   function selectLine(row: number, mode: ScrollMode) {
     if (mode === "none") cursorScroll.cancel();
     update((current) => selectRow(current, structure, row, mode));
@@ -1206,7 +1286,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     }),
     pickFile: always(() => {
       setSearchOpen(false);
-      setFilePickerOpen(true);
+      setFilePicker("search");
     }),
     searchReview: always(openReviewSearch),
     closeFollowUps: always(() => setFollowUpsOpen(false)),
@@ -1222,7 +1302,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     completeHunk: once(() => completeHunk(false)),
     completeMatching: once(() => completeHunk(true)),
     openFileComments: once(() => setFileCommentsOpen(true)),
-    openLineComments: commentOnFocusedLine,
+    openLineComments: once(commentOnFocusedLine),
     rephrase: startRephrase,
     rephraseLine: (event) => rephraseFocusedLine(event, "line"),
     rephraseSentence: (event) => rephraseFocusedLine(event, "sentence"),
@@ -1272,7 +1352,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const command = viewerKeyCommand(event, {
         ...features,
         pickerOpen: Boolean(
-          filePickerOpen || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
+          filePicker || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
         ),
         searchOpen,
         followUpsOpen,
@@ -1339,14 +1419,16 @@ export function Viewer(props: ViewerProps): JSX.Element {
     };
   });
 
-  /** Open the focused line's threads, or start a comment there; without a focused line, c does nothing. */
-  function commentOnFocusedLine(event: KeyboardEvent) {
+  /**
+   * Open the focused line's threads, or start a comment there.
+   *
+   * Without a focused line, this does nothing.
+   */
+  function commentOnFocusedLine() {
     const root = diffRoot();
     const row = root?.querySelector<HTMLElement>("[data-biff-focused]");
     const location = row && lineLocation(file, rowLineIndex(row));
     if (!row || !location) return;
-    event.preventDefault();
-    if (event.repeat) return;
     const gutter = Array.from(
       root!.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]"),
     ).find((entry) => entry.dataset.lineIndex === row.dataset.lineIndex);
@@ -1418,6 +1500,94 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (fileIndex >= 0 && fileIndex < files.length) jumpToFile(fileIndex);
   }
 
+  // On a touch screen, these controls go in the bottom bar. Fingers reach them more easily there,
+  // and the file names get the full width of the top bar. With a mouse, or while the reader edits,
+  // there is no bottom bar (see `TouchControls` below), so the controls sit beside the file names.
+  const showTouchControls = touch && !fileEdit;
+  const fileTools = (
+    <FileTools>
+      <button
+        onClick={openReviewSearch}
+        title="Find: files and symbols (Ctrl/Cmd+F)"
+        aria-label="Find in review"
+      >
+        <FileToolbarIcon icon="find" />
+      </button>
+      {features.symbols && (
+        <button
+          onClick={() => setSymbolPicker({})}
+          title="Symbols: find declarations in this review (Ctrl/Cmd+O)"
+          aria-label="Symbols"
+        >
+          <FileToolbarIcon icon="symbols" />
+        </button>
+      )}
+      {features.tests && (
+        <button
+          onClick={() => setTestPickerOpen(true)}
+          title="Find test in this file (t)"
+          aria-label="Find test"
+        >
+          <FileToolbarIcon icon="tests" />
+        </button>
+      )}
+      {features.historicalHunks && (
+        <button
+          onClick={() => openHistorical()}
+          title="Historical: previously seen hunks that are no longer current in this file (H)"
+          aria-label={`Historical (${historicalHunkCount})`}
+          aria-pressed={Boolean(historical)}
+        >
+          <FileToolbarIcon icon="historical" />
+          <span className="file-tool-count">{historicalHunkCount}</span>
+        </button>
+      )}
+      {features.edit && !fileEdit && (
+        <button
+          onClick={() => void editing.start()}
+          disabled={editing.loading || !canEditDiff(file)}
+          title="Edit the working copy at the focused line (e)"
+          aria-label="Edit file"
+        >
+          <FileToolbarIcon icon="edit" />
+        </button>
+      )}
+      <button
+        onClick={freezeLine}
+        title="Freeze: pin the current line in a reference pane (f)"
+        aria-label="Freeze"
+      >
+        <FileToolbarIcon icon="freeze" />
+      </button>
+      {features.review && (
+        <button
+          className={followUpTargets.length ? "follow-up-active" : ""}
+          onClick={() => setFollowUpsOpen((open) => !open)}
+          title="Follow-ups: open the list (N / P step through them)"
+          aria-label={`Follow-ups (${followUpTargets.length})`}
+        >
+          <FileToolbarIcon icon="followUps" />
+          {/* Hide a zero count. The flag turns amber when the review has follow-ups. */}
+          {followUpTargets.length > 0 && (
+            <span className="file-tool-count">{followUpTargets.length}</span>
+          )}
+        </button>
+      )}
+      {features.comments && (
+        <button
+          onClick={() => setFileCommentsOpen(true)}
+          title="Comments: unresolved threads in this file / the entire review (C)"
+          aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
+        >
+          <FileToolbarIcon icon="comments" />
+          <span className="file-tool-count">
+            {fileThreadCount}/{reviewThreadCount}
+          </span>
+        </button>
+      )}
+    </FileTools>
+  );
+
   return (
     <SymbolNavigationContext.Provider value={symbolNavigation}>
       <div
@@ -1454,6 +1624,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 reviewedPaths={reviewedPaths}
                 unreadThreads={unreadThreadsByFile}
                 onSelect={jumpToFile}
+                onPickFile={touch ? () => setFilePicker("browse") : undefined}
                 onOpenComments={(fileIndex) => {
                   if (fileIndex !== index) jumpToFile(fileIndex);
                   setFileCommentsOpen(true);
@@ -1483,117 +1654,40 @@ export function Viewer(props: ViewerProps): JSX.Element {
               />
             </div>
             <nav className="file-toolbar" aria-label="File review controls">
-              <div className="file-status">
-                {/* Icons keep the bar compact; each aria-label keeps the button's full name. */}
-                <button
-                  onClick={openReviewSearch}
-                  title="Find: files and symbols (Ctrl/Cmd+F)"
-                  aria-label="Find in review"
-                >
-                  <FileToolbarIcon icon="find" />
-                </button>
-                {props.symbolSource && (
-                  <button
-                    onClick={() => setSymbolPicker({})}
-                    title="Symbols: find declarations in this review (Ctrl/Cmd+O)"
-                    aria-label="Symbols"
-                  >
-                    <FileToolbarIcon icon="symbols" />
-                  </button>
-                )}
-                {features.tests && (
-                  <button
-                    onClick={() => setTestPickerOpen(true)}
-                    title="Find test in this file (t)"
-                    aria-label="Find test"
-                  >
-                    <FileToolbarIcon icon="tests" />
-                  </button>
-                )}
-                {props.historical && historicalHunkCount > 0 && (
-                  <button
-                    onClick={() => openHistorical()}
-                    title="Historical: previously seen hunks that are no longer current in this file (H)"
-                    aria-label={`Historical (${historicalHunkCount})`}
-                    aria-pressed={Boolean(historical)}
-                  >
-                    <FileToolbarIcon icon="historical" />
-                    {historicalHunkCount}
-                  </button>
-                )}
-                {props.beginFileEdit && !fileEdit && (
-                  <button
-                    onClick={() => void editing.start()}
-                    disabled={editing.loading || !canEditDiff(file)}
-                    title="Edit the working copy at the focused line (e)"
-                    aria-label="Edit file"
-                  >
-                    <FileToolbarIcon icon="edit" />
-                  </button>
-                )}
-                {editing.loading && <span role="status">Opening editor…</span>}
-                {editing.error && (
-                  <span className="error" role="alert">
-                    {editing.error}
+              {editing.loading && <span role="status">Opening editor…</span>}
+              {editing.error && (
+                <span className="error" role="alert">
+                  {editing.error}
+                </span>
+              )}
+              {fileEdit && (
+                <>
+                  <span className="file-editing" role="status">
+                    {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
                   </span>
-                )}
-                {fileEdit && (
-                  <>
-                    <span className="file-editing" role="status">
-                      {props.liveEditAnchor ? "Editing" : "Editing working copy (@)"}
-                    </span>
-                    <button
-                      onClick={() => editing.finish()}
-                      title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
-                      aria-label="Save"
-                    >
-                      <FileToolbarIcon icon="save" />
-                      Save
-                    </button>
-                    <button
-                      onClick={() => editing.finish(true)}
-                      title="Discard: leave the file as it is on disk (Escape)"
-                      aria-label="Discard"
-                    >
-                      <FileToolbarIcon icon="discard" />
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={freezeLine}
-                  title="Freeze: pin the current line in a reference pane (f)"
-                  aria-label="Freeze"
-                >
-                  <FileToolbarIcon icon="freeze" />
-                </button>
-                {props.review && (
                   <button
-                    className={followUpTargets.length ? "follow-up-active" : ""}
-                    onClick={() => setFollowUpsOpen((open) => !open)}
-                    title="Follow-ups: open the list (N / P step through them)"
-                    aria-label={`Follow-ups (${followUpTargets.length})`}
+                    onClick={() => editing.finish()}
+                    title="Save: write your edits and return to the review (Ctrl/Cmd+S)"
+                    aria-label="Save"
                   >
-                    <FileToolbarIcon icon="followUps" />
-                    {/* Zero is noise beside the flag; the amber color already marks when there are some. */}
-                    {followUpTargets.length > 0 && followUpTargets.length}
+                    <FileToolbarIcon icon="save" />
+                    Save
                   </button>
-                )}
-                {followUpIndex >= 0 && (
-                  <span className="follow-up-active" role="status">
-                    Follow-up {followUpIndex + 1} of {followUpTargets.length}
-                  </span>
-                )}
-                {comments?.onOpen && (
                   <button
-                    onClick={() => setFileCommentsOpen(true)}
-                    title="Comments: unresolved threads in this file / the entire review (C)"
-                    aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
+                    onClick={() => editing.finish(true)}
+                    title="Discard: leave the file as it is on disk (Escape)"
+                    aria-label="Discard"
                   >
-                    <FileToolbarIcon icon="comments" />
-                    {fileThreadCount}/{reviewThreadCount}
+                    <FileToolbarIcon icon="discard" />
                   </button>
-                )}
-              </div>
+                </>
+              )}
+              {followUpIndex >= 0 && (
+                <span className="follow-up-active" role="status">
+                  Follow-up {followUpIndex + 1} of {followUpTargets.length}
+                </span>
+              )}
+              {!showTouchControls && fileTools}
             </nav>
           </section>
 
@@ -1679,6 +1773,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 className="viewport"
                 data-editor-loading={editing.loading ? "" : undefined}
                 onKeyDownCapture={editing.onKeyDown}
+                onTouchMove={touchCursor.start}
+                onWheel={touchCursor.stop}
+                // While the reader edits, the caret marks their place, so leave the cursor alone.
+                onScroll={fileEdit ? undefined : touchCursor.follow}
                 aria-label="Diff reading surface"
                 aria-hidden={preparedFile.current !== file ? true : undefined}
                 inert={preparedFile.current !== file}
@@ -1744,17 +1842,51 @@ export function Viewer(props: ViewerProps): JSX.Element {
               </main>
             </div>
           </DiffPanes>
+          {/* Readers with a mouse usually have a keyboard, so they can press the shortcuts instead.
+              While the reader edits, the caret replaces the cursor that these buttons act on. */}
+          {showTouchControls && (
+            <TouchControls
+              fileTools={fileTools}
+              deletedLines={
+                collapseOld
+                  ? {
+                      shown: deletions.shown,
+                      // Biff folds deleted lines only when added lines replace them. A file that
+                      // only adds lines, or only deletes them, has no folds to open.
+                      disabled: !deletions.folds.length,
+                      onToggle: whenFileReady(tapDeletions),
+                    }
+                  : undefined
+              }
+              approval={
+                props.review && {
+                  approved: Boolean(hunkReviewed),
+                  // Some hunks don't need review, such as import changes and lockfiles.
+                  disabled:
+                    !currentHunk ||
+                    !progress.ready ||
+                    !sourceReady ||
+                    !reviewableHunks.includes(currentHunk),
+                  onToggle: whenFileReady(toggleHunkApproval),
+                }
+              }
+              skipsReviewed={structure.progressReady}
+              onComment={comments?.onOpen && whenFileReady(commentOnFocusedLine)}
+              onMoveHunk={whenFileReady(moveToHunk)}
+            />
+          )}
         </div>
 
-        {filePickerOpen && (
+        {filePicker && (
           <FilePicker
+            touch={filePicker === "browse"}
             files={files}
             index={index}
             reviewedPaths={reviewedPaths}
             hunkProgress={props.review ? fileHunkProgress : undefined}
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}
-            onClose={() => setFilePickerOpen(false)}
+            onClose={() => setFilePicker(undefined)}
           />
         )}
         {testPickerOpen && props.symbolSource && (

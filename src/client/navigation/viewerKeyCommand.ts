@@ -168,7 +168,7 @@ export function viewerShortcutList(features: ViewerFeatures): Shortcut[] {
     ...(features.symbols
       ? [
           { keys: "Mod+o", description: "Find symbol" },
-          { keys: "Mod+Click", description: "Go to declaration" },
+          { keys: "Mod+Click", description: "Go to declaration", omitFromMenu: true },
         ]
       : []),
     ...(features.historicalHunks

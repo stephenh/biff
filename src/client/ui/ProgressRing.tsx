@@ -1,5 +1,5 @@
 /**
- * Draw the same review-completion ring in file and PR lists.
+ * Draw the same review-completion ring in file lists, PR lists and the review header.
  *
  * A ring without a label is decoration inside a control that names itself, so it stays hidden from
  * assistive technology.

@@ -25,7 +25,7 @@ export interface ReviewNavigationTarget {
 
 /** Which hidden lines the reader has shown in the open file. */
 export interface RevealState {
-  /** `d` keeps the deletions near the cursor open. */
+  /** The `d` key or touch control keeps the deletions near the cursor open. */
   deletions: boolean;
   /** Holding Shift+D shows them until the key is released. */
   deletionPeek: boolean;

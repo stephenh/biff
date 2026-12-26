@@ -444,8 +444,10 @@ input[type="range"] {
 }
 .filebar {
   display: grid;
-  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%. */
-  grid-template-columns: minmax(0, 7.75fr) minmax(0, 2.25fr);
+  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%.
+     When the controls need more than that, they take it from the files instead of wrapping to a
+     second row. */
+  grid-template-columns: minmax(0, 1fr) minmax(22.5%, max-content);
   flex-shrink: 0;
   padding: 8px 0;
   background: var(--canvas);
@@ -592,17 +594,24 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   min-width: 0;
   padding: 0 12px;
+  white-space: nowrap;
 }
-.file-status {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 12px;
+/* On touch screens, the file controls sit in the bottom bar, so this toolbar is often empty. Hide
+   it then, because its padding would still take width from the file names. */
+.file-toolbar:empty {
+  display: none;
 }
-.file-status > button {
+/* A long error wraps instead of taking the file names' space. */
+.file-toolbar > .error {
+  max-width: 320px;
+  white-space: normal;
+}
+.file-toolbar > button,
+.file-tools > button,
+.file-tools-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -613,6 +622,81 @@ input[type="range"] {
   /* A label or count is as tall as the 15px icons, so the toolbar keeps its height, and the diff
      below keeps its place, when a button gains a count or the reader starts editing. */
   line-height: 15px;
+}
+/* The browser hides a closed popover and styles it as a floating box. Undo both, so that the
+   controls show as a row of icons. On narrow screens, the media queries below hide the row. */
+.file-tools:not(:popover-open) {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: inherit;
+  background: transparent;
+}
+.file-tools:popover-open {
+  position: fixed;
+  position-anchor: --file-tools;
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  /* In the top bar, the menu opens below its button and extends to the left. From the bottom bar,
+     that would run off the screen, so let the browser flip it upward and to the right. */
+  position-try-fallbacks: flip-block flip-inline;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  /* The page header and the file bar take about 130px above the menu. */
+  max-height: calc(100dvh - 140px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.file-tools:popover-open > button {
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.file-tools:popover-open > button::after {
+  content: attr(aria-label);
+}
+/* The aria-label already includes the count, such as "Comments (2/5)", so hide the second one. */
+.file-tools:popover-open .file-tool-count {
+  display: none;
+}
+.file-tools-toggle {
+  anchor-name: --file-tools;
+}
+/* The media queries show the … button where they hide the row of icons. */
+:is(.file-toolbar, .touch-controls) > .file-tools-toggle {
+  display: none;
+}
+/* At 1000px and below, a row of icons leaves too little room for the file names, so the top bar
+   shows the … button instead. */
+@media (max-width: 1000px) {
+  .filebar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .file-toolbar > .file-tools-toggle {
+    display: inline-flex;
+  }
+  .file-toolbar > .file-tools:not(:popover-open) {
+    display: none;
+  }
+}
+/* While the bottom bar has the file controls, don't reserve 22.5% of the width for them here. */
+.filebar:not(:has(.file-tools)) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .file-toolbar-icon {
   flex-shrink: 0;
@@ -728,6 +812,11 @@ input[type="range"] {
 .file-picker-results button:hover {
   background: var(--hover);
   border-color: transparent;
+}
+@media (pointer: coarse) {
+  .file-picker-results button {
+    min-height: 44px;
+  }
 }
 .file-picker-name {
   flex: 1;
@@ -1057,6 +1146,113 @@ input[type="range"] {
   overscroll-behavior-x: contain;
   scrollbar-color: var(--border-strong) var(--code-surface);
 }
+.touch-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  /* On the home screen app, the iPad draws its home indicator over the page's bottom edge. Keep
+     the buttons above it. */
+  padding: 6px 12px max(6px, env(safe-area-inset-bottom));
+  background: var(--canvas);
+  border-top: 1px solid var(--border);
+}
+.touch-controls button {
+  height: 44px;
+  /* The browser zooms when a reader double-taps. Turn that off, because readers tap an arrow
+     several times in a row to skip hunks. */
+  touch-action: manipulation;
+}
+/* Push the large buttons to the right edge, near a right-handed reader's thumb. This also keeps
+   them away from the smaller icons. The first large button takes the margin. That is `d`, or the
+   left arrow when the reader turned off "Collapse deleted lines". */
+.touch-controls > .file-tools + button {
+  margin-left: auto;
+}
+.touch-controls > :is(.touch-arrow, .touch-key) {
+  width: 52px;
+  padding: 0;
+  font-size: 26px;
+  line-height: 1;
+}
+.touch-controls > .touch-key {
+  font-size: 18px;
+}
+.touch-controls > .touch-action {
+  width: 96px;
+  padding: 0;
+  font-size: 15px;
+}
+.touch-controls > .touch-key[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.touch-controls > .file-tools:not(:popover-open) {
+  gap: 0;
+}
+.touch-controls > .file-tools:not(:popover-open) > button,
+.touch-controls > .file-tools-toggle {
+  justify-content: center;
+  min-width: 40px;
+}
+.touch-controls .file-toolbar-icon {
+  width: 20px;
+  height: 20px;
+}
+.shortcut-menu-toggle {
+  anchor-name: --shortcut-menu;
+}
+.shortcut-menu:popover-open {
+  position: fixed;
+  position-anchor: --shortcut-menu;
+  inset: auto;
+  right: anchor(right);
+  bottom: calc(anchor(top) + 6px);
+  /* Fit two columns on an iPad mini and one in a narrow Split View. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 2px 8px;
+  width: min(720px, calc(100vw - 24px));
+  /* Stay below the page header. The bottom bar takes about 60px. */
+  max-height: calc(100dvh - var(--shell-header-height) - 68px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.touch-controls > .shortcut-menu > button {
+  display: grid;
+  /* The first column fits the longest key, Shift+Space. */
+  grid-template-columns: 80px 1fr;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+}
+.touch-controls > .shortcut-menu kbd {
+  justify-self: end;
+}
+/* An iPad mini in portrait is 744px wide, which fits all eight icons with their counts. Narrower
+   screens, such as in Split View, show the menu. */
+@media (max-width: 739px) {
+  .touch-controls > .file-tools-toggle {
+    display: inline-flex;
+  }
+  .touch-controls > .file-tools:not(:popover-open) {
+    display: none;
+  }
+}
 .diff-panes {
   display: flex;
   flex: 1;
@@ -1331,6 +1527,8 @@ textarea::placeholder {
 }
 .shell {
   height: 100dvh;
+  /* In the home screen app, the device can draw its status bar over the page. */
+  padding-top: env(safe-area-inset-top);
   display: flex;
   flex-direction: column;
 }
@@ -1375,6 +1573,20 @@ textarea::placeholder {
 }
 .shell-nav a[aria-current] {
   background: var(--raised);
+}
+/* The button is 44px wide for fingers, but its icon is only 20px. The negative margin offsets the
+   blank space beside the icon, so the icon isn't farther from its neighbors than they are apart. */
+:is(.shell-nav, .review-navigation) > .reload-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline: -14px;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
 }
 .review-navigation {
   display: flex;
@@ -1625,13 +1837,6 @@ textarea::placeholder {
   gap: 12px;
   min-width: 0;
 }
-.review-progress-slot {
-  flex: 0 1 220px;
-  min-width: 140px;
-}
-.review-progress-slot:empty {
-  display: none;
-}
 .active-time {
   color: var(--muted);
   font-size: 12px;
@@ -1643,6 +1848,23 @@ textarea::placeholder {
   flex-direction: column;
   gap: 7px;
 }
+/* A diff without saved progress leaves the slot empty. Hide it, so it adds no gap beside the active
+   time. */
+.review-progress-slot:empty {
+  display: none;
+}
+.review-progress-ring {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  /* This width fits most counts, such as 12/40, so the title keeps its width while the count
+     changes. */
+  min-width: 28px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .review-progress-label {
   display: flex;
   justify-content: space-between;
@@ -1652,6 +1874,7 @@ textarea::placeholder {
   font-variant-numeric: tabular-nums;
 }
 .review-progress-track {
+  width: 140px;
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
@@ -1700,6 +1923,14 @@ textarea::placeholder {
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* On touch screens and in narrow windows, the row below the title shows only for a single commit.
+   Without that row, the title has room for two lines. */
+.pr-review-heading:last-child .pr-title-button {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .pr-update-slot {
   display: inline-flex;
@@ -1756,7 +1987,18 @@ textarea::placeholder {
   color: var(--text);
   background: var(--canvas);
 }
+/* The header fits only one row below the title. A second row would push the title off the top, so
+   shorten a long repository name instead of wrapping the row. */
+.pr-review-heading + .review-metadata {
+  flex-wrap: nowrap;
+}
+.pr-review-heading + .review-metadata > :not(.pr-github-link) {
+  flex-shrink: 0;
+}
 .pr-github-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
   text-decoration: none;
@@ -1792,6 +2034,40 @@ textarea::placeholder {
 .pr-stack-trigger:hover,
 .pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
   color: var(--text);
+}
+/* Put the compact control left of both the title and the row below it, so it adds no height. */
+.review-title:has(> .pr-stack.compact) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+.pr-stack.compact {
+  border: 0;
+  background: transparent;
+}
+.pr-stack.compact:has(~ .review-metadata) {
+  grid-row: span 2;
+}
+/* Match the progress ring, which also has a small count below it. */
+.pr-stack.compact > .pr-stack-trigger {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  height: 44px;
+  /* The button is 44px wide for fingers. The negative margin offsets the blank space beside its
+     icon. */
+  margin-inline: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1;
+}
+.pr-stack.compact > .pr-stack-trigger > svg {
+  width: 18px;
+  height: 18px;
 }
 .pr-stack-arrow {
   display: grid;
@@ -3063,6 +3339,17 @@ html:has(.review-dialog[open], .file-comments[open]) {
     max-width: 100%;
   }
 }
+/* An iPad in landscape is short, so leave more room for the code. A two-line title takes 48px. */
+@media (pointer: coarse) and (orientation: landscape) {
+  :root {
+    --shell-header-height: 52px;
+  }
+  /* A title with a row below it takes 50.5px without a gap. I.e. one commit of a PR, or a working
+     copy. */
+  .review-title {
+    row-gap: 0;
+  }
+}
 @media (max-width: 700px) {
   :root {
     --shell-header-height: 136px;
@@ -3091,6 +3378,12 @@ html:has(.review-dialog[open], .file-comments[open]) {
     right: 60px;
     top: 17.25px;
   }
+  :is(.shell-nav, .review-navigation) > .reload-button {
+    position: absolute;
+    right: 52px;
+    top: 7.25px;
+    margin: 0;
+  }
   .shell-header {
     align-items: center;
   }
@@ -3101,6 +3394,11 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   .source-toolbar {
     display: grid;
+    /* The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px.
+       A two-line title takes 48px. A title with the commit picker below it takes 53.5px, so it
+       extends less than 1px into the padding on each side. */
+    height: 120px;
+    min-height: 120px;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 12px;
     align-content: center;
@@ -3120,25 +3418,13 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
+  /* Sit 8px left of the reload button, whose left edge is 96px from the window's right edge. The
+     title below then keeps its width. */
   .review-progress-group {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .review-progress-slot {
-    flex: 1;
-    min-width: 0;
-  }
-  .review-progress {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-  .review-progress-label {
-    gap: 8px;
-    white-space: nowrap;
-  }
-  .review-progress-track {
-    flex: 1;
+    position: absolute;
+    right: 104px;
+    top: 7.25px;
+    height: 44px;
   }
   .review-metadata {
     flex-wrap: nowrap;

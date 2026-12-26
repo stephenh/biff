@@ -194,6 +194,41 @@ test.describe("Shell navigation", () => {
   });
 });
 
+test.describe("Shell navigation on a touch screen", () => {
+  test.use({ viewport: { width: 744, height: 1133 }, hasTouch: true, isMobile: true });
+
+  test("the reload button reloads a review", async ({ page, biff }) => {
+    // Given an open review
+    await createPullRequest(biff);
+    await page.goto("/pr/example/repo/22");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When the reader taps Reload
+    const reload = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+    await page.getByRole("button", { name: "Reload Biff" }).tap();
+    await reload;
+    // Then the same review opens again
+    await expect(page.locator("[data-biff-focused]")).toBeVisible();
+  });
+
+  test("the header has no button for keyboard shortcuts", async ({ page, biff }) => {
+    // Given a touch screen
+    await createPullRequest(biff);
+    // When the reader opens a review
+    await page.goto("/pr/example/repo/22");
+    await page.locator("[data-biff-focused]").waitFor();
+    // Then the header has no ? button
+    await expect(page.locator(".source-toolbar .page-shortcuts")).toHaveCount(0);
+  });
+
+  test("the reload button shows on a dashboard", async ({ page }) => {
+    // Given a touch screen
+    // When the reader opens My PRs
+    await page.goto("/prs");
+    // Then the reload button is on screen
+    await expect(page.getByRole("button", { name: "Reload Biff" })).toBeInViewport({ ratio: 1 });
+  });
+});
+
 /** The demo diff's three files: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
 const demoFiles = filesFromPatch(
   readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),

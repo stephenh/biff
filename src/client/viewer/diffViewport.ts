@@ -47,3 +47,15 @@ export function rowLineIndex(row: HTMLElement): number {
 export function diffContainer(viewport: HTMLElement | null | undefined): HTMLElement | undefined {
   return viewport?.querySelector<HTMLElement>("diffs-container") ?? undefined;
 }
+
+/** The mounted diff elements that match `selector` and show at least partly in the viewport. */
+export function diffRowsOnScreen(viewport: HTMLElement, selector: string): HTMLElement[] {
+  const pane = viewport.getBoundingClientRect();
+  const rows = diffContainer(viewport)?.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? [];
+  return Array.from(rows).filter((row) => {
+    const bounds = row.getBoundingClientRect();
+    // While the reader edits, `collapsedDeletionCSS` hides deleted lines but leaves them mounted.
+    // The hidden lines have no height.
+    return bounds.height > 0 && bounds.bottom > pane.top && bounds.top < pane.bottom;
+  });
+}

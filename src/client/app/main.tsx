@@ -1,6 +1,6 @@
 import { Component, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Link, Redirect, Route, Switch, useSearch } from "wouter";
+import { Link, Redirect, Route, Switch, useLocation, useSearch } from "wouter";
 import { WorkingCopies } from "../workingCopies/WorkingCopies";
 import { PullRequests } from "../inbox/PullRequests";
 import { WorkingCopyReview } from "../workingCopies/WorkingCopyReview";
@@ -107,31 +107,49 @@ function WorkingCopyRoute(props: { id: string }) {
   );
 }
 
+/**
+ * Tell the browser which app to install when the reader adds the page to their home screen.
+ *
+ * From a mobile page, the reader installs an app that opens the agent reviews. That app covers only
+ * the mobile pages. From any other page, they install one that opens My PRs and covers all of Biff,
+ * so the browser's toolbar stays hidden. The link changes as the reader moves between pages, so
+ * `index.html` can't hold it.
+ */
+function InstallableApp() {
+  const [location] = useLocation();
+  const mobile = /^\/mobile(\/|$)/.test(location);
+  // React moves this link into the document's head.
+  return <link rel="manifest" href={mobile ? "/mobile.webmanifest" : "/biff.webmanifest"} />;
+}
+
 createRoot(document.getElementById("root")!).render(
-  <Switch>
-    <Route path="/mobile">
-      <ErrorBoundary>
-        <MobileReviews />
-      </ErrorBoundary>
-    </Route>
-    <Route path="/mobile/pr/:owner/:repo/:number">
-      {(params) => (
-        <ErrorBoundary key={`${params.owner}/${params.repo}/${params.number}`}>
-          <MobilePullRequest
-            pr={{ repo: `${params.owner}/${params.repo}`, number: Number(params.number) }}
-          />
+  <>
+    <InstallableApp />
+    <Switch>
+      <Route path="/mobile">
+        <ErrorBoundary>
+          <MobileReviews />
         </ErrorBoundary>
-      )}
-    </Route>
-    <Route path="/mobile/:id">
-      {(params) => (
-        <ErrorBoundary key={params.id}>
-          <MobileSession id={params.id!} />
-        </ErrorBoundary>
-      )}
-    </Route>
-    <Route>
-      <App />
-    </Route>
-  </Switch>,
+      </Route>
+      <Route path="/mobile/pr/:owner/:repo/:number">
+        {(params) => (
+          <ErrorBoundary key={`${params.owner}/${params.repo}/${params.number}`}>
+            <MobilePullRequest
+              pr={{ repo: `${params.owner}/${params.repo}`, number: Number(params.number) }}
+            />
+          </ErrorBoundary>
+        )}
+      </Route>
+      <Route path="/mobile/:id">
+        {(params) => (
+          <ErrorBoundary key={params.id}>
+            <MobileSession id={params.id!} />
+          </ErrorBoundary>
+        )}
+      </Route>
+      <Route>
+        <App />
+      </Route>
+    </Switch>
+  </>,
 );
