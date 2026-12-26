@@ -116,7 +116,7 @@ export function PageShortcuts() {
 /**
  * The `?` button that shows a page's or dialog's shortcuts.
  *
- * The page or dialog still handles the keys.
+ * `ShortcutHelp` handles only `?` and Escape. The page or dialog handles the listed keys.
  */
 export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
   const [open, setOpen] = useState(false);
