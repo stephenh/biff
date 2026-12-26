@@ -211,14 +211,30 @@ test.describe("Shell navigation on a touch screen", () => {
   });
 
   test("the header has no button for keyboard shortcuts", async ({ page, biff }) => {
-    // Given a touch screen
+    // Given a PR, on a touch screen
     await createPullRequest(biff);
-    // When the reader opens a review
+    // When the reader opens its review
     await page.goto("/pr/example/repo/22");
     await page.locator("[data-biff-focused]").waitFor();
     // Then the header has no ? button
-    await expect(page.locator(".source-toolbar .page-shortcuts")).toHaveCount(0);
+    await expect(page.locator(".page-shortcuts .shortcuts-toggle")).toBeHidden();
   });
+
+  for (const path of ["/pr/example/repo/22", "/prs"])
+    test(`? lists the shortcuts of ${path} on an attached keyboard`, async ({ page, biff }) => {
+      // Given an open page on a touch screen
+      await createPullRequest(biff);
+      await page.goto(path);
+      await page.getByRole("button", { name: "Reload Biff" }).waitFor();
+      // When the reader presses ? on a keyboard
+      await page.keyboard.press("?");
+      // Then the whole list of shortcuts is on screen
+      const list = page.getByRole("list", { name: "Available keyboard shortcuts" });
+      await expect(list).toBeInViewport({ ratio: 1 });
+      // And the reader can see it. The browser hides the list if it hides the element that the list
+      // opens from. Playwright still calls the list visible then, but it can't tap it.
+      await list.tap({ trial: true });
+    });
 
   test("the reload button shows on a dashboard", async ({ page }) => {
     // Given a touch screen

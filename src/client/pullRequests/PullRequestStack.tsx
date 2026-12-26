@@ -39,19 +39,10 @@ export function PullRequestStack(props: {
 
   return (
     <nav className={props.compact ? "pr-stack compact" : "pr-stack"} aria-label="PR stack">
-      {props.compact ? null : previous ? (
-        <Link
-          className="pr-stack-arrow"
-          href={`/pr/${props.repository}/${previous.number}`}
-          aria-label="Previous PR in stack"
-          title={`#${previous.number} · ${previous.title}`}
-        >
+      {!props.compact && (
+        <StackArrow repository={props.repository} pull={previous} label="Previous PR in stack">
           ←
-        </Link>
-      ) : (
-        <button className="pr-stack-arrow" aria-label="Previous PR in stack" disabled>
-          ←
-        </button>
+        </StackArrow>
       )}
       <button
         className="pr-stack-trigger"
@@ -75,19 +66,10 @@ export function PullRequestStack(props: {
           </>
         )}
       </button>
-      {props.compact ? null : next ? (
-        <Link
-          className="pr-stack-arrow"
-          href={`/pr/${props.repository}/${next.number}`}
-          aria-label="Next PR in stack"
-          title={`#${next.number} · ${next.title}`}
-        >
+      {!props.compact && (
+        <StackArrow repository={props.repository} pull={next} label="Next PR in stack">
           →
-        </Link>
-      ) : (
-        <button className="pr-stack-arrow" aria-label="Next PR in stack" disabled>
-          →
-        </button>
+        </StackArrow>
       )}
       <section
         id={id}
@@ -152,6 +134,35 @@ export function PullRequestStack(props: {
         <p className="pr-stack-order">Base → top of stack</p>
       </section>
     </nav>
+  );
+}
+
+/**
+ * An arrow that opens an adjacent PR.
+ *
+ * At either end of the stack, `pull` is undefined and the arrow is disabled.
+ */
+function StackArrow(props: {
+  repository: string;
+  pull?: StackPosition["pulls"][number];
+  label: string;
+  children: string;
+}) {
+  if (!props.pull)
+    return (
+      <button className="pr-stack-arrow" aria-label={props.label} disabled>
+        {props.children}
+      </button>
+    );
+  return (
+    <Link
+      className="pr-stack-arrow"
+      href={`/pr/${props.repository}/${props.pull.number}`}
+      aria-label={props.label}
+      title={`#${props.pull.number} · ${props.pull.title}`}
+    >
+      {props.children}
+    </Link>
   );
 }
 

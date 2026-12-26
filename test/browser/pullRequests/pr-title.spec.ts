@@ -1,10 +1,10 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { PullRequestInput } from "../../support/testRouter";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("pr-title", () => {
-  // An iPad mini in portrait. These tests use a mouse, so the header has no reload button, and the
-  // title is slightly wider than on a touch screen.
+  // An iPad mini in portrait. These tests use a mouse, so the header shows the `?` button instead of
+  // the reload button. The title is slightly narrower than on a touch screen.
   test.use({ viewport: { width: 744, height: 1133 } });
 
   test("a narrow window shows a two-line title in full", async ({ page, biff }) => {
@@ -75,7 +75,7 @@ test.describe("pr-title", () => {
     await expect(commitPicker(page)).toBeInViewport({ ratio: 1 });
   });
 
-  test("a stacked PR keeps a two-line title in a narrow window", async ({ page, biff }) => {
+  test("a narrow window shows a stacked PR's two-line title in full", async ({ page, biff }) => {
     // Given a narrow window
     // And a PR with another PR stacked on it
     await createNextInStack(biff);
@@ -93,7 +93,7 @@ test.describe("pr-title", () => {
     await createNextInStack(biff);
     // When the first PR opens
     await openPullRequest(page, biff, { title: "Short title", headRef: "first" });
-    // Then the button shows its position
+    // Then the stack button shows the PR's position in the stack
     await expect(stackButton(page)).toHaveText("1/2");
     // And the button ends before the title starts
     const stack = (await stackButton(page).boundingBox())!;
@@ -130,14 +130,35 @@ test.describe("pr-title on an iPad mini in landscape", () => {
     await expect(commitPicker(page)).toHaveCount(0);
   });
 
-  test("the header of a stacked PR is shorter than on a desktop", async ({ page, biff }) => {
+  test("the header is shorter than on a desktop", async ({ page, biff }) => {
+    // Given an iPad mini in landscape
+    // When a PR opens
+    await openPullRequest(page, biff, { title: "Short title" });
+    // Then the header is 52px tall, rather than the desktop's 72px
+    expect((await page.locator(".source-toolbar").boundingBox())!.height).toBe(52);
+  });
+
+  test("the header fits a stacked PR's two-line title", async ({ page, biff }) => {
     // Given a PR with another PR stacked on it
     await createNextInStack(biff);
-    // When the first PR opens
-    await openPullRequest(page, biff, { title: twoLines, headRef: "first" });
+    // When the first PR opens, with a title too long for one line of the wide window
+    await openPullRequest(page, biff, { title: `${twoLines}. ${twoLines}`, headRef: "first" });
     await expect(stackButton(page)).toBeInViewport({ ratio: 1 });
-    // Then the header is shorter than the desktop's 72px
-    expect((await page.locator(".source-toolbar").boundingBox())!.height).toBe(52);
+    // Then the title takes two lines
+    expect((await title(page).boundingBox())!.height).toBe(48);
+    // And the header holds all of it
+    await expectInsideHeader(page, title(page));
+  });
+
+  test("the header fits the commit picker below the title", async ({ page, biff }) => {
+    // Given a PR
+    await openPullRequest(page, biff, { title: "Short title" });
+    // When the reader opens one of its commits
+    await page.goto(`/pr/example/repo/1?commit=${head}`);
+    // Then the header holds the commit picker
+    await expectInsideHeader(page, commitPicker(page));
+    // And it holds the title
+    await expectInsideHeader(page, title(page));
   });
 });
 
@@ -159,7 +180,16 @@ function stackButton(page: Page) {
   return page.getByRole("button", { name: "Stack: PR 1 of 2", exact: true });
 }
 
-/** Create PR 2, which is based on the `first` branch. */
+/** Check that the header has room for an element, rather than cutting off its top or bottom. */
+async function expectInsideHeader(page: Page, element: Locator): Promise<void> {
+  // The header starts at the window's top edge, so an element above the header is off screen.
+  await expect(element).toBeInViewport({ ratio: 1 });
+  const header = (await page.locator(".source-toolbar").boundingBox())!;
+  const box = (await element.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(header.y + header.height);
+}
+
+/** Stack PR 2 on PR 1. The caller must open PR 1 with `headRef: "first"`, which is PR 2's base. */
 async function createNextInStack(biff: Biff, repository = "example/repo"): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: `${repository}/2`,

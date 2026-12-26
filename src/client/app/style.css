@@ -124,6 +124,21 @@ body {
   color: var(--muted);
   background: transparent;
 }
+/* On a touch screen, hide the page's `?` button. The reader can still press `?` on an attached
+   keyboard. The browser would hide the list along with its button, so open the list from the button's
+   container instead. The container is as tall as the button, but it takes no width in the header. */
+@media (pointer: coarse) {
+  .page-shortcuts {
+    position: absolute;
+  }
+  .page-shortcuts > .shortcut-help {
+    anchor-name: --shortcut-toggle;
+    height: 24px;
+  }
+  .page-shortcuts .shortcuts-toggle {
+    display: none;
+  }
+}
 .shortcuts-toggle[aria-expanded="true"] {
   color: var(--text);
   background: var(--raised);
@@ -1213,8 +1228,13 @@ input[type="range"] {
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 2px 8px;
   width: min(720px, calc(100vw - 24px));
-  /* Stay below the page header. The bottom bar takes about 60px. */
-  max-height: calc(100dvh - var(--shell-header-height) - 68px);
+  /* Stay 12px below the page header. The other 50px are the bar's 44px buttons and the 6px gap above
+     them. The insets match the padding of `.shell` and `.touch-controls`, which keeps the page clear
+     of the iPad's status bar and home indicator. */
+  max-height: calc(
+    100dvh - env(safe-area-inset-top) - var(--shell-header-height) - 62px -
+      max(6px, env(safe-area-inset-bottom))
+  );
   margin: 0;
   padding: 6px;
   overflow: auto;
@@ -1924,8 +1944,8 @@ textarea::placeholder {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* On touch screens and in narrow windows, the row below the title shows only for a single commit.
-   Without that row, the title has room for two lines. */
+/* On touch screens and in narrow windows, the row below the title shows only while the reader views
+   one commit. Without that row, the title has room for two lines. */
 .pr-review-heading:last-child .pr-title-button {
   display: -webkit-box;
   white-space: normal;
@@ -1987,11 +2007,6 @@ textarea::placeholder {
   color: var(--text);
   background: var(--canvas);
 }
-/* The header fits only one row below the title. A second row would push the title off the top, so
-   shorten a long repository name instead of wrapping the row. */
-.pr-review-heading + .review-metadata {
-  flex-wrap: nowrap;
-}
 .pr-review-heading + .review-metadata > :not(.pr-github-link) {
   flex-shrink: 0;
 }
@@ -2010,26 +2025,41 @@ textarea::placeholder {
 .review-title .muted {
   font-size: 12px;
 }
+/* A working copy's name, base and commit. */
+.review-metadata > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Shorten the base and the commit before the working copy's name, which matters more. */
+.review-metadata > .muted:not(:first-child) {
+  flex-shrink: 100;
+}
 .pr-stack {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
   white-space: nowrap;
 }
 .pr-stack-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   border: 0;
+  color: var(--muted);
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+/* Frame the full control, whose trigger sits between two arrows. */
+.pr-stack:not(.compact) {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.pr-stack:not(.compact) > .pr-stack-trigger {
+  gap: 7px;
   border-inline: 1px solid var(--border);
   border-radius: 0;
   padding: 3px 9px;
-  color: var(--muted);
-  background: transparent;
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 .pr-stack-trigger:hover,
 .pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
@@ -2042,25 +2072,23 @@ textarea::placeholder {
   column-gap: 12px;
   align-items: center;
 }
-.pr-stack.compact {
-  border: 0;
-  background: transparent;
-}
+/* Span two rows only when there is a row below the title. Otherwise, the control would add an empty
+   second row, and the title would sit too high. */
 .pr-stack.compact:has(~ .review-metadata) {
   grid-row: span 2;
 }
-/* Match the progress ring, which also has a small count below it. */
+/* Put the count below the icon, in the same size as the progress ring's count, so the two match (see
+   `.review-progress-ring`). */
 .pr-stack.compact > .pr-stack-trigger {
   flex-direction: column;
   justify-content: center;
   gap: 3px;
   min-width: 44px;
   height: 44px;
-  /* The button is 44px wide for fingers. The negative margin offsets the blank space beside its
-     icon. */
+  /* The button is 44px wide for fingers, but its icon is only 18px. The negative margin offsets the
+     blank space beside the icon, so the icon isn't too far from the logo and the title. */
   margin-inline: -8px;
   padding: 0;
-  border: 0;
   border-radius: 6px;
   font-size: 10px;
   line-height: 1;
@@ -2227,10 +2255,11 @@ textarea::placeholder {
 .pr-stack-order {
   margin: 10px 10px 0;
 }
+/* The header fits only one row below the title. A second row would push the title off the top, so
+   shorten long names instead of wrapping the row. */
 .review-metadata {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
 }
 .dashboard {
@@ -3339,13 +3368,15 @@ html:has(.review-dialog[open], .file-comments[open]) {
     max-width: 100%;
   }
 }
-/* An iPad in landscape is short, so leave more room for the code. A two-line title takes 48px. */
+/* An iPad in landscape is short, so shorten the page header to leave more room for the code. The
+   header still fits a two-line title, which takes 48px. */
 @media (pointer: coarse) and (orientation: landscape) {
   :root {
     --shell-header-height: 52px;
   }
-  /* A title with a row below it takes 50.5px without a gap. I.e. one commit of a PR, or a working
-     copy. */
+  /* Remove the usual 3px gap, so that a title with a commit picker below it fits. It takes 50.5px
+     without the gap and 53.5px with it. I.e. the picker shows for one commit of a PR, or for a
+     bookmark in a working copy. */
   .review-title {
     row-gap: 0;
   }
@@ -3353,6 +3384,12 @@ html:has(.review-dialog[open], .file-comments[open]) {
 @media (max-width: 700px) {
   :root {
     --shell-header-height: 136px;
+  }
+  /* The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px.
+     A two-line title takes 48px. A title with the commit picker below it takes 53.5px, so it
+     extends less than 1px into the padding on each side. */
+  :root:has(.source-toolbar) {
+    --shell-header-height: 120px;
   }
   .shell-header,
   .source-toolbar {
@@ -3394,11 +3431,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   .source-toolbar {
     display: grid;
-    /* The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px.
-       A two-line title takes 48px. A title with the commit picker below it takes 53.5px, so it
-       extends less than 1px into the padding on each side. */
-    height: 120px;
-    min-height: 120px;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 12px;
     align-content: center;
@@ -3418,8 +3450,8 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
-  /* Sit 8px left of the reload button, whose left edge is 96px from the window's right edge. The
-     title below then keeps its width. */
+  /* Put the progress in the row of icons, so the title below keeps its width. It sits 8px left of
+     the reload button, whose left edge is 96px from the window's right edge. */
   .review-progress-group {
     position: absolute;
     right: 104px;
@@ -3427,7 +3459,6 @@ html:has(.review-dialog[open], .file-comments[open]) {
     height: 44px;
   }
   .review-metadata {
-    flex-wrap: nowrap;
     overflow: auto;
     white-space: nowrap;
   }

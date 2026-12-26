@@ -16,7 +16,7 @@ import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestComments } from "../discussions/PullRequestComments";
 import type { CommentSelection } from "../discussions/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
-import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
+import { useDocumentTitle, useMediaQuery, useTouchInput } from "../ui/reactHooks";
 import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -50,10 +50,13 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
-  // Show only the title and a compact stack control on touch screens and in narrow windows. In
-  // landscape, an iPad is wide but short, so the header saves a row for the code. The top bar's file
-  // controls also move at 1000px (see `.file-tools-toggle`).
-  const compact = useMediaQuery("(max-width: 1000px), (pointer: coarse)");
+  // Show only the title and a compact stack control when the header is short of space. A narrow
+  // window has little width, so hiding the row below the title gives most titles a second line.
+  // An iPad in landscape is wide but short, so a shorter header leaves more room for the code.
+  // At 1000px, the top bar's file controls also move into their … menu (see `.file-tools-toggle`).
+  const narrow = useMediaQuery("(max-width: 1000px)");
+  const touch = useTouchInput();
+  const compact = narrow || touch;
   const [panelOpen, setPanelOpen] = useState<PanelOpen | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
   );
@@ -101,9 +104,10 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     });
   }
 
-  // Keep the commit picker while the reader views one commit, because they need it to go back to All
-  // changes.
-  const showCommits = !compact || commit !== "all";
+  // The row below the title holds the repository link, the commit picker and the full stack control.
+  // The compact header keeps this row, with only the picker, while the reader views one commit. They
+  // need the picker to go back to All changes.
+  const showMetadata = !compact || commit !== "all";
   const stackControl = stack.data && (
     <PullRequestStack
       compact={compact}
@@ -135,7 +139,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             />
             <span className="pr-update-slot" ref={setUpdateTarget} />
           </div>
-          {showCommits && (
+          {showMetadata && (
             <div className="review-metadata">
               {!compact && (
                 <a
