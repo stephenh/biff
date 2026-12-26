@@ -3335,7 +3335,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
   }
   :is(.shell-nav, .review-navigation) > .reload-button {
     position: absolute;
-    right: 84px;
+    right: 52px;
     top: 7.25px;
     margin: 0;
   }
@@ -3377,11 +3377,11 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
-  /* Sit 8px left of the reload button, which ends 128px from the right edge. The title below then
-     keeps its width. */
+  /* Sit 8px left of the reload button, whose left edge is 96px from the window's right edge. The
+     title below then keeps its width. */
   .review-progress-group {
     position: absolute;
-    right: 136px;
+    right: 104px;
     top: 7.25px;
     height: 44px;
   }

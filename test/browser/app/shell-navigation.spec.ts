@@ -210,6 +210,16 @@ test.describe("Shell navigation on a touch screen", () => {
     await expect(page.locator("[data-biff-focused]")).toBeVisible();
   });
 
+  test("the header has no button for keyboard shortcuts", async ({ page, biff }) => {
+    // Given a touch screen
+    await createPullRequest(biff);
+    // When the reader opens a review
+    await page.goto("/pr/example/repo/22");
+    await page.locator("[data-biff-focused]").waitFor();
+    // Then the header has no ? button
+    await expect(page.locator(".source-toolbar .page-shortcuts")).toHaveCount(0);
+  });
+
   test("the reload button shows on a dashboard", async ({ page }) => {
     // Given a touch screen
     // When the reader opens My PRs
