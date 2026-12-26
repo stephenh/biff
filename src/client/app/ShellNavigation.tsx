@@ -43,6 +43,8 @@ export function ShellNavigation(props: {
 }) {
   // On a touch screen, the reader may have opened Biff from the home screen, where only this button
   // reloads it (see `ReloadButton`). With a mouse, they normally have the browser's own button.
+  // Render `PageShortcuts` on a touch screen too, because it handles `?` from an attached keyboard.
+  // The CSS hides only its button (see `.page-shortcuts`).
   const touch = useTouchInput();
   if (props.target)
     return createPortal(

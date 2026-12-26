@@ -50,10 +50,11 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
-  // Show only the title and a compact stack control when the header is short of space. A narrow
-  // window has little width, so hiding the row below the title gives most titles a second line.
-  // An iPad in landscape is wide but short, so a shorter header leaves more room for the code.
-  // At 1000px, the top bar's file controls also move into their … menu (see `.file-tools-toggle`).
+  // Show only the title and a compact stack control when the header is short of space. In a narrow
+  // window, most titles need two lines, so the title takes the place of the row below it.
+  // An iPad in landscape is wide but short, so the CSS makes the header shorter there. That header
+  // has no room for both a two-line title and the row.
+  // The top bar's file controls move into their … menu at 1000px too (see `.file-tools-toggle`).
   const narrow = useMediaQuery("(max-width: 1000px)");
   const touch = useTouchInput();
   const compact = narrow || touch;

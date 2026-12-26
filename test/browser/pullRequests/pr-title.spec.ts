@@ -150,7 +150,10 @@ test.describe("pr-title on an iPad mini in landscape", () => {
     await expectInsideHeader(page, title(page));
   });
 
-  test("the header fits the commit picker below the title", async ({ page, biff }) => {
+  test("the header fits the title and the commit picker for a single commit", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR
     await openPullRequest(page, biff, { title: "Short title" });
     // When the reader opens one of its commits
@@ -180,9 +183,10 @@ function stackButton(page: Page) {
   return page.getByRole("button", { name: "Stack: PR 1 of 2", exact: true });
 }
 
-/** Check that the header has room for an element, rather than cutting off its top or bottom. */
+/** Check that the whole height of an element is inside the header. */
 async function expectInsideHeader(page: Page, element: Locator): Promise<void> {
-  // The header starts at the window's top edge, so an element above the header is off screen.
+  // The header starts at the window's top edge, so an element that extends above it is partly off
+  // screen.
   await expect(element).toBeInViewport({ ratio: 1 });
   const header = (await page.locator(".source-toolbar").boundingBox())!;
   const box = (await element.boundingBox())!;

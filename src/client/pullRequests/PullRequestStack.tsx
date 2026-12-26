@@ -140,7 +140,7 @@ export function PullRequestStack(props: {
 /**
  * An arrow that opens an adjacent PR.
  *
- * At either end of the stack, `pull` is undefined and the arrow is disabled.
+ * `pull` is undefined when the stack has no PR in the arrow's direction. The arrow is then disabled.
  */
 function StackArrow(props: {
   repository: string;

@@ -147,7 +147,7 @@ test.describe("Review range selector", () => {
     await expect(commitLabel).toHaveText(copy.selected.commit_id.slice(0, 8));
   });
 
-  test("local metadata wraps within a narrow toolbar", async ({ page, biff }) => {
+  test("local metadata fits within a narrow toolbar", async ({ page, biff }) => {
     // Given a narrow screen
     await page.setViewportSize({ width: 540, height: 900 });
     // When a working-copy review displays its range, base, and commit
@@ -160,6 +160,25 @@ test.describe("Review range selector", () => {
         .evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth),
     ).toBe(true);
     await page.screenshot({ path: "/tmp/opencode/biff-local-review-metadata-narrow.png" });
+  });
+
+  test("a narrow window shows the whole base and commit when the reader scrolls their row", async ({
+    page,
+    biff,
+  }) => {
+    // Given a working-copy review on a narrow screen
+    await page.setViewportSize({ width: 400, height: 900 });
+    const copy = await openWorkingCopy(page, biff);
+    const base = page.locator(".review-metadata").getByText("Base: trunk");
+    // When the reader scrolls the row to its end
+    const commit = page
+      .locator(".review-metadata")
+      .getByText(copy.selected.commit_id.slice(0, 8), { exact: true });
+    await commit.scrollIntoViewIfNeeded();
+    // Then the row shows the whole commit
+    expect(await commit.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // And it doesn't shorten the base
+    expect(await base.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   test("the linked bookmark URL lets the server derive the PR base", async ({ page, biff }) => {

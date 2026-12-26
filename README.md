@@ -129,7 +129,7 @@ This features requires the Biff host to have `gh` configured with repository acc
 
 ### 8. Vim-Style Shortcuts Everywhere
 
-Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired. On a touch screen, Biff hides this icon, but `?` still lists the shortcuts if you attach a keyboard. Without one, tap the **…** at the right end of a review's bottom bar.
+Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired. On a touch screen, Biff hides this icon, but you can still press `?` on an attached keyboard. Without a keyboard, tap the **…** at the right end of a review’s bottom bar to list its shortcuts.
 
 `j/k` for up/down in tables, `h/l` for left/right across files in the PR or tabs in a table, `space` to mark hunks as review or comments as read, `n/p` for next/preview unreviewed hunk, `r` to resolve comments, and many more.
 

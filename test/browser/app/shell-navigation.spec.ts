@@ -210,18 +210,21 @@ test.describe("Shell navigation on a touch screen", () => {
     await expect(page.locator("[data-biff-focused]")).toBeVisible();
   });
 
-  test("the header has no button for keyboard shortcuts", async ({ page, biff }) => {
+  test("the header hides the button for keyboard shortcuts", async ({ page, biff }) => {
     // Given a PR, on a touch screen
     await createPullRequest(biff);
     // When the reader opens its review
     await page.goto("/pr/example/repo/22");
     await page.locator("[data-biff-focused]").waitFor();
-    // Then the header has no ? button
+    // Then the header hides its ? button
     await expect(page.locator(".page-shortcuts .shortcuts-toggle")).toBeHidden();
   });
 
   for (const path of ["/pr/example/repo/22", "/prs"])
-    test(`? lists the shortcuts of ${path} on an attached keyboard`, async ({ page, biff }) => {
+    test(`pressing ? on an attached keyboard lists the shortcuts of ${path}`, async ({
+      page,
+      biff,
+    }) => {
       // Given an open page on a touch screen
       await createPullRequest(biff);
       await page.goto(path);
@@ -231,8 +234,8 @@ test.describe("Shell navigation on a touch screen", () => {
       // Then the whole list of shortcuts is on screen
       const list = page.getByRole("list", { name: "Available keyboard shortcuts" });
       await expect(list).toBeInViewport({ ratio: 1 });
-      // And the reader can see it. The browser hides the list if it hides the element that the list
-      // opens from. Playwright still calls the list visible then, but it can't tap it.
+      // And the reader can see the list. If its anchor had `visibility: hidden`, the browser would
+      // hide the list too. Playwright would still report the list as visible, but couldn't tap it.
       await list.tap({ trial: true });
     });
 
