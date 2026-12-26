@@ -112,6 +112,7 @@ export function revealedDeletions(
 /** Whether a source line is one of the fold's deleted lines. */
 export function foldContains(fold: DeletionFold, line: ReviewLine): boolean {
   // A fold holds old lines `oldLine` through `oldLine + end - start` (see `revealedDeletions`).
+  // A new line can have the same number as a deleted line, so check the side too.
   return (
     line.side === "LEFT" &&
     fold.oldLine <= line.line &&

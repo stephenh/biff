@@ -28,7 +28,12 @@ import { useImportFolds } from "../folds/useImportFolds";
 import { installClickSelection } from "./clickSelection";
 import { readDiffTextSelection } from "./diffTextSelection";
 import { rephraseFromLine, rephraseFromSelection, type RephraseScope } from "./rephraseComment";
-import { deletionFoldLine, foldContains, type FoldedRange } from "../folds/deletionFolds";
+import {
+  deletionFoldLine,
+  deletionFolds,
+  foldContains,
+  type FoldedRange,
+} from "../folds/deletionFolds";
 import { readCaretAnchor, readLineAnchor } from "./lineAnchor";
 import {
   closestHunkLine,
@@ -233,7 +238,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  // Undefined while the picker is closed. `search` focuses the search field, which opens the keyboard
+  // on a touch screen. `browse` leaves out the field, so a tap on the filename shows only the files.
+  const [filePicker, setFilePicker] = useState<"search" | "browse">();
   const touch = useTouchInput();
   const [testPickerOpen, setTestPickerOpen] = useState(false);
   const [symbolsPainted, setSymbolsPainted] = useState(false);
@@ -339,8 +346,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
       update((current) => placeCursor(current, { path: file.name, line, side: "RIGHT" })),
   });
   const fileEdit = editing.session;
-  // Deleted lines stay collapsed while editing, unless the reader had opened them with `d`, Shift+D
-  // or the `d` touch control.
+  // Deleted lines stay collapsed while editing, unless the reader had opened them (see
+  // `RevealState`).
   const editDeletionCSS =
     fileEdit && collapseOld && !reveal.deletions && !reveal.deletionPeek
       ? collapsedDeletionCSS
@@ -733,19 +740,18 @@ export function Viewer(props: ViewerProps): JSX.Element {
   /**
    * Open or close the folds of deleted lines near the cursor, from the touch controls.
    *
-   * Unlike the `d` key, this also closes the fold that contains the cursor. A keyboard reader moved
-   * the cursor there on purpose, but touch scrolling moves it for the reader.
+   * Unlike the `d` key, this also closes the fold that contains the cursor. The key leaves that
+   * fold open, so the cursor's line stays readable. On a touch screen, scrolling or a tap on the fold
+   * can put the cursor there. The reader then expects `d` to close the fold.
    */
   function tapDeletions() {
-    const cursor = latestNav.current.cursor;
-    if (deletions.shown && cursor && deletions.folds.some((fold) => foldContains(fold, cursor))) {
+    const cursor = nav.cursor;
+    if (cursor && deletions.folds.some((fold) => foldContains(fold, cursor))) {
       // `revealedDeletions` always opens the fold that contains the cursor, so that fold would stay
       // open after the tap. First move the cursor to the nearest line that stays visible once every
-      // fold closes. Prefer a line below, because the replacement comes after the deleted lines.
-      const closed = resolveFoldedRanges(activeDiff.current).map((range) => ({
-        ...range,
-        expanded: false,
-      }));
+      // deletion fold closes. Prefer a line below, because the replacement comes after the deleted
+      // lines. Look above only when the file has no readable line below.
+      const closed = deletionFolds(activeDiff.current, folds.currentImportGroups());
       const row = readableRowBeside(1, closed) ?? readableRowBeside(-1, closed);
       if (row !== undefined) selectLine(row, "follow");
     }
@@ -1059,7 +1065,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
     selectLine(rowLineIndex(target), "follow");
   }
 
-  /** Find the next readable row above or below the cursor, given which folds are open. */
+  /**
+   * Find the next readable row above or below the cursor, given which folds are open.
+   *
+   * Returns undefined when the cursor has no row, or at the file's edge.
+   */
   function readableRowBeside(
     direction: 1 | -1,
     foldedRanges: readonly FoldedRange[],
@@ -1276,7 +1286,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     }),
     pickFile: always(() => {
       setSearchOpen(false);
-      setFilePickerOpen(true);
+      setFilePicker("search");
     }),
     searchReview: always(openReviewSearch),
     closeFollowUps: always(() => setFollowUpsOpen(false)),
@@ -1342,7 +1352,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       const command = viewerKeyCommand(event, {
         ...features,
         pickerOpen: Boolean(
-          filePickerOpen || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
+          filePicker || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
         ),
         searchOpen,
         followUpsOpen,
@@ -1614,6 +1624,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 reviewedPaths={reviewedPaths}
                 unreadThreads={unreadThreadsByFile}
                 onSelect={jumpToFile}
+                onPickFile={touch ? () => setFilePicker("browse") : undefined}
                 onOpenComments={(fileIndex) => {
                   if (fileIndex !== index) jumpToFile(fileIndex);
                   setFileCommentsOpen(true);
@@ -1866,15 +1877,16 @@ export function Viewer(props: ViewerProps): JSX.Element {
           )}
         </div>
 
-        {filePickerOpen && (
+        {filePicker && (
           <FilePicker
+            touch={filePicker === "browse"}
             files={files}
             index={index}
             reviewedPaths={reviewedPaths}
             hunkProgress={props.review ? fileHunkProgress : undefined}
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}
-            onClose={() => setFilePickerOpen(false)}
+            onClose={() => setFilePicker(undefined)}
           />
         )}
         {testPickerOpen && props.symbolSource && (

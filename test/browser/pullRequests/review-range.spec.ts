@@ -88,14 +88,18 @@ test.describe("Review range selector", () => {
     await expect(picker).toHaveCSS("appearance", "none");
   });
 
-  test("the range of a single commit still fits on a narrow screen", async ({ page, biff }) => {
+  test("the commit picker fits on a narrow screen when the reader views one commit", async ({
+    page,
+    biff,
+  }) => {
     // Given a narrow viewport
     await page.setViewportSize({ width: 540, height: 900 });
+    // And a PR
     await openPullRequest(page, biff);
     // When the reader opens one commit
     await page.goto(`/pr/example/repo/1?commit=${head}`);
     const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
-    // Then its text control remains reachable without opening another menu
+    // Then the commit picker is on screen
     await expect(picker).toBeInViewport();
     await page.screenshot({ path: "/tmp/opencode/biff-compact-review-range-narrow.png" });
   });

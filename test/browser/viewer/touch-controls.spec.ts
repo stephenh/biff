@@ -155,9 +155,10 @@ test.describe("touch-controls", () => {
     await expect(line(page, "const old = 0;")).toHaveCount(0);
   });
 
-  test("d closes a fold that the reader opened by tapping it", async ({ page, biff }) => {
-    // Given a reader who tapped the strip of a folded line, which opens it
+  test("d closes a fold after the reader taps it open", async ({ page, biff }) => {
+    // Given a folded line
     await openFile(page, biff, { before: "const old = 0;\n", after: lines("first", 1) });
+    // And the reader tapped its strip, so the fold opened
     await page.getByRole("button", { name: "1 deleted line", exact: true }).tap();
     await expect(line(page, "const old = 0;")).toBeInViewport();
     // When they tap d once
@@ -175,11 +176,12 @@ test.describe("touch-controls", () => {
       before: 'import Old from "old";\nconst old = 1;\n',
       after: 'import New from "new";\n\nconst first0 = 0;\n',
     });
+    // And the reader opened the deleted lines
     await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
     // And the cursor on the deleted line
     await line(page, "const old = 1;").tap();
     await expect(focusedLine(page)).toHaveText("const old = 1;");
-    // When the reader taps d
+    // When the reader taps d. Biff folds the new import, so the cursor has to skip past it.
     await page.getByRole("button", { name: "Deleted lines", exact: true }).tap();
     // Then the deleted line is folded
     await expect(line(page, "const old = 1;")).toHaveCount(0);
@@ -191,6 +193,67 @@ test.describe("touch-controls", () => {
     await openTwoHunks(page, biff);
     // Then the button is disabled, because the file has no deleted lines to show
     await expect(page.getByRole("button", { name: "Deleted lines", exact: true })).toBeDisabled();
+  });
+
+  test("tapping the filename lets the reader pick another file", async ({ page, biff }) => {
+    // Given a review of two files
+    await openTwoFiles(page, biff);
+    // When the reader taps the filename
+    await page.getByRole("button", { name: "Change file from first.ts" }).tap();
+    // And picks the other file
+    await page.getByRole("option", { name: /second\.ts/ }).tap();
+    // Then that file is open
+    await expect(focusedLine(page)).toHaveText("const second0 = 0;");
+  });
+
+  test("tapping a shortcut in the menu runs it", async ({ page, biff }) => {
+    // Given a review of two files
+    await openTwoFiles(page, biff);
+    // When the reader taps the next-file shortcut
+    await page.getByRole("button", { name: "All shortcuts" }).tap();
+    await page.getByRole("button", { name: "l Next file" }).tap();
+    // Then the next file is open
+    await expect(focusedLine(page)).toHaveText("const second0 = 0;");
+    // And the menu is closed
+    await expect(page.locator(".shortcut-menu")).toBeHidden();
+  });
+
+  test("tapping a shortcut of two keys presses both", async ({ page, biff }) => {
+    // Given an open review
+    await openTwoFiles(page, biff);
+    // When the reader taps the shortcut for My PRs
+    await page.getByRole("button", { name: "All shortcuts" }).tap();
+    await page.getByRole("button", { name: "g m Go to My PRs" }).tap();
+    // Then My PRs is open
+    await expect(page).toHaveURL("/prs");
+  });
+
+  test("the shortcut menu leaves out shortcuts that need a held key", async ({ page, biff }) => {
+    // Given an open review
+    await openTwoFiles(page, biff);
+    // When the reader opens the menu
+    await page.getByRole("button", { name: "All shortcuts" }).tap();
+    // Then it has the shortcut that toggles unmodified lines
+    const menu = page.locator(".shortcut-menu");
+    await expect(menu.getByText("Toggle unmodified lines")).toBeVisible();
+    // And it leaves out the one that needs a held key
+    await expect(menu.getByText("Hold to peek at unmodified lines")).toHaveCount(0);
+  });
+
+  test("the shortcut menu leaves out the keys whose buttons work differently", async ({
+    page,
+    biff,
+  }) => {
+    // Given an open review
+    await openTwoFiles(page, biff);
+    // When the reader opens the menu
+    await page.getByRole("button", { name: "All shortcuts" }).tap();
+    const menu = page.locator(".shortcut-menu");
+    await expect(menu).toBeVisible();
+    // Then it leaves out Space, because Approve first scrolls to a hunk that is off screen
+    await expect(menu.getByText("Mark hunk reviewed and advance")).toHaveCount(0);
+    // And it leaves out d, because the d button also closes the cursor's fold
+    await expect(menu.getByText("Toggle nearby deleted lines")).toHaveCount(0);
   });
 
   test("Approve and Undo are disabled when a file needs no review", async ({ page, biff }) => {
@@ -245,6 +308,20 @@ async function openTwoHunks(page: Page, biff: Biff) {
     before: unchanged,
     after: lines("first", 40) + unchanged + lines("second", 40),
   });
+}
+
+/** Open a PR that adds `first.ts` and `second.ts`, at the first line of `first.ts`. */
+async function openTwoFiles(page: Page, biff: Biff) {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: "example/project/12",
+    title: "Add two files",
+    author: "reviewer",
+    head: "a".repeat(40),
+    base: "b".repeat(40),
+    files: { "first.ts": { after: lines("first", 3) }, "second.ts": { after: lines("second", 3) } },
+  });
+  await page.goto("/pr/example/project/12");
+  await expect(focusedLine(page)).toHaveText("const first0 = 0;");
 }
 
 /** Open a PR that changes one file, and wait for the cursor on its first line. */

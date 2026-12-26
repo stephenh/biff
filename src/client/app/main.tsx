@@ -110,8 +110,10 @@ function WorkingCopyRoute(props: { id: string }) {
 /**
  * Tell the browser which app to install when the reader adds the page to their home screen.
  *
- * The mobile pages install an app that opens the agent reviews. The other pages install one that
- * opens My PRs, and shows every Biff page without the browser's toolbar.
+ * From a mobile page, the reader installs an app that opens the agent reviews. That app covers only
+ * the mobile pages. From any other page, they install one that opens My PRs and covers all of Biff,
+ * so the browser's toolbar stays hidden. The link changes as the reader moves between pages, so
+ * `index.html` can't hold it.
  */
 function InstallableApp() {
   const [location] = useLocation();

@@ -16,7 +16,7 @@ export function ReviewProgress(props: { reviewed: number; total: number; ready: 
     ? `${props.reviewed} of ${props.total} hunks reviewed`
     : "Loading review progress";
   const fraction = props.ready ? (props.total ? props.reviewed / props.total : 1) : 0;
-  // The bar takes 140px from the title. The widest screen of an iPad mini is 1133px, so this cutoff
+  // The bar takes 140px from the title. An iPad mini is 1133px wide in landscape, so this cutoff
   // gives it the ring in both orientations.
   const ring = useMediaQuery("(max-width: 1200px)");
   return (

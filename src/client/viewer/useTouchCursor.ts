@@ -45,7 +45,8 @@ export function useTouchCursor(options: {
 
     // Prefer changed lines, because Approve acts on the cursor's hunk. An unchanged line belongs to
     // the hunk above it. That hunk may be off screen, so Approve would scroll away from this code.
-    // Without a changed line in view, use an unchanged one so that Comment still has a visible line.
+    // Without a changed line in view, use an unchanged one so that the `c` button still
+    // has a visible line.
     const rows = diffRowsOnScreen(viewport, "[data-content] > [data-line]");
     const changed = rows.filter((row) => row.dataset.lineType?.startsWith("change-"));
     const candidates = changed.length ? changed : rows;

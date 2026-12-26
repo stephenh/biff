@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ShortcutMenu } from "../app/shortcuts";
 
 /**
  * The bottom bar with a review's actions, for readers without a keyboard.
@@ -90,6 +91,7 @@ export function TouchControls(props: {
           c
         </button>
       )}
+      <ShortcutMenu />
     </nav>
   );
 }

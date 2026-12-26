@@ -3,12 +3,13 @@ import type { PullRequestInput } from "../../support/testRouter";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("pr-title", () => {
-  // An iPad mini in portrait. The header depends only on the width, so touch makes no difference.
+  // An iPad mini in portrait. These tests use a mouse, so the header has no reload button, and the
+  // title is slightly wider than on a touch screen.
   test.use({ viewport: { width: 744, height: 1133 } });
 
-  test("a long title uses two lines in a narrow window", async ({ page, biff }) => {
+  test("a narrow window shows a two-line title in full", async ({ page, biff }) => {
     // Given a narrow window
-    // When a PR opens whose title needs two lines
+    // When a PR with a two-line title opens
     await openPullRequest(page, biff, { title: twoLines });
     // Then the whole title is on screen
     await expect(title(page)).toBeInViewport({ ratio: 1 });
@@ -33,7 +34,7 @@ test.describe("pr-title", () => {
     expect((await title(page).boundingBox())!.width).toBeGreaterThan(372);
   });
 
-  test("a narrow window shows the count of reviewed hunks below the ring", async ({
+  test("a narrow window shows the count of reviewed hunks with the ring", async ({
     page,
     biff,
   }) => {
@@ -50,7 +51,7 @@ test.describe("pr-title", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     // When a PR with one hunk opens
     await openPullRequest(page, biff, { title: "Short title" });
-    // Then the header counts the reviewed hunks beside the bar
+    // Then the header shows the count of reviewed hunks above the bar
     await expect(page.locator(".review-progress-label")).toHaveText("Hunks reviewed0 / 1");
   });
 
@@ -65,8 +66,8 @@ test.describe("pr-title", () => {
     await expect(commitPicker(page)).toBeInViewport({ ratio: 1 });
   });
 
-  test("viewing one commit keeps the commit picker", async ({ page, biff }) => {
-    // Given a PR
+  test("a narrow window keeps the commit picker for a single commit", async ({ page, biff }) => {
+    // Given a PR in a narrow window
     await openPullRequest(page, biff, { title: twoLines });
     // When the reader opens one of its commits
     await page.goto(`/pr/example/repo/1?commit=${head}`);

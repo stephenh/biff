@@ -11,6 +11,14 @@ export interface Shortcut {
   keys: string;
   description: string;
   aliases?: string[];
+  /**
+   * `ShortcutMenu` leaves this shortcut out.
+   *
+   * Some shortcuts need a held key or a click on the code, which the menu can't do. `d` and Space
+   * have buttons beside the menu that suit touch better. I.e. Approve first scrolls to a hunk that is
+   * off screen, but Space approves it unseen.
+   */
+  omitFromMenu?: boolean;
 }
 const registrations = new Map<symbol, Shortcut[]>();
 const listeners = new Set<() => void>();
@@ -215,6 +223,47 @@ export function ShortcutHelp(props: { shortcuts: Shortcut[]; page?: boolean }) {
   );
 }
 
+/**
+ * The `…` button and its menu of the page's shortcuts, for readers without a keyboard.
+ *
+ * Choosing a shortcut does the same as typing it.
+ */
+export function ShortcutMenu() {
+  const shortcuts = useSyncExternalStore(subscribe, getSnapshot);
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="touch-key shortcut-menu-toggle"
+        popoverTarget={id}
+        aria-label="All shortcuts"
+      >
+        …
+      </button>
+      <div id={id} ref={menu} className="shortcut-menu" popover="auto">
+        {shortcuts
+          .filter((shortcut) => !shortcut.omitFromMenu)
+          .map((shortcut) => (
+            <button
+              type="button"
+              key={shortcut.keys}
+              onClick={() => {
+                // Pages ignore shortcuts while a popover is open, so close the menu first.
+                menu.current?.hidePopover();
+                pressKeys(shortcut.keys);
+              }}
+            >
+              <kbd>{displayKey(shortcut.keys)}</kbd>
+              <span>{shortcut.description}</span>
+            </button>
+          ))}
+      </div>
+    </>
+  );
+}
+
 /** Keep file search compact by showing descriptions on hover, focus, or touch. */
 export function ShortcutStrip(props: { shortcuts: Shortcut[] }) {
   const id = useId();
@@ -256,6 +305,26 @@ export function ShortcutStrip(props: { shortcuts: Shortcut[] }) {
 }
 
 export const closeShortcuts: Shortcut[] = [{ keys: "Escape", description: "Close" }];
+
+/**
+ * Send a shortcut's keys to the page, as if the reader typed them.
+ *
+ * I.e. `g w` presses `g` and then `w`, and `Mod+p` presses `p` with Ctrl held.
+ */
+function pressKeys(keys: string) {
+  for (const listed of keys.split(" ")) {
+    // A browser reports Shift+Space as the key " " with Shift held, so send it that way.
+    const shiftSpace = listed === "Shift+Space";
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: shiftSpace ? " " : listed.replace("Mod+", ""),
+        ctrlKey: listed.startsWith("Mod+"),
+        shiftKey: shiftSpace,
+        cancelable: true,
+      }),
+    );
+  }
+}
 
 /** Notify hint consumers; page components do not subscribe to their own registrations. */
 function publish() {

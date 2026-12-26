@@ -1,7 +1,7 @@
 /**
- * The button that reloads the page, to load new code or a new release of Biff.
+ * The button that reloads the page, to load the review's latest changes or a new release of Biff.
  *
- * The home screen app has no browser toolbar, so it has no other way to reload.
+ * The home screen app has no browser toolbar, so the reader has no other reload button.
  */
 export function ReloadButton() {
   return (

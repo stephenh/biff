@@ -41,7 +41,8 @@ export function ShellNavigation(props: {
   target: HTMLDivElement | null;
   reading: ReturnType<typeof useReadingSettings>;
 }) {
-  // The home screen app on an iPad needs this button. With a mouse, the browser has its own.
+  // On a touch screen, the reader may have opened Biff from the home screen, where only this button
+  // reloads it (see `ReloadButton`). With a mouse, they normally have the browser's own button.
   const touch = useTouchInput();
   if (props.target)
     return createPortal(

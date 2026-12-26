@@ -14,6 +14,11 @@ interface Props {
   currentReviewToggle?: ReactNode;
   onOpenComments(index: number): void;
   onSelect(index: number): void;
+  /**
+   * Open the list of files from the current file's name. Absent with a mouse, where a click on the
+   * name copies its path.
+   */
+  onPickFile?(): void;
 }
 
 /** Center the current basename while adjacent files slide through the rail. */
@@ -30,10 +35,24 @@ export function FileRail(props: Props) {
               {index === props.index && props.currentReviewToggle}
               <FileChangeTag type={entry.file.type} />
               {index === props.index ? (
-                <CopyPath
-                  path={entry.file.name}
-                  viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
-                />
+                props.onPickFile ? (
+                  <button
+                    type="button"
+                    className="current-file-name"
+                    aria-label={`Change file from ${entry.file.name}`}
+                    onClick={props.onPickFile}
+                  >
+                    <CurrentFileLabel
+                      path={entry.file.name}
+                      viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
+                    />
+                  </button>
+                ) : (
+                  <CopyPath
+                    path={entry.file.name}
+                    viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
+                  />
+                )
               ) : (
                 <button
                   className="file-neighbor"
@@ -94,18 +113,25 @@ function CopyPath(props: { path: string; viewed: boolean }) {
         onMouseLeave={() => setStatus("")}
         onBlur={() => setStatus("")}
       >
-        <span
-          className={props.viewed ? "viewed-file" : undefined}
-          aria-label="Current file"
-          title={props.path}
-        >
-          {basename(props.path)}
-        </span>
+        <CurrentFileLabel {...props} />
       </button>
       <span className="copy-path-status" role="status">
         {status}
       </span>
     </>
+  );
+}
+
+/** The open file's name, which copies its path or opens the list of files. */
+function CurrentFileLabel(props: { path: string; viewed: boolean }) {
+  return (
+    <span
+      className={props.viewed ? "viewed-file" : undefined}
+      aria-label="Current file"
+      title={props.path}
+    >
+      {basename(props.path)}
+    </span>
   );
 }
 

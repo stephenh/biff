@@ -99,8 +99,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     });
   }
 
-  // A narrow window, such as an iPad in portrait, has little room for the title. So leave out the
-  // repository and the commit picker, which gives most titles a second line. The picker stays while
+  // A narrow window, such as an iPad mini in portrait, has little room for the title. Leave out the
+  // repository and the commit picker, so that most titles get a second line. Keep the picker while
   // the reader views one commit, because they need it to go back to All changes.
   const showRepository = !narrow;
   const showCommits = !narrow || commit !== "all";

@@ -6,12 +6,14 @@ import { deletionFolds, revealedDeletions, type FoldedRange } from "./deletionFo
 /**
  * Which deletion folds are open, shared by the main reading pane and the frozen reference pane.
  *
- * `near` opens the folds around the cursor. The caller passes it while the `d` key, Shift+D or the
- * `d` touch control shows those folds. `reveal` opens only the fold that contains the cursor. I.e. a
- * click on a fold moves the cursor to its first deleted line, so that fold opens.
+ * `near` opens the folds around a line. The main pane passes its cursor while the reader shows
+ * nearby deletions (see `RevealState`). `reveal` opens only the fold that contains a line. I.e. a
+ * click on a fold moves the cursor to its first deleted line, so that fold opens. The reference pane
+ * passes its frozen line for both, but passes `near` only if deletions showed at the freeze.
  *
- * The returned `folds` are all of the file's deletion folds, open or closed. `shown` is whether any
- * of them is open. Ignore both when `enabled` is false, because Biff then folds no deleted lines.
+ * `resolve` gives Pierre the file's import and deletion folds. `folds` lists every deletion fold,
+ * open or closed, and `shown` is whether any is open. When `enabled` is false, Biff folds no deleted
+ * lines, so `folds` is empty.
  */
 export function useDeletionFolds(
   file: FileDiffMetadata,
@@ -20,7 +22,10 @@ export function useDeletionFolds(
   near?: ReviewLine,
   reveal?: ReviewLine,
 ) {
-  const folds = useMemo(() => deletionFolds(file, imports), [file, file.hunks, imports]);
+  const folds = useMemo(
+    () => (enabled ? deletionFolds(file, imports) : []),
+    [enabled, file, file.hunks, imports],
+  );
   const expanded = revealedDeletions(folds, near, reveal);
 
   // While the cursor moves within one fold, `resolve` must stay the same function. A new function

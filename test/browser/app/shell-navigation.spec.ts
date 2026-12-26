@@ -211,10 +211,10 @@ test.describe("Shell navigation on a touch screen", () => {
   });
 
   test("the reload button shows on a dashboard", async ({ page }) => {
-    // Given a reader without a browser toolbar
-    // When they open My PRs
+    // Given a touch screen
+    // When the reader opens My PRs
     await page.goto("/prs");
-    // Then they can reload it
+    // Then the reload button is on screen
     await expect(page.getByRole("button", { name: "Reload Biff" })).toBeInViewport({ ratio: 1 });
   });
 });
