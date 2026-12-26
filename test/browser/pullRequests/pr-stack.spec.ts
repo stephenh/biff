@@ -20,7 +20,7 @@ test.describe("PR stack navigation", () => {
     await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
 
-    // When the stack control is clicked once
+    // When the reader clicks the stack button once
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
     // Then the entire stack is readable without opening a second control
@@ -58,7 +58,7 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/11");
   });
 
-  test("Escape returns focus to the stack control", async ({ page, biff }) => {
+  test("Escape returns focus to the stack button", async ({ page, biff }) => {
     // Given the open stack list
     await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
@@ -131,7 +131,7 @@ test.describe("PR stack navigation", () => {
     ]);
   });
 
-  test("the shared chain ends where child stacks split", async ({ page, biff }) => {
+  test("the stack list ends at the PR where the stack splits", async ({ page, biff }) => {
     // Given the PR where the stack splits
     await createPullRequests(biff, forked);
     await page.goto("/pr/example/repo/22");

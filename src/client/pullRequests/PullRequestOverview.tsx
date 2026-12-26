@@ -120,7 +120,7 @@ export function PullRequestOverview(props: {
       <p className="muted">
         <a
           className="pr-github-link"
-          href={`https://github.com/${props.pr.repo}/pull/${props.pr.number}`}
+          href={props.pullRequest.html_url}
           target="_blank"
           rel="noreferrer"
           title="Open PR on GitHub in a new tab"

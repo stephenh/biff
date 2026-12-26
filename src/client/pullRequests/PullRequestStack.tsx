@@ -17,9 +17,10 @@ const stackNavigationShortcuts: Shortcut[] = [
 ];
 
 /**
- * The button beside a PR's title that shows its position in the stack, such as 1/4.
+ * Show a PR's position in its stack, such as 1/4, on a button beside the PR's title.
  *
- * It opens a list of the whole stack, where the reader can switch to another PR.
+ * The button opens a list of the stack's PRs, where the reader can switch to another one. When the
+ * stack splits, the list omits the PRs on other branches (see `stackPosition`).
  */
 export function PullRequestStack(props: {
   repository: string;
@@ -40,7 +41,7 @@ export function PullRequestStack(props: {
         popoverTarget={id}
         aria-label={`Stack: PR ${stack.position} of ${stack.total}`}
       >
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path
             d="m2 5 6-3 6 3-6 3-6-3Zm0 3 6 3 6-3M2 11l6 3 6-3"
             stroke="currentColor"

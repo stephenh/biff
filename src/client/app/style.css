@@ -25,7 +25,8 @@
   --prose-leading: 1.7;
   --prose-measure: 72ch;
   --code-surface: #0a0a0a;
-  /* A two-line PR title takes 48px. A working copy's title and the row below it take 50.5px. */
+  /* The header must fit the taller of two titles. A two-line PR title takes 48px. A working copy's
+     title and the row below it take 50.5px. Both extend into the toolbar's 10px vertical padding. */
   --shell-header-height: 52px;
   --popover-shadow: 0 0 0 1px #0008, 0 16px 48px #0008, 0 2px 8px #0006;
   font-family: "Geist Variable", system-ui, sans-serif;
@@ -668,8 +669,8 @@ input[type="range"] {
   display: grid;
   gap: 2px;
   min-width: 220px;
-  /* The page header and the file bar take about 130px above the menu. */
-  max-height: calc(100dvh - 140px);
+  /* The page header and the file bar are above the menu. The file bar and the gaps take 68px. */
+  max-height: calc(100dvh - var(--shell-header-height) - 68px);
   margin: 0;
   padding: 6px;
   overflow: auto;
@@ -1703,10 +1704,11 @@ textarea::placeholder {
 }
 .settings-popover {
   position: fixed;
-  inset: 66px 28px auto auto;
+  /* Start just below the 52px header, or below its row of icons in a narrow window. */
+  inset: 56px 28px auto auto;
   margin: 0;
   width: min(340px, calc(100vw - 40px));
-  max-height: calc(100dvh - 86px);
+  max-height: calc(100dvh - 76px);
   overflow: auto;
   padding: 24px;
   border: 1px solid var(--border-strong);
@@ -1778,12 +1780,13 @@ textarea::placeholder {
 .source-toolbar .review-range-select {
   field-sizing: content;
   min-width: 0;
+  /* Keep this limit while the picker has focus, so a long commit message can't squeeze the title. */
+  max-width: 160px;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 .source-toolbar .review-range-select:not(:focus) {
   appearance: none;
-  max-width: 160px;
   padding: 4px 0;
   border-color: transparent;
   border-radius: 2px;
@@ -1935,7 +1938,8 @@ textarea::placeholder {
   font: inherit;
   letter-spacing: inherit;
   text-align: left;
-  /* The header fits two lines. */
+  /* The header fits two lines of the title. Cut off a longer title with an ellipsis. The button's
+     tooltip shows all of it. */
   display: -webkit-box;
   white-space: normal;
   -webkit-box-orient: vertical;
@@ -2034,18 +2038,16 @@ textarea::placeholder {
   align-items: center;
 }
 /* Put the position, such as 1/4, below the icon. Its text is the same size as the progress ring's
-   count, so the button and the ring match (see `.review-progress-ring`). */
+   count, so the two match in windows up to 1200px wide. Wider windows show a bar instead of the ring
+   (see `ReviewProgress`). */
 .pr-stack-trigger {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-width: 44px;
-  height: 44px;
-  /* The button is 44px wide for fingers, but its icon is only 18px. The negative margin offsets the
-     blank space beside the icon, so the icon isn't too far from the logo and the title. */
-  margin-inline: -8px;
+  gap: 2px;
+  min-width: 28px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -2054,6 +2056,24 @@ textarea::placeholder {
   font-size: 10px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+.pr-stack-trigger svg {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  /* Make the button 44px for fingers. Its icon is only 18px, so the negative margin offsets the blank
+     space beside the icon. Otherwise the icon is too far from the logo and the title. */
+  .pr-stack-trigger {
+    gap: 3px;
+    min-width: 44px;
+    height: 44px;
+    margin-inline: -8px;
+  }
+  .pr-stack-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 .pr-stack-trigger:hover,
 .pr-stack:has(.pr-stack-popover:popover-open) .pr-stack-trigger {
@@ -3321,7 +3341,7 @@ html:has(.review-dialog[open], .file-comments[open]) {
      rather than the toolbar's height, because `.shortcut-menu` also uses it to stay below the header.
 
      The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px
-     for the title, as in a wide window. */
+     for the title, which is the whole header's height above 700px. */
   .review-page {
     --shell-header-height: 120px;
   }
@@ -3384,15 +3404,17 @@ html:has(.review-dialog[open], .file-comments[open]) {
   .review-toolbar-actions > button {
     padding-inline: 6px;
   }
-  /* Put the progress in the row of icons, so the title below keeps its width. The progress
-     sits 8px left of the reload button, whose left edge is 96px from the window's right edge. */
+  /* Put this group in the row of icons, so the title below keeps its width. It holds the active time,
+     with the progress for All changes or the commit picker for one commit. The group starts after the
+     logo, and ends 8px left of the reload button, whose left edge is 96px from the window's right
+     edge. If the picker doesn't fit, it cuts off its commit message with an ellipsis. */
   .review-progress-group {
     position: absolute;
+    left: 63px;
     right: 104px;
     top: 7.25px;
     height: 44px;
-    /* Leave 63px for the logo. A long commit name in the picker shortens to fit. */
-    max-width: calc(100% - 167px);
+    justify-content: flex-end;
   }
   .review-metadata {
     overflow: auto;
@@ -3405,10 +3427,11 @@ html:has(.review-dialog[open], .file-comments[open]) {
 .search-overlay {
   position: fixed;
   z-index: 50;
-  top: 76px;
+  /* Start just below the 52px header, or below its row of icons in a narrow window. */
+  top: 56px;
   right: 18px;
   width: min(680px, calc(100vw - 36px));
-  max-height: calc(100dvh - 100px);
+  max-height: calc(100dvh - 80px);
   display: flex;
   flex-direction: column;
   padding: 14px;

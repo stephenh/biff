@@ -100,11 +100,29 @@ test.describe("Review range selector", () => {
     await page.goto(`/pr/example/repo/1?commit=${head}`);
     const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
     // Then the commit picker is on screen
-    await expect(picker).toBeInViewport();
-    await page.screenshot({ path: "/tmp/opencode/biff-compact-review-range-narrow.png" });
+    await expect(picker).toBeInViewport({ ratio: 1 });
   });
 
-  test("a PR with one commit has no commit picker", async ({ page, biff }) => {
+  test("focusing the commit picker leaves the title its width", async ({ page, biff }) => {
+    // Given an iPad mini in portrait
+    await page.setViewportSize({ width: 744, height: 1133 });
+    // And a reader viewing one commit, which has a long message
+    await openPullRequest(page, biff);
+    await page.goto(`/pr/example/repo/1?commit=${head}`);
+    const picker = page.getByRole("combobox", { name: "PR commit", exact: true });
+    await expect(picker.locator("option")).toHaveCount(3);
+    const title = page.locator(".review-title");
+    const width = (await title.boundingBox())!.width;
+    // When the picker gets focus
+    await picker.focus();
+    // Then the title loses at most a few pixels, to the picker's border and padding
+    expect((await title.boundingBox())!.width).toBeGreaterThan(width - 10);
+  });
+
+  test("a PR with one commit has no commit picker while the reader views all changes", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR with one commit
     await biff.fakes.pullRequests.create.mutate({
       alias: "example/repo/2",
@@ -122,7 +140,7 @@ test.describe("Review range selector", () => {
     // Given a PR with two commits
     // When its review opens
     await openPullRequest(page, biff);
-    // Then the picker is in the header's progress group, which also holds the review time
+    // Then the picker is on screen, in the same group as the active time and the progress
     await expect(
       page
         .locator(".review-progress-group")
@@ -220,12 +238,16 @@ test.describe("Review range selector", () => {
   });
 });
 
-/** The PR's first commit. */
+/** The PR's first commit, which is its head until `openPullRequest` pushes a second one. */
 const head = "a".repeat(40);
 /** The working copy's change ID, which `FakeWorkingCopyProvider` gives every working copy. */
 const change = "k".repeat(32);
 
-/** Open a PR with two commits. The first has a long message, which the commit picker lists. */
+/**
+ * Open a PR with two commits, because a PR with one has no commit picker.
+ *
+ * The first commit has a long message, which the picker lists.
+ */
 async function openPullRequest(page: Page, biff: Biff): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: "example/repo/1",

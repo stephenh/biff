@@ -10,11 +10,14 @@ import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
  */
 export function ReviewPage(props: {
   title: ReactNode;
-  /** The picker for all of a PR's changes or one commit, shown left of the active time. */
+  /**
+   * The picker that switches between all of a PR's changes and one commit, shown left of the active
+   * time. A working copy omits it, because its title has its own picker.
+   */
   range?: ReactNode;
   /**
-   * Shown left of the review's progress. The time's width grows as it ticks, so placing it on the
-   * far side keeps the progress from shifting.
+   * Shown left of the review's progress. The time grows wider as it ticks. On the left, it
+   * can't push the progress sideways.
    */
   activeTime?: ReactNode;
   /** Shown before the actions, such as the linked local review. */

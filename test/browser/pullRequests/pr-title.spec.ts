@@ -18,7 +18,10 @@ test.describe("pr-title", () => {
     expect(await title(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   });
 
-  test("a narrow window hides the commit picker", async ({ page, biff }) => {
+  test("a narrow window hides the commit picker while the reader views all changes", async ({
+    page,
+    biff,
+  }) => {
     // Given a narrow window
     // When a PR with two commits opens
     await openPullRequest(page, biff, { title: "Short title" }, 2);
@@ -55,7 +58,10 @@ test.describe("pr-title", () => {
     await expect(page.locator(".review-progress-label")).toHaveText("Hunks reviewed0 / 1");
   });
 
-  test("widening the window shows the commit picker", async ({ page, biff }) => {
+  test("widening the window shows the commit picker when a PR has several commits", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR with two commits in a narrow window
     await openPullRequest(page, biff, { title: "Short title" }, 2);
     // When the window becomes wide, as when the reader rotates an iPad mini to landscape
@@ -75,7 +81,10 @@ test.describe("pr-title", () => {
     ).toHaveAttribute("href", "https://github.com/example/repo/pull/1");
   });
 
-  test("a narrow window keeps the commit picker for a single commit", async ({ page, biff }) => {
+  test("a narrow window keeps the commit picker while the reader views one commit", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR in a narrow window
     await openPullRequest(page, biff, { title: twoLines });
     // When the reader opens one of its commits
@@ -113,7 +122,8 @@ test.describe("pr-title", () => {
 });
 
 test.describe("pr-title in a wide window", () => {
-  // An iPad mini in landscape, which is the narrowest wide window we care about.
+  // An iPad mini in landscape. It is only 133px wider than the 1000px cutoff for a narrow window, so
+  // the title has little room to spare.
   test.use({ viewport: { width: 1133, height: 744 } });
 
   test("the header fits a stacked PR's two-line title", async ({ page, biff }) => {
@@ -128,7 +138,7 @@ test.describe("pr-title in a wide window", () => {
     await expectInsideHeader(page, title(page));
   });
 
-  test("the header fits the title and the commit picker for a single commit", async ({
+  test("the header fits the title and the commit picker while the reader views one commit", async ({
     page,
     biff,
   }) => {

@@ -27,7 +27,7 @@ import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
 import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
-import { openReviewSummaryEvent } from "../navigation/useNavigationShortcuts";
+import { openOverviewEvent } from "../navigation/useNavigationShortcuts";
 
 /** Both "overview" and "summary" open the overview. Only "summary" focuses the review draft. */
 type PanelOpen = "overview" | "summary" | "comments";
@@ -50,7 +50,9 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     label: resourceLabel("Refresh PR status", pr),
     cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
   });
-  // A narrow window has little room for the title, so it leaves out the commit picker.
+  // In a narrow window, hide the commit picker to leave more room for the title. `showCommits` below
+  // makes an exception. The top bar's file controls also move into their … menu at 1000px (see
+  // `.file-tools-toggle`).
   const narrow = useMediaQuery("(max-width: 1000px)");
   const [panelOpen, setPanelOpen] = useState<PanelOpen | undefined>(
     new URLSearchParams(useSearch()).get("comments") === "unread" ? "comments" : undefined,
@@ -76,11 +78,11 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   }, [alias]);
 
   useEffect(() => {
-    function openSummary() {
-      setPanelOpen("summary");
+    function openOverview(event: Event) {
+      setPanelOpen((event as CustomEvent<"overview" | "summary">).detail);
     }
-    window.addEventListener(openReviewSummaryEvent, openSummary);
-    return () => window.removeEventListener(openReviewSummaryEvent, openSummary);
+    window.addEventListener(openOverviewEvent, openOverview);
+    return () => window.removeEventListener(openOverviewEvent, openOverview);
   }, []);
 
   /** Clear the new-changes pill now; the acknowledgment pins the version the reader saw. */
@@ -99,8 +101,10 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
     });
   }
 
-  // With one commit, "All changes" and that commit are the same diff. While the reader views one
-  // commit, always show the picker, because they need it to go back to All changes.
+  // When a PR has only one commit, hide the picker, because All changes and that commit show the
+  // same diff. `data` is undefined until the diff loads, so the picker stays hidden until then.
+  // While the reader views a single commit, always show the picker, even in a narrow window. They
+  // need it to go back to All changes.
   const showCommits = commit !== "all" || (!narrow && (data?.commits.length ?? 0) > 1);
   return (
     <ReviewPage
@@ -141,7 +145,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
             title="Choose all changes or an individual commit"
             value={commit}
             onChange={(event) => {
-              // Return to the compact label and release keyboard focus back to the review.
+              // Blur the picker, so it changes back to a label. Review shortcuts don't work while a
+              // select has focus.
               event.currentTarget.blur();
               navigate(`/pr/${repository}/${props.number}?commit=${event.target.value}`);
             }}
@@ -152,6 +157,8 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
                 {entry.sha.slice(0, 8)} · {entry.commit.message.split("\n")[0]}
               </option>
             ))}
+            {/* Until the diff loads, the list has no commits. Add the URL's commit, so the picker can
+                show it. */}
             {commit !== "all" && !data?.commits.some((entry) => entry.sha === commit) && (
               <option value={commit}>{commit.slice(0, 8)}</option>
             )}
