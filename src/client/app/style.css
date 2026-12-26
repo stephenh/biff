@@ -1859,6 +1859,19 @@ textarea::placeholder {
   gap: 12px;
   min-width: 0;
 }
+/* When the window is wide enough for the "Hunks reviewed" bar (see `ReviewProgress`), put more space
+   between the time, the bar, the review's buttons and the `?` button. */
+@media (min-width: 1201px) {
+  .source-toolbar,
+  .review-progress-group,
+  .review-toolbar-actions {
+    gap: 18px;
+  }
+  /* The wider gap also applies after the logo. Take 6px off its margin, so the title doesn't move. */
+  .source-toolbar > .brand {
+    margin-right: 6px;
+  }
+}
 .active-time {
   color: var(--muted);
   font-size: 12px;
