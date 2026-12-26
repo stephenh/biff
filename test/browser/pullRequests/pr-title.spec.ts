@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { PullRequestInput } from "../../support/testRouter";
+import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("pr-title", () => {
@@ -107,7 +108,7 @@ test.describe("pr-title", () => {
     expect(await title(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   });
 
-  test("the stack position is left of the title in a narrow window", async ({ page, biff }) => {
+  test("the stack position is right of the title in a narrow window", async ({ page, biff }) => {
     // Given a narrow window
     // And a PR with another PR stacked on it
     await createNextInStack(biff);
@@ -115,9 +116,37 @@ test.describe("pr-title", () => {
     await openPullRequest(page, biff, { title: "Short title", headRef: "first" });
     // Then the stack button shows the PR's position in the stack
     await expect(stackButton(page)).toHaveText("1/2");
-    // And the button ends before the title starts
-    const stack = (await stackButton(page).boundingBox())!;
-    expect(stack.x + stack.width).toBeLessThanOrEqual((await title(page).boundingBox())!.x);
+    // And the button starts after the title ends
+    const heading = (await title(page).boundingBox())!;
+    expect((await stackButton(page).boundingBox())!.x).toBeGreaterThan(heading.x + heading.width);
+  });
+});
+
+test.describe("pr-title while the PR loads", () => {
+  test("the PR number stays in place when the title and the stack load", async ({ page, biff }) => {
+    // Given a PR with another PR stacked on it
+    await createNextInStack(biff);
+    // And a page that has loaded neither the PR nor its stack
+    const diff = await holdRequests(page, "pr.openDiff");
+    const stack = await holdRequests(page, "pr.stack");
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      title: "Short title",
+      headRef: "first",
+      files: { "a.ts": { after: "y;\n" } },
+    });
+    await page.goto("/pr/example/repo/1");
+    await expect(title(page)).toHaveText("#1");
+    const before = (await title(page).boundingBox())!;
+    // When both load
+    await diff.release();
+    await stack.release();
+    await expect(title(page)).toHaveText("#1 Short title");
+    await expect(stackButton(page)).toBeVisible();
+    // Then the title still starts in the same place, with the number first
+    const after = (await title(page).boundingBox())!;
+    expect(after.x).toBe(before.x);
+    expect(after.y).toBe(before.y);
   });
 });
 

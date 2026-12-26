@@ -1934,6 +1934,7 @@ textarea::placeholder {
 }
 .pr-review-heading {
   display: flex;
+  min-width: 0;
   align-items: baseline;
 }
 .pr-review-heading > strong {
@@ -2043,11 +2044,11 @@ textarea::placeholder {
 .review-metadata > :where(.muted:not(:first-child)) {
   flex-shrink: 100;
 }
-/* Put the stack button left of the title, so it adds no height. */
+/* Put the stack button right of the title, so it adds no height. The stack loads after the page opens,
+   so on this side it also can't push the title sideways. */
 .review-title:has(> .pr-stack) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 12px;
+  flex-direction: row;
+  gap: 12px;
   align-items: center;
 }
 /* Put the position, such as 1/4, below the icon. Its text is the same size as the progress ring's
@@ -2076,7 +2077,7 @@ textarea::placeholder {
 }
 @media (pointer: coarse) {
   /* Make the button 44px for fingers. Its icon is only 18px, so the negative margin offsets the blank
-     space beside the icon. Otherwise the icon is too far from the logo and the title. */
+     space beside the icon. Otherwise the icon is too far from the title. */
   .pr-stack-trigger {
     gap: 3px;
     min-width: 44px;

@@ -408,7 +408,7 @@ test.describe("PR header status", () => {
 
     // Then the approval remains visible beside the new-work pill
     await expect(page.locator(".pr-review-heading")).toHaveText(
-      "Expose the review API✓New changes",
+      "#22 Expose the review API✓New changes",
     );
   });
 
