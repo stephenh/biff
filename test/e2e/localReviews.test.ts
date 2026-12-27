@@ -606,7 +606,12 @@ describe("localReviews", () => {
         await browserExpect(page.locator("[data-biff-focused]")).toBeVisible();
         // And keyboard navigation has selected a line below the first diff row
         for (let i = 0; i < 8; i++) await page.keyboard.press("j");
-        const line = await page.locator("[data-biff-focused]").boundingBox();
+        // The diff viewer can replace the focused row between Playwright finding it and measuring it.
+        // The measurement is then null, so measure the new row.
+        let line: { y: number; height: number } | null = null;
+        await browserExpect
+          .poll(async () => (line = await page.locator("[data-biff-focused]").boundingBox()))
+          .not.toBeNull();
 
         // When the user opens a comment on that line
         await page.keyboard.press("c");
