@@ -1827,12 +1827,12 @@ export function Viewer(props: ViewerProps): JSX.Element {
                 position: absolute;
                 inset: 0 0 0 var(--biff-history-width, 0px);
                 pointer-events: none;
-                border-inline-start: 3px solid var(--hunk-focus);
+                border-inline-start: var(--biff-focus-bar) solid var(--hunk-focus);
               }
               [data-biff-hunk-focus="reviewed"]::before { border-inline-start-color: var(--hunk-focus-reviewed); }
-              [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; }
+              [data-biff-focused] { opacity: 1; outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset var(--biff-focus-bar) 0 #bce99e; }
               [data-biff-focused][data-biff-comment-row] { outline: none; box-shadow: none; }
-              [data-biff-focused][data-biff-comment-row]::before { content: ""; position: absolute; inset: 0 0 var(--biff-comment-height); outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset 3px 0 #bce99e; pointer-events: none; }
+              [data-biff-focused][data-biff-comment-row]::before { content: ""; position: absolute; inset: 0 0 var(--biff-comment-height); outline: 1px solid #bce99e; outline-offset: -1px; box-shadow: inset var(--biff-focus-bar) 0 #bce99e; pointer-events: none; }
             `,
                         onPostRender: onRender,
                       }}

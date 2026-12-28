@@ -3,10 +3,11 @@
 [data-gutter] > [data-line-index] {
   position: relative;
 }
-/* Reserve space for the badge and 3px on each side so the first comment doesn't rewrap code. */
+/* Reserve space for the badge, with the current hunk's bar on its left and 3px on its right, so the
+   first comment doesn't rewrap code. */
 :host {
   --biff-badge-width: 32px;
-  --biff-comment-space: calc(var(--biff-badge-width) + 6px);
+  --biff-comment-space: calc(var(--biff-focus-bar) + var(--biff-badge-width) + 3px);
 }
 [data-column-number] {
   padding-right: 0.5ch;
@@ -58,7 +59,7 @@
 [data-biff-comments] {
   top: calc(50% - var(--biff-comment-height, 0px) / 2);
   transform: translateY(-50%);
-  left: 3px;
+  left: var(--biff-focus-bar);
   z-index: 3;
   justify-content: center;
   gap: 1px;
