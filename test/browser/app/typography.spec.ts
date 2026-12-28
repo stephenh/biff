@@ -165,7 +165,7 @@ test.describe("Typography", () => {
     );
   });
 
-  test("a line number is centered beside its code", async ({ page, biff }) => {
+  test("a line number is centered beside code that fits on one row", async ({ page, biff }) => {
     // Given a line of code that fits on one row
     await createPullRequest(biff);
     // When its review opens

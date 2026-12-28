@@ -955,11 +955,11 @@ test.describe("Line comments", () => {
 });
 
 test.describe("Line comments on a touch screen", () => {
-  // An iPad mini in portrait.
+  // An iPad mini in portrait. The touch settings make the browser match `(pointer: coarse)`.
   test.use({ viewport: { width: 744, height: 1133 }, hasTouch: true, isMobile: true });
 
   test("code starts close to the left edge of the screen", async ({ page, biff }) => {
-    // Given a file with fewer than 100 lines
+    // Given a two-line file, whose line numbers fit in the narrowest column
     await createTouchPullRequest(biff);
     // When its review opens
     await page.goto(touchReview);
@@ -967,7 +967,20 @@ test.describe("Line comments on a touch screen", () => {
     expect((await touchCode(page).boundingBox())!.x).toBeLessThan(40);
   });
 
-  test("the first comment doesn't move the code", async ({ page, biff }) => {
+  test("a missing newline at the end of the file doesn't widen the line numbers", async ({
+    page,
+    biff,
+  }) => {
+    // Given a file that doesn't end with a newline
+    await createTouchPullRequest(biff, "timeout();\nnext();");
+    // When its review opens
+    await page.goto(touchReview);
+    await page.getByText("No newline at end of file").waitFor();
+    // Then the line numbers still take less than 40px
+    expect((await touchCode(page).boundingBox())!.x).toBeLessThan(40);
+  });
+
+  test("the first comment doesn't shift the code sideways", async ({ page, biff }) => {
     // Given an open review without comments
     await createTouchPullRequest(biff);
     await page.goto(touchReview);
@@ -976,7 +989,7 @@ test.describe("Line comments on a touch screen", () => {
     await commentOnFirstLine(biff);
     await page.reload();
     await touchBadge(page).waitFor();
-    // Then the code still starts in the same place
+    // Then the code still starts at the same distance from the left edge
     expect((await touchCode(page).boundingBox())!.x).toBe(before);
   });
 
@@ -996,11 +1009,11 @@ test.describe("Line comments on a touch screen", () => {
 const touchReview = "/pr/example/touch/1";
 
 /** Create a PR that adds a two-line file. */
-async function createTouchPullRequest(biff: Biff): Promise<void> {
+async function createTouchPullRequest(biff: Biff, after = "timeout();\nnext();\n"): Promise<void> {
   await biff.fakes.pullRequests.create.mutate({
     alias: "example/touch/1",
     title: "Add a timeout",
-    files: { "example.ts": { after: "timeout();\nnext();\n" } },
+    files: { "example.ts": { after } },
   });
 }
 
@@ -1020,7 +1033,7 @@ async function commentOnFirstLine(biff: Biff): Promise<void> {
     .toBe(false);
 }
 
-/** The code of the PR's first line, which starts where the line numbers end. */
+/** The code on line 1. Its left edge is where the line numbers end. */
 function touchCode(page: Page) {
   return page.locator('[data-content] > [data-line="1"]');
 }

@@ -467,8 +467,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const reviewedFileCount = reviewedPaths.size;
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
   const reviewedCSS = useMemo(() => {
+    // `rules` selects the code in reviewed hunks, and `numbers` selects the line numbers beside it.
     const rules: string[] = [];
-    // The line numbers beside the reviewed code, which dim with it.
     const numbers: string[] = [];
     for (const hunk of progress.hunks.filter(
       (entry) => entry.fileIndex === index && progress.reviewed(entry),
@@ -477,8 +477,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
       for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
         if (!location) continue;
-        const type = `[data-line-type="change-${location.side === "LEFT" ? "deletion" : "addition"}"]`;
+        const type = changeTypeSelector(location);
         rules.push(`[data-line="${location.line}"]${type}`);
+        // Dim only the number. Its gutter cell also holds the current hunk's bar and the comment badge,
+        // so dimming the whole cell would dim them too.
         numbers.push(`[data-column-number="${location.line}"]${type} > [data-line-number-content]`);
       }
     }
@@ -493,12 +495,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
       for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
         if (location)
-          accents.push(
-            `[data-column-number="${location.line}"][data-line-type="change-${location.side === "LEFT" ? "deletion" : "addition"}"]`,
-          );
+          accents.push(`[data-column-number="${location.line}"]${changeTypeSelector(location)}`);
       }
     }
-    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }\n${numbers.join(",")} { opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
+    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; }\n${[...rules, ...numbers].join(",")} { opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
   }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
@@ -2067,6 +2067,11 @@ function FileHunkProgress(props: {
       <span aria-hidden="true">{props.ready ? `${props.reviewed}/${props.total}` : "…"}</span>
     </span>
   );
+}
+
+/** Select the renderer's rows for deleted or added lines, whichever side the changed line is on. */
+function changeTypeSelector(line: ReviewLine): string {
+  return `[data-line-type="change-${line.side === "LEFT" ? "deletion" : "addition"}"]`;
 }
 
 /** Run a key command, claiming the key so the browser and other shortcuts ignore it. */

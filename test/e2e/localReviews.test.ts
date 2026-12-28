@@ -1167,6 +1167,39 @@ describe("localReviews", () => {
     }
   }, 15_000);
 
+  test("deleted line numbers stay hidden in their strip while the reader edits", async () => {
+    // Given a working copy that replaces the file's only line
+    const page = await browser.newPage();
+    try {
+      // When the reader starts editing the file
+      await editNewWorkingCopy(page, "const value = 1;\n", "const value = 2;\n");
+      // Then the strip for the deleted line is there
+      const strip = page.locator('[data-column-number="1"][data-line-type="change-deletion"]');
+      await browserExpect(strip).toHaveCSS("height", "10px");
+      // And it doesn't show the line's number
+      await browserExpect(strip.locator("[data-line-number-content]")).toBeHidden();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
+  test("the number beside the caret stands out from other added lines", async () => {
+    // Given a working copy with two added lines
+    const page = await browser.newPage();
+    try {
+      // When the reader starts editing line 1
+      await editNewWorkingCopy(page, "", "const value = 1;\nconst next = 2;\n");
+      const number = page.locator('[data-column-number="1"][data-line-type="change-addition"]');
+      await browserExpect(number).toHaveAttribute("data-editor-active-line");
+      // Then its number has a different color than the number of line 2
+      const other = page.locator('[data-column-number="2"][data-line-type="change-addition"]');
+      const color = await other.evaluate((cell) => getComputedStyle(cell).color);
+      await browserExpect(number).not.toHaveCSS("color", color);
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
+
   test("Ctrl+Z can undo a save made after the agent finished", async () => {
     // Given the agent finishes while the reader edits the working copy
     const page = await browser.newPage();
@@ -1310,6 +1343,23 @@ describe("localReviews", () => {
     await startFileEdit(page, "?rev=@");
     await held.waitForHeld(1);
     return held;
+  }
+
+  /**
+   * Start editing `example.ts` in a new repository, whose working copy changes it from `before` to
+   * `after`. Other tests commit to the shared repository, so its diff depends on which ones ran.
+   */
+  async function editNewWorkingCopy(page: Page, before: string, after: string) {
+    const cwd = await mkdtemp(join(directory, "edit-"));
+    await runCommand(["jj", "git", "init"], { cwd });
+    await writeFile(join(cwd, "example.ts"), before);
+    await runCommand(["jj", "new"], { cwd });
+    await writeFile(join(cwd, "example.ts"), after);
+    const copy = await workingCopies.add(cwd);
+    await page.goto(`${uiOrigin}/workspaces/${copy.id}?rev=@`);
+    await page.locator("[data-biff-focused]").first().waitFor();
+    await page.keyboard.press("e");
+    await browserExpect(page.locator('[data-content][contenteditable="true"]')).toBeFocused();
   }
 
   /** Ask to edit the focused line once the requested JJ diff is visible. */
