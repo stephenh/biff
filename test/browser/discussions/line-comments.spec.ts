@@ -954,6 +954,96 @@ test.describe("Line comments", () => {
   });
 });
 
+test.describe("Line comments on a touch screen", () => {
+  // An iPad mini in portrait.
+  test.use({ viewport: { width: 744, height: 1133 }, hasTouch: true, isMobile: true });
+
+  test("code starts close to the left edge of the screen", async ({ page, biff }) => {
+    // Given a file with fewer than 100 lines
+    await createTouchPullRequest(biff);
+    // When its review opens
+    await page.goto(touchReview);
+    // Then the line numbers take less than 40px, so the code has the rest
+    expect((await touchCode(page).boundingBox())!.x).toBeLessThan(40);
+  });
+
+  test("a small line number is centered beside its code", async ({ page, biff }) => {
+    // Given a PR with a line of code that fits on one row
+    await createTouchPullRequest(biff);
+    // When its review opens
+    await page.goto(touchReview);
+    const code = (await touchCode(page).boundingBox())!;
+    const number = (await touchLineNumber(page).boundingBox())!;
+    // Then the middle of the number is level with the middle of the code
+    expect(number.y + number.height / 2).toBeCloseTo(code.y + code.height / 2, 0);
+  });
+
+  test("the first comment doesn't move the code", async ({ page, biff }) => {
+    // Given an open review without comments
+    await createTouchPullRequest(biff);
+    await page.goto(touchReview);
+    const before = (await touchCode(page).boundingBox())!.x;
+    // When someone comments on the first line
+    await commentOnFirstLine(biff);
+    await page.reload();
+    await touchBadge(page).waitFor();
+    // Then the code still starts in the same place
+    expect((await touchCode(page).boundingBox())!.x).toBe(before);
+  });
+
+  test("a comment badge replaces its line number", async ({ page, biff }) => {
+    // Given a comment on the first line
+    await createTouchPullRequest(biff);
+    await commentOnFirstLine(biff);
+    // When the review opens
+    await page.goto(touchReview);
+    // Then the line shows the badge
+    await expect(touchBadge(page)).toBeInViewport({ ratio: 1 });
+    // And the line number is hidden, so they don't overlap
+    await expect(touchLineNumber(page)).toBeHidden();
+  });
+});
+
+const touchReview = "/pr/example/touch/1";
+
+/** Create a PR that adds a two-line file. */
+async function createTouchPullRequest(biff: Biff): Promise<void> {
+  await biff.fakes.pullRequests.create.mutate({
+    alias: "example/touch/1",
+    title: "Add a timeout",
+    files: { "example.ts": { after: "timeout();\nnext();\n" } },
+  });
+}
+
+/** Comment as Alice, and wait until Biff has fetched the comment from GitHub. */
+async function commentOnFirstLine(biff: Biff): Promise<void> {
+  await biff.fakes.comments.create.mutate({
+    alias: "example/touch/1",
+    author: "alice",
+    body: "Is this in seconds?",
+    path: "example.ts",
+    line: 1,
+  });
+  const pr = { repo: "example/touch", number: 1 };
+  await biff.api.pr.conversation.query({ pr, refresh: true });
+  await expect
+    .poll(async () => (await biff.api.pr.conversation.query({ pr })).sync.refreshing)
+    .toBe(false);
+}
+
+/** The code of the PR's first line, which starts where the line numbers end. */
+function touchCode(page: Page) {
+  return page.locator('[data-content] > [data-line="1"]');
+}
+
+function touchLineNumber(page: Page) {
+  return page.locator('[data-column-number="1"] > [data-line-number-content]');
+}
+
+function touchBadge(page: Page) {
+  return page.getByRole("button", { name: /comments? on line 1$/ });
+}
+
 /** The reader's question on line 3, which starts the spec's main thread. */
 const question = "Can we use a named constant here?";
 

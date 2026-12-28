@@ -14,6 +14,40 @@
 :host(:not([data-comparisons])) [data-column-number] {
   padding-left: var(--biff-comment-space);
 }
+/* A touch screen such as an iPad mini is narrow, so don't reserve a column for the badge. Show the
+   badge in place of the line number instead, so the first comment still doesn't rewrap code. */
+@media (pointer: coarse) {
+  :host {
+    --biff-comment-space: 6px;
+  }
+  [data-column-number] {
+    padding-right: 6px;
+  }
+  /* Smaller numbers leave more width for the code. They keep the code's line height, so aligning them
+     to the top of the line centers them beside its first row of text.
+
+     The badge is 32px wide. It needs 3px on its left for the focused hunk's bar and 1px on its right.
+     The number's 24px and the 6px on each side of it add up to that 36px. */
+  [data-line-number-content] {
+    min-width: max(var(--diffs-min-number-column-width-default, 3ch), 24px);
+    font-size: max(11px, 0.6em);
+    vertical-align: top;
+  }
+  [data-column-number]:has(> [data-biff-comments]) > [data-line-number-content] {
+    visibility: hidden;
+  }
+  [data-column-number] > [data-biff-comments] {
+    left: auto;
+    right: 1px;
+  }
+  /* Move the icon away from the badge, which now extends into the number's padding. */
+  [data-column-number] > [data-comparison-icon] {
+    left: 5px;
+  }
+  [data-content] > [data-line] {
+    padding-inline: 0.5ch;
+  }
+}
 [data-biff-comments],
 [data-biff-comment-preview] {
   position: absolute;
