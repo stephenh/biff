@@ -26,9 +26,12 @@ For the existing certificate setup, the relevant Caddy site should have this sha
 ```caddyfile
 https://biff.draconian.app {
     bind 100.70.106.46
+    encode
     reverse_proxy 127.0.0.1:4567
 }
 ```
+
+`encode` makes Caddy compress Biff's responses. A long PR list shrinks to about an eighth of its size, so it loads faster on slow Wi-Fi.
 
 The upstream connection is HTTP, but a browser's `Origin` is still `https://biff.draconian.app`. Biff compares that Origin to the configured HTTPS origin when the request's actual Host matches the configured public authority; it does not compare it to the upstream's HTTP scheme.
 

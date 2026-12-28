@@ -93,6 +93,92 @@ describe("Inbox", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  test("a sync that changes no PR keeps the list's version", async () => {
+    // Given a synced list
+    await inbox.refresh("requested");
+    const before = inbox.list("requested").version;
+    // When Biff syncs again later, and GitHub has no changes
+    now += 180_000;
+    await inbox.refresh("requested");
+    // Then the browser can keep the list it has
+    expect(inbox.list("requested").version).toEqual(before);
+  });
+
+  test("a change to one PR changes the list's version", async () => {
+    // Given a synced list
+    await inbox.refresh("requested");
+    const before = inbox.list("requested").version;
+    // When the reader snoozes one of its PRs
+    inbox.act(id, { action: "snooze" });
+    // Then the browser can tell that its list is out of date
+    expect(inbox.list("requested").version).not.toEqual(before);
+  });
+
+  test("the list leaves out archived PRs when the reader's filter doesn't show them", async () => {
+    // Given two PRs
+    source.add({ ...row, number: 2 }, activity);
+    await inbox.refresh("requested");
+    // And the reader archived the first
+    inbox.act(id, { action: "archive" });
+    // When the browser reads the list without archived PRs
+    const list = inbox.list("requested", false);
+    // Then it has only the other PR
+    expect(list.prs.map((pr) => pr.number)).toEqual([2]);
+  });
+
+  test("a browser with the current list gets no PRs", async () => {
+    // Given a browser that read the synced list
+    await inbox.refresh("requested");
+    const api = apiClient(createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox }));
+    const list = await api.inbox.list.query({ tab: "requested" });
+    // When it polls with that list's version
+    const answer = await api.inbox.list.query({ tab: "requested", version: list.version });
+    // Then the answer has only the sync state
+    expect(answer).toEqual({
+      version: list.version,
+      updatedAt: list.updatedAt,
+      refreshing: false,
+    });
+  });
+
+  test("a browser with an outdated list gets the PRs", async () => {
+    // Given a browser that read the synced list
+    await inbox.refresh("requested");
+    const api = apiClient(createApi({ ...testServices(storage, new FakeGitHub(), "me"), inbox }));
+    const list = await api.inbox.list.query({ tab: "requested" });
+    // And the reader snoozed one of its PRs
+    inbox.act(id, { action: "snooze" });
+    // When the browser polls with its list's version
+    const answer = await api.inbox.list.query({ tab: "requested", version: list.version });
+    // Then the answer has the snoozed PR
+    expect(answer).toMatchObject({ prs: [{ id, personal: { snoozeUntil: now + 86_400_000 } }] });
+  });
+
+  test("the list leaves out PRs that Biff archived automatically", async () => {
+    // Given a PR that merged eight days ago
+    await inbox.refresh("requested");
+    inbox = openInbox(merged(now - 8 * day));
+    // And Biff archived it when it learned of the merge
+    await inbox.refresh("requested");
+    // When the browser reads the list without archived PRs
+    const list = inbox.list("requested", false);
+    // Then the list is empty
+    expect(list.prs).toEqual([]);
+  });
+
+  test("the list has an automatically archived PR that the reader restored", async () => {
+    // Given a merged PR that Biff archived
+    await inbox.refresh("requested");
+    inbox = openInbox(merged(now - 8 * day));
+    await inbox.refresh("requested");
+    // And the reader restored it
+    inbox.act(id, { action: "restore" });
+    // When the browser reads the list without archived PRs
+    const list = inbox.list("requested", false);
+    // Then it has the restored PR
+    expect(list.prs.map((pr) => pr.id)).toEqual([id]);
+  });
+
   test("saved queues appear immediately after a restart while GitHub refreshes", async () => {
     // Given a persisted queue older than the refresh interval
     await inbox.refresh("authored");
@@ -275,10 +361,10 @@ describe("Inbox", () => {
       pr: { repo: "example/repo", number: 1 },
       change: { action: "archive" },
     });
-    const list = await apiClient(api).inbox.list.query({ tab: "authored" });
+    const list = await apiClient(api).inbox.list.query({ tab: "authored", archived: true });
 
     // Then the snapshot remains available for the Archived filter
-    expect(list.prs[0]).toMatchObject({ id, title: "A PR", personal: { archived: true } });
+    expect(list).toMatchObject({ prs: [{ id, title: "A PR", personal: { archived: true } }] });
   });
 
   test("read acknowledgments consume only the displayed discussion IDs", async () => {

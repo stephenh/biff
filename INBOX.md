@@ -108,6 +108,10 @@ Todo is the default. Status is primary; author is secondary.
   Restore does not invent outstanding work: a restored completed PR without
   replies/follow-ups is available in All, not Todo.
 - Opening an archived PR does not restore it. Only explicit Restore does that.
+- The browser loads archived PRs only while I view Archived or All, because the archive keeps
+  growing. While I view another filter, Archived and All show no count. The repository menu then
+  lists only the selected repository and repositories with unarchived PRs. When I search there,
+  a link below the results repeats the search in All.
 
 ### All
 

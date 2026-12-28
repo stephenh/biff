@@ -7,14 +7,13 @@ import { trpc } from "./trpc";
 const sender = crypto.randomUUID();
 
 /**
- * Call `refresh` while the tab is visible. It runs when the tab gets focus or becomes visible,
- * every `interval` ms, and when any tab announces a change on `channel`.
+ * Call `refresh` when the reader returns to this tab, and when any tab announces a change on
+ * `channel`.
+ *
+ * A hidden tab ignores the announcement, and refreshes when the reader returns to it. Without a
+ * `channel`, the hook never calls `refresh`.
  */
-export function useResourceEvents(
-  refresh: () => void,
-  channel: string | undefined,
-  interval?: number,
-) {
+export function useResourceEvents(refresh: () => void, channel: string | undefined) {
   useEffect(() => {
     if (!channel) return;
     function refreshVisible() {
@@ -28,15 +27,13 @@ export function useResourceEvents(
     window.addEventListener(channel, refreshVisible);
     window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);
-    const timer = interval ? window.setInterval(refreshVisible, interval) : undefined;
     return () => {
       updates.close();
-      window.clearInterval(timer);
       window.removeEventListener(channel, refreshVisible);
       window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [refresh, channel, interval]);
+  }, [refresh, channel]);
 }
 
 /**

@@ -2,6 +2,7 @@ import type {
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
+  RefreshState,
 } from "../pullRequests/pullRequests";
 
 /** Which inbox tab: My PRs ("authored") or Needs Review ("requested"). */
@@ -64,12 +65,14 @@ export interface InboxPR extends PullRequestSummary {
   refreshError?: string;
   followUpCount: number;
 }
+/** An `InboxList` without its PRs. The server answers only this when the browser's list is current. */
+export interface InboxStatus extends RefreshState {
+  /** A hash of `prs`, `truncated` and `preferences`. It ignores changes to the refresh state. */
+  version: string;
+}
 /** One inbox tab's PRs, with the state of their refresh from GitHub. */
-export interface InboxList {
+export interface InboxList extends InboxStatus {
   prs: InboxPR[];
-  updatedAt: number | null;
-  refreshing: boolean;
-  error?: string;
   truncated: boolean;
   preferences?: { repository: string };
 }
@@ -77,10 +80,15 @@ export type InboxAction =
   | { action: "archive" | "restore" | "unsnooze" | "snooze" }
   | { action: "set"; personal: PersonalState };
 
+/** Whether the reader archived the PR, or Biff archived it automatically. */
+export function isArchived(pr: Pick<InboxPR, "personal" | "autoArchivedAt">): boolean {
+  return pr.personal.archived || Boolean(pr.autoArchivedAt);
+}
+
 /** All includes history; active work excludes archives and unexpired snoozes. */
 export function inboxMatches(pr: InboxPR, filter: InboxFilter, now = Date.now()): boolean {
   if (filter === "all") return true;
-  const archived = pr.personal.archived || Boolean(pr.autoArchivedAt);
+  const archived = isArchived(pr);
   if (filter === "archived") return archived;
   if (archived) return false;
   const snoozed = pr.personal.snoozeUntil > now;

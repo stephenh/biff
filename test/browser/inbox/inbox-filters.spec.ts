@@ -185,7 +185,35 @@ test.describe("Personal PR inbox", () => {
     // Then unread discussion is not presented as a separate work queue
     await expect(
       page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link"),
-    ).toHaveText(["Todo 2", "Waiting 0", "Shipped 0", "Snoozed 0", "Archived 0", "All 2"]);
+    ).toHaveText(["Todo 2", "Waiting 0", "Shipped 0", "Snoozed 0", "Archived", "All"]);
+  });
+
+  test("Archived and All show their counts while the reader views All", async ({ page, biff }) => {
+    // Given an inbox with one PR
+    await openMyPullRequest(biff, 1, "First PR");
+    await syncInbox(biff);
+    // When the reader views All
+    await page.goto("/prs?filter=all");
+    // Then every filter shows its count
+    await expect(
+      page.getByRole("navigation", { name: "Inbox filters" }).getByRole("link"),
+    ).toHaveText(["Todo 1", "Waiting 0", "Shipped 0", "Snoozed 0", "Archived 0", "All 1"]);
+  });
+
+  test("a search in Todo can continue in All to find an archived PR", async ({ page, biff }) => {
+    // Given an archived PR
+    await openMyPullRequest(biff, 1, "First PR");
+    await openMyPullRequest(biff, 2, "Second PR");
+    await syncInbox(biff);
+    await triage(biff, 1, { action: "archive" });
+    // And a search in Todo that doesn't find it
+    await page.goto("/prs?filter=todo");
+    await page.getByLabel("Filter PRs").fill("First");
+    await page.getByText("No PRs in this view.", { exact: true }).waitFor();
+    // When the reader searches all PRs
+    await page.getByRole("link", { name: "Search all PRs, including archived" }).click();
+    // Then the list has the archived PR
+    await expect(page.locator(".pr-list .card-title")).toHaveText(["First PR"]);
   });
 
   test("old Unread links fall back to Todo", async ({ page, biff }) => {

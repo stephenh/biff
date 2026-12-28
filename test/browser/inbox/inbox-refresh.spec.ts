@@ -1,6 +1,8 @@
+import type { InboxStatus } from "../../../src/shared/inbox/inbox";
 import { activity } from "../fixtures/activity";
 import { expect, test } from "../support/server";
 import { alias, openMyPullRequest, openTheirPullRequest, syncInbox } from "../support/inbox";
+import { holdRequests, recordRequests } from "../support/requests";
 
 test.describe("Personal PR inbox", () => {
   test("refreshes update badges without moving focused rows", async ({ page, biff }) => {
@@ -69,6 +71,105 @@ test.describe("Personal PR inbox", () => {
     await expect.poll(() => reads.length).toBeGreaterThanOrEqual(2);
     // Then focus uses local reads instead of bypassing the backend refresh deadline
     expect(reads.every((read) => read === "queue")).toEqual(true);
+  });
+
+  test("the inbox doesn't poll again while it waits for a slow answer", async ({ page }) => {
+    // Given an inbox whose first read is still waiting for its answer
+    await page.clock.install();
+    const reads = recordRequests(page, "inbox.list");
+    const held = await holdRequests(page, "inbox.list");
+    await page.goto("/prs");
+    await held.waitForHeld(1);
+    // When several polls come due
+    await page.clock.runFor(10_000);
+    // Then the browser has still sent only the first read
+    expect(reads).toEqual([{ tab: "authored", archived: false }]);
+  });
+
+  test("the inbox keeps polling after a slow answer arrives", async ({ page, biff }) => {
+    // Given an inbox whose first read is still waiting for its answer
+    await page.clock.install();
+    await syncInbox(biff);
+    const held = await holdRequests(page, "inbox.list");
+    await page.goto("/prs");
+    await held.waitForHeld(1);
+    // And several polls came due meanwhile
+    await page.clock.runFor(10_000);
+    // And the answer arrives
+    await held.release();
+    await page.getByText("No PRs in this view.", { exact: true }).waitFor();
+    // When Biff finds a new PR
+    await openMyPullRequest(biff, 1, "First PR");
+    await syncInbox(biff);
+    // Then a later poll shows it
+    await page.clock.runFor(3_000);
+    await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeVisible();
+  });
+
+  test("the inbox keeps polling when the server answers a newer read before an older one", async ({
+    page,
+    biff,
+  }) => {
+    // Given an inbox whose first read is still waiting for its answer
+    await page.clock.install();
+    await syncInbox(biff);
+    let reads = 0;
+    const stalled = await holdRequests(page, "inbox.list", () => ++reads === 1);
+    await page.goto("/prs");
+    await stalled.waitForHeld(1);
+    // And the reader returns to the tab, so the browser reads the list again and gets an answer
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByText("No PRs in this view.", { exact: true }).waitFor();
+    // When Biff finds a new PR
+    await openMyPullRequest(biff, 1, "First PR");
+    await syncInbox(biff);
+    // Then a later poll shows it
+    await page.clock.runFor(3_000);
+    await expect(page.getByRole("link", { name: "First PR", exact: true })).toBeVisible();
+  });
+
+  test("a sync that changes no PR doesn't download the list again", async ({ page, biff }) => {
+    // Given a loaded inbox
+    await openMyPullRequest(biff, 1, "First PR");
+    await syncInbox(biff);
+    await page.goto("/prs");
+    await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
+    // And Biff synced with GitHub, which had no changes
+    await syncInbox(biff);
+    const synced = await biff.api.inbox.list.query({ tab: "authored" });
+    // When the browser polls after that sync
+    let answer: unknown;
+    await page.waitForResponse(async (response) => {
+      if (!response.url().includes("/inbox.list")) return false;
+      answer = (await response.json()).result.data;
+      return (answer as InboxStatus).updatedAt === synced.updatedAt;
+    });
+    // Then the answer has the new sync time but no PRs
+    expect(answer).toEqual({
+      version: synced.version,
+      updatedAt: synced.updatedAt,
+      refreshing: false,
+    });
+  });
+
+  test("a sync error clears after a successful sync without PR changes", async ({ page, biff }) => {
+    // Given a loaded inbox
+    await openMyPullRequest(biff, 1, "First PR");
+    await syncInbox(biff);
+    await page.goto("/prs");
+    await page.getByRole("link", { name: "First PR", exact: true }).waitFor();
+    // And the page reports a failed sync
+    const outage = await biff.fakes.githubFailures.create.mutate({
+      method: "searchPullRequests",
+      message: "GitHub unavailable",
+    });
+    await biff.api.inbox.refresh.mutate({ tab: "authored" });
+    await activity(page, /Activity: .*attention/).waitFor();
+    // When GitHub recovers and Biff syncs again
+    await biff.fakes.githubFailures.delete.mutate({ id: outage.id });
+    await syncInbox(biff);
+    // Then the page stops reporting the error
+    await expect(activity(page, /Activity: .*attention/)).toHaveCount(0);
   });
 
   test("the URL box opens a PR after registering it with the inbox", async ({ page, biff }) => {

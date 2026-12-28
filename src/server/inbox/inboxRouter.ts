@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { procedure, router } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
-import type { InboxPR, InboxList, PersonalState } from "../../shared/inbox/inbox";
+import type { InboxPR, InboxList, InboxStatus, PersonalState } from "../../shared/inbox/inbox";
 import { reviewAlias } from "../../shared/reviewAlias";
 
 /** The PR after a triage command, and its personal state before, which Undo restores. */
@@ -27,18 +27,38 @@ const InboxAction = type({ action: "'archive' | 'restore' | 'unsnooze' | 'snooze
 
 /** The reader's PR inbox: its tabs' lists, triage, and acknowledging new changes. */
 export const inboxRouter = router({
-  /** One tab's list from SQLite. Reading never waits for GitHub; the backend syncs on its own schedule. */
+  /**
+   * One tab's list from SQLite, which the browser polls. Reading never waits for GitHub; the backend
+   * syncs on its own schedule.
+   *
+   * `archived` also lists archived PRs. `version` is the version of the list the browser has, if it
+   * has one. When that list is current, the answer leaves out the PRs, which can take hundreds of
+   * kilobytes.
+   */
   list: procedure
-    .input(type({ tab: InboxTab }))
-    .query((options): InboxList => options.ctx.services.inbox.list(options.input.tab)),
+    .input(type({ tab: InboxTab, "archived?": "boolean", "version?": "string" }))
+    .query((options): InboxList | InboxStatus => {
+      const input = options.input;
+      const list = options.ctx.services.inbox.list(input.tab, input.archived === true);
+      if (list.version !== input.version) return list;
+      return {
+        version: list.version,
+        updatedAt: list.updatedAt,
+        refreshing: list.refreshing,
+        error: list.error,
+      };
+    }),
 
-  /** Start a GitHub sync of one tab, then answer its saved list without waiting for it. */
+  /**
+   * Start a GitHub sync of one tab, without waiting for it.
+   *
+   * When `archived` is true, the sync reads every archived PR in the tab. Otherwise it skips
+   * manually archived PRs that no longer match GitHub's search.
+   */
   refresh: procedure
     .input(type({ tab: InboxTab, "archived?": "boolean" }))
-    .mutation((options): InboxList => {
-      const inbox = options.ctx.services.inbox;
-      void inbox.refresh(options.input.tab, options.input.archived === true);
-      return inbox.list(options.input.tab);
+    .mutation((options): void => {
+      void options.ctx.services.inbox.refresh(options.input.tab, options.input.archived === true);
     }),
 
   /** Remember the repository filter for one tab. */
