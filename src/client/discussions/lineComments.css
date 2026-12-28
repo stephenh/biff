@@ -23,15 +23,10 @@
   [data-column-number] {
     padding-right: 6px;
   }
-  /* Smaller numbers leave more width for the code. They keep the code's line height, so aligning them
-     to the top of the line centers them beside its first row of text.
-
-     The badge is 32px wide. It needs 3px on its left for the focused hunk's bar and 1px on its right.
+  /* The badge is 32px wide. It needs 3px on its left for the focused hunk's bar and 1px on its right.
      The number's 24px and the 6px on each side of it add up to that 36px. */
   [data-line-number-content] {
     min-width: max(var(--diffs-min-number-column-width-default, 3ch), 24px);
-    font-size: max(11px, 0.6em);
-    vertical-align: top;
   }
   [data-column-number]:has(> [data-biff-comments]) > [data-line-number-content] {
     visibility: hidden;

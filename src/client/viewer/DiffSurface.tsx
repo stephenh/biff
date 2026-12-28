@@ -155,6 +155,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
             disableFileHeader: true,
             hunkSeparators: "line-info",
             ...props.options,
+            unsafeCSS: `${lineNumberCSS}${props.options.unsafeCSS ?? ""}`,
             onPostRender: onRender,
           }}
         />
@@ -184,6 +185,16 @@ function createEditor<Type extends EditorType>(
 ) {
   return new DiffEditor!(type, options, key);
 }
+
+/**
+ * Draw line numbers smaller than the code, which leaves the code more width.
+ *
+ * The numbers keep the code's line height, so aligning them to the top of the line centers them
+ * beside its first row of text.
+ */
+export const lineNumberCSS = `
+  [data-line-number-content] { font-size: max(11px, 0.6em); vertical-align: top; }
+`;
 
 /**
  * Keep deleted lines as the 10px strip they have while reading, for a diff the reader edits.

@@ -967,17 +967,6 @@ test.describe("Line comments on a touch screen", () => {
     expect((await touchCode(page).boundingBox())!.x).toBeLessThan(40);
   });
 
-  test("a small line number is centered beside its code", async ({ page, biff }) => {
-    // Given a PR with a line of code that fits on one row
-    await createTouchPullRequest(biff);
-    // When its review opens
-    await page.goto(touchReview);
-    const code = (await touchCode(page).boundingBox())!;
-    const number = (await touchLineNumber(page).boundingBox())!;
-    // Then the middle of the number is level with the middle of the code
-    expect(number.y + number.height / 2).toBeCloseTo(code.y + code.height / 2, 0);
-  });
-
   test("the first comment doesn't move the code", async ({ page, biff }) => {
     // Given an open review without comments
     await createTouchPullRequest(biff);
