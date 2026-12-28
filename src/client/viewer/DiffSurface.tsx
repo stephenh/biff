@@ -155,6 +155,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
             disableFileHeader: true,
             hunkSeparators: "line-info",
             ...props.options,
+            unsafeCSS: `${lineNumberCSS}${props.options.unsafeCSS ?? ""}`,
             onPostRender: onRender,
           }}
         />
@@ -186,6 +187,30 @@ function createEditor<Type extends EditorType>(
 }
 
 /**
+ * Draw line numbers smaller than the code, so the code gets more width.
+ *
+ * Dim the numbers of added and deleted lines, so they stand out less than the code.
+ */
+export const lineNumberCSS = `
+  /* Numbers below 11px are hard to read, so stop there, unless the code itself is smaller.
+     The number keeps the code's line height. Align it to the top of the line to center it beside
+     the code's first row. */
+  [data-line-number-content] {
+    font-size: min(1em, max(11px, 0.6em));
+    vertical-align: top;
+  }
+  /* The renderer still draws the number beside the editor's caret in its own color. */
+  :host {
+    --diffs-fg-number-addition-override: color-mix(in lab, var(--diffs-addition-base) 75%, var(--diffs-bg));
+    --diffs-fg-number-deletion-override: color-mix(in lab, var(--diffs-deletion-base) 75%, var(--diffs-bg));
+  }
+  /* The renderer puts an empty cell beside "No newline at end of file". Keep it from widening the
+     column. */
+  [data-gutter-buffer] { padding-inline: 0; }
+  [data-gutter-buffer]::before { min-width: 0; }
+`;
+
+/**
  * Keep deleted lines as the 10px strip they have while reading, for a diff the reader edits.
  *
  * Pierre rejects folded ranges on editable rows, so the rows stay mounted and this hides them.
@@ -199,6 +224,7 @@ export const collapsedDeletionCSS = `
     display: block; height: 10px; min-height: 0; padding-block: 0; overflow: hidden;
     font-size: 0; line-height: 10px;
   }
+  [data-line-type="change-deletion"] > [data-line-number-content] { display: none; }
   [data-content] > :not([data-line-type="change-deletion"]) + [data-line-type="change-deletion"]::before,
   [data-content] > [data-line-type="change-deletion"]:first-child::before {
     content: "− deleted"; padding: 0 1ch; font: 9px/10px system-ui, sans-serif; color: #efa5ad;

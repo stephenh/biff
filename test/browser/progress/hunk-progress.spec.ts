@@ -634,7 +634,23 @@ test.describe("Hunk progress", () => {
           }),
         ),
       )
-      .toEqual(["none", "none", "3px solid rgb(167, 230, 191)", "3px solid rgb(167, 230, 191)"]);
+      .toEqual(["none", "none", "5px solid rgb(167, 230, 191)", "5px solid rgb(167, 230, 191)"]);
+  });
+
+  test("approving a hunk dims its line numbers with its code", async ({ page, biff }) => {
+    // Given one change in a pull request
+    await createPullRequest(biff, { "demo.ts": { after: "const value = 1;\n" } });
+    await page.goto("/pr/example/project/12");
+    await page.locator("[data-biff-focused]").waitFor();
+    // When I approve it
+    await page.keyboard.press("Space");
+    // Then its code is dimmed
+    await expect(page.locator('[data-content] > [data-line="1"]')).toHaveCSS("opacity", "0.58");
+    // And so is its line number
+    await expect(page.locator('[data-column-number="1"] > [data-line-number-content]')).toHaveCSS(
+      "opacity",
+      "0.58",
+    );
   });
 
   test("approving the last hunk dims its focus bar in place", async ({ page, biff }) => {
@@ -647,7 +663,7 @@ test.describe("Hunk progress", () => {
     // Then the bar stays on the approved hunk in muted green
     await expect(page.locator('[data-column-number="1"]')).toHaveCSS(
       "border-left",
-      "3px solid rgb(72, 132, 98)",
+      "5px solid rgb(72, 132, 98)",
       { pseudo: "before" },
     );
   });

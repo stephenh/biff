@@ -152,6 +152,29 @@ test.describe("Typography", () => {
     // Then the reading file stands out without enlarging its neighbors
     expect(currentSize / neighborSize).toBe(1.5);
   });
+
+  test("line numbers are smaller than the code", async ({ page, biff }) => {
+    // Given the default code size of 22px
+    await createPullRequest(biff);
+    // When a review opens
+    await page.goto("/pr/example/repo/1");
+    // Then its line numbers are 60% of that size
+    await expect(page.locator("[data-line-number-content]").last()).toHaveCSS(
+      "font-size",
+      "13.2px",
+    );
+  });
+
+  test("a line number is centered beside code that fits on one row", async ({ page, biff }) => {
+    // Given a line of code that fits on one row
+    await createPullRequest(biff);
+    // When its review opens
+    await page.goto("/pr/example/repo/1");
+    const code = (await page.locator("[data-content] > [data-line]").last().boundingBox())!;
+    const number = (await page.locator("[data-line-number-content]").last().boundingBox())!;
+    // Then the middle of the number is level with the middle of the code
+    expect(number.y + number.height / 2).toBeCloseTo(code.y + code.height / 2, 0);
+  });
 });
 
 /** Open PR 1, whose description has inline code and a code block, and which changes `example.ts`. */

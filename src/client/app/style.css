@@ -1447,6 +1447,14 @@ input[type="range"] {
   --diffs-font-family: var(--biff-code-font, "IBM Plex Mono", monospace);
   --diffs-font-size: var(--biff-code-size, 22px);
   --diffs-line-height: var(--biff-code-line-height, 35px);
+  /* The width of the green bars that mark the current hunk and the focused line. */
+  --biff-focus-bar: 5px;
+}
+@media (pointer: coarse) {
+  /* On a touch screen, the comment badge leaves 3px for the bar (see `lineComments.css`). */
+  .surface {
+    --biff-focus-bar: 3px;
+  }
 }
 diffs-container {
   display: block;

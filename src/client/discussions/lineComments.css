@@ -3,16 +3,52 @@
 [data-gutter] > [data-line-index] {
   position: relative;
 }
-/* Reserve space for the badge and 3px on each side so the first comment doesn't rewrap code. */
+/* Reserve space for the badge so the first comment doesn't rewrap code. Leave room for the current
+   hunk's bar on the badge's left, and 3px on its right. */
 :host {
   --biff-badge-width: 32px;
-  --biff-comment-space: calc(var(--biff-badge-width) + 6px);
+  --biff-comment-space: calc(var(--biff-focus-bar) + var(--biff-badge-width) + 3px);
 }
 [data-column-number] {
   padding-right: 0.5ch;
 }
 :host(:not([data-comparisons])) [data-column-number] {
   padding-left: var(--biff-comment-space);
+}
+/* A touch screen such as an iPad mini is narrow, so don't reserve a column for the badge. Show the
+   badge in place of the line number instead, so the first comment still doesn't rewrap code. */
+@media (pointer: coarse) {
+  :host {
+    --biff-comment-space: 6px;
+  }
+  [data-column-number] {
+    padding-right: var(--biff-comment-space);
+  }
+  /* The column must fit the current hunk's bar, the badge, and 1px on the badge's right. The padding
+     on each side of the number is part of that width, so the number needs only the rest. The
+     renderer's own minimum grows with the number of digits, so use the larger of the two. */
+  [data-line-number-content] {
+    min-width: max(
+      var(--diffs-min-number-column-width-default, 3ch),
+      calc(var(--biff-focus-bar) + var(--biff-badge-width) + 1px - 2 * var(--biff-comment-space))
+    );
+  }
+  [data-column-number]:has(> [data-biff-comments]) > [data-line-number-content] {
+    visibility: hidden;
+  }
+  [data-column-number] > [data-biff-comments] {
+    left: auto;
+    right: 1px;
+  }
+  /* The badge is wider than the number, so it also covers part of the padding that holds the
+     comparison icon. Move the icon left so the badge doesn't cover it. */
+  [data-column-number] > [data-comparison-icon] {
+    left: 5px;
+  }
+  /* Halve the renderer's 1ch of padding on each side of the code to give the code more width. */
+  [data-content] > [data-line] {
+    padding-inline: 0.5ch;
+  }
 }
 [data-biff-comments],
 [data-biff-comment-preview] {
@@ -29,7 +65,7 @@
 [data-biff-comments] {
   top: calc(50% - var(--biff-comment-height, 0px) / 2);
   transform: translateY(-50%);
-  left: 3px;
+  left: var(--biff-focus-bar);
   z-index: 3;
   justify-content: center;
   gap: 1px;
